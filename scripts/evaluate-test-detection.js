@@ -15,6 +15,10 @@ import { parseTestDetectionArguments } from './test-detection-arguments.js';
 
 const root = new URL('../', import.meta.url);
 const cases = [
+  { module: 'src/electron/settings-search.js', test: 'tests-node/electron/settings-search.test.js', optIn: true, mutations: [
+    ['settings-search-specificity', "['maximum web search results', 'web-search-maximum-results']", "['maximum web search results', 'gui-theme-select']",
+      '設定検索は旧WPFの用語を一般・モデル・ツールへ対応付ける'],
+  ] },
   { module: 'src/domain/evidence-retention.js', test: 'tests-node/domain/evidence-retention.test.js', mutations: [
     ['ownership', 'ownerContents.trim() === match[1]', 'true', 'classifies generated Electron layout captures for local cleanup'],
     ['referenced', 'else if (referencedNames.has(name))', 'else if (false)', 'retains referenced evidence and identifies only known generated artifacts as removable'],
@@ -57,7 +61,7 @@ const cases = [
       ['index-write-cancel', 'chunks }, { signal });', 'chunks });', '索引の保存準備中に停止した場合は遅延した書込みを確定しない'],
     ] },
   { module: 'src/electron/gui-background-ui.js', test: 'tests-node/electron/gui-background-gallery.test.js',
-    optIn: true, expectFullFallback: true, mutations: [
+    optIn: true, mutations: [
       ['thumbnail-stale-cache', 'if (version === generation && validImage(url) && url.length < 262144)',
         'if (validImage(url) && url.length < 262144)', '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
       ['thumbnail-serial', 'const request = thumbnailRequest.then(', 'const request = Promise.resolve().then(',
@@ -72,7 +76,7 @@ const cases = [
       ['clarification-layer', 'dialogLayer.append(dialog);', 'page.body.append(dialog);', '確認ダイアログは共有ダイアログ層に配置する'],
     ] },
   { module: 'scripts/ui-operation-contracts.js', test: 'tests-node/test-infrastructure/ui-operation-contracts.test.js',
-    optIn: true, expectFullFallback: true, mutations: [
+    optIn: true, mutations: [
       ['ui-contract-duplicate', 'ids.has(item.id)', 'false',
         'UI操作契約は参照欠落と重複を拒否し静的対応だけを報告する'],
       ['ui-contract-missing-gate', '!smokeChecks.has(key)', 'false',
@@ -85,7 +89,8 @@ const dataUrl = (value) => `data:text/javascript;base64,${Buffer.from(value).toS
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--list-mutations') {
   process.stdout.write(JSON.stringify(cases.flatMap((item) => item.mutations.map(([id]) =>
-    ({ id, module: item.module, opt_in: Boolean(item.optIn) })))) + '\n');
+    ({ id, module: item.module, opt_in: Boolean(item.optIn),
+      expect_full_fallback: Boolean(item.expectFullFallback) })))) + '\n');
   process.exit(0);
 }
 const { compare, compareGraph, selectedMutation, rounds } = parseTestDetectionArguments(args,
@@ -217,7 +222,7 @@ function run(moduleSource, testSource, testUrl, moduleUrl, expectedFailure = nul
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   // Windowsのコマンドライン長制限を避け、書き換えたテストは標準入力で渡す。
-  const child = spawnSync(process.execPath, ['--input-type=module'],
+  const child = spawnSync(process.execPath, ['--test-reporter=tap', '--input-type=module'],
     { input: rewritten, env, encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true });
   const failures = (child.stdout ?? '').split(/\r?\n/u).filter((line) => /^not ok \d+ - /u.test(line));
   return { exit: child.status, detected: expectedFailure ? failures.some((line) => line.endsWith(` - ${expectedFailure}`))

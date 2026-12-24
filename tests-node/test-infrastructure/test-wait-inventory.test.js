@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inventoryWaitReferences, inventoryIndirectWaitReferences, inventoryDirectDelays, describeDelayCandidates, describeWaitReferences, parseWaitAuditArguments, findDisallowedFixedTestWaits, checkFixedTestWaits } from '../../scripts/audit-test-waits.js';
-import { inventorySourceAssertions } from '../../scripts/audit-test-assertions.js';
+import { inventoryWaitReferences, inventoryIndirectWaitReferences, inventoryDirectDelays, describeDelayCandidates, describeWaitReferences, parseWaitAuditArguments, findDisallowedFixedTestWaits, findDisallowedStandaloneTestDelays, checkFixedTestWaits, summarizeWaitPopulation } from '../../scripts/audit-test-waits.js';
+import { inventorySourceAssertions, summarizeAssertionReview } from '../../scripts/audit-test-assertions.js';
+import { createHash } from 'node:crypto';
 
 test('待機候補は文字列と行末コメントを実行文と数えず実際のタイマーを残す', () => {
   const source = [
@@ -33,6 +34,21 @@ test('待機棚卸しは位置と用途候補を返し、未確定な呼出し�
 
 test('通常テストとGUIスモークに固定待機APIや同期待機を追加しない', async () => {
   assert.deepEqual(await checkFixedTestWaits(), []);
+});
+
+test('単独の実時間待機を検出し実ロック失効の検査だけを一度許容する', () => {
+  const leaseFile = 'tests-node/run-session-execution-lock-smoke.js';
+  const source = [
+    'staleRecoveryWaitMs = Math.max(0, abandonedLockInfo.mtimeMs + staleLease.stale - Date.now());',
+    'await new Promise((resolve) => setTimeout(resolve, staleRecoveryWaitMs));',
+    "const result = await runWorker('try', 'stale Session lock recovery', staleLease);",
+  ].join('\n');
+  assert.deepEqual(findDisallowedStandaloneTestDelays(leaseFile, source), []);
+  assert.deepEqual(findDisallowedStandaloneTestDelays('tests-node/other.js', source),
+    [{ file: 'tests-node/other.js', line: 2, kind: 'standalone-delay' }]);
+  assert.equal(findDisallowedStandaloneTestDelays(leaseFile, source + '\n' + source).length, 1);
+  const polling = 'while (!ready()) {\n  await new Promise(resolve => setTimeout(resolve, 25));\n}';
+  assert.deepEqual(findDisallowedStandaloneTestDelays('tests-node/other.js', polling), []);
 });
 
 test('直接遅延の棚卸しは待機時間と位置を示し、失敗期限を除外する', () => {
@@ -124,6 +140,17 @@ test('待機監査は検査と棚卸しの競合を拒否する', () => {
   }
 });
 
+test('待機母数は順序に依存せず変更と動的証拠の不足を区別する', () => {
+  const direct = { type: 'direct', file: 'a.js', line: 2, classification: '条件付き待機候補' };
+  const indirect = { type: 'indirect', file: 'b.js', line: 4, classification: '未分類' };
+  const summary = summarizeWaitPopulation([direct, indirect]);
+  assert.deepEqual(summary, summarizeWaitPopulation([indirect, direct]));
+  assert.deepEqual(summary.counts, { direct: 1, indirect: 1, unclassified: 2, dynamicEvidenceMissing: 2 });
+  assert.notEqual(summary.sha256, summarizeWaitPopulation([{ ...direct, line: 3 }, indirect]).sha256);
+  assert.throws(() => summarizeWaitPopulation([{ type: 'unknown' }]));
+  assert.deepEqual(parseWaitAuditArguments(['--population', '--details']), { mode: 'population', details: true });
+});
+
 test('間接待機の棚卸しは呼出しと定義を区別し、未確認の経路を残す', () => {
   const source = [
     '// await waitForState(predicate);',
@@ -154,4 +181,29 @@ test('文字列検査の棚卸しは安全性・構造・振る舞いの確認�
   assert.deepEqual(result.map(({ line, kind }) => [line, kind]), [
     [2, 'safety-review'], [3, 'structure-review'], [4, 'behavior-review'],
   ]);
+});
+
+test('文字列検査の判定済み箇所は指紋一致時だけ残数から除き変更後は再確認する', () => {
+  const source = 'assert.equal(source, expected);\nassert.match(html, pattern);';
+  const entries = [
+    { file: 'test.js', line: 1, kind: 'behavior-review', assertion: 'assert.equal(source, expected);' },
+    { file: 'test.js', line: 2, kind: 'structure-review', assertion: 'assert.match(html,\n pattern);' },
+  ];
+  const decision = { file: 'test.js', sha256: createHash('sha256').update(source).digest('hex'),
+    lines: [1], target: '動作', reason: '期待値を個別に確認済み' };
+  const sources = new Map([['test.js', source]]);
+  const groups = { example: [[{ file: 'test.js', line: 1 }], [
+    { file: 'test.js', line: 1 }, { file: 'test.js', line: 2 },
+  ]] };
+  const reviewed = summarizeAssertionReview(entries, sources, [decision], groups);
+  assert.equal(reviewed.reviewed, 1);
+  assert.equal(reviewed.remaining.single, 0);
+  assert.equal(reviewed.remaining.multiline, 1);
+  assert.deepEqual(reviewed.groups.example, { total: 2, reviewed: 1, pending: 1 });
+  sources.set('test.js', source + '\nchanged');
+  const stale = summarizeAssertionReview(entries, sources, [decision], groups);
+  assert.equal(stale.reviewed, 0);
+  assert.deepEqual(stale.stale, ['test.js']);
+  assert.equal(stale.remaining.single, 1);
+  assert.deepEqual(stale.groups.example, { total: 2, reviewed: 0, pending: 2 });
 });

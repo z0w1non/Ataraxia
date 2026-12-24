@@ -71,8 +71,9 @@ test('画面遷移検査は設定の排他表示とフォーカス復帰を確�
       click: () => { panel.hidden = false; sidebar.hidden = scenario !== 'visible-sidebar'; document.activeElement = search; } };
     const expectedFocus = request.disabled ? sessionSearch : request;
     const close = { click: () => { panel.hidden = true; sidebar.hidden = false; document.activeElement = expectedFocus; } };
-    const inspect = () => runInNewContext('(' + inspectGuiViewTransitions.toString() + ')(inspectSettings)', {
+    const inspect = () => runInNewContext('(' + inspectGuiViewTransitions.toString() + ')(inspectSettings, waitForDom)', {
       document, setTimeout, clearTimeout, requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
+      waitForDom: async (predicate) => predicate(),
       inspectSettings: async () => { if (scenario === 'inspection-error') throw new Error('inspection failed'); },
     });
     if (scenario === 'inspection-error') {

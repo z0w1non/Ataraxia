@@ -44,3 +44,9 @@ export function assessCrosswalkExecution(cases, records) {
   }
   return { counts, unresolved };
 }
+
+export function findUnexpectedCrosswalkSkips(audit, deferredReferences = []) {
+  const deferred = new Set(deferredReferences.map(({ path, title }) => referenceKey(path, title)));
+  return audit.unresolved.filter(({ path, title, status }) =>
+    status === 'skipped' && !deferred.has(referenceKey(path, title)));
+}

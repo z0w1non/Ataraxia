@@ -31,6 +31,8 @@ let heldChild;
 let cleanupComplete = false;
 let elapsedMs = 0;
 let staleRecoveryWaitMs = 0;
+let staleRecoveryObservedWaitMs = 0;
+let staleRecoveryObservedAgeMs = 0;
 let evidence;
 const startedAt = performance.now();
 
@@ -152,6 +154,7 @@ try {
   const abandonedHolderRun = runChild(process.execPath,
     [workerPath, 'hold', sessionPath, String(staleLease.stale), String(staleLease.update)], {
       cwd: repositoryRoot, timeoutMs: 5_000, label: 'Abandoned Session lock holder', stdio: ['pipe', 'pipe', 'pipe'],
+      expectedTerminationSignal: 'SIGKILL',
       onSpawn(child) {
         heldChild = child;
         activeChildren.add(child);
@@ -172,11 +175,18 @@ try {
   const abandonedHolder = await abandonedHolderRun;
   heldChild = undefined;
   assert.equal(abandonedHolder.timedOut, false);
+  assert.equal(abandonedHolder.signal, 'SIGKILL', 'the abandoned owner must exit by the requested signal');
   assert.equal(await lstat(lockPath).then((info) => info.isDirectory() && !info.isSymbolicLink(), () => false), true,
     'abnormal owner termination must leave a stale lock to recover');
   const abandonedLockInfo = await stat(lockPath);
   staleRecoveryWaitMs = Math.max(0, Math.ceil(abandonedLockInfo.mtimeMs + staleLease.stale + 250 - Date.now()));
+  const recoveryWaitStarted = performance.now();
   await new Promise((resolve) => setTimeout(resolve, staleRecoveryWaitMs));
+  staleRecoveryObservedWaitMs = Math.round(performance.now() - recoveryWaitStarted);
+  const expiredLockInfo = await stat(lockPath);
+  assert.equal(expiredLockInfo.mtimeMs, abandonedLockInfo.mtimeMs, 'the abandoned lock must remain unchanged');
+  staleRecoveryObservedAgeMs = Math.floor(Date.now() - expiredLockInfo.mtimeMs);
+  assert.ok(staleRecoveryObservedAgeMs >= staleLease.stale, 'the lock lease must actually expire before recovery');
   const staleReacquired = await runWorker('try', 'stale Session lock recovery', staleLease);
   assert.equal(staleReacquired.code, 0);
   assert.equal(staleReacquired.stdout.trim(), 'LOCK_ACQUIRED_AND_RELEASED');
@@ -275,7 +285,8 @@ try {
     project_mutation_waited_for_other_process: true, project_mutation_preserved_existing_settings: true,
     project_delete_and_rename_rejected_while_session_locked: true, session_acquisition_waited_for_project_mutation: true,
     stale_lock_recovered_after_lease: true, stale_recovery_test_lease_ms: staleLease.stale,
-    stale_recovery_wait_ms: staleRecoveryWaitMs };
+    stale_recovery_wait_ms: staleRecoveryWaitMs, stale_recovery_observed_wait_ms: staleRecoveryObservedWaitMs,
+    stale_recovery_observed_age_ms: staleRecoveryObservedAgeMs };
 } catch (error) {
   failure = error;
   evidence = { schema_version: 1, kind: 'session-execution-lock-smoke', owner_id: ownerId,

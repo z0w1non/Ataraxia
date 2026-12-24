@@ -550,6 +550,11 @@ header { display: flex; justify-content: flex-end; }
 #settings-search-status,
 #model-settings-status,
 #application-config-status { background: transparent; }
+.settings-reference-list { display: grid; gap: 0.5rem; }
+.settings-reference-card { background: var(--surface-raised, var(--drawer, #1d1d1d)); border: 1px solid var(--border-subtle, #666); border-radius: var(--control-radius); padding: 0.6rem 0.75rem; }
+.settings-reference-card h4, .settings-reference-card p { margin-block: 0.25rem; }
+.settings-reference-facts { display: grid; gap: 0.25rem 0.75rem; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); margin-block: 0.5rem 0; }
+.settings-reference-facts dd { margin: 0; overflow-wrap: anywhere; }
 .global-workflow-setting { align-items: center; display: flex; gap: 0.5rem; margin-top: 0.4rem; }
 #settings-content > section { margin: 0; background: var(--surface, #fff); border-radius: var(--panel-radius); }
 #settings-content details.ui-disclosure > summary.ui-disclosure-trigger { display: none; }

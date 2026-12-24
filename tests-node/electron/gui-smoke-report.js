@@ -702,6 +702,7 @@ export function createGuiSmokeSummary(result) {
     settingsSearch: { valid: result.settingsSearchTargetsReachable ?? false,
       genericTokenDisambiguated: result.settingsSearchGenericTokenDisambiguated ?? false,
       connectionProfileOpened: result.settingsSearchConnectionProfileOpened ?? false,
+      referencesVerified: result.settingsSearchReferencesVerified ?? false,
       labelRoutesPassed: result.settingsSearchLabelRoutesPassed ?? false,
       labelRoutes: result.settingsSearchLabelRoutes ?? [],
       mcpTokenOpened: result.settingsSearchMcpTokenOpened ?? false,

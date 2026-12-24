@@ -179,6 +179,21 @@ test('独自ロールの必須入力が不足した場合は生成要求を送�
   assert.equal(calls, 0);
 });
 
+test('共有設定参照を読み取り専用の事実としてシステム指示へ渡す', async () => {
+  let request;
+  const stop = new Error('synthetic transport stop');
+  const execute = createRoleExecutionApplication(dependencies(async (_config, value) => { request = value; throw stop; }));
+  const settingReference = { path: 'gui.font_scale', label: 'Conversation text size', current: 120, default: 100,
+    constraints: { minimum: 80, maximum: 140, step: 10 }, scope: ['global'], appliesAt: 'immediate', editable: true };
+  await assert.rejects(execute({ role: role(), input: { goal: 'increase conversation text size',
+    user_output_language: 'English', internal_language: 'English' },
+  config: { configuration_setting_references: [settingReference] } }), (error) => error === stop);
+  assert.match(request.messages[0].content, /Read-only application setting references/u);
+  assert.match(request.messages[0].content, /Conversation text size/u);
+  assert.match(request.messages[0].content, /do not grant permission to change settings/u);
+  assert.doesNotMatch(JSON.stringify(request.messages), /secret|api_key/u);
+});
+
 function dependencies(sendCompletion, options = {}) {
   return {
     resolveSystemPrompt: async (definition) => `Prompt for ${definition.id}`,

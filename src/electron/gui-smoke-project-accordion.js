@@ -83,16 +83,10 @@ export async function inspectLongProjectLabel(name) {
   }
 }
 
-export async function inspectProjectRename(projectName, newName, inspectLabel) {
-  const waitFor = async (predicate, stage) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const value = await predicate();
-      if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Synthetic project rename did not reach the expected state: ' + stage);
-  };
+export async function inspectProjectRename(projectName, newName, inspectLabel, observedWait) {
+  const waitFor = (predicate, stage) => observedWait(predicate, {
+    message: 'Synthetic project rename did not reach the expected state: ' + stage,
+  });
   const getRow = (name) => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === name);
   const selectedId = await waitFor(async () => {
@@ -168,16 +162,10 @@ export async function inspectProjectRename(projectName, newName, inspectLabel) {
 }
 
 // 名前変更後に再生成された行の操作も、現在のコントロールで確認する。
-export async function inspectRecreatedProjectControls(projectName, sessionId, inspectArchive, inspectVisibility) {
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const value = predicate();
-      if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Recreated synthetic project controls did not reach the expected state.');
-  };
+export async function inspectRecreatedProjectControls(projectName, sessionId, inspectArchive, inspectVisibility, observedWait) {
+  const waitFor = (predicate) => observedWait(predicate, {
+    message: 'Recreated synthetic project controls did not reach the expected state.',
+  });
   const row = () => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((item) => item.dataset.projectName === projectName);
   const open = async (action, dialogFor) => {
@@ -207,20 +195,14 @@ export async function inspectRecreatedProjectControls(projectName, sessionId, in
   select.dispatchEvent(new Event('change', { bubbles: true }));
   profile.querySelector('.project-agent-profile-actions button:last-child').click();
   await waitFor(() => !profile.open);
-  await inspectArchive(projectName, sessionId, inspectVisibility);
+  await inspectArchive(projectName, sessionId, inspectVisibility, observedWait);
   return true;
 }
 
-export async function inspectProjectDeletion(projectName, disposableName) {
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const value = await predicate();
-      if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Synthetic project deletion did not reach the expected state.');
-  };
+export async function inspectProjectDeletion(projectName, disposableName, observedWait) {
+  const waitFor = (predicate) => observedWait(predicate, {
+    message: 'Synthetic project deletion did not reach the expected state.',
+  });
   const getRow = (name) => [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === name);
   const existing = await window.ataraxia.projects.list();
@@ -282,16 +264,10 @@ export function inspectSessionArchiveVisibility(row, archivedList, sessionId) {
   return { activeListHasNoArchivedSession: !active, archiveSectionShowsSession: archived };
 }
 
-export async function inspectSessionArchiveRoundTrip(projectName, sessionId, inspectVisibility) {
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const value = await predicate();
-      if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Synthetic session archive did not reach the expected state.');
-  };
+export async function inspectSessionArchiveRoundTrip(projectName, sessionId, inspectVisibility, observedWait) {
+  const waitFor = (predicate) => observedWait(predicate, {
+    message: 'Synthetic session archive did not reach the expected state.',
+  });
   const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((item) => item.dataset.projectName === projectName);
   const dialog = document.getElementById('archived-sessions-dialog-' + projectName);
@@ -341,16 +317,10 @@ export async function inspectSessionArchiveRoundTrip(projectName, sessionId, ins
     archivedSessionSearchable, classificationPreserved, restored: true, archiveDialogClosed: !dialog.open };
 }
 
-export async function inspectKnowledgeNoteRoundTrip(projectName, messages) {
-  const waitFor = async (predicate, description) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const result = await predicate();
-      if (result) return result;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Synthetic knowledge notes did not reach the expected state: ' + description);
-  };
+export async function inspectKnowledgeNoteRoundTrip(projectName, messages, observedWait) {
+  const waitFor = (predicate, description) => observedWait(predicate, {
+    message: 'Synthetic knowledge notes did not reach the expected state: ' + description,
+  });
   const dialog = document.querySelector('#knowledge-note-import-dialog');
   const input = document.querySelector('#knowledge-note-import-json');
   const save = document.querySelector('#knowledge-note-import-save');
@@ -447,16 +417,10 @@ export async function inspectKnowledgeNoteRoundTrip(projectName, messages) {
     knowledgeCharacterBookPreviewShown: book.shown, knowledgeCharacterBookPersisted };
 }
 
-export async function inspectQuickRequestRoundTrip(projectName) {
-  const waitFor = async (predicate, description) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const result = await predicate();
-      if (result) return result;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Synthetic quick requests did not reach the expected state: ' + description);
-  };
+export async function inspectQuickRequestRoundTrip(projectName, observedWait) {
+  const waitFor = (predicate, description) => observedWait(predicate, {
+    message: 'Synthetic quick requests did not reach the expected state: ' + description,
+  });
   const row = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((item) => item.dataset.projectName === projectName);
   if (!row) throw new Error('Synthetic quick request project is missing.');

@@ -64,27 +64,41 @@ app.on('browser-window-created', (_event, window) => {
   });
 });
 
-async function waitForStartup() {
-  const deadline = performance.now() + 10000;
-  while (performance.now() < deadline) {
-    document.querySelector('#project-create-open')?.click();
-    if (document.querySelector('#project-create-dialog')?.open) {
-      document.querySelector('#project-create-cancel')?.click();
-      return;
+function waitForDomState(condition, message, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const observer = new MutationObserver(check);
+    const timeout = setTimeout(() => finish(new Error(message)), timeoutMs);
+    function finish(error) {
+      observer.disconnect();
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve();
     }
-    await new Promise((resolve) => setTimeout(resolve, 15));
-  }
-  throw new Error('起動画面の操作開始を確認できません。');
+    function check() {
+      try { if (condition()) finish(); }
+      catch (error) { finish(error); }
+    }
+    observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    check();
+  });
+}
+
+async function waitForStartup() {
+  let clicked = false;
+  await waitForDomState(() => {
+    const dialog = document.querySelector('#project-create-dialog');
+    if (dialog?.open) {
+      document.querySelector('#project-create-cancel')?.click();
+      return true;
+    }
+    const open = document.querySelector('#project-create-open');
+    if (open && !clicked) { clicked = true; open.click(); }
+    return false;
+  }, '起動画面の操作開始を確認できません。');
 }
 
 async function exercise() {
-  const wait = async (condition) => {
-    const deadline = performance.now() + 10000;
-    while (!condition()) {
-      if (performance.now() > deadline) throw new Error('比較画面の状態待機が終了しました。');
-      await new Promise((resolve) => setTimeout(resolve, 15));
-    }
-  };
+  const wait = (condition) => waitForDomState(condition, '比較画面の状態待機が終了しました。');
   // 非表示ウィンドウのフレーム間隔は計測を支配するため、実DOMのレイアウト確定までを測る。
   const layout = async (element) => { element.getBoundingClientRect(); await Promise.resolve(); };
   await wait(() => document.querySelectorAll('[data-recent-session-select]').length >= 2);

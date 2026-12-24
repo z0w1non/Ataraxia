@@ -7,6 +7,9 @@ test('生成プリセットの各保存操作は独立した完了待機を行�
   const source = inspectModelPresetManagement.toString();
   assert.doesNotMatch(source, /Date\.now\(\) < (?:presetDeadline|applyDeadline)/u);
   assert.equal((source.match(/await waitForStatus\(/gu) ?? []).length, 8);
+  assert.match(source, /await waitForDom\(\(\) => status\.textContent === expected, \{ timeoutMs: 5000 \}\)/u);
+  assert.match(source, /waitForDom\(\(\) => document\.activeElement === presetSelect[\s\S]*?events: \['focusin'\]/u);
+  assert.doesNotMatch(source, /setTimeout\(resolve, (?:20|25)\)/u);
 });
 
 test('生成プリセット検査は表示版と非表示版で共有され結果を検査する', async () => {

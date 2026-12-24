@@ -133,10 +133,10 @@ test('統合検証の終了未確認・シグナル・子の未確認コード�
     const options = { script: 'run-whisper-local-evaluation.js', root: process.cwd(),
       createEnvironment: () => ({ root: 'owned-synthetic', env: {}, cleanup() { cleaned = true; } }),
       spawnProcess: () => result, reportCleanupError: (message) => messages.push(message) };
-    if (result.error) assert.throws(() => runIsolatedIntegration(options), result.error);
-    else assert.equal(runIsolatedIntegration(options), 125);
+    assert.equal(runIsolatedIntegration(options), 125);
     assert.equal(cleaned, false);
-    assert.match(messages[0], /owned-synthetic/u);
+    assert.ok(messages.some((message) => /owned-synthetic/u.test(message)));
+    if (result.error) assert.ok(messages.some((message) => message.includes(result.error.message)));
   }
 });
 
@@ -148,9 +148,10 @@ test('統合検証の清掃失敗を成功にせず、起動失敗の原因も�
     spawnProcess: () => ({ status: 0 }), reportCleanupError: (message) => messages.push(message) };
   assert.equal(runIsolatedIntegration(options), 1);
   assert.match(messages[0], /synthetic-root.*synthetic cleanup failure/u);
-  assert.throws(() => runIsolatedIntegration({ ...options,
-    spawnProcess() { throw new Error('synthetic launch failure'); } }), /synthetic launch failure/u);
-  assert.equal(messages.length, 2);
+  assert.equal(runIsolatedIntegration({ ...options,
+    spawnProcess() { throw new Error('synthetic launch failure'); } }), 125);
+  assert.ok(messages.some((message) => message.includes('synthetic launch failure')));
+  assert.ok(messages.some((message) => message.includes('synthetic-root')));
   assert.throws(() => runIsolatedIntegration({ ...options, script: 'unapproved.js',
     createEnvironment() { assert.fail('拒否後に領域を作成しない'); } }), /許可/u);
 });
@@ -210,7 +211,7 @@ test('直接起動する統合検証にも隔離ランナーを使用する', ()
 
 test('GUI一括検証の子プロセスも隔離環境を使う', () => {
   const runner = readFileSync('tests-node/run-ui-tests.js', 'utf8');
-  assert.match(runner, /createTestUserDataEnvironment\(root, process\.env, \{ compact: true \}\)/u);
+  assert.match(runner, /createTestUserDataEnvironment\(root, process\.env, \{ compact: true,/u);
   assert.match(runner, /\.\.\.isolated\.env/u);
   assert.match(runner, /isolated\.cleanup\(\)/u);
 });
@@ -219,8 +220,11 @@ test('GUI検証の入れ子の一時領域は短い所有パスを使う', () =>
   const ui = readFileSync('tests-node/run-ui-tests.js', 'utf8');
   const smoke = readFileSync('tests-node/run-smoke-and-prune.js', 'utf8');
   const hidden = readFileSync('tests-node/run-electron-hidden-ui-smoke.js', 'utf8');
-  assert.match(ui, /createTestUserDataEnvironment\(root, process\.env, \{ compact: true \}\)/u);
+  assert.match(ui, /createTestUserDataEnvironment\(root, process\.env, \{ compact: true,/u);
+  assert.match(ui, /process\.platform === 'win32' \? \{ temporaryParent: realpathSync\(tmpdir\(\)\) \}/u);
   assert.match(smoke, /compact:[\s\S]{0,200}run-electron-hidden-ui-smoke\.js/u);
+  assert.match(smoke, /process\.platform === 'win32' && \['run-electron-gui-smoke\.js', 'run-packaged-electron-smoke\.js'\]\.includes\(scriptName\)[\s\S]{0,100}temporaryParent: realpathSync\(tmpdir\(\)\)/u,
+    'Windows表示GUIと配布GUIは所有する短い一時領域を使う');
   assert.match(hidden, /path\.join\(temporaryRoot, directoryName\)/u);
   assert.match(hidden, /ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory/u);
   const visible = readFileSync('tests-node/run-electron-gui-smoke.js', 'utf8');

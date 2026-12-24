@@ -19,8 +19,14 @@ test('MCP OAuth解除後は無効化される起点buttonでなくserver選択�
     '解除成功後に更新済みserver選択へfocusする必要があります');
   assert.match(main, /oauthDisconnectGuiResult\.disconnectFocusReturned/u,
     '実GUI smokeで解除後のfocus先を確認する必要があります');
-  assert.match(main, /disconnectFocusDeadline = Date\.now\(\) \+ 2000[\s\S]*?document\.activeElement !== select/u,
-    '非同期のtoken解除とstatus更新後にserver選択のfocus復帰をbounded waitしてください');
+  const flow = main.slice(main.indexOf('const oauthDisconnectGuiResult ='),
+    main.indexOf('const activeElementKind =', main.indexOf('const oauthDisconnectGuiResult =')));
+  assert.match(flow, /waitForGuiDomState\.toString\(\)[\s\S]*?status\.textContent === messages\.disconnected[\s\S]*?timeoutMs: 8000/u,
+    '解除statusの変更通知または期限で待機してください');
+  assert.match(flow, /waitForGuiDomState\.toString\(\)[\s\S]*?document\.activeElement === select[\s\S]*?timeoutMs: 2000[\s\S]*?events: \['focusin'\]/u,
+    'フォーカス通知を購読して解除後のserver選択への復帰を待ってください');
+  assert.doesNotMatch(flow, /setTimeout\(resolve, (?:20|25)\)/u,
+    '状態が変わらない間の固定間隔pollを繰り返さないでください');
   assert.match(main, /remove\.focus\(\);\s*remove\.click\(\);[\s\S]*?dialog\.open\)\s*confirm\.click\(\)/u,
     'OAuth解除dialogは実クリックと同様に起点buttonへfocusしてから開いてください');
   assert.match(main, /cancelledPreservedConnected[\s\S]*?remove\.focus\(\);\s*remove\.click\(\)/u,

@@ -42,6 +42,40 @@ test('共通Toastへ直接設定した操作結果も一定時間後に消える
   assert.equal(element.textContent, '');
 });
 
+test('Toastは更新時に期限を再開始し、境界で消去し、破棄後のタイマーを解除する', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let notify;
+  class Observer {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  }
+  const document = { body: {}, querySelectorAll: () => [] };
+  const element = { textContent: '', hidden: true, contains: () => false, ownerDocument: document };
+  const window = { MutationObserver: Observer, setTimeout, clearTimeout };
+  const toast = initializeOperationToast(element, window, { durationMs: 2500, document });
+  const show = (message) => {
+    element.textContent = message;
+    notify([{ target: element, addedNodes: [] }]);
+  };
+  show('最初');
+  t.mock.timers.tick(2499);
+  assert.equal(element.hidden, false);
+  show('更新');
+  t.mock.timers.tick(1);
+  assert.equal(element.textContent, '更新');
+  t.mock.timers.tick(2498);
+  assert.equal(element.hidden, false);
+  t.mock.timers.tick(1);
+  assert.equal(element.hidden, true);
+  assert.equal(element.textContent, '');
+  show('破棄前');
+  toast.dispose();
+  t.mock.timers.tick(2500);
+  assert.equal(element.textContent, '破棄前');
+  assert.equal(element.hidden, false);
+});
+
 test('Toastのコピーは表示中の文面だけを渡し操作中は自動消去を保留する', async () => {
   let observerCallback;
   let nextTimer = 0;

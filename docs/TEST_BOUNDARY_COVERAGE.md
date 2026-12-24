@@ -33,9 +33,19 @@ DEV-200 の検証段階を選ぶための対応表である。各ファイルの
 | 取消後の復帰点関連付け防止 | `tests-node/application/conversation-workflow-application.test.js` | `回答確定後の停止は遅延した復帰点を関連付けず確定済み回答を保持する` |
 | CLI入力拒否 | `tests-node/application/cli-commands.test.js` | `Node CLI rejects unsupported command, missing option value, and duplicate options` |
 
+## 待機診断の実行
+
+`node scripts/trace-test-waits.js --file tests-node/platform/koboldcpp-process-port.test.js` は指定した通常テストを逐次実行し、静的候補位置で作成された Node タイマーを JSON で報告する。通常のテスト実行では計測を有効にしない。スタック本文は保存せず、候補集合に一致する相対位置だけを集計する。
+
+発火・取消・終了時未完了と初回発火までの時間を区別する。複数の候補位置が同じ呼出しに含まれる場合は時間が重複する。タイマーの存続時間はテストの待ち時間を直接表さない。GUI レンダラーや実行されなかった経路は未観測として扱い、計測による実行時間の変化を性能改善の証拠には使わない。候補集合の指紋、観測数、欠測と破棄数を確認してから移行可否を判断する。
+
 ## 文字列検査の分類
 
 DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる場合は保持する。自動棚卸しの候補数は重複の確定数を表さない。
+
+2026年12月24日の表記一致候補は同一ファイル20群、異なるファイル間8群、複数行2群を照合した。
+判定台帳は対象ファイルの指紋が一致する間だけ有効とし、候補群の全行が判定済みかを集計する。
+2026年12月24日の再照合で単一行1,676箇所、複数行658箇所を判定した。最新の台帳は `tests-node/test-infrastructure/assertion-review-decisions.json` に置く。古い指紋と未判定は各0件だった。対象ファイルまたは検出規則の変更時は再照合する。表記一致だけで削除を判断しない。
 
 | 対象 | 分類 | 判断 |
 |---|---|---|
@@ -104,3 +114,45 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 | `integration:local-web` | Windows Edge・Electron、IPv4ループバック、合成ファイル | 所有マーカー付き領域だけを使用し、127.0.0.1限定の待受と認証拒否を確認する。ブラウザを順に実行し、終了確認後に所有領域を清掃する。 |
 
 隔離領域の共通処理は `tests-node/test-infrastructure/test-user-data-environment.js`、実行入口は `tests-node/run-test-and-prune.js`、`tests-node/run-ui-tests.js`、`tests-node/run-smoke-and-prune.js`、`tests-node/run-isolated-integration.js` にある。所有マーカー不一致やリンクがある場合は削除を拒否する。失敗時の清掃失敗も終了コードへ反映する。コマンド分類の照合は実通信や実表示の成功を証明しない。
+
+## 実行器の責務照合
+
+DEV-203では選択・計画・起動・集計・証跡整理を分けて照合する。以下は担当箇所と検査先であり、実際の停止不能を再現した証拠ではない。
+
+| 実行器 | 選択 | 計画 | 起動 | 集計 | 証跡整理 |
+|---|---|---|---|---|---|
+| `run-test-and-prune.js` | `node-test-suite-selection.js` の依存選択 | `node-test-execution-partitions.js` とバッチ分割 | `smoke-child-runner.js` | `tap-failure-summary.js` と `test-performance-observation.js` | `prune-evidence.js` と所有領域の清掃 |
+| `run-ui-tests.js` | `gui-test-runner.js` の変更判定 | GUI suite・非表示スモークのコマンド構成 | `runGuiTestCommands` の逐次起動 | 段階通知と初回失敗 | `prune-evidence.js` と所有領域の清掃 |
+| `run-electron-node-suite.js` | `electron-node-test-selection.js` の変更判定 | 40ファイル単位と全体期限 | `smoke-child-runner.js` | TAP集計と不正・欠測の拒否 | `runEvidencePrune` と所有領域の清掃。終了未確認は125で伝播 |
+| `run-smoke-and-prune.js` | 許可スクリプト | スクリプト別の期限 | `smoke-child-runner.js` | 実行結果と段階時間 | `runEvidencePrune` と所有領域の清掃 |
+| `run-isolated-integration.js` | 許可スクリプト | 固定引数と隔離環境 | `spawnSync` | 子の終了状態 | 所有領域の清掃。証跡削除は行わない |
+
+選択・計画は `node-test-suite-selection.test.js`、`node-test-execution-partitions.test.js`、`gui-test-runner.test.js`、起動と清掃は `smoke-child-runner.test.js`、`owned-smoke-environment.test.js`、`node-user-data-path.test.js`、集計は `tap-failure-summary.test.js` と `test-performance-observation.test.js` で確認する。各ファイルは `tests-node/` 配下にある。証跡整理の終了未確認はコード125で伝播する。実子プロセスに停止失敗を注入し、125の伝播と子の終了確認を検査する。Git HEAD基準版との比較結果は末尾に記録する。
+
+Electron Node実行器の版確認・バッチ・証跡整理に終了未確認を注入する検査は `platform/test-runner-failure-report-contract.test.js` にある。版確認・バッチで未確認なら証跡を保存せず、整理時の未確認でも所有領域を残す。いずれも125を返す。Node 24の既定レポーターで変異検出が失敗したため、評価用子プロセスのTAP出力を明示し、Electron Node全件で再検証した。
+
+### 台帳参照の実行照合
+
+Windowsで `node tests-node/run-test-and-prune.js --suite all --crosswalk-audit` と
+`node tests-node/run-test-and-prune.js --suite all --partition links --crosswalk-audit` を別々に実行する。
+リンク専用実行には専用の権限を使う。通常実行のスキップはリンク専用の参照とファイル・タイトルが一致する場合だけ許し、専用実行でも成功を確認する。
+同じテストを複数の台帳項目が参照できるため、参照数はテスト件数と異なる。
+
+2026年12月24日の実行では392項目の993参照のうち、通常980参照が成功し、残り13参照はリンク専用で成功した。
+通常の証拠は `569e282e-a992-4383-a0a2-763e28020384`、リンク専用は `00c83f20-dc8b-4a6a-bf5a-7d641189e750`。
+監査は通常の全件成功記録として再利用しない。通常全件の別実行は4,157成功・7スキップで、記録は `461e5ee3-b3fb-4a7d-a5c5-b0557732d3b6`。
+
+
+### 実行器基準版との逐次比較
+
+2026年12月24日、Windows x64でGit HEADの実行器をメモリ上で読み込み、依存モジュール・テスト・設定は現行に固定して現行実行器と各1回比較した。相対参照と元ファイルURLを保持し、作業ツリーの基準版への書き戻しは行っていない。外部負荷は統制しておらず、速度差の因果は未確定である。
+
+| 実行器 | HEAD基準 | 現行 | 結果 |
+|---|---:|---:|---|
+| 通常全件 | 15,653 ms | 14,228 ms | 両方4,181成功、7スキップ |
+| Electron Node全件 | 24,951 ms | 24,313 ms | 両方4,181成功、7スキップ |
+| GUI全件 | 106,373 ms | 108,278 ms | 両方1,410成功、非表示GUI成功 |
+| Node CLIスモーク | 1,932 ms | 2,006 ms | 両方成功 |
+| 隔離実行のWindows非表示コンソール | 856 ms | 788 ms | 両方成功 |
+
+通常全件のみ内部のスイート時間、その他は親からの経過時間を記載した。実行器のSHA-256は通常HEADが 52b8dec378ca196fbe89c2ee02646d48cb30eb8e1fc69c847f4188eca581bc8b、現行が 842efa0d3e9d04acf1b7480b773e82e79f397d92cc06e733df6813443ead6aad。GUIは de31fd44d349ff93af758d075cd2a529729a7fc0775cac1a54c80d8dc088d35f と abf92960ff8a4a7acf2453b18ceeac5b92b2538bc0a05898bdb07cf6949481fd。Electron Nodeは 142a4bb52bb5a06ac78ec0f270672112e95496eb9264c5059f61c05bb7bd4014 と cb678e523d206fb4f87e192403a5d0f8afe6c374390e2dbd163f9bf8b5295826。スモークは 83b15ae9472d167dae5befc1d2454df67b6f2ba3fc06f6c967a80c6ffee3b003 と d453735a9006a281c4ca831d9ee2a105e85f2007b7def9e49156dde0dbf76301。隔離実行は e179fab88a5206eba1cee483ecbe7d7f8cc8b0dfe6b996c6c2c6c5ebfe2ffbb2 と 1b0271a4b02fde45d54924bce38aa1a3276caad8bf2d3a4340edd48907dcbf6a。

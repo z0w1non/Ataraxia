@@ -24,6 +24,7 @@ import { createModelParameterPresetApplication } from '../application/model-para
 import { createSessionModelParameterPresetApplication } from '../application/session-model-parameter-preset-application.js';
 import { createAgentProfileApplication } from '../application/agent-profile-application.js';
 import { createAgentProfileStore } from '../application/agent-profile-store.js';
+import { createConfigurationSettingReferenceApplication } from '../application/configuration-setting-reference.js';
 import { createStructuredStateApplication } from '../application/structured-state-application.js';
 import { createStructuredStateStore } from '../application/structured-state-store.js';
 import { validateCommandPolicy } from '../domain/command-policy.js';
@@ -89,6 +90,12 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   let conversationReferenceBackground;
   const localeName = resolveInterfaceLocaleName(applicationConfig.interface_language ?? 'Japanese');
   const locale = await fileSystem.readJson(pathApi.join(repositoryRoot, 'locales', `${localeName}.json`));
+  const settingReferenceLocales = await fileSystem.readJson(pathApi.join(repositoryRoot, 'locales', 'configuration-setting-reference.json'));
+  const configurationSettingReferenceApplication = createConfigurationSettingReferenceApplication({
+    getCatalog: () => settingReferenceLocales[applicationConfig.interface_language ?? 'Japanese'],
+    getCurrent: () => applicationConfig,
+    getDefaults: () => defaults,
+  });
   const snapshotStore = createSessionSnapshotStore({ fileSystem, paths, now, createId, hashText: hashUtf8Sha256 });
   const acquireProjectMutationLock = createNodeProjectMutationLock({ root: projectRoot, pathApi });
   const projectStore = observeReferenceIndexLifetime(createProjectStore({ root: projectRoot, fileSystem, paths,
@@ -304,6 +311,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale }),
     sessionExecutionStore, sessionStore, projectStore, conversationApplication, sessionModelParameterPresetApplication, agentProfileApplication,
     structuredStateApplication,
+    configurationSettingReferenceApplication,
     activeSessionRegistry, acquireSessionExecutionLock,
     validateModelParameters: validateModelRequestParameters, executeRole, maxWorkflowRoles: workflowSettings.max_workflow_roles,
     getMaxWorkflowRoles,

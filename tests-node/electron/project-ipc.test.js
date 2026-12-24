@@ -27,7 +27,26 @@ test('会話取得IPCは選択したセッションの索引を初回に要求�
   } finally { dispose(); }
 });
 
-function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', configurationSettings, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
+test('設定参照IPCは信頼済みRendererから読み取り専用検索だけを転送する', async () => {
+  const calls = [];
+  const settingReference = { path: 'gui.font_scale', current: 120, default: 100 };
+  const { handlers, event, dispose } = setup(null, {
+    configurationSettings: { get: () => ({}), getDefault: () => 100, set: async () => ({}), reset: async () => ({}) },
+    configurationSettingReferenceApplication: { search: async (query, limit) => {
+      calls.push([query, limit]); return query === 'font size' ? [settingReference] : [];
+    } },
+  });
+  try {
+    const search = handlers.get('ataraxia:application-config:search-references');
+    assert.deepEqual(await search(event(), 'font size', 3), [settingReference]);
+    assert.deepEqual(await search(event(), 'unrelated', 3), []);
+    assert.deepEqual(calls, [['font size', 3], ['unrelated', 3]]);
+    await assert.rejects(search(event('https://untrusted.example/'), 'font size', 3));
+    assert.equal(calls.length, 2);
+  } finally { dispose(); }
+});
+
+function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', configurationSettings, configurationSettingReferenceApplication, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
   const handlers = new Map();
   const calls = [];
   const ipcMain = {
@@ -298,7 +317,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     async updateAllowedCommands(rules) { policyCalls.push(['update', rules]); return { allowed_commands: rules }; },
   };
   const window = { webContents: { id: 17, getURL: () => 'file:///app/src/electron/index.html' } };
-  const dispose = registerProjectIpc({ ipcMain, application, restartApplication, configurationSettings, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication,
+  const dispose = registerProjectIpc({ ipcMain, application, restartApplication, configurationSettings, configurationSettingReferenceApplication, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication,
     sessionSummaryApplication: sessionSummaryOverride,
     modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication,
     externalModelParameterPresetImportFileAdapter: { async selectAndRead() { return { content: '{"fixture":true}' }; } },

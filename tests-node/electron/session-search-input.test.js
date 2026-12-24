@@ -63,3 +63,25 @@ test('一覧を再描画すると待機中の古い検索を取り消せる', ()
   input.value = ''; emit();
   assert.deepEqual(completed, ['']);
 });
+
+test('検索の期限直前の再入力は期限を延長し、取消後は実行しない', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { input, emit } = createInput();
+  const completed = [];
+  const cancel = connectSessionSearchInput({ input, beforeSearch: (query) => query,
+    search: (query, revision) => completed.push([query, revision]), delayMs: 140 });
+  input.value = 'old'; emit();
+  t.mock.timers.tick(139);
+  assert.deepEqual(completed, []);
+  input.value = 'new'; emit();
+  t.mock.timers.tick(1);
+  assert.deepEqual(completed, []);
+  t.mock.timers.tick(138);
+  assert.deepEqual(completed, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(completed, [['new', 'new']]);
+  input.value = 'cancelled'; emit();
+  cancel();
+  t.mock.timers.tick(140);
+  assert.deepEqual(completed, [['new', 'new']]);
+});

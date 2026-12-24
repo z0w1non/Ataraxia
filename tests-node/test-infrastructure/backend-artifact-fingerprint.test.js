@@ -5,7 +5,21 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createTestUserDataEnvironment } from './test-user-data-environment.js';
-import { fingerprintBackendArtifactStream, fingerprintBackendArtifactFile, compareBackendArtifactFingerprints } from '../../scripts/backend-artifact-fingerprint.js';
+import { fingerprintBackendArtifactStream, fingerprintBackendArtifactFile, compareBackendArtifactFingerprints,
+  sameBackendArtifactFileIdentity } from '../../scripts/backend-artifact-fingerprint.js';
+
+test('Windowsのパス属性で欠けるデバイス番号だけを許容し識別子と更新を照合する', () => {
+  const file = { dev: 10n, ino: 9007199254740993n, size: 12n, mtimeNs: 123n,
+    isFile: () => true, isSymbolicLink: () => false };
+  const pathStat = { ...file, dev: 0n };
+  assert.equal(sameBackendArtifactFileIdentity(pathStat, file, 'win32'), true);
+  assert.equal(sameBackendArtifactFileIdentity(pathStat, file, 'linux'), false);
+  for (const change of [{ dev: 11n }, { ino: 9007199254740992n }, { size: 13n }, { mtimeNs: 124n },
+    { isSymbolicLink: () => true }, { isFile: () => false }]) {
+    assert.equal(sameBackendArtifactFileIdentity(file, { ...file, ...change }, 'win32'), false);
+  }
+  assert.equal(sameBackendArtifactFileIdentity({ ...file, ino: 0n }, { ...file, ino: 0n }, 'win32'), false);
+});
 
 test('分割されたGGUFとPEを全バイトで指紋化し形式違いを拒否する', async () => {
   const gguf = Buffer.alloc(32); gguf.write('GGUF'); gguf.writeUInt32LE(3, 4); gguf[20] = 42;

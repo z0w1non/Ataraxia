@@ -710,6 +710,11 @@
             <input id="settings-search" type="search" maxlength="256" autocomplete="off" aria-label="設定を検索" placeholder="設定を検索"  class="ui-input"/>
           </div>
           <p id="settings-search-status" data-persistent-status="true" role="status" aria-live="polite"></p>
+        </div>
+        <section id="settings-reference-results" aria-labelledby="settings-reference-results-title" hidden>
+          <h3 id="settings-reference-results-title" data-i18n="gui_settings_reference_heading">設定の参照情報</h3>
+          <div id="settings-reference-result-list" class="settings-reference-list"></div>
+        </section>
           <p id="model-settings-status" role="status" aria-live="polite"></p>
           <p id="application-config-status" role="status" aria-live="polite"></p>
           <dialog id="settings-change-review" class="ui-dialog" aria-labelledby="settings-review-title" aria-describedby="settings-review-scope">
@@ -727,7 +732,6 @@
               <button type="button" class="ui-button" data-settings-review="save" data-i18n="gui_review_save">保存する</button>
             </div>
           </dialog>
-        </div>
       <section id="settings-page-display" role="tabpanel" aria-labelledby="settings-tab-display" data-settings-content="display">
         <details id="display-settings-details" open class="ui-disclosure">
           <summary class="ui-disclosure-trigger">表示設定</summary>

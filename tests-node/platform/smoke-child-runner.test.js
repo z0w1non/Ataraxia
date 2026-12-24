@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createSmokeChildRunner } from '../smoke-child-runner.js';
 
 function createChild() {
@@ -61,6 +63,32 @@ test('smoke child normal completion cancels its deadline without terminating the
   assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
 });
 
+test('シグナル終了と起動後のエラーは子孫終了未確認として伝える', async () => {
+  for (const event of ['signal', 'error']) {
+    const child = createChild();
+    const timers = createTimerPort();
+    const run = createSmokeChildRunner({ spawnProcess: () => child,
+      terminateProcessTree: async () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+    const pending = run('node', [], { timeoutMs: 50, label: 'synthetic' });
+    if (event === 'signal') child.emit('close', null, 'SIGTERM');
+    else child.emit('error', new Error('起動後の失敗'));
+    await assert.rejects(pending, (error) => error.code === 'PROCESS_TREE_TERMINATION_UNCONFIRMED');
+    assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+  }
+});
+
+test('起動前の失敗は元の原因を保ち終了未確認と区別する', async () => {
+  const child = createChild();
+  child.pid = undefined;
+  const timers = createTimerPort();
+  const run = createSmokeChildRunner({ spawnProcess: () => child,
+    terminateProcessTree: async () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const pending = run('node', [], { timeoutMs: 50, label: 'synthetic' });
+  const failure = Object.assign(new Error('not found'), { code: 'ENOENT' });
+  child.emit('error', failure);
+  await assert.rejects(pending, (error) => error === failure);
+});
+
 test('smoke child exposes its process immediately so pipe consumers can drain output before close', async () => {
   const child = createChild();
   const timers = createTimerPort();
@@ -74,6 +102,7 @@ test('smoke child exposes its process immediately so pipe consumers can drain ou
   assert.equal((await pending).code, 0);
 });
 
+
 test('smoke child does not report timeout success when the process tree survives termination', async () => {
   const child = createChild();
   const timers = createTimerPort();
@@ -85,6 +114,27 @@ test('smoke child does not report timeout success when the process tree survives
   await assert.rejects(pending, (error) => error.code === 'PROCESS_TREE_TERMINATION_UNCONFIRMED'
     && /not confirmed/u.test(error.message));
   assert.deepEqual(timers.calls.map(([kind]) => kind), ['set', 'clear']);
+});
+
+test('実子プロセスの停止確認が失敗したら125を返し、終了後まで待つ', async () => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],
+    { stdio: 'ignore', windowsHide: true });
+  const timers = createTimerPort();
+  const run = createSmokeChildRunner({ spawnProcess: () => child,
+    terminateProcessTree: async () => { throw Object.assign(new Error('合成停止失敗'), { code: 'STOP_UNCONFIRMED' }); },
+    setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  try {
+    await once(child, 'spawn');
+    const pending = run('synthetic-node', [], { timeoutMs: 10, label: 'synthetic child' });
+    await timers.calls[0][1].callback();
+    await assert.rejects(pending, (error) => error.code === 'PROCESS_TREE_TERMINATION_UNCONFIRMED');
+    assert.equal(child.exitCode, null);
+    assert.equal(child.signalCode, null);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    if (child.exitCode === null && child.signalCode === null) await once(child, 'close');
+  }
+  assert.ok(child.exitCode !== null || child.signalCode !== null);
 });
 
 test('出力監視の開始失敗でも起動済みプロセスの終了確認を行う', async () => {

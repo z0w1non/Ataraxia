@@ -113,7 +113,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
               throw new Error('動きを減らす設定が反映されませんでした。');
             return previous;
           })()`);
-          return { passed: await call(inspectFocusedSettingsSearch) };
+          return { passed: await call(inspectFocusedSettingsSearch, waitForGuiDomState) };
         }
         case 'display-settings': {
           const result = await call(inspectDisplaySettings);
@@ -161,10 +161,10 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         }
         case 'model-presets':
           await selectTab('generation');
-          return { passed: (await call(inspectModelPresetManagement)).passed };
+          return { passed: (await call(inspectModelPresetManagement, waitForGuiDomState)).passed };
         case 'model-preset-import':
           await selectTab('generation');
-          return { passed: (await call(inspectModelPresetImport, guiSmokeLiteralMessages)).passed };
+          return { passed: (await call(inspectModelPresetImport, guiSmokeLiteralMessages, waitForGuiDomState)).passed };
         case 'model-profiles':
           await selectTab('model-connection');
           await call(inspectMissingModelSelection, waitForGuiDomState);

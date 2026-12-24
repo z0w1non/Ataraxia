@@ -6,7 +6,7 @@ import { assessGuiColorContrast } from '../../src/electron/gui-smoke-color-contr
 import { assessGuiOperationCoverage } from '../../src/electron/gui-smoke-operation-audit.js';
 import { inspectGuiSupplementalOperations, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from '../../src/electron/gui-smoke-supplemental-operations.js';
 import { inspectKeyboardShortcutsDialog } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
-import { createGuiObservedWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
+import { createGuiObservedWait, createGuiSmokeBooleanWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
 
 test('GUI非同期状態はDOM通知で再読取し購読を解除する', async () => {
   const root = new EventTarget();
@@ -17,11 +17,35 @@ test('GUI非同期状態はDOM通知で再読取し購読を解除する', async
     disconnect() { disconnected = true; }
   }
   const wait = createGuiObservedWait(waitForGuiSmokeState, { root, Observer });
-  const pending = wait(async () => ready);
+  const pending = wait(async () => ready && { id: 'synthetic' });
   ready = true;
   notify();
-  await pending;
+  assert.deepEqual(await pending, { id: 'synthetic' });
   assert.equal(disconnected, true);
+});
+
+test('GUI状態待機は期限と条件評価失敗を呼出し元へ伝える', async () => {
+  const timeout = createGuiObservedWait(async () => ({ matched: false }), { root: null });
+  await assert.rejects(timeout(() => false, { message: 'synthetic timeout' }), /synthetic timeout/u);
+  const failure = createGuiObservedWait(waitForGuiSmokeState, { root: null });
+  await assert.rejects(failure(() => { throw new Error('synthetic failure'); }), /synthetic failure/u);
+});
+
+test('GUI真偽待機は通知時に成立し、期限未達はfalseを返して購読を解除する', async () => {
+  let notify, disconnected = 0, ready = false;
+  class Observer {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() { disconnected++; }
+  }
+  const wait = createGuiSmokeBooleanWait(waitForGuiSmokeState, { root: {}, Observer });
+  const pending = wait(() => ready, 1000);
+  ready = true;
+  notify();
+  assert.equal(await pending, true);
+  assert.equal(await wait(() => false, 0), false);
+  await assert.rejects(wait(() => { throw new Error('synthetic'); }, 1000), /synthetic/u);
+  assert.equal(disconnected, 3);
 });
 
 const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');

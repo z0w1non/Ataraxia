@@ -1,10 +1,10 @@
-export async function inspectModelPresetManagement() {
+export async function inspectModelPresetManagement(waitForDom) {
   const { targetLocale } = await window.ataraxia.ui.getLocale();
   const status = document.querySelector('#model-settings-status');
   const waitForStatus = async (expected) => {
-    const deadline = Date.now() + 5000;
-    while (status.textContent !== expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
-    if (status.textContent !== expected) throw new Error('Model preset status did not reach: ' + expected);
+    if (!await waitForDom(() => status.textContent === expected, { timeoutMs: 5000 })) {
+      throw new Error('Model preset status did not reach: ' + expected);
+    }
   };
   const parametersInput = document.querySelector('#model-request-parameters');
   const save = document.querySelector('#model-settings-save');
@@ -101,12 +101,8 @@ export async function inspectModelPresetManagement() {
     && afterPresetDelete.active_preset_id !== ''
     && afterPresetDelete.presets.some((preset) => preset.id === afterPresetDelete.active_preset_id && preset.origin === 'builtin');
   const waitForPresetDeleteFocus = async () => {
-    const deadline = Date.now() + 2000;
-    while (Date.now() < deadline) {
-      if (document.activeElement === presetSelect && !presetSelect.disabled && !presetDeleteDialog.open) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
+    return waitForDom(() => document.activeElement === presetSelect && !presetSelect.disabled && !presetDeleteDialog.open,
+      { timeoutMs: 2000, events: ['focusin'] });
   };
   const presetDeleteFocusReturned = await waitForPresetDeleteFocus();
   if (!presetDeleteFocusReturned) console.error('Preset focus diagnostic: ' + JSON.stringify({
@@ -133,7 +129,7 @@ export async function inspectModelPresetManagement() {
     presetDeleteFocusReturned, presetDeleteFallbackApplied };
 }
 
-export async function inspectModelPresetImport(messages) {
+export async function inspectModelPresetImport(messages, waitForDom) {
   const find = (id) => document.getElementById(id);
   const button = find('model-parameter-preset-import');
   const dialog = find('model-parameter-preset-import-dialog');
@@ -146,12 +142,7 @@ export async function inspectModelPresetImport(messages) {
     throw new Error('Model preset import controls are missing.');
   }
   const waitFor = async (predicate, description) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (await predicate()) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error('Model preset import timed out: ' + description);
+    if (!await waitForDom(predicate, { timeoutMs: 5000 })) throw new Error('Model preset import timed out: ' + description);
   };
   const before = await window.ataraxia.models.getParameterPresets();
   const settingsBefore = await window.ataraxia.models.getSettings();

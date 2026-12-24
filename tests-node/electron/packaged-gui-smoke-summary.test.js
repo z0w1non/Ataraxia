@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { summarizePackagedGuiSmokeOutput } from './packaged-gui-smoke-summary.js';
+import { summarizePackagedGuiSmokeOutput, summarizePackagedOperationCoverageForConsole } from './packaged-gui-smoke-summary.js';
+
+test('配布GUIの成功出力は詳細な操作証拠を件数に集約する', () => {
+  const coverage = { sourceUnverified: 0, crossLocaleSingleLocaleOperationEvidence: [{ key: 'synthetic' }],
+    crossLocaleStateOnlyUnkeyedEvidence: [{ key: 'a' }, { key: 'b' }] };
+  assert.deepEqual(summarizePackagedOperationCoverageForConsole(coverage), {
+    sourceUnverified: 0, crossLocaleSingleLocaleOperationEvidenceCount: 1, crossLocaleStateOnlyUnkeyedEvidenceCount: 2,
+  });
+  assert.equal(coverage.crossLocaleSingleLocaleOperationEvidence.length, 1);
+});
 
 const packagedRunner = await readFile(new URL('../run-packaged-electron-smoke.js', import.meta.url), 'utf8');
 

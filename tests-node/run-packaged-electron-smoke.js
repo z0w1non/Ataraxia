@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { getElectronPackagedAsarPath } from '../src/platform/electron-packaging.js';
 import { createProcessTreeTerminator } from '../src/platform/process-tree-termination.js';
 import { summarizeGuiSmokeFailure, summarizePackagedGuiFailure } from './electron-smoke-diagnostics.js';
-import { summarizePackagedGuiSmokeOutput } from './electron/packaged-gui-smoke-summary.js';
+import { summarizePackagedGuiSmokeOutput, summarizePackagedOperationCoverageForConsole } from './electron/packaged-gui-smoke-summary.js';
 import { extractWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -249,7 +249,7 @@ try {
     ? extractWindowsStandardUserToken(guiResult.stdout) : null;
   const packagedGuiSummary = {
     checkCount: packagedGuiEvidence.checkCount,
-    operationCoverage: packagedGuiEvidence.operationCoverage,
+    operationCoverage: summarizePackagedOperationCoverageForConsole(packagedGuiEvidence.operationCoverage),
     timings: { packagingElapsedMs: packageResult.elapsedMs, guiElapsedMs: guiResult.elapsedMs,
       englishLocaleElapsedMs: packagedGuiEvidence.englishLocale.elapsedMs },
     startupFailureLogged: packagedGuiEvidence.startupFailureLogged,

@@ -35,8 +35,9 @@ export function summarizePackagedGuiFailure({ code, signal, stdout = '', stderr 
   const failedChecks = reportedChecks.filter((name) => knownChecks.has(name));
   const joined = lines.join('\n');
   const category = reportedChecks.length ? 'required-checks' : /timed out|exceeded|期限/u.test(joined) ? 'timeout'
-    : /startup|before creating|準備前/u.test(joined) ? 'startup'
-      : /focus|フォーカス/u.test(joined) ? 'focus' : 'unknown';
+    : /before creating|startup (?:failed|failure)|failed to (?:start|launch)|準備前/iu.test(joined) ? 'startup'
+      : lines.some((line) => line.startsWith('Electron GUI smoke failed:')) ? 'exception'
+        : /focus|フォーカス/u.test(joined) ? 'focus' : 'unknown';
   return { exit_code: Number.isSafeInteger(code) ? code : null,
     signal: typeof signal === 'string' && /^SIG[A-Z0-9]{1,12}$/u.test(signal) ? signal : null,
     category, failed_checks: failedChecks, unknown_check_count: reportedChecks.length - failedChecks.length,
@@ -56,6 +57,7 @@ export function summarizeGuiSmokeFailure(stderr) {
   if (failedChecks) {
     const details = lines.filter((line) => line.startsWith('GUI smoke settings search:')
       || line.startsWith('GUI smoke model settings:') || line.startsWith('GUI smoke export copy audit:') || line.startsWith('Settings search diagnostic:')
+      || line.startsWith('Display settings diagnostic:')
       || line.startsWith('Model settings diagnostic:'));
     return [failedChecks.slice(failedChecks.indexOf('GUI smoke failed checks:'), 1200),
       ...details.map((line) => line.slice(0, 4000))].join('\n');
@@ -174,6 +176,8 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
         const flags = Object.fromEntries(Object.entries(value).filter(([, item]) => typeof item === 'boolean'));
         sections.push(label + ' diagnostic: ' + JSON.stringify(flags));
       }
+      const displaySettings = findNamedObject(JSON.parse(checkFailureLine), 'displaySettings');
+      if (displaySettings) sections.push(`Display settings diagnostic: ${JSON.stringify(displaySettings).slice(0, 1800)}`);
       const dialogFocus = findNamedObject(JSON.parse(checkFailureLine), 'focusDiagnostics');
       if (dialogFocus) sections.push(`Dialog focus diagnostic: ${JSON.stringify(dialogFocus).slice(0, 2400)}`);
       const snapshot = findNamedObject(JSON.parse(checkFailureLine), 'sessionSnapshotManagement');

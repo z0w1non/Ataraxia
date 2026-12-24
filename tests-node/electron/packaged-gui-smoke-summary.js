@@ -316,3 +316,10 @@ export function summarizePackagedGuiSmokeOutput(output) {
     },
   };
 }
+// 詳細な操作証拠は検証に使用し、成功時の標準出力には件数を載せる。
+export function summarizePackagedOperationCoverageForConsole(coverage) {
+  const { crossLocaleSingleLocaleOperationEvidence = [], crossLocaleStateOnlyUnkeyedEvidence = [],
+    ...counts } = coverage;
+  return { ...counts, crossLocaleSingleLocaleOperationEvidenceCount: crossLocaleSingleLocaleOperationEvidence.length,
+    crossLocaleStateOnlyUnkeyedEvidenceCount: crossLocaleStateOnlyUnkeyedEvidence.length };
+}

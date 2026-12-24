@@ -504,6 +504,26 @@ test('Windowsの名前空間形式で共有違反なら短い親パスの通常�
   assert.deepEqual(calls, [[path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)], [source, target]]);
 });
 
+test('Windowsの名前空間と通常形式が一時失敗した後は両形式を再検証する', async () => {
+  const root = path.win32.resolve('synthetic', 'projects');
+  const source = path.win32.join(root, 'Alpha'), target = path.win32.join(root, 'Beta');
+  const name = 'x'.repeat(230), calls = [];
+  const adapter = createNodeFileSystemAdapter({ platform: 'win32', pathApi: path.win32,
+    inspectDirectory: async (location) => {
+      if (location === target) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { isDirectory: () => location !== path.win32.join(source, name), isSymbolicLink: () => false, isFile: () => true };
+    },
+    readDirectory: async () => [{ name }],
+    renameDirectory: async (...args) => {
+      calls.push(args);
+      if (calls.length < 3) throw Object.assign(new Error('sharing'), { code: 'EPERM' });
+    },
+  });
+  await adapter.renameProjectDirectory(root, source, target);
+  assert.deepEqual(calls, [[path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)],
+    [source, target], [path.win32.toNamespacedPath(source), path.win32.toNamespacedPath(target)]]);
+});
+
 test('改名失敗は対象パスの最大長だけを診断へ添える', async () => {
   const root = path.win32.resolve('synthetic', 'projects');
   const source = path.win32.join(root, 'Alpha');

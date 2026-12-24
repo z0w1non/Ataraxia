@@ -21,7 +21,7 @@ import { initializeMcpSettingsUi } from './mcp-ui.js';
 import { initializeOpenApiUi } from './openapi-ui.js';
 import { formatWebPageContext, formatWebSearchContext } from '../domain/web-research-context.js';
 import { createChromiumMicrophoneAdapter } from './chromium-microphone-adapter.js';
-import { connectSettingsSearch, connectSettingsSearchInset, scheduleSettingsFrame } from './settings-search.js';
+import { connectSettingsSearch, connectSettingsSearchInset, renderConfigurationSettingReferences, scheduleSettingsFrame } from './settings-search.js';
 import { connectSessionSearchInput } from './session-search-input.js';
 import { connectExpandedComposer } from './expanded-composer.js';
 import { createConversationQuoteInsertion, resolveConversationQuoteSelection } from '../domain/conversation-quote.js';
@@ -318,6 +318,8 @@ const sessionHoverPreview = connectSessionHoverPreview({
 });
 const settingsPanel = document.querySelector('#settings-panel');
 const settingsSearch = document.querySelector('#settings-search');
+const settingsReferenceResults = document.querySelector('#settings-reference-results');
+const settingsReferenceResultList = document.querySelector('#settings-reference-result-list');
 const secondaryView = document.querySelector('#secondary-view');
 const conversationPanel = document.querySelector('#conversation-panel');
 const settingsViewToggle = document.querySelector('#settings-view-toggle');
@@ -383,6 +385,10 @@ connectSettingsSearch({
   refreshScrollInset: settingsSearchInset.refresh,
   input: document.querySelector('#settings-search'),
   status: document.querySelector('#settings-search-status'),
+  searchReferences: (query) => window.ataraxia.configuration.searchReferences(query),
+  onReferencesChanged: (results) => renderConfigurationSettingReferences({
+    container: settingsReferenceResults, list: settingsReferenceResultList, results, translate: localizedUi.translate,
+  }),
   groups: {
     general: document.querySelector('#display-settings-details'),
     background: document.querySelector('#background-settings-details'),

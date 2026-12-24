@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { inspectProjectAccordion, inspectSessionArchiveVisibility } from '../../src/electron/gui-smoke-project-accordion.js';
 import * as projectSmoke from '../../src/electron/gui-smoke-project-accordion.js';
+import { createGuiObservedWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
 import { assessProjectLabelLayout } from '../../src/electron/gui-smoke-project-search-spacing.js';
 
 // 同じ実行内の契約は同一のGUIソースを照合する。
@@ -151,7 +152,8 @@ test('アーカイブ往復検査は一覧移動、検索復元、分類保持�
         querySelector: (selector) => selector === '#project-session-search' ? search
           : selector === '#project-list' ? { getAttribute: () => 'false' } : status };
       globalThis.window = { ataraxia: { sessions: { list: async () => [{ ...session }] } } };
-      const result = await projectSmoke.inspectSessionArchiveRoundTrip('Synthetic', session.id, inspectSessionArchiveVisibility);
+      const result = await projectSmoke.inspectSessionArchiveRoundTrip('Synthetic', session.id, inspectSessionArchiveVisibility,
+        createGuiObservedWait(waitForGuiSmokeState, { root: null }));
       assert.deepEqual(result, { activeListHasNoArchivedSession: true, archiveSectionShowsSession: true,
         archivedSessionSearchable: true, classificationPreserved: !changeClassification, restored: true, archiveDialogClosed: true });
       assert.deepEqual(actions, ['menu', 'archive', 'menu', 'restore']);

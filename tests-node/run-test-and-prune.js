@@ -6,12 +6,14 @@ import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
+import { runEvidencePrune, UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
 import { buildNodeTestArguments, splitNodeTestBatches, discoverNodeTestFiles, getNodeTestSuiteOwners, parseNodeTestArguments, selectNodeTestFiles, selectNodeTestsForChanges } from './node-test-suite-selection.js';
-import { discoverModuleSources, findDependentTestsWithCache, createDependencySelectionCache, createModuleSpecifierReader, describeTestSelection, findUnboundedRuntimeImports, widenForUnboundedRuntimeImports, findSharedChangedDependencies, widenForSharedChangedDependencies } from './test-infrastructure/changed-module-dependencies.js';
+import { discoverModuleSources, createDependencySelectionCache, createModuleSpecifierReader, describeTestSelection, findUnboundedRuntimeImports, widenForUnboundedRuntimeImports, findSharedChangedDependencies, widenForSharedChangedDependencies } from './test-infrastructure/changed-module-dependencies.js';
+import { createDependencyGraphStore, findDependentTestsWithPersistentGraph } from './test-infrastructure/dependency-graph-cache.js';
 import { summarizeTapFailures, summarizeTapExecution, combineFailureDiagnostics } from './tap-failure-summary.js';
 import { createNodeTestExecutionEnvironment, selectNodeTestsForExecutionPartition, resolveNodeTestSuiteTimeout } from './node-test-execution-partitions.js';
 import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
-import { assessCrosswalkExecution, mergeCrosswalkExecutionRecords } from './test-infrastructure/crosswalk-execution-audit.js';
+import { assessCrosswalkExecution, findUnexpectedCrosswalkSkips, mergeCrosswalkExecutionRecords } from './test-infrastructure/crosswalk-execution-audit.js';
 import { NODE_TEST_LINK_OPERATION_CASES } from './node-test-execution-partitions.js';
 import { prepareIncrementalTests, createIncrementalResultStore, selectReusableTests,
   successfulIncrementalEntries, prepareCaseSelection, buildIncrementalTestBatches, allowGuiPureReuse } from './test-infrastructure/incremental-test-reuse.js';
@@ -69,7 +71,7 @@ const suiteIds = changeSelection?.suites ?? (parsedArguments.suiteId === 'all' ?
 const mappedTestFiles = sharedSelection ?? changeSelection?.files
   ?? [...new Set(suiteIds.flatMap((id) => selectNodeTestFiles({ catalog: suiteCatalog, testFiles, suiteId: id })))].sort();
 const dependencyResult = changedDependencies.length && !changeSelection?.fallback
-  ? await findDependentTestsWithCache({ sources, moduleSpecifiers,
+  ? await findDependentTestsWithPersistentGraph({ sources, graphStore: createDependencyGraphStore(repositoryRoot),
     changedPaths: changedDependencies, cache: createDependencySelectionCache(repositoryRoot) })
   : { files: [], cacheHit: false };
 const dependentTests = dependencyResult.files;
@@ -134,11 +136,8 @@ const evidenceRootInfo = await lstat(evidenceDirectory);
 if (!evidenceRootInfo.isDirectory() || evidenceRootInfo.isSymbolicLink()) throw new TypeError('Evidence root must be a real directory.');
 
 function run(executable, args) {
-  return runChild(executable, args, { cwd: repositoryRoot, label: path.basename(args[0] ?? executable),
-    timeoutMs: EVIDENCE_PRUNE_TIMEOUT_MS }).catch((error) => {
-    process.stderr.write(`Could not complete ${path.basename(executable)}: ${error.message}\n`);
-    return { code: 1, elapsedMs: null, timedOut: false };
-  });
+  return runEvidencePrune(runChild, executable, args, { cwd: repositoryRoot, label: path.basename(args[0] ?? executable),
+    timeoutMs: EVIDENCE_PRUNE_TIMEOUT_MS });
 }
 
 const startedAt = new Date();
@@ -230,6 +229,11 @@ try {
   } else try { testUserData.cleanup(); }
   catch (error) { testExitCode = 1; process.stderr.write(`テスト領域を清掃できませんでした ${testUserData.root}: ${error.message}\n`); }
 }
+// 終了未確認時は追加の読取・保存に失敗しても終了コードが失われないよう、ここで処理を区切る。
+if (unconfirmedProcess) {
+  process.stderr.write('子プロセスの終了未確認を呼出し元へ通知します。\n');
+  process.exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
+} else {
 phases.mark('execution');
 let testDefinitionsAfter = null;
 const testFileHashesAfter = new Map();
@@ -267,7 +271,13 @@ if (crosswalkAudit) {
     const audit = assessCrosswalkExecution(cases, records);
     process.stdout.write(`CROSSWALK_EXECUTION_AUDIT:${JSON.stringify({ partition: parsedArguments.executionPartition,
       complete: audit.unresolved.length === 0, ...audit })}\n`);
-    if (audit.counts.failed || audit.counts.unobserved || audit.counts.ambiguous) testExitCode = 1;
+    const deferredReferences = parsedArguments.executionPartition === 'regular'
+      ? NODE_TEST_LINK_OPERATION_CASES.map((link) => ({ path: `tests-node/${link.file}`, title: link.title })) : [];
+    const unexpectedSkips = findUnexpectedCrosswalkSkips(audit, deferredReferences);
+    if (audit.counts.failed || audit.counts.unobserved || audit.counts.ambiguous || unexpectedSkips.length) {
+      testExitCode = 1;
+      if (unexpectedSkips.length) process.stderr.write(`Unexpected crosswalk skips: ${unexpectedSkips.length}\n`);
+    }
   }
 }
 const totals = summarizeTapExecution(stdoutText, { plannedBatches: batches.length, executedBatches, exitCode: testExitCode });
@@ -352,6 +362,7 @@ const performanceRecordId = await savePerformanceRecord(repositoryRoot, {
   ...(testExitCode !== 0 ? { failure_diagnostics: failureDiagnostics } : {}),
   counts: tapTotals, reused_files: reuse.reused.length, output_truncated: outputTruncated,
 });
+if (!performanceRecordId) evidenceExitCode = 1;
 process.stdout.write(`NODE_SUITE_EVIDENCE:${JSON.stringify({ suite_id: suiteId, node: process.version,
   platform: process.platform, arch: process.arch, test_definitions_sha256: testDefinitionsBefore,
   stable: testDefinitionsStable, record_id: performanceRecordId })}\n`);
@@ -368,6 +379,7 @@ if (!deferPrune && !unconfirmedProcess) {
   const pruneArgs = [path.join(repositoryRoot, 'tests-node', 'prune-evidence.js'), '--apply'];
   const pruneResult = await run(process.execPath, pruneArgs);
   pruneExitCode = pruneResult.code;
+  if (pruneExitCode === UNCONFIRMED_PROCESS_EXIT_CODE) unconfirmedProcess = true;
   process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
     timeout_ms: EVIDENCE_PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneExitCode })}\n`);
   if (pruneExitCode !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneExitCode}.\n`);
@@ -376,4 +388,4 @@ if (!deferPrune) phases.mark('prune');
 process.stdout.write(`NODE_PHASE_TIMING:${JSON.stringify({ suite_id: suiteId, phases: phases.snapshot() })}\n`);
 process.exitCode = unconfirmedProcess ? UNCONFIRMED_PROCESS_EXIT_CODE
   : testExitCode !== 0 ? testExitCode : evidenceExitCode !== 0 ? evidenceExitCode : pruneExitCode;
-import { UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
+}

@@ -49,6 +49,10 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
       && typeof workflowDependencies.getAgentProfilePrompt !== 'function') {
     throw new TypeError('Session workflow agent profile prompt port must be a function.');
   }
+  if (workflowDependencies.configurationSettingReferenceApplication !== undefined
+      && typeof workflowDependencies.configurationSettingReferenceApplication?.search !== 'function') {
+    throw new TypeError('Session workflow setting reference application is invalid.');
+  }
   if (workflowDependencies.getSessionTitle !== undefined
       && typeof workflowDependencies.getSessionTitle !== 'function') {
     throw new TypeError('Session workflow title port must be a function.');
@@ -101,6 +105,13 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         ? getConversationContextMessages(await workflowDependencies.getConversation(projectName, sessionId), current.state)
         : [];
       const executionConfig = structuredClone(config);
+      if (workflowDependencies.configurationSettingReferenceApplication && typeof request === 'string' && request.trim()) {
+        const settingReferences = await workflowDependencies.configurationSettingReferenceApplication.search(request);
+        if (!Array.isArray(settingReferences) || settingReferences.length > 20) {
+          throw new TypeError('Configuration setting reference application returned invalid data.');
+        }
+        if (settingReferences.length) executionConfig.configuration_setting_references = structuredClone(settingReferences);
+      }
       if (workflowDependencies.getModelParameterPresetSelection) {
         const selection = await workflowDependencies.getModelParameterPresetSelection(projectName, sessionId);
         if (selection) Object.assign(executionConfig, applySessionModelParameterPreset(executionConfig, selection,

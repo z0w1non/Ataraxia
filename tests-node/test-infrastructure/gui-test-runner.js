@@ -90,6 +90,8 @@ export function selectGuiSmokeFeatures(changedPaths, { deletedPaths = [] } = {})
 
 export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(), onMeasurement = () => {}, features = null, combined = false, changedPaths = [], impact = 'unknown' } = {}) {
   if (impact === 'none') return 0;
+  const confirmedLaunchFailure = (error, result) => !result?.pid
+    && ['ENOENT', 'EACCES', 'EPERM', 'EINVAL'].includes(error?.code);
   function measure(stage, args) {
     const start = now();
     let result;
@@ -117,7 +119,8 @@ export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(
       const stage = args[0].includes('run-test-and-prune') ? args[1] === '--suite' ? args[2] : 'changed-node' : 'hidden-ui';
       const result = measure(stage, args);
       // 強制終了された子や期限切れの子は子孫の終了を確認できない。
-      if (result.signal || result.error?.code === 'ETIMEDOUT') {
+      if (!result || result.signal || result.error && !confirmedLaunchFailure(result.error, result)
+          || !result.error && !Number.isSafeInteger(result.status)) {
         exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
         break;
       }
@@ -129,15 +132,23 @@ export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(
     }
   } catch (error) {
     primaryError = error;
-    if (error?.code === 'PROCESS_TREE_TERMINATION_UNCONFIRMED') exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
+    if (!confirmedLaunchFailure(error)) exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
   } finally {
     if (exitCode !== UNCONFIRMED_PROCESS_EXIT_CODE) try {
       const cleanup = measure('evidence-prune', ['tests-node/prune-evidence.js', '--apply']);
-      if (cleanup.error) throw cleanup.error;
-      if (exitCode === 0 && cleanup.status !== 0) exitCode = cleanup.status ?? 1;
+      if (!cleanup || cleanup.signal || cleanup.error && !confirmedLaunchFailure(cleanup.error, cleanup)
+          || !cleanup.error && !Number.isSafeInteger(cleanup.status)) {
+        exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
+      } else {
+        if (cleanup.error) throw cleanup.error;
+        if (exitCode === 0 && cleanup.status !== 0) exitCode = cleanup.status ?? 1;
+      }
     } catch (cleanupError) {
-      if (primaryError) throw new AggregateError([primaryError, cleanupError], 'GUI検証と証跡整理が失敗しました。');
-      if (exitCode === 0) throw cleanupError;
+      if (!confirmedLaunchFailure(cleanupError)) { exitCode = UNCONFIRMED_PROCESS_EXIT_CODE; }
+      else {
+        if (primaryError) throw new AggregateError([primaryError, cleanupError], 'GUI検証と証跡整理が失敗しました。');
+        if (exitCode === 0) throw cleanupError;
+      }
     }
   }
   if (exitCode === UNCONFIRMED_PROCESS_EXIT_CODE) return exitCode;

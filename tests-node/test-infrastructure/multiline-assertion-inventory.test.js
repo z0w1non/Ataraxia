@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inventorySourceAssertions, inventoryMultilineSourceAssertions, groupMultilineAssertionCandidates, groupSameFileAssertionCandidates } from '../../scripts/audit-test-assertions.js';
+import { inventorySourceAssertions, inventoryMultilineSourceAssertions, groupMultilineAssertionCandidates, groupSameFileAssertionCandidates, scanAssertionSources } from '../../scripts/audit-test-assertions.js';
+
+test('表記一致群のないファイルでも判定台帳の指紋照合に必要なソースを保持する', async () => {
+  const source = 'assert.match(source, /node:crypto/u);';
+  const io = {
+    async readdir() {
+      return [{ name: 'sample.test.js', isDirectory: () => false, isFile: () => true }];
+    },
+    async readFile() { return source; },
+  };
+  const file = 'tests-node/sample.test.js';
+  const reviewed = await scanAssertionSources('tests-node', new Set([file]), io);
+  const unreviewed = await scanAssertionSources('tests-node', new Set(), io);
+  assert.equal(reviewed.sources.get(file), source);
+  assert.equal(unreviewed.sources.has(file), false);
+});
 import { partitionAssertionCandidateScopes } from '../../scripts/audit-test-assertions.js';
 import { inventoryRepeatedFlowFragments } from '../../scripts/audit-test-assertions.js';
 import { reviewAssertionFile } from '../../scripts/audit-test-assertions.js';

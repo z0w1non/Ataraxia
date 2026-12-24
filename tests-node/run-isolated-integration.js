@@ -14,13 +14,22 @@ export function runIsolatedIntegration({ root = repositoryRoot, script, args = [
   const isolated = createEnvironment(root);
   let status = 1, unconfirmed = false;
   try {
-    const result = spawnProcess(process.execPath, [path.join(root, 'tests-node', script), ...args],
-      { cwd: root, env: isolated.env, stdio: 'inherit' });
+    let result;
+    try {
+      result = spawnProcess(process.execPath, [path.join(root, 'tests-node', script), ...args],
+        { cwd: root, env: isolated.env, stdio: 'inherit' });
+    } catch (error) {
+      unconfirmed = true;
+      reportCleanupError(`統合検証の起動結果を確認できませんでした ${error?.message ?? '原因不明'}\n`);
+      return UNCONFIRMED_PROCESS_EXIT_CODE;
+    }
+    result ??= {};
     const launchFailedBeforeSpawn = result.error && !result.pid && ['ENOENT', 'EACCES', 'EPERM', 'EINVAL'].includes(result.error.code);
     unconfirmed = Boolean(result.signal || result.status === UNCONFIRMED_PROCESS_EXIT_CODE
       || (result.error && !launchFailedBeforeSpawn)
       || (!result.error && !Number.isInteger(result.status)));
-    if (result.error) throw result.error;
+    if (result.error && !unconfirmed) throw result.error;
+    if (result.error) reportCleanupError(`統合検証の終了を確認できませんでした ${result.error.message}\n`);
     status = unconfirmed ? UNCONFIRMED_PROCESS_EXIT_CODE : result.status;
   } finally {
     if (unconfirmed) {

@@ -272,6 +272,33 @@ test('準備確認の期限切れには最後の失敗状態だけを添付す�
   });
 });
 
+test('準備確認の再試行間隔は残り期限で切り詰め、期限後は再照会しない', async () => {
+  let time = 0;
+  let probes = 0;
+  const delays = [];
+  const port = createKoboldCppProcessPort({ now: () => time,
+    fetchImpl: async () => { probes++; return { ok: false, status: 503 }; },
+    delay: async (ms) => { delays.push(ms); time += ms; } });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 600 }), { code: 'KOBOLDCPP_READINESS_TIMEOUT' });
+  assert.deepEqual(delays, [250, 250, 100]);
+  assert.equal(probes, 3);
+  assert.equal(time, 600);
+});
+
+test('再試行待機中の取消後は追加の準備確認を行わない', async () => {
+  const controller = new AbortController();
+  let time = 0;
+  let probes = 0;
+  const port = createKoboldCppProcessPort({ now: () => time,
+    fetchImpl: async () => { probes++; return { ok: false, status: 503 }; },
+    delay: async (ms) => { time += ms; controller.abort(); } });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { raw: { exitCode: null, signalCode: null } }, timeoutMs: 600, signal: controller.signal }),
+  { name: 'AbortError' });
+  assert.equal(probes, 1);
+});
+
 test('準備確認中に子プロセスが終了しても直前の接続先診断を保持する', async () => {
   const raw = { exitCode: null, signalCode: null };
   let time = 0;

@@ -84,6 +84,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
       'GUI段階の期限切れでは終了未確認として整理を行わない',
       'GUI段階のシグナル終了と終了未確認例外では整理を行わない',
       'GUI検証と整理がともに失敗しても最初の失敗と整理の失敗を保持する',
+      'GUI証跡整理の起動結果が不明なら終了未確認を返す',
       'GUI機能選択は監査済み変更だけを絞り、共有・不明変更を全件へ広げる',
     ],
     'tests-node/test-infrastructure/node-test-timing-reporter.js': [
@@ -94,7 +95,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
   if (!titles || !files.includes(file)) return null;
   try {
     const testSource = normalize(await readSource(`tests-node/${file}`));
-    if (digest(testSource) !== '3cb5cc2d287e9b30457b2921df98249e8eff7fbd6ebbf307841e0ae2a318e704') return null;
+    if (digest(testSource) !== 'e9da71cb1786027a9198a5c684f0c02eece47043b803572e04f1ae859e84053a') return null;
     for (const [source, expected] of [
       ['tests-node/test-infrastructure/gui-test-runner.js', ['node:perf_hooks', '../owned-smoke-environment.js', './changed-module-dependencies.js']],
       ['tests-node/owned-smoke-environment.js', []],
@@ -105,10 +106,10 @@ export async function prepareCaseSelection({ root, files, changedPaths,
       const imports = [...text.matchAll(/\b(?:from\s*|import\s*)['"]([^'"]+)['"]/gu)].map((match) => match[1]);
       if (JSON.stringify(imports) !== JSON.stringify(expected)) return null;
     }
-    // 動的参照の監査ハッシュ更新だけを再照合した。選択規則の変更時は全ケースを再実行する。
+    // GUI検査補助の共有利用元判定を更新した。GUI実行器が使う依存探索関数は変更していない。
     for (const [source, expected] of [
-      ['tests-node/owned-smoke-environment.js', '0bc1d21e371718f167d10b20e060a3495bcadc90d326b7a56669ba63ba17384c'],
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'f6499bc74c14d28982300104c3e85dfa12b454bb47c681a94b364836dfb95ad1'],
+      ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'f65557618962dadbdf38c28f5a8f7ec7002e8296b181b45e97ae3fb8cbb801c0'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'fd854a6f14f8a3b947f76c2b69b4a4e728ddff7aba9a9c2e4cf3ae8f489bd8b0'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

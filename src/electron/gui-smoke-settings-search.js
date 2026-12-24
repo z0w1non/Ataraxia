@@ -1,4 +1,4 @@
-export async function inspectSettingsSearchStickyNavigation() {
+export async function inspectSettingsSearchStickyNavigation(waitForDom) {
   const input = document.querySelector('#settings-search');
   const area = document.querySelector('#settings-search-area');
   const target = document.querySelector('#model-profile-token-path');
@@ -9,6 +9,10 @@ export async function inspectSettingsSearchStickyNavigation() {
   }
   const originalScroll = scrolling.scrollTop;
   const originalFocus = document.activeElement;
+  const nextFrame = () => new Promise((resolve) => {
+    const fallback = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 25);
+    const frame = requestAnimationFrame(() => { clearTimeout(fallback); resolve(); });
+  });
   const measure = () => {
     const search = area.getBoundingClientRect();
     const field = target.getBoundingClientRect();
@@ -31,7 +35,7 @@ export async function inspectSettingsSearchStickyNavigation() {
       stable = layout.visible && previous !== undefined && Math.abs(layout.targetTop - previous) <= 0.5 ? stable + 1 : 0;
       if (stable >= 3) break;
       previous = layout.targetTop;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await nextFrame();
       layout = measure();
     }
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
@@ -42,11 +46,8 @@ export async function inspectSettingsSearchStickyNavigation() {
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     if (selectedTab.getAttribute('aria-selected') !== 'true') selectedTab.click();
-    const restoreDeadline = Date.now() + 5000;
     const status = document.querySelector('#settings-search-status');
-    while (Date.now() < restoreDeadline && (selectedTab.getAttribute('aria-selected') !== 'true' || status?.textContent)) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await waitForDom(() => selectedTab.getAttribute('aria-selected') === 'true' && !status?.textContent, { timeoutMs: 5000 });
     if (selectedTab.getAttribute('aria-selected') !== 'true' || status?.textContent) {
       throw new Error('Settings search did not restore the selected tab.');
     }
@@ -62,7 +63,7 @@ export function isStableSearchLayout(previous, current) {
 
 // 設定機能の局所検証では検索の代表操作だけを準備確認に使う。
 // 検索実装の変更と全件GUI検証では従来の全経路を実行する。
-export async function inspectFocusedSettingsSearch() {
+export async function inspectFocusedSettingsSearch(waitForDom) {
   const input = document.querySelector('#settings-search');
   const status = document.querySelector('#settings-search-status');
   const target = document.querySelector('#gui-auto-scroll');
@@ -72,22 +73,15 @@ export async function inspectFocusedSettingsSearch() {
   if (!input || !status || !target || !group || !panel || !scroll || input.value || panel.hidden) return false;
   const initialOpen = group.open;
   const initialScroll = scroll.scrollTop;
-  const deadline = Date.now() + 5000;
   let found = false;
   try {
     input.value = 'auto-scroll';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    while (Date.now() < deadline) {
-      if (group.open && target.checkVisibility() && status.textContent) { found = true; break; }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    found = await waitForDom(() => group.open && target.checkVisibility() && Boolean(status.textContent), { timeoutMs: 5000 });
   } finally {
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    const restoreDeadline = Date.now() + 5000;
-    while ((status.textContent || group.open !== initialOpen) && Date.now() < restoreDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await waitForDom(() => !status.textContent && group.open === initialOpen, { timeoutMs: 5000 });
     scroll.scrollTop = initialScroll;
   }
   return found && !status.textContent && group.open === initialOpen;
@@ -99,6 +93,8 @@ export const settingsSearchSmokeScript = `(async () => {
       const status = document.querySelector('#settings-search-status');
       const settingsViewVisible = !document.querySelector('#settings-panel')?.hidden;
       const settingsSearchPlacements = [];
+      const timing = { searchCount: 0, scrollLayoutWaitMs: 0, placementReadMs: 0, referenceIpcMs: 0 };
+      let nativeScrollChecked = false;
       const viewportBoundaryTolerance = 1;
       const scrollContainer = document.scrollingElement;
       const initialScrollTop = scrollContainer?.scrollTop ?? 0;
@@ -125,12 +121,13 @@ export const settingsSearchSmokeScript = `(async () => {
         const frame = requestAnimationFrame(() => { clearTimeout(fallback); resolve(); });
       });
       const waitForLayout = async () => { await nextFrame(); await nextFrame(); };
-      const waitForScrollSettled = async (started) => {
+      const waitForScrollSettled = async (started, instant) => {
         const deadline = Date.now() + 2000;
         const sample = () => ({ top: scrollContainer?.scrollTop ?? 0, height: scrollContainer?.scrollHeight ?? 0,
           width: window.innerWidth, viewport: window.innerHeight });
         let previous = sample();
-        let stableFrames = 0;
+        // 即時スクロールでは同期読取りを最初の観測とし、以後の描画でも安定を確認する。
+        let stableFrames = instant && started() ? 1 : 0;
         while (Date.now() < deadline && stableFrames < 3) {
           await nextFrame();
           const current = sample();
@@ -147,26 +144,56 @@ export const settingsSearchSmokeScript = `(async () => {
         await waitForLayout();
       };
       const search = async (query, targetId, targetControlId = null) => {
+        timing.searchCount++;
         const targetIds = Array.isArray(targetId) ? targetId : targetId ? [targetId] : [];
+        const preserveScrollMotion = targetIds.length > 0 && !nativeScrollChecked;
         let scrollObserved = false;
+        let scrollTarget = null;
+        // 設定の開示見出しは非表示のため、グループの先頭領域を測る。
+        const measureTarget = (element) => {
+          const rect = element?.getBoundingClientRect();
+          if (!rect || !element.matches('details')) return rect;
+          const height = Math.min(rect.height, 44);
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.top + height,
+            width: rect.width, height };
+        };
         const scrollIntoView = Element.prototype.scrollIntoView;
         Element.prototype.scrollIntoView = function (...args) {
           scrollObserved = true;
-          return scrollIntoView.apply(this, args);
+          scrollTarget = this;
+          if (preserveScrollMotion) {
+            nativeScrollChecked = true;
+            return scrollIntoView.apply(this, args);
+          }
+          // 各移動先の配置は同じ方法で測り、繰り返す検索のアニメーションを省く。
+          const options = args[0] && typeof args[0] === 'object' ? args[0] : {};
+          return scrollIntoView.call(this, { ...options, behavior: 'instant' });
         };
         try {
           input.value = query; input.dispatchEvent(new Event('input', { bubbles: true }));
-          if (targetIds.length) await waitForScrollSettled(() => scrollObserved);
+          const waitStarted = performance.now();
+          if (targetIds.length) await waitForScrollSettled(() => {
+            const rect = measureTarget(scrollTarget);
+            const searchBottom = document.querySelector('#settings-search-area')?.getBoundingClientRect().bottom ?? 0;
+            return scrollObserved && rect && rect.top >= searchBottom - 1 && rect.bottom <= innerHeight + 1;
+          }, !preserveScrollMotion).catch((error) => { throw new Error('設定検索の移動先が表示されませんでした: ' + query
+            + ' ' + JSON.stringify({ target: scrollTarget?.id, rect: scrollTarget?.getBoundingClientRect().toJSON(),
+              viewport: innerHeight,
+              scrollTop: scrollContainer?.scrollTop, scrollHeight: scrollContainer?.scrollHeight,
+              searchBottom: document.querySelector('#settings-search-area')?.getBoundingClientRect().bottom }), { cause: error }); });
+          timing.scrollLayoutWaitMs += performance.now() - waitStarted;
         } finally { Element.prototype.scrollIntoView = scrollIntoView; }
         if (targetIds.length) {
+          const placementStarted = performance.now();
           const viewport = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight,
             width: window.innerWidth, height: window.innerHeight };
           const documentScroll = document.scrollingElement;
           for (const target of targetIds) {
             const control = target === targetId && targetControlId ? document.getElementById(targetControlId) : null;
             const summary = groups[target]?.querySelector(':scope > summary');
-            const measuredTarget = control ?? document.querySelector('#settings-tab-' + settingsSearchGroupTabs[target]) ?? summary;
-            const rect = measuredTarget?.getBoundingClientRect();
+            const measuredTarget = control ?? (target === targetIds[0] ? scrollTarget : null)
+              ?? summary ?? document.querySelector('#settings-tab-' + settingsSearchGroupTabs[target]);
+            const rect = measureTarget(measuredTarget);
             const measuredRect = rect && { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
               width: rect.width, height: rect.height };
             const searchRect = document.querySelector('#settings-search-area')?.getBoundingClientRect();
@@ -184,6 +211,7 @@ export const settingsSearchSmokeScript = `(async () => {
                 && measuredRect.top >= viewport.top - viewportBoundaryTolerance
                 && measuredRect.bottom <= viewport.bottom + viewportBoundaryTolerance) });
           }
+          timing.placementReadMs += performance.now() - placementStarted;
         }
         return Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, group.open]));
       };
@@ -266,20 +294,56 @@ export const settingsSearchSmokeScript = `(async () => {
           && (route.keyboardTargetFocused === null || route.keyboardTargetFocused));
       const tokenizerState = await search('Tokenizer API path', 'model-profile', 'model-profile-token-path');
       const tokenizerOpened = tokenizerState.model && tokenizerState['model-profile'] && !tokenizerState.general;
+      const measureReference = async (path) => {
+        const started = performance.now();
+        try { return await window.ataraxia.configuration.searchReferences(path, 1); }
+        finally { timing.referenceIpcMs += performance.now() - started; }
+      };
+      const fontScaleReferences = await measureReference('gui.font_scale');
+      const maxTokenReferences = await measureReference('koboldcpp.request_parameters.max_tokens');
+      const webSearchLimitReferences = await measureReference('integrations.web_search.maximum_results');
+      const privateBackgroundReferences = await measureReference('gui.background_image');
+      await search('Conversation text size', 'general', 'gui-font-scale');
+      const referenceSection = document.querySelector('#settings-reference-results');
+      const referenceList = document.querySelector('#settings-reference-result-list');
+      const referenceDeadline = Date.now() + 5000;
+      while ((!referenceSection || referenceSection.hidden || !referenceList?.textContent.includes('gui.font_scale'))
+          && Date.now() < referenceDeadline) await nextFrame();
+      await search('モデルの最大生成トークン数', 'generation', 'model-parameter-max_tokens');
+      const modelReferenceDeadline = Date.now() + 5000;
+      while (!referenceList?.textContent.includes('koboldcpp.request_parameters.max_tokens')
+          && Date.now() < modelReferenceDeadline) await nextFrame();
+      await search('Web検索の最大結果数', 'web-search', 'web-search-maximum-results');
+      const webSearchReferenceDeadline = Date.now() + 5000;
+      while (!referenceList?.textContent.includes('integrations.web_search.maximum_results')
+          && Date.now() < webSearchReferenceDeadline) await nextFrame();
+      const settingsReferencesVerified = Array.isArray(fontScaleReferences) && fontScaleReferences.length === 1
+        && fontScaleReferences[0].path === 'gui.font_scale' && fontScaleReferences[0].current !== undefined
+        && fontScaleReferences[0].default !== undefined && !privateBackgroundReferences.length
+        && Array.isArray(maxTokenReferences) && maxTokenReferences.length === 1
+        && maxTokenReferences[0].path === 'koboldcpp.request_parameters.max_tokens'
+        && typeof maxTokenReferences[0].current === 'number' && typeof maxTokenReferences[0].default === 'number'
+        && Array.isArray(webSearchLimitReferences) && webSearchLimitReferences.length === 1
+        && webSearchLimitReferences[0].path === 'integrations.web_search.maximum_results'
+        && typeof webSearchLimitReferences[0].current === 'number' && typeof webSearchLimitReferences[0].default === 'number'
+        && Boolean(referenceSection && !referenceSection.hidden
+          && referenceList?.textContent.includes('integrations.web_search.maximum_results'));
       input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
       await waitForRestoredScroll();
       const finalScrollTop = scrollContainer?.scrollTop ?? 0;
       const settingsSearchScrollRestored = Math.abs(finalScrollTop - initialScrollTop) <= 1;
-      const settingsSearchLayoutValid = settingsSearchPlacements.length === 42
+      const settingsSearchLayoutValid = nativeScrollChecked && settingsSearchPlacements.length === labelRouteCases.length + 15
         && settingsSearchPlacements.every((placement) => placement.reachable);
       const groupsRestored = Object.entries(groups).every(([id, group]) => group.open === initialOpenStates[id]);
       const statusCleared = status.textContent === '';
       return { available: true, settingsViewVisible, generalOpened, modelOpened, generationOpened, toolsOpened, mcpTokenOpened, genericTokenDisambiguated,
         ambiguousSearchKeepsFocus,
-        openApiOpened, webSearchOpened, commandOpened, profileOpened, connectionProfileOpened,
+        openApiOpened, webSearchOpened, commandOpened, profileOpened, connectionProfileOpened, settingsReferencesVerified,
         settingsSearchLabelRoutesPassed, settingsSearchLabelRoutes, tokenizerOpened,
         cleared: groupsRestored && statusCleared, groupsRestored, statusCleared,
-        settingsSearchScrollRestored, initialScrollTop, finalScrollTop, settingsSearchLayoutValid, settingsSearchPlacements };
+        settingsSearchScrollRestored, initialScrollTop, finalScrollTop, settingsSearchLayoutValid, settingsSearchPlacements,
+        settingsSearchTiming: { searchCount: timing.searchCount, scrollLayoutWaitMs: Math.round(timing.scrollLayoutWaitMs),
+          placementReadMs: Math.round(timing.placementReadMs), referenceIpcMs: Math.round(timing.referenceIpcMs) } };
     })()`;
 
 const requiredChecks = [
@@ -297,6 +361,7 @@ const requiredChecks = [
   "commandOpened",
   "profileOpened",
   "connectionProfileOpened",
+  "settingsReferencesVerified",
   "settingsSearchLabelRoutesPassed",
   "tokenizerOpened",
   "cleared",

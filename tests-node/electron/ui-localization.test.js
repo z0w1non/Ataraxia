@@ -14,6 +14,27 @@ test('GUI検査の表示文言は言語辞書を参照し欠落時は拒否す�
   assert.throws(() => resolveUiLiteralTranslations('unknown', {}, ['保存']));
 });
 
+test('GUIスモークの参照キーはすべて登録され英語の書式引数を維持する', async () => {
+  const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const dictionary = JSON.parse(await readFile(new URL('../../locales/electron-ui-static-en.json', import.meta.url), 'utf8'));
+  const registry = source.match(/const guiSmokeLiteralMessages = [\s\S]*?resolveUiLiteralTranslations\([^\n]*\n([\s\S]*?)\]\) : null;/u);
+  assert.ok(registry, 'GUIスモーク翻訳の登録一覧が見つからない');
+  const keys = new Set([...registry[1].matchAll(/'([^'\n]+)'/gu)].map((match) => match[1].replace(/\\n/gu, '\n')));
+  const references = [...source.matchAll(/guiSmokeLiteralMessages\[['"]([^'"]+)['"]\]/gu)].map((match) => match[1]);
+  assert.ok(references.length > 0);
+  const placeholders = (value) => [...value.matchAll(/\{\d+\}/gu)].map(([token]) => token).sort();
+  for (const key of references) assert.ok(keys.has(key), '未登録のGUIスモーク翻訳: ' + key);
+  for (const key of keys) {
+    assert.ok(typeof dictionary[key] === 'string' && dictionary[key].trim(), '英語翻訳の欠落: ' + key);
+    assert.deepEqual(placeholders(dictionary[key]), placeholders(key), '書式引数: ' + key);
+  }
+  const readLocale = async (name) => JSON.parse((await readFile(new URL('../../locales/' + name + '.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
+  const englishUi = await readLocale('en');
+  const japaneseUi = await readLocale('ja');
+  assert.equal(dictionary[japaneseUi.gui_project_default_saved], englishUi.gui_project_default_saved,
+    'プロジェクト既定保存通知は画面キーと英語辞書で一致する');
+});
+
 test('画面の翻訳呼び出しは英語辞書で解決でき、書式引数を維持する', async () => {
   const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
   const parse = async (file) => JSON.parse((await read(file)).replace(/^\uFEFF/u, ''));

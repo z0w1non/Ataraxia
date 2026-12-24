@@ -583,6 +583,7 @@ test('GUI smoke summary reports computed visible-control accessible-name coverag
 test('GUI smoke summary retains settings-search target geometry and scroll position', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', settingsSearchTargetsReachable: true,
     settingsSearchGenericTokenDisambiguated: true, settingsSearchConnectionProfileOpened: true,
+    settingsSearchReferencesVerified: true,
     settingsSearchLabelRoutesPassed: true,
     settingsSearchLabelRoutes: [{ name: 'profile-model-id', expectedGroup: 'model-profile', opened: true, competingGroupClosed: true }],
     settingsSearchMcpTokenOpened: true, settingsSearchTokenizerOpened: true,
@@ -592,6 +593,7 @@ test('GUI smoke summary retains settings-search target geometry and scroll posit
       viewport: { left: 0, right: 1266, top: 0, bottom: 790, width: 1266, height: 790 } }] });
   assert.deepEqual(summary.settingsSearch, { valid: true, genericTokenDisambiguated: true,
     connectionProfileOpened: true,
+    referencesVerified: true,
     labelRoutesPassed: true,
     labelRoutes: [{ name: 'profile-model-id', expectedGroup: 'model-profile', opened: true, competingGroupClosed: true }],
     mcpTokenOpened: true, tokenizerOpened: true,

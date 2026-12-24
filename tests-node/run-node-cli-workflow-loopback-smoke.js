@@ -15,6 +15,7 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
 import { createSessionSnapshotStore } from '../src/application/session-snapshot-store.js';
 import { createResponseCandidateSelectionApplication } from '../src/application/response-candidate-selection-application.js';
+import { assertJsonSchema } from '../src/domain/json-schema-validation.js';
 import { hashUtf8Sha256 } from '../src/platform/node-sha256.js';
 import { makeSyntheticEpub } from './fixtures/synthetic-epub.js';
 import { makeSyntheticPdf } from './fixtures/synthetic-pdf.js';
@@ -86,12 +87,14 @@ function completionFor(roleId, failedTurn = false, attachmentScenario = false, r
     title: '合成CLIセッション' };
   if (roleId === 'core') return failedTurn
     ? { result: 'synthetic failure workflow selected', role_text: '失敗回復確認用の実行列を選択しました。',
+      clarification_questions: [],
       workflow: { roles: [{ role: 'executor', display_name: '部分変更' }, { role: 'verifier', display_name: '失敗検証' }] } }
     : roleLimitScenario
       ? { result: 'synthetic plan and security review selected', role_text: '計画とセキュリティ監査を選択しました。',
+        clarification_questions: [],
         workflow: { roles: [{ role: 'planner', display_name: '計画' },
           { role: 'security_reviewer', display_name: 'セキュリティ監査' }] } }
-      : { result: 'synthetic workflow selected', role_text: '合成調査を選択しました。',
+      : { result: 'synthetic workflow selected', role_text: '合成調査を選択しました。', clarification_questions: [],
       workflow: { roles: [{ role: 'researcher', display_name: '合成調査' }] } };
   if (roleId === 'executor' && failedTurn) return { result: 'synthetic partial workspace change',
     role_text: '失敗回復用ファイルを作成しました。', status: 'completed', commands: [],
@@ -163,7 +166,19 @@ server.on('request', async (request, response) => {
       request: structuredClone(body), request_bytes: Buffer.byteLength(rawBody, 'utf8') });
     if (roleLimitScenario) roleLimitApiRequests.push({ role_id: roleId,
       request: structuredClone(body), request_bytes: Buffer.byteLength(rawBody, 'utf8') });
-    const content = JSON.stringify(completionFor(roleId, failedTurn, attachmentScenario, roleLimitScenario));
+    const completion = completionFor(roleId, failedTurn, attachmentScenario, roleLimitScenario);
+    const schema = body.response_format?.json_schema?.schema;
+    let schemaMatches = true;
+    let schemaError = null;
+    try { assertJsonSchema(completion, schema); }
+    catch (error) {
+      schemaMatches = false;
+      schemaError = typeof error?.message === 'string' ? error.message.slice(0, 300) : error?.name ?? 'unknown';
+    }
+    (results.response_schema_diagnostics ??= []).push({ role_id: roleId, matches: schemaMatches,
+      ...(!schemaMatches ? { required: Array.isArray(schema?.required) ? schema.required : null,
+        properties: schema?.properties ? Object.keys(schema.properties).sort() : [], error: schemaError } : {}) });
+    const content = JSON.stringify(completion);
     sendJson(response, { choices: [{ finish_reason: 'stop', message: { content } }] });
   } catch (error) {
     serverFailure ??= error;
@@ -468,7 +483,8 @@ try {
   assert.equal(regeneratedRequest.response_candidates.length, originalRequest.response_candidates.length + 1);
   assert.notEqual(regeneratedRequest.active_candidate_id, originalCandidate);
   assert.deepEqual(attachmentApiRequests.slice(callsBeforeRegeneration).map(({ role_id }) => role_id)
-    .filter(role => role !== 'token_count'), ['reporter']);
+    .filter(role => role !== 'token_count'), ['core', 'researcher', 'reporter'],
+    '再生成は選択中候補のsnapshotを復元し、現在のCore設定に従ってworkflow全体を再実行する');
   const snapshotStore = createSessionSnapshotStore({ fileSystem: createNodeFileSystemAdapter({ platform: process.platform }),
     paths: createNodePathAdapter({ platform: process.platform }), now: () => new Date(), createId: randomUUID, hashText: hashUtf8Sha256 });
   const selection = createResponseCandidateSelectionApplication({
@@ -542,7 +558,7 @@ try {
   assert.deepEqual(requests.filter((item) => item.role_id !== 'token_count').map((item) => item.role_id),
     ['session_namer', 'core', 'researcher', 'reporter', 'session_namer', 'core', 'researcher', 'reporter',
       'session_namer', 'core', 'executor', 'verifier', 'session_namer', 'core', 'core', 'planner',
-      'security_reviewer', 'reporter', 'session_namer', 'core', 'researcher', 'reporter', 'reporter', 'reporter']);
+      'security_reviewer', 'reporter', 'session_namer', 'core', 'researcher', 'reporter', 'core', 'researcher', 'reporter', 'reporter']);
   assert.equal(requests.every((item) => item.peer_is_loopback && !item.authorization_header_present), true);
   assert.equal(serverFailure, undefined);
   assert.equal(activeChildren.size, 0);
@@ -580,6 +596,9 @@ try {
     const failedEvent = events.filter((event) => event.event === 'node-cli-failed').at(-1);
     results.cli_failure_event_count = events.filter((event) => event.event === 'node-cli-failed').length;
     results.cli_failure_name = failedEvent?.error?.name ?? null;
+    results.cli_failure_message = typeof failedEvent?.error?.message === 'string'
+      ? failedEvent.error.message.replaceAll(ownedRoot, '[owned-test-root]')
+        .replaceAll(repositoryRoot, '[repository-root]').slice(0, 600) : null;
     results.cli_failure_code = failedEvent?.error?.code ?? null;
     results.cli_failure_causes = failedEvent?.error?.causes ?? [];
     const stackFrames = typeof failedEvent?.error?.stack === 'string' ? failedEvent.error.stack.split(/\r?\n/u) : [];

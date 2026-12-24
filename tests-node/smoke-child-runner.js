@@ -11,12 +11,14 @@ export function createSmokeChildRunner({ spawnProcess = spawn, platform = proces
     throw new TypeError('Smoke child runner requires process, termination, and timer ports.');
   }
 
-    return function runSmokeChild(executable, args, { timeoutMs, label, stdio = 'inherit', cwd, env = process.env, onSpawn } = {}) {
+    return function runSmokeChild(executable, args, { timeoutMs, label, stdio = 'inherit', cwd, env = process.env, onSpawn,
+      expectedTerminationSignal } = {}) {
     const validStdio = ['inherit', 'pipe'].includes(stdio)
       || (Array.isArray(stdio) && stdio.length === 3 && stdio.every((entry) => ['ignore', 'inherit', 'pipe'].includes(entry)));
     if (typeof executable !== 'string' || !Array.isArray(args) || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1
         || typeof label !== 'string' || !label || !validStdio || !env || typeof env !== 'object' || Array.isArray(env)
-        || (onSpawn !== undefined && typeof onSpawn !== 'function')) {
+        || (onSpawn !== undefined && typeof onSpawn !== 'function')
+        || (expectedTerminationSignal !== undefined && expectedTerminationSignal !== 'SIGKILL')) {
       throw new TypeError('Smoke child command requires arguments, a finite deadline, and a diagnostic label.');
     }
     return new Promise((resolve, reject) => {
@@ -43,9 +45,24 @@ export function createSmokeChildRunner({ spawnProcess = spawn, platform = proces
           { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' }));
         }
       }, timeoutMs);
-      child.once('error', (error) => { if (!timedOut) finish(reject, error); });
+      const terminationUnconfirmed = (cause) => Object.assign(new Error(
+        `${label} process termination was not confirmed.`, { cause }),
+      { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' });
+      child.once('error', (error) => {
+        if (!timedOut) finish(reject, child.pid ? terminationUnconfirmed(error) : error);
+      });
       child.once('close', (code, signal) => {
-        if (!timedOut) finish(resolve, { code: code ?? 1, signal, timedOut: false,
+        if (timedOut) return;
+        if (expectedTerminationSignal && signal === expectedTerminationSignal) {
+          finish(resolve, { code, signal, timedOut: false,
+            elapsedMs: Math.max(0, Math.round(now() - startedAt)), label, child });
+          return;
+        }
+        if (signal || !Number.isInteger(code)) {
+          finish(reject, terminationUnconfirmed(new Error(`Exit signal: ${signal ?? 'unknown'}`)));
+          return;
+        }
+        finish(resolve, { code, signal, timedOut: false,
           elapsedMs: Math.max(0, Math.round(now() - startedAt)), label, child });
       });
       try { onSpawn?.(child); }

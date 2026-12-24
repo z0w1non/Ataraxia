@@ -32,11 +32,12 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
       if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
         throw new TypeError('GUI display settings are invalid.');
       }
-      const surface = candidate.panelSurface;
-      const next = normalizeDisplaySettings({ ...currentDisplay, ...candidate,
-        panelSurface: surface && typeof surface === 'object' && !Array.isArray(surface)
-          ? { ...currentDisplay.panelSurface, ...surface } : Object.hasOwn(candidate, 'panelSurface') ? surface : currentDisplay.panelSurface });
+      const change = structuredClone(candidate);
       const write = displayWrite.then(async () => {
+        const surface = change.panelSurface;
+        const next = normalizeDisplaySettings({ ...currentDisplay, ...change,
+          panelSurface: surface && typeof surface === 'object' && !Array.isArray(surface)
+            ? { ...currentDisplay.panelSurface, ...surface } : Object.hasOwn(change, 'panelSurface') ? surface : currentDisplay.panelSurface });
         await saveDisplaySettings(structuredClone(next));
         currentDisplay = next;
         return structuredClone(next);

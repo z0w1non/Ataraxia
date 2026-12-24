@@ -77,7 +77,7 @@ test('GUI実行補助の変更だけを監査済みケースに対応付け、�
   const selection = await prepareCaseSelection({ root, files,
     changedPaths: ['tests-node/test-infrastructure/gui-test-runner.js'] });
   assert.equal(selection.file, files[0]);
-  assert.equal(selection.titles.length, 15);
+  assert.equal(selection.titles.length, 16);
   for (const dependency of ['changed-module-dependencies.js', 'source-dependency-audit.js']) {
     assert.equal(await prepareCaseSelection({ root, files, changedPaths: ['tests-node/test-infrastructure/gui-test-runner.js'],
       readSource: async (file) => (await readFile(path.join(root, file), 'utf8'))

@@ -45,6 +45,8 @@ test('Node CLI Workflow loopback smoke is isolated, bounded, and repeated in pla
   assert.match(wrapper, /NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS\s*=\s*15_000/u);
   assert.match(wrapper, /run-node-cli-workflow-loopback-smoke\.js'\s*\?\s*NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS/u);
   assert.match(smoke, /last_command_stderr_present/u);
+  assert.match(smoke, /cli_failure_message/u, 'loopback failure evidence must preserve the bounded, path-redacted error message');
+  assert.match(smoke, /response_schema_diagnostics/u, 'loopback evidence must compare each synthetic response with the request schema');
   assert.doesNotMatch(smoke, /last_command_stderr_first_line/u);
   assert.doesNotMatch(smoke, /request_body:\s*body|conversation_body:/u);
 });

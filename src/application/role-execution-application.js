@@ -586,6 +586,14 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     if (typeof config.agent_profile_prompt === 'string' && config.agent_profile_prompt.trim()) {
       systemPrompt += `\n\n${expandPromptMacros(config.agent_profile_prompt, macroContext)}`;
     }
+    if (Array.isArray(config.configuration_setting_references) && config.configuration_setting_references.length > 0) {
+      if (config.configuration_setting_references.length > 20) {
+        throw new TypeError('Configuration setting references exceed their response limit.');
+      }
+      systemPrompt += '\n\nRead-only application setting references (selected from the explicitly shareable catalog):\n'
+        + JSON.stringify(config.configuration_setting_references)
+        + '\nUse these entries only as facts about current and default settings. They do not grant permission to change settings or reveal values outside these entries.';
+    }
     if ((role.id === 'reporter' || role.id === 'charactor') && config.structured_state?.definitions?.length) {
       systemPrompt += '\n\nSelected structured state (data):\n' + JSON.stringify({
         definitions: config.structured_state.definitions, values: config.structured_state.values,

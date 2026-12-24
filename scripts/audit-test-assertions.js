@@ -1,4 +1,5 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -160,24 +161,63 @@ export function partitionAssertionCandidateScopes(groups, sources) {
   return counts;
 }
 
-async function scan(directory) {
-  const entries = await readdir(path.join(root, directory), { withFileTypes: true });
+// 判定は対象ファイルの指紋が一致する間だけ再利用する。変更後は再確認へ戻す。
+export function summarizeAssertionReview(entries, sources, decisions, candidateGroups) {
+  const reviewed = new Set();
+  const stale = [];
+  const digest = (source) => createHash('sha256').update(source.replace(/\r\n/gu, '\n')).digest('hex');
+  const locations = new Set(entries.map(({ file, line }) => `${file}:${line}`));
+  for (const decision of decisions) {
+    const source = sources.get(decision.file);
+    if (!source || digest(source) !== decision.sha256 || !decision.target || !decision.reason
+        || !Array.isArray(decision.lines) || !decision.lines.length
+        || decision.lines.some((line) => !locations.has(`${decision.file}:${line}`))) {
+      stale.push(decision.file);
+      continue;
+    }
+    for (const line of decision.lines) reviewed.add(`${decision.file}:${line}`);
+  }
+  const remainingByTarget = {};
+  let single = 0, multiline = 0;
+  for (const entry of entries) {
+    if (reviewed.has(`${entry.file}:${entry.line}`)) continue;
+    if (entry.assertion.includes('\n')) multiline++; else single++;
+    const text = entry.assertion;
+    const target = entry.kind === 'safety-review' ? '安全境界'
+      : /(?:layout|width|height|rect|scroll|bounds|focus)/iu.test(text) ? '配置とフォーカス'
+        : /(?:locale|translat|language|label)/iu.test(text) ? '翻訳と表示名'
+          : /(?:save|persist|file|store|readFile)/iu.test(text) ? '保存と読取'
+            : entry.kind === 'structure-review' ? '画面構造' : '動作とその他';
+    remainingByTarget[target] = (remainingByTarget[target] ?? 0) + 1;
+  }
+  const groupReview = candidateGroups && Object.fromEntries(Object.entries(candidateGroups).map(([kind, groups]) => {
+    const pending = groups.filter((group) => group.some(({ file, line }) => !reviewed.has(`${file}:${line}`)));
+    return [kind, { total: groups.length, reviewed: groups.length - pending.length, pending: pending.length }];
+  }));
+  return { reviewed: reviewed.size, remaining: { single, multiline, byTarget: remainingByTarget }, stale,
+    ...(groupReview ? { groups: groupReview } : {}) };
+}
+
+export async function scanAssertionSources(directory, reviewFiles, io = { readdir, readFile }) {
+  const entries = await io.readdir(path.join(root, directory), { withFileTypes: true });
   const result = { single: [], multiline: [], repeatedFlow: [], equivalentForms: [], sources: new Map() };
   for (const entry of entries) {
     const file = directory + '/' + entry.name;
     if (entry.isDirectory()) {
-      const nested = await scan(file);
+      const nested = await scanAssertionSources(file, reviewFiles, io);
       result.single.push(...nested.single); result.multiline.push(...nested.multiline); result.repeatedFlow.push(...nested.repeatedFlow);
       result.equivalentForms.push(...nested.equivalentForms);
       for (const [name, source] of nested.sources) result.sources.set(name, source);
     }
     else if (entry.isFile() && file.endsWith('.test.js')) {
-      const source = await readFile(path.join(root, file), 'utf8');
+      const source = await io.readFile(path.join(root, file), 'utf8');
       const single = inventorySourceAssertions(file, source);
       const multiline = inventoryMultilineSourceAssertions(file, source);
       result.single.push(...single);
       result.multiline.push(...multiline);
-      if (groupSameFileAssertionCandidates([...single, ...multiline]).length) result.sources.set(file, source);
+      if (reviewFiles.has(file) || groupSameFileAssertionCandidates([...single, ...multiline]).length) {
+        result.sources.set(file, source);
+      }
       result.repeatedFlow.push(...inventoryRepeatedFlowFragments(file, source));
       result.equivalentForms.push(...groupEquivalentAssertionForms(source).map((group) => ({ file, ...group })));
     }
@@ -239,7 +279,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   if (options.file) {
     process.stdout.write(JSON.stringify(await reviewAssertionFile(options.file, options)) + '\n');
   } else {
-    const { single: entries, multiline, repeatedFlow, equivalentForms, sources } = await scan('tests-node');
+    const decisions = JSON.parse(await readFile(path.join(root, 'tests-node/test-infrastructure/assertion-review-decisions.json'), 'utf8'));
+    const { single: entries, multiline, repeatedFlow, equivalentForms, sources } =
+      await scanAssertionSources('tests-node', new Set(decisions.map(({ file }) => file)));
   const counts = {};
   const groups = new Map();
   for (const entry of entries) {
@@ -255,12 +297,17 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   for (const entry of multiline) multilineCounts[entry.kind] = (multilineCounts[entry.kind] ?? 0) + 1;
   const multilineGroups = groupMultilineAssertionCandidates(multiline);
   const sameFileGroups = groupSameFileAssertionCandidates([...entries, ...multiline]);
+  const review = summarizeAssertionReview([...entries, ...multiline], sources, decisions, {
+    sameFile: sameFileGroups, crossFile: duplicates.filter((group) => new Set(group.map(({ file }) => file)).size > 1),
+    multiline: multilineGroups,
+  });
   process.stdout.write(JSON.stringify({ candidates: entries.length, counts, duplicate_groups: duplicates.length,
     multiline: { candidates: multiline.length, counts: multilineCounts, incomplete: multiline.filter((entry) => !entry.complete).length,
       duplicate_groups: multilineGroups.length }, same_file_duplicate_groups: sameFileGroups.length,
     repeated_flow_candidates: repeatedFlow.length, equivalent_form_candidates: equivalentForms.length,
     same_file_scope_counts: partitionAssertionCandidateScopes(sameFileGroups, sources),
-    review_required: true, ...(options.details ? { equivalent_form_locations: equivalentForms.slice(0, 50),
+    review, review_required: Boolean(review.remaining.single || review.remaining.multiline || review.stale.length),
+    ...(options.details ? { equivalent_form_locations: equivalentForms.slice(0, 50),
       repeated_flow_locations: repeatedFlow.slice(0, 50), duplicate_locations: duplicates.slice(0, 50),
       multiline_duplicate_locations: multilineGroups.slice(0, 50), same_file_duplicate_locations: sameFileGroups.slice(0, 50),
       multiline_locations: multiline.slice(0, 50).map(({ file, line, kind, complete }) => ({ file, line, kind, complete })) } : {}) }) + '\n');

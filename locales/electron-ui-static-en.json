@@ -255,6 +255,7 @@
   "プロジェクトの配下データもすべて削除され、元に戻せません。": "All data inside the project will also be deleted and cannot be recovered.",
   "プロジェクトを削除する": "Delete project",
   "プロジェクトを削除しました。": "Project deleted.",
+  "プロジェクト既定を保存しました。": "Project default saved.",
   "プロジェクトを削除できませんでした。プロジェクトの状態を確認してください。": "Could not delete the project. Check its state and try again.",
   "Workflow実行中、または復旧が必要なSessionがあるため削除できません。": "The project cannot be deleted while a workflow is running or a session needs recovery.",
   "リンクまたは特殊ファイルを含むプロジェクトは削除できません。": "The project cannot be deleted because it contains a link or special file.",

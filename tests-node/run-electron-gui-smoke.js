@@ -1114,7 +1114,7 @@ if (failure) {
   process.exitCode = 1;
 }
 
-await savePerformanceRecord(repositoryRoot, {
+const performanceRecordId = await savePerformanceRecord(repositoryRoot, {
   schema_version: 1, recorded_at: observationDate,
   context: performanceContext('gui-visible:all', process.env.ATARAXIA_PACKAGED_SMOKE === '1'
     ? 'electron-visible-packaged' : 'electron-visible-source'),
@@ -1126,4 +1126,5 @@ await savePerformanceRecord(repositoryRoot, {
   timed_out: smokeTimedOut,
   files: [], details: extractSharedHoverTiming(result), shared_hover_counts: extractSharedHoverCounts(result),
 });
+if (!performanceRecordId) process.exitCode = 1;
 

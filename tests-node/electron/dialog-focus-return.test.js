@@ -24,6 +24,19 @@ function control() {
     ownerDocument: { activeElement: null } };
 }
 
+test('破棄後は保留中のフォーカス再試行を解除し、対象を解決しない', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dialog = control();
+  const target = control();
+  let resolutions = 0;
+  const connection = connectDialogFocusReturn(dialog, () => { resolutions++; return target; });
+  dialog.dispatch('close');
+  connection.dispose();
+  t.mock.timers.tick(1000);
+  assert.equal(resolutions, 0);
+  assert.equal(target.ownerDocument.activeElement, null);
+});
+
 test('dialog close resolves and focuses the intended connected control after native focus restoration', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const dialog = control();

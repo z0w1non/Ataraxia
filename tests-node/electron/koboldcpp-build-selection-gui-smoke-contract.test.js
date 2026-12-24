@@ -41,12 +41,15 @@ test('モデル設定smokeは初期読込期限を後続の保存操作に流用
   const start = source.indexOf('const modelSettingsResult = await mainWindow.webContents.executeJavaScript(`(async () => {');
   const end = source.indexOf("reportGuiSmokeStage('モデル設定');", start);
   const flow = source.slice(start, end);
-  assert.match(flow, /const settingsLoadDeadline = Date\.now\(\) \+ 8000/u,
-    '初期読込の待機期限を明示してください');
-  assert.match(flow, /while \(Date\.now\(\) < settingsLoadDeadline && \(!select\?\.options\.length \|\| save\.disabled\)\)/u,
-    '初期読込は専用期限で待機してください');
-  assert.match(flow, /save\.click\(\);\s*const settingsSaveDeadline = Date\.now\(\) \+ 8000;\s*while \(Date\.now\(\) < settingsSaveDeadline\)/u,
-    '設定保存後に新しい期限を開始してください');
+  assert.match(flow, /const waitForDom = /u, 'DOM状態待機を埋め込み処理へ渡してください');
+  assert.match(flow, /await waitForDom\(\(\) => Boolean\(select\?\.options\.length && save && !save\.disabled\), \{ timeoutMs: 8000 \}\)/u,
+    '初期読込は表示状態と専用期限で待機してください');
+  assert.match(flow, /save\.click\(\);\s*await waitForDom\(\(\) => status\.textContent === [^\n]+\{ timeoutMs: 8000 \}\)/u,
+    '設定保存後は専用期限でstatusの変更を待ってください');
   assert.doesNotMatch(flow, /while \(Date\.now\(\) < deadline\)/u,
     '初期読込期限を後続フェーズで再利用しないでください');
+  const inventory = flow.slice(flow.indexOf('const waitForModelOption'), flow.indexOf("reportGuiSmokeStage('KoboldCppモデル選択')"));
+  assert.doesNotMatch(inventory, /setTimeout\(/u, '一覧の保存状態を固定間隔で照会しないでください');
+  assert.match(inventory, /await waitForDom\(\(\) => modelFileStatus\.textContent\.includes/u,
+    'モデル一覧の保存結果をDOM状態から確認してください');
 });

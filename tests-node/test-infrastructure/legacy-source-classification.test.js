@@ -178,6 +178,8 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
     ['scripts/build-local-web.js', 'application/local-web-read-runtime', 'WebビルドはローカルのReact資産を生成先へ出力する'],
+    ['scripts/test-wait-trace-preload.js', 'test-infrastructure/wait-trace', '待機診断の記録先と保存内容を所有領域に限定する'],
+    ['scripts/trace-test-waits.js', 'test-infrastructure/wait-trace', '待機診断はテスト領域外と不正な対象を起動しない'],
     ['scripts/serve-local-web.js', 'application/local-web-read-runtime', '閲覧起動引数はポートと絶対データパスだけを受け付ける'],
     ['src/composition/local-web-read-runtime.js', 'application/local-web-read-runtime', '閲覧専用の実ストアは合成会話を読み取り元を変更しない'],
     ['src/composition/local-web-request-runtime.js', 'application/local-web-request-runtime', 'Web実行は既存の会話経路に接続し不明なセッションを拒否する'],
@@ -213,6 +215,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/evaluate-workspace-retrieval.js', 'domain/workspace-retrieval-evaluation', '開発集合と保留集合を実際の検索器で別々に測定する'],
     ['scripts/evaluate-rag-embeddings.js', 'domain/rag-embedding-quality-lane', '合成集合の評価は注入した埋め込みを使用し測定結果と識別情報を保持する'],
     ['scripts/evaluate-test-selection.js', 'test-infrastructure/changed-module-dependencies', '変更選択の比較は期待テストの欠落と全件に対する選択数を報告する'],
+    ['scripts/evaluate-dependency-graph.js', 'test-infrastructure/dependency-graph-cache', '依存グラフの保存と再読取りは同じグラフを復元する'],
     ['scripts/generate-application-icon.js', 'platform/electron-packaging', '配布アイコンは暗い背景でも識別できる明るい下地と複数サイズを持つ'],
     ['scripts/measure-core-workflow-benchmark.js', 'domain/core-workflow-benchmark-cli', 'Node Core benchmark CLIは監査可能な86ケースJSONを出力する'],
     ['scripts/prepare-core-workflow-review.js', 'domain/core-workflow-review-packet', '独立レビュー候補は開発集合と分離され、未承認のまま内容ハッシュを生成できる'],

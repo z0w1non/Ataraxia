@@ -25,7 +25,8 @@ test('変異一覧は通常検証に含めない高コスト評価も実行せ�
   assert.ok(list.some((entry) => entry.id === 'conversation-write-route' && entry.opt_in === true));
   assert.ok(list.some((entry) => entry.id === 'index-write-cancel' && entry.opt_in === true));
   for (const id of ['thumbnail-stale-cache', 'thumbnail-serial', 'thumbnail-observer']) {
-    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true));
+    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
+      && entry.module === 'src/electron/gui-background-ui.js' && entry.expect_full_fallback === false));
   }
   for (const id of ['clarification-required', 'clarification-layer']) {
     assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
@@ -33,7 +34,7 @@ test('変異一覧は通常検証に含めない高コスト評価も実行せ�
   }
   for (const id of ['ui-contract-duplicate', 'ui-contract-missing-gate']) {
     assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
-      && entry.module === 'scripts/ui-operation-contracts.js'));
+      && entry.module === 'scripts/ui-operation-contracts.js' && entry.expect_full_fallback === false));
   }
   assert.ok(list.some((entry) => entry.id === 'ownership' && entry.opt_in === false));
 });

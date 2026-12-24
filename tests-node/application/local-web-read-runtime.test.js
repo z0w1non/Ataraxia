@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { Script } from 'node:vm';
 import { createOwnedWorkspace, removeOwnedWorkspace } from '../support/owned-workflow-workspace.js';
 import { runAtaraxiaCli } from '../../scripts/ataraxia-cli.js';
 import { createLocalWebReadRuntime } from '../../src/composition/local-web-read-runtime.js';
@@ -49,4 +50,17 @@ test('WebビルドはローカルのReact資産を生成先へ出力する', asy
   assert.match(source, /src\/web\/local-web-entry\.js/u);
   assert.match(source, /assets\/generated/u);
   assert.match(source, /bundle\.close\(\)/u);
+});
+
+test('追跡済みWeb資産は構文が有効でHTMLのルートへ接続する', async () => {
+  const [bundle, html, server] = await Promise.all([
+    readFile(path.join(repositoryRoot, 'assets/generated/local-web.js'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'src/web/local-web.html'), 'utf8'),
+    readFile(path.join(repositoryRoot, 'scripts/serve-local-web.js'), 'utf8'),
+  ]);
+  assert.doesNotThrow(() => new Script(bundle));
+  assert.match(bundle, /getElementById\(["'`]root["'`]\)/u);
+  assert.match(html, /id="root"/u);
+  assert.match(html, /src="\/app\.js"/u);
+  assert.match(server, /\['\/app\.js', 'assets\/generated\/local-web\.js'/u);
 });

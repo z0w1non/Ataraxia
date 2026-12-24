@@ -10,6 +10,12 @@ export function connectDialogFocusReturn(dialog, resolveTarget) {
   const revisionOwner = ownerDocument && (typeof ownerDocument === 'object' || typeof ownerDocument === 'function')
     ? ownerDocument : dialog;
   let userInputRevision = 0;
+  let disposed = false;
+  const pendingFocusTimers = new Set();
+  const cancelFocusRetries = () => {
+    for (const timer of pendingFocusTimers) clearTimeout(timer);
+    pendingFocusTimers.clear();
+  };
   const report = (state, target) => {
     const active = ownerDocument?.activeElement;
     const targetRect = target?.getBoundingClientRect?.();
@@ -36,6 +42,8 @@ export function connectDialogFocusReturn(dialog, resolveTarget) {
   ownerDocument?.addEventListener?.('pointerdown', recordUserInput, true);
   ownerDocument?.addEventListener?.('mousedown', recordUserInput, true);
   const onClose = () => {
+    if (disposed) return;
+    cancelFocusRetries();
     const inputRevisionAtClose = userInputRevision;
     const closeRevision = (documentDialogCloseRevisions.get(revisionOwner) ?? 0) + 1;
     documentDialogCloseRevisions.set(revisionOwner, closeRevision);
@@ -54,10 +62,15 @@ export function connectDialogFocusReturn(dialog, resolveTarget) {
       if (activeNow !== target) target.focus();
       report(ownerDocument?.activeElement === target ? 'focused' : 'focus-not-active', target);
     };
-    for (const delay of dialogFocusRetryDelays) setTimeout(restoreFocus, delay);
+    for (const delay of dialogFocusRetryDelays) {
+      const timer = setTimeout(() => { pendingFocusTimers.delete(timer); if (!disposed) restoreFocus(); }, delay);
+      pendingFocusTimers.add(timer);
+    }
   };
   dialog.addEventListener('close', onClose);
   return Object.freeze({ dispose: () => {
+    disposed = true;
+    cancelFocusRetries();
     dialog.removeEventListener?.('close', onClose);
     ownerDocument?.removeEventListener?.('keydown', recordUserInput, true);
     ownerDocument?.removeEventListener?.('pointerdown', recordUserInput, true);

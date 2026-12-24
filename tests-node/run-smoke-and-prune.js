@@ -1,9 +1,11 @@
 import { lstat, mkdir } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
-import { runOwnedSmoke, UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
+import { runOwnedSmoke, runEvidencePrune, UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -55,6 +57,9 @@ try {
     createEnvironment: (root) => createTestUserDataEnvironment(root, process.env, {
       compact: scriptName === 'run-electron-gui-smoke.js' || scriptName === 'run-packaged-electron-smoke.js'
         || scriptName === 'run-electron-hidden-ui-smoke.js',
+      // Windows表示GUIのファイル操作は所有された短いシステム一時領域で検証する。
+      ...(process.platform === 'win32' && ['run-electron-gui-smoke.js', 'run-packaged-electron-smoke.js'].includes(scriptName)
+        ? { temporaryParent: realpathSync(tmpdir()) } : {}),
     }),
   run, executable: process.execPath, args: [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],
     options: { timeoutMs: smokeTimeoutMs, label: scriptName, cwd: repositoryRoot } });
@@ -69,11 +74,12 @@ process.stdout.write(`SMOKE_LANE_TIMING:${JSON.stringify({ lane: scriptName, ela
   timeout_ms: smokeTimeoutMs, timed_out: result.timedOut })}\n`);
 if (result.timedOut) process.stderr.write(`${scriptName} timed out after ${result.timeoutMs} ms; its process tree was stopped.\n`);
 const pruneArgs = [path.join(repositoryRoot, 'tests-node', 'prune-evidence.js'), '--apply'];
-const pruneResult = await run(process.execPath, pruneArgs, { timeoutMs: PRUNE_TIMEOUT_MS,
+const pruneResult = await runEvidencePrune(run, process.execPath, pruneArgs, { timeoutMs: PRUNE_TIMEOUT_MS,
   label: 'Evidence pruning', cwd: repositoryRoot });
 process.stdout.write(`EVIDENCE_PRUNE_TIMING:${JSON.stringify({ elapsed_ms: pruneResult.elapsedMs,
   timeout_ms: PRUNE_TIMEOUT_MS, timed_out: pruneResult.timedOut, exit_code: pruneResult.code })}\n`);
 if (pruneResult.code !== 0) process.stderr.write(`Evidence pruning failed with exit code ${pruneResult.code}${pruneResult.timedOut ? ' (timeout)' : ''}.\n`);
 if (result.signal) process.stderr.write(`Smoke child terminated by signal ${result.signal}.\n`);
+if (pruneResult.code === UNCONFIRMED_PROCESS_EXIT_CODE) process.exitCode = UNCONFIRMED_PROCESS_EXIT_CODE;
 process.exitCode = process.exitCode || (result.code !== 0 ? result.code : pruneResult.code);
 }

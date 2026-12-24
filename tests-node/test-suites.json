@@ -622,6 +622,12 @@
           ]
         },
         {
+          "path": "assets/generated/local-web.js",
+          "tests": [
+            "application/local-web-read-runtime.test.js"
+          ]
+        },
+        {
           "path": "src/domain/workflow-evidence-provenance.js",
           "tests": [
             "application/workflow-execution-application.test.js"
@@ -1135,6 +1141,7 @@
         "test-infrastructure/test-detection-evaluation.test.js",
         "test-infrastructure/test-detection-arguments.test.js",
         "test-infrastructure/test-wait-inventory.test.js",
+      "test-infrastructure/wait-trace.test.js",
         "test-infrastructure/multiline-assertion-inventory.test.js",
         "test-infrastructure/validation-stage-measurement.test.js",
         "test-infrastructure/test-time-regression.test.js",
@@ -1157,6 +1164,7 @@
         "test-infrastructure/ci-lane-status.test.js",
         "test-infrastructure/process-running.test.js",
         "test-infrastructure/changed-module-dependencies.test.js",
+        "test-infrastructure/dependency-graph-cache.test.js",
         "test-infrastructure/native-picker-evidence.test.js",
         "test-infrastructure/documentation-contracts.test.js",
         "test-infrastructure/current-gui-boundary.test.js",
@@ -1278,6 +1286,12 @@
           "path": "scripts/development-checkpoint.js",
           "tests": [
             "test-infrastructure/development-checkpoint.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/dependency-graph-cache.js",
+          "tests": [
+            "test-infrastructure/dependency-graph-cache.test.js"
           ]
         },
         {
@@ -1774,6 +1788,8 @@
         "electron/gui-smoke-display-settings.test.js",
         "electron/gui-dialog-probe-selection.test.js",
         "electron/gui-smoke-accessibility.test.js",
+        "electron/gui-smoke-forced-colors.test.js",
+        "electron/gui-smoke-windows-accessibility.test.js",
         "electron/gui-smoke-target-audit.test.js",
         "electron/gui-smoke-model-parameters.test.js",
         "electron/gui-smoke-model-presets.test.js",
@@ -2193,6 +2209,18 @@
           "path": "src/electron/gui-smoke-accessibility.js",
           "tests": [
             "electron/gui-smoke-accessibility.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-forced-colors.js",
+          "tests": [
+            "electron/gui-smoke-forced-colors.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-windows-accessibility.js",
+          "tests": [
+            "electron/gui-smoke-windows-accessibility.test.js"
           ]
         },
         {

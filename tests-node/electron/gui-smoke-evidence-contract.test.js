@@ -402,7 +402,10 @@ test('機能別GUIはモデルとメディアの検証へ翻訳情報を渡す',
   }
   for (const [name, messages] of [['inspectModelPresetImport', guiSmokeLiteralMessages],
     ['inspectModelProfileManagement', profileMessages], ['inspectMediaTools', mediaStatusTranslations]]) {
-    assert.ok(scripts.some((script) => script.includes('function ' + name) && script.endsWith(JSON.stringify(messages) + ')')), name);
+    assert.ok(scripts.some((script) => script.includes('function ' + name)
+      && (name === 'inspectModelPresetImport'
+        ? script.includes(JSON.stringify(messages)) && script.includes('function waitForGuiDomState')
+        : script.endsWith(JSON.stringify(messages) + ')'))), name);
   }
   await port.close();
 });
@@ -1324,7 +1327,7 @@ test('Sessionタグのスモークは保存と一覧の再描画の両方を待�
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const loop = main.slice(main.indexOf('const tagsSaveDeadline'), main.indexOf('const sessionTagsUpdated'));
   assert.match(loop, /!tagsDialog\.open/u);
-  assert.match(loop, /row\.textContent\.includes\('タグ: smoke · Review'\)/u);
+  assert.match(loop, /row\.textContent\.includes\(\$\{JSON\.stringify\(guiSmokeLiteralMessages\['タグ: \{0\}'\]\.replace\('\{0\}', 'smoke · Review'\)\)\}\)/u);
   assert.match(loop, /JSON\.stringify\(savedSessionTags\)/u);
 });
 
@@ -1372,7 +1375,7 @@ test('GUI smoke受入失敗は失敗項目の短い一覧を出力する', async
   assert.ok(main.includes("logger.write('gui-smoke-check-failed', createGuiSmokeFailureDiagnostics(diagnostics));")
     && main.includes("console.error('Electron GUI smoke failed checks:', Object.keys(failedChecks).join(', '));"),
     '失敗契約を短く出し、詳細は個人情報を除いたJSONL診断へ記録してください');
-  assert.ok(main.includes('failedChecks, projectDeleteUiEvidence: checks.projectDeleteUiEvidence')
+  assert.ok(main.includes('const diagnostics = { failedChecks,') && main.includes('displaySettings: {')
     && main.includes('mcpToolsListDisplayed: mcpSettingsResult.discovered && mcpSettingsResult.toolRendered'),
     '構造化ログへ安全な失敗契約とMCP表示状態を含めてください');
 });
@@ -1387,7 +1390,7 @@ test('実GUI smokeは最近Session選択でfocusを再現しsmooth scroll完了�
   '実クリック前にselected Recent Sessionへfocusしてください');
   assert.match(main, /const settingsSearchResult = await mainWindow\.webContents\.executeJavaScript\(settingsSearchSmokeScript, true\)/u);
   const settingsFlow = await readFile(new URL('../../src/electron/gui-smoke-settings-search.js', import.meta.url), 'utf8');
-  assert.match(settingsFlow, /if \(targetIds\.length\) await waitForScrollSettled\(\(\) => scrollObserved\);[\s\S]*?settingsSearchPlacements\.push/u,
+  assert.match(settingsFlow, /if \(targetIds\.length\) await waitForScrollSettled\(\(\) => \{[\s\S]*?scrollObserved[\s\S]*?settingsSearchPlacements\.push/u,
     'smooth scroll中の中間位置を最終配置と誤認しないでください');
   const selectionReady = main.indexOf('if (!sessionSelectionReady()) throw');
   const focusMeasurement = main.indexOf('const sessionSelectionFocusReturned =', selectionReady);
@@ -1516,8 +1519,12 @@ test('英語GUI smokeは復帰点の確認文と取消を実操作して検査�
   const end = main.indexOf("const referenceToolsOperated =", start);
   assert.ok(start >= 0 && end > start);
   const flow = main.slice(start, end);
-  assert.match(flow, /conversation\.get\(smokeProjectName, session\.id\)/u,
-    '空セッションには会話ファイルがないため保存済み会話を持つ対象を選ぶ');
+  assert.match(flow, /sessions\.list\(smokeProjectName\)[\s\S]*?\.find\(\(session\) => session\.title === 'ZIP imported smoke'\)/u,
+    '英語GUIでは合成インポートセッションを一覧の識別情報から選ぶ');
+  assert.match(flow, /conversation\.get\(smokeProjectName, checkpointSessionId\)/u,
+    '固定した一つの対象に保存済み会話があることを確認する');
+  assert.doesNotMatch(flow, /for\s*\(const session of await window\.ataraxia\.sessions\.list\(smokeProjectName\)\)/u,
+    '各セッションの会話本文を順番に開く探索を繰り返さない');
   for (const selector of ['#session-snapshot-create', '[data-snapshot-action="restore"]',
     '#session-snapshot-confirm-cancel', '[data-snapshot-action="delete"]', '#session-snapshot-confirm-action']) {
     assert.ok(flow.includes(selector), selector);
@@ -1841,4 +1848,32 @@ test('通知を購読するGUI状態待機は定期ポーリングなしで完�
   notify();
   assert.deepEqual(await result, { matched: true, state: true });
   assert.equal(cleaned, true);
+});
+
+test('JSON修復GUIスモークはdialogと完了通知をDOM変化待機で確認する', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('const cancelledDialogResult = await mainWindow.webContents.executeJavaScript');
+  const end = main.indexOf('const jsonRepairResult = {', start);
+  assert.ok(start >= 0 && end > start);
+  const flow = main.slice(start, end);
+  assert.equal((flow.match(/\$\{waitForGuiDomState\.toString\(\)\}/gu) ?? []).length, 3,
+    'キャンセルdialog、確認dialog、修復完了を通知待機へ接続してください');
+  assert.doesNotMatch(flow, /await new Promise\(\(resolve\) => setTimeout\(resolve, 20\)\)/u,
+    '状態を20msごとに再確認しないでください');
+});
+
+test('起動直後の設定保存とプロジェクト作成はDOM通知を待つ', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  const start = main.indexOf('themeFailureResult = await mainWindow.webContents.executeJavaScript');
+  const end = main.indexOf("reportGuiSmokeStage('画面初期化')", start);
+  assert.ok(start >= 0 && end > start);
+  const flow = main.slice(start, end);
+  assert.match(flow, /const waitForDom = \$\{waitForGuiDomState\.toString\(\)\}/u);
+  assert.equal((flow.match(/await waitForDom\(/gu) ?? []).length, 8,
+    'テーマ、設定表示、設定保存、設定終了、プロジェクト作成とfocusを状態待機へ接続してください');
+  assert.match(flow, /await saveDisplayControl\(fontScale, 120\);\s*await saveDisplayControl\(conversationWidth, 75\);\s*await saveDisplayControl\(reduceMotion, true\);\s*await saveDisplayControl\(autoScroll, false\);/u,
+    '各表示設定の保存完了後に次の操作へ進んでください');
+  assert.match(flow, /events: \['focusin'\]/u, '作成後のfocusはfocusin通知でも再評価してください');
+  assert.doesNotMatch(flow, /await new Promise\(\(resolve\) => setTimeout\(resolve, (?:20|25)\)\)/u,
+    'GUI状態を短い周期で再確認しないでください');
 });

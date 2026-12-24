@@ -11,6 +11,8 @@ import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
 import { assessSettingsSearchSmoke } from '../src/electron/gui-smoke-settings-search.js';
+import { assessWindowsAccessibility } from '../src/electron/gui-smoke-windows-accessibility.js';
+import { attachWindowsAccessibilityResponder } from './windows-accessibility-probe.js';
 import { assessContextMenuLayoutSamples } from '../src/electron/gui-smoke-context-menu-layout.js';
 import { assessSettingsLayoutVariants, assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
 import { assessProjectDuplicateRejection } from '../src/electron/gui-smoke-project-accordion.js';
@@ -83,16 +85,19 @@ try {
   let output = '';
   let errors = '';
   stopped = false;
+  let drainWindowsAccessibility = async () => {};
   const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
     '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', ...(feature ? [`--ataraxia-hidden-feature=${feature}`] : [])]), {
     cwd: repo, timeoutMs: 390_000, label: 'Hidden UI smoke', stdio: 'pipe',
     env: { ...process.env, ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
+      if (process.platform === 'win32') drainWindowsAccessibility = attachWindowsAccessibilityResponder(child, userData);
       child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-4 * 1024 * 1024); });
       child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-4096); });
     },
   });
   stopped = true;
+  await drainWindowsAccessibility();
   guiStages = extractGuiPerformance(output);
   guiDetails = extractGuiDetailPerformance(output);
   guiOperations = extractGuiOperationTimings(output + '\n' + errors);
@@ -111,6 +116,9 @@ try {
     throw new Error(`Hidden UI smoke failed (${completion.code}, stage=${stage}): ${output.slice(-4096)}\n${errors}`);
   }
   const result = JSON.parse(line.slice('ATARAXIA_HIDDEN_UI_RESULT:'.length));
+  if (process.platform === 'win32' && !assessWindowsAccessibility(result.windowsAccessibility)) {
+    throw new Error('Windows UI Automation の操作要素の証拠が不足しています。');
+  }
   if (!['ipc-handler', 'accessibility-tree', 'page-capture'].every((stage) =>
     guiOperations.some((entry) => entry.stage === stage && entry.failed === 0))) {
     throw new Error('非表示GUIのIPCまたはアクセシビリティ測定が不足しています。');
@@ -229,7 +237,7 @@ try {
       || !assessContextMenuLayoutSamples(result.contextMenuLayouts)
       || !result.settingsDrawers?.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
       || !result.settingsLoaded || !result.returned) throw new Error('Hidden UI checks failed.');
-  const summary = { result: 'pass', rendered: result.rendered, searchOperated: result.searchOperated,
+  const summary = { result: 'pass', windowsAccessibility: result.windowsAccessibility, rendered: result.rendered, searchOperated: result.searchOperated,
     searchCleared: result.searchCleared, captured: result.captured, settingsLoaded: result.settingsLoaded,
     returned: result.returned, projectDeletionPassed: true, projectRenamePassed: true, conversationBranchPassed: true, regenerationPassed: true, queryEditPassed: true, sessionManagementPassed: true, sessionArchivePassed: true,
     expandedComposerPassed: true, textComparisonPassed: true, configurationOperationsPassed: true, modelParameterMirrorPassed: true, modelPresetManagementPassed: true, modelPresetImportPassed: true, modelProfileManagementPassed: true, mcpResourcePromptPassed: true, mcpToolApprovalPassed: true, displaySettingsPassed: true, modalTooltipPassed: true, sessionSearchTooltipPassed: true, recentSessionLimitPassed: true,

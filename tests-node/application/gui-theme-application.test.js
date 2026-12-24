@@ -124,3 +124,36 @@ test('ペルソナとキャラクターの共通アイコンサイズを保存�
   for (const size of [0, 31, 136, null]) await assert.rejects(app.setDisplaySettings({ roleplayIconSize: size }), /invalid/i);
   assert.equal(app.getDisplaySettings().roleplayIconSize, 64);
 });
+
+test('同時の表示設定更新は直前の保存結果を基準に部分変更を適用する', async () => {
+  for (const failFirst of [false, true]) {
+    const writes = [];
+    let release;
+    const started = new Promise((resolve) => { release = resolve; });
+    let finish;
+    const gate = new Promise((resolve) => { finish = resolve; });
+    const app = createGuiThemeApplication({ catalog, isSystemDark: () => false, saveSelection: async () => {},
+      saveDisplaySettings: async (settings) => {
+        writes.push(settings);
+        if (writes.length === 1) {
+          release();
+          await gate;
+          if (failFirst) throw new Error('save failed');
+        }
+      } });
+    const first = app.setDisplaySettings({ reduceMotion: true });
+    const firstResult = first.then(() => true, () => false);
+    await started;
+    const change = { autoScroll: false, panelSurface: { blurPixels: 4 } };
+    const second = app.setDisplaySettings(change);
+    change.autoScroll = true;
+    finish();
+    assert.equal(await firstResult, !failFirst);
+    const saved = await second;
+    assert.equal(saved.reduceMotion, !failFirst);
+    assert.equal(saved.autoScroll, false);
+    assert.equal(saved.panelSurface.blurPixels, 4);
+    assert.deepEqual(app.getDisplaySettings(), saved);
+    assert.deepEqual(writes[1], saved);
+  }
+});

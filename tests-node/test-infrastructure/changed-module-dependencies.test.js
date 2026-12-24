@@ -23,7 +23,7 @@ test('監査済みの文字列fixtureは全件復帰を起こし変更時だけ�
 
 test('監査した固定ローダーと文字列fixtureも変更時は再監査する', async () => {
   for (const file of ['electron/project-bridge.test.js', 'run-electron-runtime-smoke.js', 'run-electron-gui-smoke.js',
-    'run-electron-hidden-ui-smoke.js', 'test-infrastructure/test-detection-evaluation.test.js',
+    'run-electron-hidden-ui-smoke.js', 'run-electron-node-suite.js', 'test-infrastructure/test-detection-evaluation.test.js',
     'react-migration-electron.cjs', 'run-react-migration-comparison.js', 'run-vite-trial.js', 'vite-trial-electron.cjs']) {
     const source = await readFile(new URL('../' + file, import.meta.url), 'utf8');
     const path = 'tests-node/' + file;
@@ -63,6 +63,21 @@ test('共有変更は全件へ戻し局所変更は選択を維持する', () =>
     { suites: ['all'], files: ['a.test.js', 'b.test.js'], fallback: true });
   assert.deepEqual(findSharedChangedDependencies({ sources, changedPaths: ['locales/ja.json', 'src/electron/styles.css', 'src/electron/project-ipc.js'] }),
     ['locales/ja.json', 'src/electron/project-ipc.js', 'src/electron/styles.css']);
+});
+
+test('GUI検査補助は監査済みの二つの利用元だけなら局所選択し追加利用元で全件へ戻す', () => {
+  const target = 'src/electron/gui-smoke-settings-drawers.js';
+  const source = "import { inspect } from './gui-smoke-settings-drawers.js';";
+  const sources = new Map([[target, 'export const inspect = 1;'],
+    ['src/electron/main.js', source], ['src/electron/gui-smoke-feature-port.js', source]]);
+  assert.deepEqual(findSharedChangedDependencies({ sources, changedPaths: [target] }), []);
+  sources.set('src/electron/another.js', source);
+  assert.deepEqual(findSharedChangedDependencies({ sources, changedPaths: [target] }), [target]);
+  const other = 'src/electron/other.js';
+  sources.set(other, 'export const inspect = 1;');
+  sources.set('src/electron/main.js', source + " import './other.js';");
+  sources.set('src/electron/gui-smoke-feature-port.js', source + " import './other.js';");
+  assert.deepEqual(findSharedChangedDependencies({ sources, changedPaths: [other] }), [other]);
 });
 
 test('実行時に解決する未確定の製品依存は全件検証の理由として報告する', () => {
@@ -303,6 +318,12 @@ test('Electron画面のdocument.baseURIを使うロールアイコンの変更�
 test('実リポジトリの共有fixtureとDomain依存を複数suiteにわたり検出する', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const sources = await discoverModuleSources(root);
+  const smokeTargets = ['display-settings', 'model-parameters', 'model-presets', 'model-profiles', 'media', 'mcp-tools']
+    .map((name) => `src/electron/gui-smoke-${name}.js`);
+  assert.deepEqual(findSharedChangedDependencies({ sources, changedPaths: smokeTargets }), []);
+  const withExtraConsumer = new Map(sources);
+  withExtraConsumer.set('src/electron/new-smoke-consumer.js', "import './gui-smoke-display-settings.js';");
+  assert.deepEqual(findSharedChangedDependencies({ sources: withExtraConsumer, changedPaths: [smokeTargets[0]] }), [smokeTargets[0]]);
   // 同じソース集合に対する逆依存表を一度だけ構築する。
   // ソース外の参照先も含め、検査する変更パスを一度だけ登録する。
   const externalPaths = [

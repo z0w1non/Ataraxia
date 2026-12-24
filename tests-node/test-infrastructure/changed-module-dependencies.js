@@ -16,21 +16,22 @@ export function createModuleSpecifierReader(parse = collectRelativeModuleSpecifi
 // 内容が変われば監査をやり直すまで全件へ戻す。
 const auditedRuntimeBoundaries = new Map([
   // bridgeは固定のelectron応答を返すVM内の偽require、評価テストの動的importは文字列fixture。
-  ['tests-node/electron/project-bridge.test.js', '7527a0bbea0c10076dc0787670bf07901aef3bd1851286b199524445b52c6768'],
-  ['tests-node/test-infrastructure/test-detection-evaluation.test.js', '07010ab4f1e884d551f36a2b5e19512d9a673cd6f40e577e23d67a77443f8eff'],
+  ['tests-node/electron/project-bridge.test.js', 'f5b44762a481f1040cdffc9cb02723f3405e5b916df8b915358b5cdad123c64c'],
+  ['tests-node/test-infrastructure/test-detection-evaluation.test.js', 'ef4a19b522007c1d85877c8e99a0da658c9e54c68bfd1290985b77f9d051cecd'],
   // 表示・非表示スモークのcreateRequireは固定のelectronだけを読み込む。
-  ['tests-node/run-electron-gui-smoke.js', '7fdbefd50518d7f7cb018094d2ddd194f9673f1ea9b2786f614e459b94bd96e5'],
-  ['tests-node/run-electron-hidden-ui-smoke.js', '9bbbde0fcd493f89c3c4796d0e62fca3f72bf86351b70ac0cdc1121fb116106f'],
+  ['tests-node/run-electron-gui-smoke.js', '199e75672b237fa4d2864f4ab223c07848833d08d518388770819eaad25419ec'],
+  ['tests-node/run-electron-hidden-ui-smoke.js', 'e4ed8237cf1fbeb3fbb4c797fa02ace18bd0d018e2c85ab0360501a11a8de3f7'],
   ['scripts/ensure-electron-windows-sandbox-access.js', 'b7651115b799261397abf6b3eee311fbbb91f602101814021920587952914390'],
   ['src/platform/lmstudio-sdk-tokenizer-adapter.js', '8bffd68f0526296bb6d1f67077c1bb61a9c0526e769497a168e807e09e868195'],
   ['src/platform/node-command-regex-matcher.js', '9a74e27c045113f13ed92898f160157b7d4193a823cc36a7851da12874974af0'],
-  ['tests-node/test-infrastructure/legacy-source-classification.test.js', '51dc19a67689204a784ecd95fb586d8fa7a8698049a49b016f79a693b31da363'],
-  ['tests-node/run-electron-node-suite.js', '142a4bb52bb5a06ac78ec0f270672112e95496eb9264c5059f61c05bb7bd4014'],
+  ['tests-node/test-infrastructure/legacy-source-classification.test.js', 'f9d7e29058e932c5e1e6ccdcae2f4df584c24bac677dc17880ce34c110b5d589'],
+  // 固定のelectronパッケージと固定引数のGitだけを読み込む。変更時は再監査する。
+  ['tests-node/run-electron-node-suite.js', 'cb678e523d206fb4f87e192403a5d0f8afe6c374390e2dbd163f9bf8b5295826'],
   ['tests-node/run-electron-runtime-smoke.js', 'e7abeff9eb07db88c9f17212360e2485c34dda44d129b5038446d31dd7bb0f33'],
   ['tests-node/run-electron-safe-storage-smoke.js', '96534e89a42d5463f311e78720f7edaf5e1dd29228fa4757663d48133b465096'],
   ['tests-node/run-native-picker-smoke.js', '8625dcbeb34cbe87b5bf443af90c577878f77a4c2f7f8ba0d23b189fe12581fa'],
   // 比較器は所有マーカーを検証した試験領域のアプリと固定パッケージだけを起動する。
-  ['tests-node/react-migration-electron.cjs', '722dc6a02387021ad5d919a37a4caca874a59af844e47a3a04fa115576954230'],
+  ['tests-node/react-migration-electron.cjs', '06964f013f40ca31822bb1bbfdb4ce666afb63f952a5a87281c82ff4c834a89d'],
   ['tests-node/run-react-migration-comparison.js', '82dbcb67ec392058377271b92a92007fe60b6ea635aec43a3533675523b0d9ca'],
   ['tests-node/run-vite-trial.js', 'd54c25d23db29f27b49a08d4ed15ec27eee466f93687811fc2083bac28f88788'],
   ['tests-node/vite-trial-electron.cjs', 'ce02a963ca015b23e4928e6b1c73a9ea9d742dbc3f596e8c75f770fd9628b197'],
@@ -49,6 +50,12 @@ export function widenForUnboundedRuntimeImports(selection, testFiles, unboundedI
 }
 
 // 共有資源と複数の製品モジュールから直接参照される変更は全件へ広げる。
+// この検査補助は全体スモークと機能別スモークの両方からだけ利用される。
+const auditedGuiSmokeConsumers = new Map([
+  'settings-drawers', 'command-policy', 'display-settings', 'model-parameters',
+  'model-presets', 'model-profiles', 'media', 'mcp-tools',
+].map((name) => [`src/electron/gui-smoke-${name}.js`, ['src/electron/gui-smoke-feature-port.js', 'src/electron/main.js']]));
+
 export function findSharedChangedDependencies({ sources, changedPaths, moduleSpecifiers = collectRelativeModuleSpecifiers }) {
   const changed = new Set(changedPaths);
   const shared = new Set(changedPaths.filter((file) => /^locales\//u.test(file)
@@ -64,9 +71,13 @@ export function findSharedChangedDependencies({ sources, changedPaths, moduleSpe
       const consumers = importers.get(target);
       if (consumers && file !== target) {
         consumers.add(file);
-        if (consumers.size > 1) shared.add(target);
       }
     }
+  }
+  for (const [target, consumers] of importers) {
+    if (consumers.size <= 1) continue;
+    const audited = auditedGuiSmokeConsumers.get(target);
+    if (!audited || consumers.size !== audited.length || !audited.every((file) => consumers.has(file))) shared.add(target);
   }
   return [...shared].sort();
 }
@@ -101,7 +112,8 @@ function selectionDigest(key, files) {
   return createHash('sha256').update(JSON.stringify([key, files])).digest('hex');
 }
 
-export async function findDependentTestsWithCache({ sources, changedPaths, cache, moduleSpecifiers }) {
+export async function findDependentTestsWithCache({ sources, changedPaths, cache, moduleSpecifiers,
+  findFiles = findDependentTests }) {
   const key = dependencyCacheKey({ sources, changedPaths });
   let saved;
   try { saved = await cache.read(); } catch { /* 再解析する */ }
@@ -111,7 +123,7 @@ export async function findDependentTestsWithCache({ sources, changedPaths, cache
       && saved.digest === selectionDigest(key, saved.files)) {
     return { files: saved.files, cacheHit: true };
   }
-  const files = findDependentTests({ sources, changedPaths, moduleSpecifiers });
+  const files = await findFiles({ sources, changedPaths, moduleSpecifiers });
   try { await cache.write({ key, files, digest: selectionDigest(key, files) }); } catch { /* キャッシュは任意 */ }
   return { files, cacheHit: false };
 }
@@ -238,19 +250,24 @@ function collectRepositoryRootReferences(file, source, available) {
 }
 
 // 相対 import と import.meta.url 基準のファイル参照を逆依存表にまとめる。
-export function buildModuleImporters({ sources, changedPaths = [], moduleSpecifiers = collectRelativeModuleSpecifiers }) {
-  const available = new Set([...sources.keys(), ...changedPaths]);
-  const importers = new Map();
-  for (const [file, source] of sources) {
-    const dependencies = file.endsWith('.html') ? collectHtmlAssetReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available))
-      : file.endsWith('.css') ? collectCssAssetReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available))
-      : [
+export function collectModuleDependencies(file, source, available, moduleSpecifiers = collectRelativeModuleSpecifiers) {
+  const dependencies = file.endsWith('.html') ? collectHtmlAssetReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available))
+    : file.endsWith('.css') ? collectCssAssetReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available))
+    : [
       ...moduleSpecifiers(source).map((specifier) => resolveLocalModulePath(file, specifier, available)),
       ...collectRelativeFileUrlReferences(source).map((reference) => resolveLocalAssetPath(file, reference, available)),
       ...collectDynamicUrlReferences(file, source, available),
       ...collectDirectoryReadReferences(file, source, available),
       ...collectRepositoryRootReferences(file, source, available),
     ];
+  return [...new Set(dependencies.filter(Boolean))].sort();
+}
+
+export function buildModuleImporters({ sources, changedPaths = [], moduleSpecifiers = collectRelativeModuleSpecifiers }) {
+  const available = new Set([...sources.keys(), ...changedPaths]);
+  const importers = new Map();
+  for (const [file, source] of sources) {
+    const dependencies = collectModuleDependencies(file, source, available, moduleSpecifiers);
     for (const dependency of dependencies) {
       if (!dependency) continue;
       if (!importers.has(dependency)) importers.set(dependency, new Set());

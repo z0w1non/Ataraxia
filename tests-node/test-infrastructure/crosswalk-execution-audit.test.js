@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessCrosswalkExecution, recordTestExecution, mergeCrosswalkExecutionRecords } from './crosswalk-execution-audit.js';
+import { assessCrosswalkExecution, findUnexpectedCrosswalkSkips, recordTestExecution, mergeCrosswalkExecutionRecords } from './crosswalk-execution-audit.js';
 
 test('分割した台帳証拠はすべて集約し重複と欠測を成功にしない', () => {
   const key = JSON.stringify(['tests-node/a.test.js', 'one']);
@@ -33,4 +33,16 @@ test('同じファイルとタイトルの複数実行は成功として扱わ�
   ] }], records);
   assert.equal(result.counts.passed, 0);
   assert.equal(result.unresolved[0].status, 'ambiguous');
+});
+
+test('専用リンク実行に委ねた参照だけを通常実行のスキップとして許す', () => {
+  const audit = { unresolved: [
+    { path: 'tests-node/link.test.js', title: 'same', status: 'skipped' },
+    { path: 'tests-node/other.test.js', title: 'same', status: 'skipped' },
+    { path: 'tests-node/link.test.js', title: 'different', status: 'skipped' },
+    { path: 'tests-node/link.test.js', title: 'failed', status: 'failed' },
+  ] };
+  const deferred = [{ path: 'tests-node/link.test.js', title: 'same' }];
+  assert.deepEqual(findUnexpectedCrosswalkSkips(audit, deferred), audit.unresolved.slice(1, 3));
+  assert.equal(findUnexpectedCrosswalkSkips(audit).length, 3);
 });

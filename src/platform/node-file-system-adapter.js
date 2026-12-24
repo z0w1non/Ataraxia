@@ -321,6 +321,8 @@ export function createNodeFileSystemAdapter({
           }
           if (platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error?.code) || attempt >= 5) throw error;
           await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+          // 通常形式も失敗した場合は、次の試行で名前空間形式を再検証する。
+          useShortPathFallback = false;
         }
       }
     },

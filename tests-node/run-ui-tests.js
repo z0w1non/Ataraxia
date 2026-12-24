@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -56,7 +57,9 @@ if (args.prioritize) {
   process.stdout.write(`GUI_SUITE_ORDER:${JSON.stringify(suiteIds)}\n`);
 }
 selections.set('gui-combined', [...new Set(suiteIds.flatMap((id) => selections.get(id)))]);
-const isolated = createTestUserDataEnvironment(root, process.env, { compact: true });
+// Windowsの入れ子GUI検証は長いリポジトリパスで移動に失敗し得るため、所有一時領域を短い親に置く。
+const isolated = createTestUserDataEnvironment(root, process.env, { compact: true,
+  ...(process.platform === 'win32' ? { temporaryParent: realpathSync(tmpdir()) } : {}) });
 try {
   process.exitCode = runGuiTestCommands(suiteIds,
   (args) => spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit',

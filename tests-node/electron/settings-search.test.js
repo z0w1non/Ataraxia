@@ -3,7 +3,8 @@ import { requireSettingsSearchSmoke, isStableSearchLayout } from '../../src/elec
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch, scheduleSettingsFrame, connectSettingsSearchInset } from '../../src/electron/settings-search.js';
+import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch, renderConfigurationSettingReferences,
+  scheduleSettingsFrame, connectSettingsSearchInset } from '../../src/electron/settings-search.js';
 import { createLocaleTextTranslator } from '../../src/electron/ui-localization.js';
 import { assessSettingsSearchSmoke, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation, inspectFocusedSettingsSearch } from '../../src/electron/gui-smoke-settings-search.js';
 
@@ -22,11 +23,15 @@ test('局所設定検索は実入力の表示と解除後の復元を確認す�
   };
   const document = { querySelector: (key) => elements[key], scrollingElement: scroll };
   const inspect = runInNewContext('(' + inspectFocusedSettingsSearch.toString() + ')', { document, Event, Date, setTimeout });
-  assert.equal(await inspect(), true);
+  const waitForDom = async (predicate, options) => {
+    assert.equal(options.timeoutMs, 5000);
+    return Boolean(predicate());
+  };
+  assert.equal(await inspect(waitForDom), true);
   assert.equal(group.open, false);
   assert.equal(scroll.scrollTop, 17);
   input.value = '既存の検索';
-  assert.equal(await inspect(), false);
+  assert.equal(await inspect(waitForDom), false);
   assert.equal(input.value, '既存の検索');
 });
 
@@ -46,6 +51,46 @@ const staticEnglish = JSON.parse(await readFile(new URL('../../locales/electron-
 const localeJa = JSON.parse((await readFile(new URL('../../locales/ja.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 const localeEn = JSON.parse((await readFile(new URL('../../locales/en.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
 const translateEnglishLabel = createLocaleTextTranslator(localeJa, localeEn, staticEnglish);
+
+test('設定参照結果をテキストとして安全に描画し、空検索で隠す', () => {
+  class Element {
+    children = [];
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+  }
+  const document = { createElement: () => new Element() };
+  const container = { hidden: true };
+  const list = new Element();
+  renderConfigurationSettingReferences({ container, list, document, results: [{ path: 'gui.font_scale', label: '<script>文字サイズ</script>',
+    purpose: '会話を読みやすくします。', current: 120, default: 100, constraints: { minimum: 80 },
+    dependsOn: [], scope: ['global'], appliesAt: 'immediate', editable: true }] });
+  assert.equal(container.hidden, false);
+  assert.equal(list.children[0].children[0].textContent, '<script>文字サイズ</script>');
+  assert.equal(list.children[0].children[2].children[1].textContent, 'gui.font_scale');
+  assert.equal(list.children[0].children[2].children[3].textContent, '120');
+  assert.equal(list.children[0].children[2].children[15].textContent, 'gui_yes');
+  renderConfigurationSettingReferences({ container, list, document, results: [] });
+  assert.equal(container.hidden, true);
+  assert.deepEqual(list.children, []);
+});
+
+test('設定参照の非同期検索は古い入力結果を表示しない', async () => {
+  let handler;
+  const input = { value: '', addEventListener: (_name, callback) => { handler = callback; } };
+  const status = { textContent: '' };
+  const results = [];
+  const pending = new Map();
+  connectSettingsSearch({ input, status, groups: {}, searchReferences: (query) => new Promise((resolve) => pending.set(query, resolve)),
+    onReferencesChanged: (value) => results.push(value) });
+  input.value = 'old'; handler();
+  input.value = 'new'; handler();
+  await Promise.resolve();
+  pending.get('new')([{ label: 'new', purpose: 'latest' }]);
+  await Promise.resolve(); await Promise.resolve();
+  pending.get('old')([{ label: 'old', purpose: 'stale' }]);
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(results, [[{ label: 'new', purpose: 'latest' }]]);
+});
 
 test('固定検索欄の実寸を設定内容のスクロール余白へ反映し非表示時のゼロ寸法を無視する', async () => {
   let height = 72.3;
@@ -84,6 +129,9 @@ test('高倍率の設定検索検査は固定検索欄と移動先の実矩形�
   assert.ok(probe.includes('searchBottom'));
   assert.ok(probe.includes('targetTop'));
   assert.ok(probe.includes('finally'));
+  assert.doesNotMatch(probe, /setTimeout\(resolve, 20\)/u);
+  assert.match(probe, /requestAnimationFrame/u);
+  assert.match(probe, /await waitForDom\(/u);
 });
 
 test('検索通知の高さをスクロール直前に再計測する', () => {
@@ -123,7 +171,7 @@ test('設定検索smokeは全操作と配置の確認を必須にする', () => 
     generationOpened: true, toolsOpened: true, mcpTokenOpened: true,
     genericTokenDisambiguated: true, ambiguousSearchKeepsFocus: true, openApiOpened: true,
     webSearchOpened: true, commandOpened: true, profileOpened: true,
-    connectionProfileOpened: true, settingsSearchLabelRoutesPassed: true,
+    connectionProfileOpened: true, settingsReferencesVerified: true, settingsSearchLabelRoutesPassed: true,
     tokenizerOpened: true, cleared: true, groupsRestored: true, statusCleared: true,
     settingsSearchScrollRestored: true, settingsSearchLayoutValid: true,
   };
@@ -144,11 +192,19 @@ test('設定検索は旧WPFの用語を一般・モデル・ツールへ対応�
   assert.equal(resolveSettingsSearchGroup('unknown'), null);
   assert.equal(resolveSettingsSearchGroup('  '), null);
   assert.equal(resolveSettingsSearchGroups('Appearance')[0], 'general');
+  assert.equal(resolveSettingsSearchGroup('Web検索の最大結果数'), 'web-search');
+  assert.equal(resolveSettingsSearchGroup('Maximum Web search results'), 'web-search');
+  assert.equal(resolveSettingsSearchTarget('Web検索の最大結果数'), 'web-search-maximum-results');
+  assert.equal(resolveSettingsSearchTarget('Maximum Web search results'), 'web-search-maximum-results');
 });
 
 test('生成設定の検索はモデル接続と別のtabpanelへ移動する', () => {
   assert.equal(resolveSettingsSearchGroup('temperature'), 'generation');
   assert.equal(resolveSettingsSearchGroup('思考モード'), 'generation');
+  assert.equal(resolveSettingsSearchGroup('モデルの最大生成トークン数'), 'generation');
+  assert.equal(resolveSettingsSearchGroup('Maximum model output tokens'), 'generation');
+  assert.equal(resolveSettingsSearchTarget('モデルの最大生成トークン数'), 'model-parameter-max_tokens');
+  assert.equal(resolveSettingsSearchTarget('Maximum model output tokens'), 'model-parameter-max_tokens');
   assert.match(settingsHtml, /id="settings-page-generation"[^>]*data-settings-content="generation"/u);
   assert.match(projectUi, /generation: document\.querySelector\('#model-generation-settings-details'\)/u);
   assert.match(projectUi, /generation: 'generation'/u);
@@ -333,6 +389,16 @@ test('設定の実ラベルは長い複合語を優先し、認証・接続先�
   }
 });
 
+test('設定参照結果は固定検索領域の外に置く', async () => {
+  const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('<div id="settings-search-area">');
+  const status = html.indexOf('id="settings-search-status"', start);
+  const end = html.indexOf('</div>', status);
+  const results = html.indexOf('<section id="settings-reference-results"', status);
+  assert.ok(start >= 0 && status > start && end > status && results > end,
+    '参照結果が固定検索領域を拡張して移動先を覆わないようにしてください');
+});
+
 test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測する', () => {
   const main = settingsSearchSmokeScript;
   assert.match(main, /search\('Tokenizer API path', 'model-profile', 'model-profile-token-path'\)/u);
@@ -356,10 +422,14 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
     assert.ok(main.includes(`query: '${label}'`), `GUI smokeのEnglish設定経路が不足しています: ${label}`);
   }
   assert.match(main, /settingsSearchLabelRoutesPassed/u);
-  assert.match(main, /settingsSearchPlacements\.length\s*===\s*42/u);
+  assert.match(main, /settingsReferencesVerified/u);
+  assert.match(main, /search\('モデルの最大生成トークン数', 'generation', 'model-parameter-max_tokens'\)/u);
+  assert.match(main, /search\('Web検索の最大結果数', 'web-search', 'web-search-maximum-results'\)/u);
+  assert.match(main, /settingsSearchPlacements\.length\s*===\s*labelRouteCases\.length\s*\+\s*15/u);
   assert.match(main, /targetControlId/u, '実ラベルの検索先コントロール矩形を回収してください');
   assert.match(main, /const settingsSearchGroupTabs = \{/u, 'group検索は可視の設定タブを位置検査してください');
-  assert.match(main, /const measuredTarget = control \?\? document\.querySelector\('#settings-tab-' \+ settingsSearchGroupTabs\[target\]\)/u);
+  assert.match(main, /const measuredTarget = control \?\? \(target === targetIds\[0\] \? scrollTarget : null\)/u);
+  assert.match(main, /const rect = measureTarget\(scrollTarget\)/u, '実際の検索移動先が表示されてから配置を測ってください');
   assert.match(main, /control:\s*'openapi-credential-secret'/u);
   assert.match(main, /keyboardTargetFocused/u, 'GUI smokeではEnter後の実コントロールfocusも確認してください');
   assert.match(main, /ambiguousSearchKeepsFocus/u, '曖昧検索では暗黙のfocus移動を拒否してください');

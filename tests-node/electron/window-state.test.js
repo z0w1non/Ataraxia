@@ -89,6 +89,46 @@ test('位置・サイズ変更はまとめて保存し、閉じるときに保�
   assert.equal(typeof persistence.persist, 'function');
 });
 
+test('位置保存は最終操作から250ms待ち、終了時は保留タイマーを解除する', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let x = 0;
+  const window = Object.assign(new EventEmitter(), {
+    getNormalBounds: () => ({ x, y: 0, width: 1000, height: 700 }),
+    isMaximized: () => false,
+  });
+  const saved = [];
+  let notify;
+  const nextSave = () => new Promise((resolve) => { notify = resolve; });
+  const persistence = createWindowStatePersistence({ window, save: async (value) => {
+    saved.push(value);
+    notify?.();
+  } });
+  window.emit('move');
+  t.mock.timers.tick(249);
+  assert.equal(saved.length, 0);
+  x = 20;
+  window.emit('resize');
+  t.mock.timers.tick(1);
+  await Promise.resolve();
+  assert.equal(saved.length, 0);
+  const first = nextSave();
+  t.mock.timers.tick(249);
+  await first;
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].bounds.x, 20);
+  x = 40;
+  window.emit('move');
+  const closing = nextSave();
+  window.emit('close');
+  await closing;
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].bounds.x, 40);
+  t.mock.timers.tick(250);
+  await Promise.resolve();
+  assert.equal(saved.length, 2);
+  assert.equal(typeof persistence.persist, 'function');
+});
+
 test('保存エラーは通知し、移動イベントから未処理拒否を起こさない', async () => {
   const window = Object.assign(new EventEmitter(), {
     getNormalBounds: () => ({ x: 0, y: 0, width: 1000, height: 700 }), isMaximized: () => false,

@@ -98,6 +98,7 @@ const getGuiDisplayChannel = 'ataraxia:gui-display:get';
 const setGuiDisplayChannel = 'ataraxia:gui-display:set';
 const getApplicationConfigChannel = 'ataraxia:application-config:get';
 const getApplicationConfigDefaultChannel = 'ataraxia:application-config:get-default';
+const searchApplicationConfigReferencesChannel = 'ataraxia:application-config:search-references';
 const setApplicationConfigChannel = 'ataraxia:application-config:set';
 const openDataDirectoryChannel = 'ataraxia:application-config:open-data-directory';
 const resetApplicationConfigChannel = 'ataraxia:application-config:reset';
@@ -181,7 +182,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -1165,6 +1166,12 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.handle(getApplicationConfigDefaultChannel, async (event, path) => {
       assertTrustedSender(event); return configurationSettings.getDefault(path);
     });
+    if (configurationSettingReferenceApplication) {
+      ipcMain.handle(searchApplicationConfigReferencesChannel, async (event, query, limit) => {
+        assertTrustedSender(event);
+        return configurationSettingReferenceApplication.search(query, limit);
+      });
+    }
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
       assertTrustedSender(event);
       if (['gui.background_image', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)) {
@@ -1604,6 +1611,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(setGuiDisplayChannel);
       ipcMain.removeHandler(getApplicationConfigChannel);
     ipcMain.removeHandler(getApplicationConfigDefaultChannel);
+    if (configurationSettingReferenceApplication) ipcMain.removeHandler(searchApplicationConfigReferencesChannel);
       ipcMain.removeHandler(setApplicationConfigChannel);
       ipcMain.removeHandler(resetApplicationConfigChannel);
     ipcMain.removeHandler(getQuickRequestsChannel);

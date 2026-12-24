@@ -124,6 +124,25 @@ test('Core無効時は未命名セッションでも回答ロールだけを実�
   assert.deepEqual(calls, ['reporter']);
 });
 
+test('関連する許可済み設定の参照だけを各ロールへ読み取り専用で渡す', async () => {
+  const observed = [];
+  const settingReference = { path: 'gui.font_scale', label: '会話文字サイズ', purpose: '会話の文字を拡大・縮小します。',
+    constraints: { minimum: 80, maximum: 140, step: 10 }, dependsOn: [], scope: ['global'], appliesAt: 'immediate',
+    editable: true, current: 100, default: 100 };
+  const { run } = setup(async ({ role, config }) => {
+    observed.push(config.configuration_setting_references);
+    return { result: '回答', role_text: '回答', response_text: '回答しました。' };
+  }, { configurationSettingReferenceApplication: { search: async (query) => {
+    assert.equal(query, '会話の文字を少し大きくしたい');
+    return [settingReference];
+  } } });
+  await run({ projectName: 'Research', sessionId: 'session-a', request: '会話の文字を少し大きくしたい',
+    config: { core_workflow_enabled: false } });
+  assert.equal(observed.length, 1);
+  assert.deepEqual(observed[0], [settingReference]);
+  assert.equal(JSON.stringify(observed).includes('secret'), false);
+});
+
 test('loads and persists task/state through the Session store across a full Core-to-Reporter run', async () => {
   const observed = [];
   const { run, saves, getData } = setup(async ({ role, onPromptInspectionEvent }) => {

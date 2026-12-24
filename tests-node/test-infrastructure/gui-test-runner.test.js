@@ -157,6 +157,8 @@ test('GUI段階の期限切れでは終了未確認として整理を行わな�
 
 test('GUI段階のシグナル終了と終了未確認例外では整理を行わない', () => {
   for (const result of [{ status: null, signal: 'SIGTERM' },
+    { status: null }, null, { status: null, error: new Error('起動結果不明') },
+    new Error('起動呼出しの結果不明'),
     Object.assign(new Error('未確認'), { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' })]) {
     let calls = 0;
     const code = runGuiTestCommands(['gui-a'], () => {
@@ -170,8 +172,8 @@ test('GUI段階のシグナル終了と終了未確認例外では整理を行�
 });
 
 test('GUI検証と整理がともに失敗しても最初の失敗と整理の失敗を保持する', () => {
-  const first = new Error('first');
-  const cleanup = new Error('cleanup');
+  const first = Object.assign(new Error('first'), { code: 'ENOENT' });
+  const cleanup = Object.assign(new Error('cleanup'), { code: 'EACCES' });
   const measurements = [];
   assert.throws(() => runGuiTestCommands(['gui-a'], (args) => {
     if (args[0].includes('prune-evidence')) throw cleanup;
@@ -187,6 +189,17 @@ test('GUI検証と整理がともに失敗しても最初の失敗と整理の�
     if (args[0].includes('prune-evidence')) throw cleanup;
     return { status: 0 };
   }), (error) => error === cleanup);
+});
+
+test('GUI証跡整理の起動結果が不明なら終了未確認を返す', () => {
+  for (const result of [null, { status: null }, { status: null, signal: 'SIGTERM' }, new Error('不明')]) {
+    const code = runGuiTestCommands(['gui-a'], (args) => {
+      if (!args[0].includes('prune-evidence')) return { status: 0 };
+      if (result instanceof Error) throw result;
+      return result;
+    });
+    assert.equal(code, 125);
+  }
 });
 
 test('ファイル時間はファイル単位の集計だけを使い失敗を保持する', () => {

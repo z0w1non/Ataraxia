@@ -55,6 +55,21 @@ export function waitForGuiSmokeState(read, predicate, {
   });
 }
 
+// 真偽値を返す操作待機はDOM通知を利用し、通知されない状態には再読取を残す。
+export function createGuiSmokeBooleanWait(waitForState, { root = globalThis.document?.documentElement,
+  Observer = globalThis.MutationObserver } = {}) {
+  return async (predicate, timeoutMs = 6000) => {
+    const subscribe = root && typeof Observer === 'function' ? (notify) => {
+      const observer = new Observer(notify);
+      try { observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true }); }
+      catch (error) { observer.disconnect(); throw error; }
+      return () => observer.disconnect();
+    } : undefined;
+    const result = await waitForState(predicate, Boolean, { timeoutMs, intervalMs: 100, subscribe });
+    return result.matched;
+  };
+}
+
 // DOM通知で再評価し、通知されない保存状態も低頻度で再取得する。
 export function createGuiObservedWait(waitForState, { root = globalThis.document?.documentElement,
   Observer = globalThis.MutationObserver } = {}) {
@@ -79,6 +94,7 @@ export function createGuiObservedWait(waitForState, { root = globalThis.document
     } : undefined;
     const result = await waitForState(predicate, Boolean, { timeoutMs, intervalMs: 250, subscribe });
     if (!result.matched) throw new Error(message);
+    return result.state;
   };
 }
 // DOMの変更通知で同期的な表示条件を確認する。期限到達時は未達を返す。

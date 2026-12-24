@@ -48,20 +48,26 @@ export async function fingerprintBackendArtifactStream(stream, format, { signal 
   return { format, bytes, sha256: hash.digest('hex') };
 }
 
+export function sameBackendArtifactFileIdentity(a, b, platform = process.platform) {
+  // Windowsのパス側statはdevを0で返すことがある。識別子が得られない場合は拒否する。
+  const sameDevice = a.dev === b.dev || platform === 'win32' && (a.dev === 0n || b.dev === 0n);
+  return a.isFile() && b.isFile() && !a.isSymbolicLink() && !b.isSymbolicLink() && sameDevice
+    && a.ino !== 0n && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
+}
+
 export async function fingerprintBackendArtifactFile(file, format, { signal } = {}) {
   if (typeof file !== 'string' || !isAbsolute(file)) throw new TypeError('An absolute artifact path is required.');
   signal?.throwIfAborted();
-  const initial = await lstat(file);
+  const initial = await lstat(file, { bigint: true });
   if (!initial.isFile() || initial.isSymbolicLink()) throw new TypeError('Artifact must be a regular file.');
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  const same = (a, b) => a.isFile() && !a.isSymbolicLink() && a.dev === b.dev && a.ino === b.ino
-    && a.size === b.size && a.mtimeMs === b.mtimeMs;
   try {
-    const before = await handle.stat();
-    if (!same(initial, before)) throw new Error('Artifact changed before reading.');
+    const before = await handle.stat({ bigint: true });
+    if (!sameBackendArtifactFileIdentity(initial, before)) throw new Error('Artifact changed before reading.');
     const result = await fingerprintBackendArtifactStream(handle.createReadStream({ autoClose: false }), format, { signal });
-    const after = await handle.stat(), current = await lstat(file);
-    if (!same(before, after) || !same(before, current) || result.bytes !== before.size) throw new Error('Artifact changed while reading.');
+    const after = await handle.stat({ bigint: true }), current = await lstat(file, { bigint: true });
+    if (!sameBackendArtifactFileIdentity(before, after) || !sameBackendArtifactFileIdentity(before, current)
+        || BigInt(result.bytes) !== before.size) throw new Error('Artifact changed while reading.');
     return result;
   } finally { await handle.close(); }
 }

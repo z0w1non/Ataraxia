@@ -9,7 +9,7 @@ const settingsGroups = [
     'embedding model id', 'embedding API path', 'connection test', 'test connection', 'tokenizer API path', 'tokenizer API', 'tokenizer path',
     'tokenizer', 'loopback host', 'port', 'protocol', '表示名', 'Model ID', 'Completion API path', 'Embedding Model ID', 'Embedding API path',
     '接続をテスト', '画像', 'image', '音声', 'audio', '接続profile', '接続プロファイル', 'profile manager', 'profile管理', 'プロファイル管理', 'profile', 'プロファイル'] },
-  { id: 'generation', terms: ['generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens',
+  { id: 'generation', terms: ['generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens', 'maximum model output tokens', 'model max tokens', 'モデルの最大生成トークン数',
     'temperature', 'top_p', 'top_k', 'presence penalty', 'frequency penalty', 'repetition penalty', 'stop sequence', 'stop strings',
     'thinking mode', 'thinking', 'workflow', 'ワークフロー', '生成設定', '生成パラメータ', 'パラメータ', '温度', '思考モード', '思考', '停止文字列', '停止語'] },
   { id: 'model', terms: ['connection type', 'model api type', 'model settings file', 'local connection profiles', 'installation directory', 'executable path',
@@ -20,7 +20,7 @@ const settingsGroups = [
   { id: 'command', terms: ['command policy file', 'allow rules json array', '許可規則のJSON配列', 'allow rules', 'command', 'コマンド', 'permission', '権限', '許可規則', 'allowlist', 'harness'] },
   { id: 'openapi', terms: ['security scheme name', 'input json', '認証スキーム名', '入力値JSON', 'Bearer tokenまたはheader API key', '操作するサーバー', 'server to operate on', 'header API key', 'api server',
     'openapi', 'open api', 'api', '資格情報', 'credential', 'api key'] },
-  { id: 'web-search', terms: ['web search', 'web検索', '検索', 'search', 'searxng', 'endpoint', '検索結果', 'ページ読取'] },
+  { id: 'web-search', terms: ['maximum Web search results', 'Web search result limit', 'web search', 'web検索', '検索', 'search', 'searxng', 'endpoint', '検索結果', 'ページ読取'] },
 ];
 
 export function resolveSettingsSearchGroups(query) {
@@ -71,6 +71,8 @@ const settingsSearchTargets = [
   ['context compression role id', 'config-context-role'], ['圧縮に使うロールID', 'config-context-role'],
   ['model input format', 'config-llm-input-format'], ['モデル入力形式', 'config-llm-input-format'],
   ['json indentation width', 'config-json-indent'], ['JSONのインデント幅', 'config-json-indent'],
+  ['maximum model output tokens', 'model-parameter-max_tokens'], ['モデルの最大生成トークン数', 'model-parameter-max_tokens'],
+  ['maximum web search results', 'web-search-maximum-results'], ['web検索の最大結果数', 'web-search-maximum-results'],
   ['maximum workflow roles', 'config-workflow-max-roles'], ['ワークフローの最大ロール数', 'config-workflow-max-roles'],
   ['format json output', 'config-json-pretty'], ['JSONを整形して保存する', 'config-json-pretty'],
   ['enable context compression', 'config-context-enabled'], ['コンテキスト圧縮を有効にする', 'config-context-enabled'],
@@ -112,6 +114,44 @@ export function resolveSettingsSearchTarget(query) {
   return settingsSearchTargets.find(([term]) => text.includes(term))?.[1] ?? null;
 }
 
+export function renderConfigurationSettingReferences({ container, list, results, document = globalThis.document,
+  translate = (text) => text } = {}) {
+  if (!container || !list || typeof list.replaceChildren !== 'function' || typeof document?.createElement !== 'function'
+      || typeof translate !== 'function') throw new TypeError('設定参照の描画要素が不正です。');
+  const entries = Array.isArray(results) ? results.slice(0, 20) : [];
+  list.replaceChildren();
+  container.hidden = entries.length === 0;
+  const format = (value) => typeof value === 'string' ? value : JSON.stringify(value);
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || typeof entry.label !== 'string' || typeof entry.purpose !== 'string') continue;
+    const card = document.createElement('article');
+    card.className = 'settings-reference-card';
+    const title = document.createElement('h4');
+    title.textContent = entry.label;
+    const purpose = document.createElement('p');
+    purpose.textContent = entry.purpose;
+    const facts = document.createElement('dl');
+    facts.className = 'settings-reference-facts';
+    const values = [
+      ['gui_reference_path', entry.path],
+      ['gui_reference_current', entry.current], ['gui_reference_default', entry.default],
+      ['gui_reference_constraints', entry.constraints], ['gui_reference_dependencies', entry.dependsOn],
+      ['gui_reference_scope', entry.scope], ['gui_reference_applies_at', entry.appliesAt],
+      ['gui_reference_editable', typeof entry.editable === 'boolean' ? translate(entry.editable ? 'gui_yes' : 'gui_no') : undefined],
+    ];
+    for (const [key, value] of values) {
+      if (value === undefined) continue;
+      const label = document.createElement('dt');
+      label.textContent = translate(key);
+      const detail = document.createElement('dd');
+      detail.textContent = format(value);
+      facts.append(label, detail);
+    }
+    card.append(title, purpose, facts);
+    list.append(card);
+  }
+}
+
 export function scheduleSettingsFrame(callback, { requestFrame, schedule, cancel }) {
   let completed = false;
   const run = () => {
@@ -143,11 +183,13 @@ export function connectSettingsSearchInset({ searchArea, content, ResizeObserver
 export function connectSettingsSearch({ input, status, groups, scrollContainer = null,
   targets = {}, requestFrame = (callback) => callback(), translate = (text) => text, reduceMotion = () => false,
   onGroupSelected = () => {}, refreshScrollInset = () => {},
-  getNavigationState = () => null, restoreNavigationState = () => {} }) {
+  getNavigationState = () => null, restoreNavigationState = () => {}, searchReferences, onReferencesChanged = () => {} }) {
   if (!input || !status || !groups || typeof groups !== 'object') throw new TypeError('設定検索の要素が不足しています。');
   if (typeof translate !== 'function') throw new TypeError('設定検索の翻訳関数が不正です。');
   if (typeof reduceMotion !== 'function') throw new TypeError('動きの設定取得関数が不正です。');
   if (typeof requestFrame !== 'function') throw new TypeError('設定検索のフレーム予約関数が不正です。');
+  if (searchReferences !== undefined && typeof searchReferences !== 'function') throw new TypeError('設定参照検索関数が不正です。');
+  if (typeof onReferencesChanged !== 'function') throw new TypeError('設定参照結果の通知関数が不正です。');
   let expandedBeforeSearch = null;
   let scrollTopBeforeSearch = null;
   let navigationBeforeSearch = null;
@@ -161,6 +203,10 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
   input.addEventListener('input', () => {
     const revision = ++searchRevision;
     const query = String(input.value ?? '').trim();
+    if (!query || !searchReferences) onReferencesChanged([]);
+    else Promise.resolve().then(() => searchReferences(query)).then((results) => {
+      if (revision === searchRevision) onReferencesChanged(Array.isArray(results) ? results.slice(0, 20) : []);
+    }).catch(() => { if (revision === searchRevision) onReferencesChanged([]); });
     if (query && expandedBeforeSearch === null) {
       expandedBeforeSearch = new Map(Object.entries(groups).map(([id, element]) => [id, Boolean(element?.open)]));
       navigationBeforeSearch = getNavigationState();

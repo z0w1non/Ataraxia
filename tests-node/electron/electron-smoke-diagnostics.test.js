@@ -28,6 +28,17 @@ test('配布GUI失敗の不明な出力を診断本文に転記しない', () =>
   assert.equal(injected.unknown_check_count, 1);
   assert.doesNotMatch(JSON.stringify(injected), /privateSecret/u);
 });
+
+test('通常の起動ログを失敗原因と誤認せずGUI例外を報告する', () => {
+  const result = summarizePackagedGuiFailure({ code: 1,
+    stdout: 'startup ready\nGUI smoke stage: キーボード操作 (minimized=false)\n',
+    stderr: 'Electron GUI smoke failed: private synthetic detail' });
+  assert.equal(result.category, 'exception');
+  assert.equal(result.last_known_stage, 'キーボード操作');
+  assert.doesNotMatch(JSON.stringify(result), /private synthetic detail/u);
+  assert.equal(summarizePackagedGuiFailure({ code: 1,
+    stderr: 'Electron failed before creating the main window' }).category, 'startup');
+});
 import { appendElectronSmokeOutput, buildElectronRuntimeSmokeArguments, buildElectronSmokeArguments, formatElectronSmokeFailure,
   summarizeGuiSmokeFailure } from '../electron-smoke-diagnostics.js';
 
@@ -85,9 +96,11 @@ test('配布GUIの英語検査失敗は段階ログより原因を優先して�
 test('配布GUIの失敗項目には対応する設定診断を添える', () => {
   const stderr = 'GUI smoke failed checks: settingsSearchWorks, modelSettingsSaved\n'
     + 'GUI smoke settings search: {"failures":["modelOpened"]}\n'
+    + 'Display settings diagnostic: {"fontSizePx":16}\n'
     + 'GUI smoke model settings: {"saved":false}\nGUI smoke unrelated: noise';
   assert.equal(summarizeGuiSmokeFailure(stderr), 'GUI smoke failed checks: settingsSearchWorks, modelSettingsSaved\n'
-    + 'GUI smoke settings search: {"failures":["modelOpened"]}\nGUI smoke model settings: {"saved":false}');
+    + 'GUI smoke settings search: {"failures":["modelOpened"]}\nDisplay settings diagnostic: {"fontSizePx":16}\n'
+    + 'GUI smoke model settings: {"saved":false}');
 });
 
 test('GUI smoke keeps the Windows AppContainer sandbox enabled unless diagnostics explicitly override it', () => {
@@ -159,6 +172,17 @@ test('extracts failed interaction names from the structured GUI failure event', 
   const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
   assert.ok(detail.includes('GUI smoke failed checks: modelSettingsSaved, modelFieldsPersisted'));
   assert.match(detail, /Dialog focus diagnostic:.*"openerFocusedBeforeOpen":false.*"focusReturned":false/u);
+});
+
+test('reports bounded display-setting measurements when the packaged GUI save check fails', () => {
+  const log = JSON.stringify({ event: 'gui-smoke-check-failed', details: {
+    failedChecks: { displaySettingsSaved: false },
+    displaySettings: { statusMatches: true, fontSizePx: 16, parentFontSizePx: 14,
+      conversationWidthPx: 700, reducedMotionApplied: true, savedFontScalePercent: 120,
+      savedConversationWidthPercent: 75, savedReduceMotion: true, savedAutoScroll: false },
+  } });
+  const detail = formatElectronSmokeFailure({ code: 1, startupLog: log });
+  assert.match(detail, /Display settings diagnostic:.*"fontSizePx":16.*"savedAutoScroll":false/u);
 });
 
 test('keeps Project and Session profile geometry when a GUI acceptance gate fails', () => {

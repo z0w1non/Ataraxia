@@ -1,4 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -92,7 +93,7 @@ export function inventoryDirectDelays(file, source) {
 }
 
 // 字下げと直前の条件文は調査の手掛かりとして扱い、実行時の意味は確定しない。
-export function describeDelayCandidates(file, source) {
+export function describeDelayCandidates(file, source, { includePurpose = true } = {}) {
   const lines = source.split(/\r?\n/u);
   return inventoryDirectDelays(file, source).map((entry) => {
     const index = entry.line - 1;
@@ -119,15 +120,52 @@ export function describeDelayCandidates(file, source) {
       }
       if (/^\s*[}\]]/u.test(line) || /[{}]\s*$/u.test(line)) break;
     }
-    for (let i = index - 1; i >= 0; i--) {
-      if (/^\}/u.test(lines[i])) break;
-      const match = lines[i].match(/\b(?:async\s+)?function\s+([\w$]+)\s*\(/u);
-      if (match) { purpose = match[1]; break; }
+    if (includePurpose) {
+      for (let i = index - 1; i >= 0; i--) {
+        if (/^\}/u.test(lines[i])) break;
+        const match = lines[i].match(/\b(?:async\s+)?function\s+([\w$]+)\s*\(/u);
+        if (match) { purpose = match[1]; break; }
+      }
     }
     return { ...entry, purpose, classification: loop ? '条件付き待機候補' : '単独待機・要確認',
       condition: loop ? condition : null, loop,
       migration: loop ? '状態通知の有無を確認' : '実時間の必要性を確認' };
   });
+}
+
+// 単独の実時間待機は、実際のロック失効を検査する箇所だけ許容する。
+export function findDisallowedStandaloneTestDelays(file, source) {
+  const lines = source.split(/\r?\n/u);
+  let leaseExemptions = 0;
+  return describeDelayCandidates(file, source, { includePurpose: false }).filter((entry) => {
+    if (entry.classification !== '単独待機・要確認') return false;
+    const index = entry.line - 1;
+    const isLeaseExpiry = file === 'tests-node/run-session-execution-lock-smoke.js'
+      && entry.duration === 'staleRecoveryWaitMs'
+      && lines.slice(Math.max(0, index - 3), index).some((line) => /abandonedLockInfo\.mtimeMs \+ staleLease\.stale/u.test(line))
+      && lines.slice(index + 1, index + 10).some((line) => /runWorker\('try', 'stale Session lock recovery', staleLease\)/u.test(line));
+    if (isLeaseExpiry && leaseExemptions++ === 0) return false;
+    return true;
+  }).map(({ file: name, line }) => ({ file: name, line, kind: 'standalone-delay' }));
+}
+
+// 構文候補の母数を指紋で固定し、実行時証拠が未取得の範囲を分けて示す。
+export function summarizeWaitPopulation(entries) {
+  const ordered = entries.map((entry) => JSON.stringify(entry)).sort();
+  const sha256 = createHash('sha256').update(JSON.stringify(ordered)).digest('hex');
+  const counts = { direct: 0, indirect: 0, unclassified: 0, dynamicEvidenceMissing: 0 };
+  const classifications = {};
+  for (const encoded of ordered) {
+    const entry = JSON.parse(encoded);
+    if (!['direct', 'indirect'].includes(entry.type)) throw new TypeError('待機候補の種別が不正です。');
+    counts[entry.type]++;
+    const classification = entry.classification ?? '未分類';
+    classifications[classification] = (classifications[classification] ?? 0) + 1;
+    if (classification === '未分類' || classification.includes('要確認') || classification.endsWith('候補')) counts.unclassified++;
+    // 静的な候補列挙から動的経路の検証成功は推定しない。
+    counts.dynamicEvidenceMissing++;
+  }
+  return { sha256, counts, classifications };
 }
 
 async function scan(directory, inventory = inventoryWaitReferences, include = () => true) {
@@ -143,28 +181,44 @@ async function scan(directory, inventory = inventoryWaitReferences, include = ()
   return found;
 }
 
+// 動的診断と静的棚卸しで同じ候補集合を使用する。
+export async function collectWaitPopulation() {
+  const include = (file) => /^(?:tests-node\/|src\/electron\/(?:gui-smoke-|main\.js$))/u.test(file);
+  const inventory = (file, source) => [
+    ...describeDelayCandidates(file, source).map((entry) => ({ type: 'direct', ...entry })),
+    ...inventoryIndirectWaitReferences(file, source).map((entry) => ({ ...entry, type: 'indirect', classification: '未分類' })),
+  ];
+  return [...await scan('src/electron', inventory, include), ...await scan('tests-node', inventory, include)];
+}
+
 export async function checkFixedTestWaits() {
-  const include = (file) => /^(?:tests-node\/|src\/electron\/gui-smoke-)/u.test(file);
-  return [...await scan('src/electron', findDisallowedFixedTestWaits, include),
-    ...await scan('tests-node', findDisallowedFixedTestWaits, include)];
+  const include = (file) => /^(?:tests-node\/|src\/electron\/(?:gui-smoke-|main\.js$))/u.test(file);
+  const inventory = (file, source) => [
+    ...(/^src\/electron\/main\.js$/u.test(file) ? [] : findDisallowedFixedTestWaits(file, source)),
+    ...findDisallowedStandaloneTestDelays(file, source),
+  ];
+  return [...await scan('src/electron', inventory, include), ...await scan('tests-node', inventory, include)];
 }
 
 export function parseWaitAuditArguments(args) {
   if (!Array.isArray(args) || new Set(args).size !== args.length) throw new TypeError('待機監査の引数が不正です。');
-  const modes = ['check-fixed', 'review-delays', 'classify-delays', 'classify', 'review-indirect'];
+  const modes = ['check-fixed', 'review-delays', 'classify-delays', 'classify', 'review-indirect', 'population'];
   const selected = args.filter((arg) => modes.includes(arg.slice(2)) && arg.startsWith('--'));
   if (args.some((arg) => arg !== '--details' && !selected.includes(arg)) || selected.length > 1) {
     throw new TypeError('待機監査の操作を一つ指定してください。');
   }
   const mode = selected[0]?.slice(2) ?? 'references';
   const details = args.includes('--details');
-  if (details && !['references', 'classify'].includes(mode)) throw new TypeError('この操作では詳細指定を使用できません。');
+  if (details && !['references', 'classify', 'population'].includes(mode)) throw new TypeError('この操作では詳細指定を使用できません。');
   return { mode, details };
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const { mode, details } = parseWaitAuditArguments(process.argv.slice(2));
-  if (mode === 'review-indirect') {
+  if (mode === 'population') {
+    const entries = await collectWaitPopulation();
+    process.stdout.write(JSON.stringify({ ...summarizeWaitPopulation(entries), ...(details ? { entries } : {}) }) + '\n');
+  } else if (mode === 'review-indirect') {
     const include = (file) => /^(?:tests-node\/|src\/electron\/gui-smoke-|src\/electron\/main\.js$)/u.test(file);
     const entries = [...await scan('src/electron', inventoryIndirectWaitReferences, include),
       ...await scan('tests-node', inventoryIndirectWaitReferences, include)];

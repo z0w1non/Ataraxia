@@ -3,12 +3,16 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, 
 import path from 'node:path';
 
 // テストの子プロセスには専用のホームとアプリデータ領域だけを渡す。
-export function createTestUserDataEnvironment(repositoryRoot, environment = process.env, { compact = false } = {}) {
+export function createTestUserDataEnvironment(repositoryRoot, environment = process.env, { compact = false, temporaryParent } = {}) {
   const repository = path.resolve(repositoryRoot);
   if (realpathSync(repository) !== repository) throw new Error('テスト領域の基点がリンクされています。');
-  let parent = repository;
+  let parent = temporaryParent === undefined ? repository : path.resolve(temporaryParent);
+  if (temporaryParent !== undefined && (!compact || realpathSync(parent) !== parent
+      || !lstatSync(parent).isDirectory() || lstatSync(parent).isSymbolicLink())) {
+    throw new Error('短縮一時領域の親が不正です。');
+  }
   // 各階層を確認してから作成し、既存リンクの先に書き込まない。
-  for (const name of ['runtime', compact ? 'g' : 'test-user-data']) {
+  for (const name of temporaryParent === undefined ? ['runtime', compact ? 'g' : 'test-user-data'] : []) {
     parent = path.join(parent, name);
     let info;
     try { info = lstatSync(parent); }

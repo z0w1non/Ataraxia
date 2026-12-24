@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { createSmokeChildRunner } from '../smoke-child-runner.js';
 
 test('Session lock smoke repeats process-abandonment recovery in the platform CI matrix', async () => {
   const [manifest, wrapper, workflow, runner, worker] = await Promise.all([
@@ -26,4 +28,19 @@ test('Session lock smoke repeats process-abandonment recovery in the platform CI
   assert.match(runner, /cleanup_complete/u);
   assert.match(worker, /\? \{ stale \}/u);
   assert.match(worker, /\? \{ update \}/u);
+});
+
+test('意図した強制終了だけを明示的に許容し、通常の異常終了は拒否する', async () => {
+  const spawnProcess = () => {
+    const child = new EventEmitter();
+    queueMicrotask(() => child.emit('close', null, 'SIGKILL'));
+    return child;
+  };
+  const run = createSmokeChildRunner({ spawnProcess, terminateProcessTree: async () => {} });
+  const options = { timeoutMs: 1000, label: 'synthetic child' };
+  await assert.rejects(run('synthetic', [], options), { code: 'PROCESS_TREE_TERMINATION_UNCONFIRMED' });
+  const result = await run('synthetic', [], { ...options, expectedTerminationSignal: 'SIGKILL' });
+  assert.equal(result.signal, 'SIGKILL');
+  assert.equal(result.timedOut, false);
+  assert.throws(() => run('synthetic', [], { ...options, expectedTerminationSignal: 'SIGTERM' }));
 });
