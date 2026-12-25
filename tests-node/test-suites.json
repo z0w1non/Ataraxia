@@ -2545,6 +2545,22 @@
           ]
         },
         {
+          "path": "src/domain/session-goal-user-request.js",
+          "tests": ["electron/session-goal-ui.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-session-goal.js",
+          "tests": ["electron/session-goal-gui-smoke-contract.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-ipc.js",
+          "tests": ["electron/session-goal-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-ui.js",
+          "tests": ["electron/session-goal-ui.test.js", "electron/session-goal-gui-smoke-contract.test.js"]
+        },
+        {
           "path": "src/electron/gui-smoke-orphan-cleanup.js",
           "tests": [
             "electron/session-snapshot-management-gui-smoke-contract.test.js"
