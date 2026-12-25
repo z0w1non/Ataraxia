@@ -1,4 +1,5 @@
 import { validateWorkflowRecoveryEvidence } from './workflow-recovery-evidence.js';
+import { assertNotGoalReplay } from './goal-conversation-contract.js';
 
 const entryKindPattern = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -68,6 +69,11 @@ export function validateConversation(conversation) {
     }
     if (Object.hasOwn(entry, 'included_in_context') && typeof entry.included_in_context !== 'boolean') {
       throw Object.assign(new TypeError('Conversation context visibility must be boolean.'), { code: 'CONVERSATION_INVALID' });
+    }
+    if (entry.metadata && (Object.hasOwn(entry.metadata, 'request_origin') || Object.hasOwn(entry.metadata, 'goal_revision'))
+        && (entry.kind !== 'user_query' || entry.metadata.request_origin !== 'goal'
+          || !Number.isSafeInteger(entry.metadata.goal_revision) || entry.metadata.goal_revision < 0)) {
+      throw Object.assign(new TypeError('Conversation request origin is invalid.'), { code: 'CONVERSATION_INVALID' });
     }
     if (Object.hasOwn(entry, 'recovery_reason') && (entry.kind !== 'user_query'
         || !['failed', 'stopped', 'interrupted'].includes(entry.turn_status) || !recoveryReasons.has(entry.recovery_reason))) {
@@ -217,6 +223,7 @@ export function createRequestConversation(conversation, body, timestamp, {
   }
 
   if (replaceLatest && latestQueryIndex >= 0) {
+    assertNotGoalReplay(entries[latestQueryIndex]);
     const priorAnswer = entries.slice(latestQueryIndex + 1).findLast(entry => entry.kind === 'assistant_report');
     entries.length = latestQueryIndex + 1;
     entries[latestQueryIndex] = {
@@ -328,6 +335,7 @@ export function setConversationUserQuery(conversation, entryIndex, expectedBody,
   }
   const entry = updated.entries[entryIndex];
   if (entry.kind !== 'user_query') throw new TypeError('Selected conversation entry is not a user query.');
+  assertNotGoalReplay(entry);
   if (entry.body !== expectedBody) {
     throw Object.assign(new Error('Conversation entry no longer matches the requested edit.'), {
       code: 'CONVERSATION_ENTRY_CHANGED',

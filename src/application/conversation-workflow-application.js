@@ -1,4 +1,5 @@
 import { validateWorkflowRecoveryEvidence } from '../domain/workflow-recovery-evidence.js';
+import { validateGoalRequestIdentity, assertNotGoalReplay, isGoalRequest } from '../domain/goal-conversation-contract.js';
 
 function classifyRecoveryReason(error, { stopped, executionFailed, terminationUnconfirmed }) {
   if (terminationUnconfirmed) return 'termination';
@@ -11,7 +12,7 @@ function classifyRecoveryReason(error, { stopped, executionFailed, terminationUn
 }
 
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  canContinueReporter, applyStructuredState,
+  canContinueReporter, applyStructuredState, authorizeGoalDispatch,
   captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
   hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
   activeSessionRegistry = new Set(), now, wallNow = Date.now } = {}) {
@@ -23,6 +24,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (typeof executeWorkflow !== 'function') throw new TypeError('Conversation workflow requires a workflow runner.');
   if (typeof now !== 'function') throw new TypeError('Conversation workflow requires a monotonic clock.');
   if (typeof wallNow !== 'function') throw new TypeError('Conversation workflow requires a wall clock.');
+  if (authorizeGoalDispatch !== undefined && typeof authorizeGoalDispatch !== 'function') throw new TypeError('Goal dispatch authorization must be a function.');
   if (applyStructuredState !== undefined && typeof applyStructuredState !== 'function') throw new TypeError('Structured state update hook must be a function.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
@@ -38,9 +40,9 @@ export function createConversationWorkflowApplication({ conversationApplication,
 
   const activeSessions = activeSessionRegistry;
   const projectsBeingMutated = new Set();
-  const runConversationWorkflow = async function runConversationWorkflow({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
+  const runInternal = async function runInternal({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
     referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
-    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}) {
+    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, goal = null) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string') {
@@ -145,6 +147,13 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       return conversationApplication.addRequest(projectName, sessionId, body, options);
     }
+    async function authorizeGoal(phase) {
+      signal.throwIfAborted();
+      const permitted = await authorizeGoalDispatch({ projectName, sessionId, requestId: goal.requestId,
+        goalRevision: goal.goalRevision, controlRevision: goal.controlRevision, expectedHead: goal.expectedHead, request, signal, phase });
+      signal.throwIfAborted();
+      if (permitted !== true) throw Object.assign(new Error('Goal dispatch is not authorized.'), { code: 'GOAL_DISPATCH_DENIED' });
+    }
     try {
       signal?.throwIfAborted();
       if (acquireSessionExecutionLock) {
@@ -163,6 +172,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         if (!Array.isArray(entries)) throw new TypeError('Saved conversation is invalid.');
         const latestQueryIndex = entries.findLastIndex((entry) => entry?.kind === 'user_query');
         const prior = entries[regenerate.entryIndex];
+        assertNotGoalReplay(prior);
         if (latestQueryIndex !== regenerate.entryIndex || prior?.kind !== 'user_query'
             || (regenerate.requestId === null ? prior.entry_id !== undefined : prior.entry_id !== regenerate.requestId)
             || prior.body !== regenerate.expectedBody
@@ -220,6 +230,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
             code: 'CONVERSATION_RETRY_IDENTITY_MISMATCH',
           });
         }
+        assertNotGoalReplay(resumedRequest?.entry);
         if (resumedRequest?.entry.recovery_reason === 'termination') {
           throw Object.assign(new Error('Process termination is unconfirmed; retry is unavailable.'), {
             code: 'PROCESS_TERMINATION_UNCONFIRMED',
@@ -261,6 +272,15 @@ export function createConversationWorkflowApplication({ conversationApplication,
           });
         }
         if (!restartFromBase) baseSnapshotCaptured = hasBaseSnapshot ? await hasBaseSnapshot({ projectName, sessionId, requestId, requestIndex }) : false;
+      } else if (goal) {
+        await authorizeGoal('before-save');
+        started = await conversationApplication.submitGoalRequest(projectName, sessionId, request, goal, async (identity) => {
+          await captureBase(identity);
+          await authorizeGoal('before-save');
+        });
+        requestId = started.entries?.at(-1)?.entry_id;
+        if (requestId !== goal.requestId) throw new TypeError('Saved goal request has an unexpected identity.');
+        requestIndex = started.entries.length - 1;
       } else if (!regenerate) {
         started = await submit(request, {
           ...(continueReporter ? { preserveTaskGoal: true } : {}),
@@ -279,6 +299,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
       const workflowStartedAt = now();
       try {
         signal?.throwIfAborted();
+        if (goal) await authorizeGoal('before-execute');
         result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
           ...(answerOnly ? { answerOnly: true } : {}),
           ...(signal ? { signal } : {}),
@@ -392,6 +413,21 @@ export function createConversationWorkflowApplication({ conversationApplication,
       finally { activeSessions.delete(key); }
     }
   };
+  const runConversationWorkflow = async (input) => runInternal(input);
+  runConversationWorkflow.runGoalRequest = async (input) => {
+    const keys = ['projectName', 'sessionId', 'request', 'requestId', 'goalRevision', 'controlRevision', 'expectedHead', 'signal'];
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some((key) => !keys.includes(key))
+        || !Number.isSafeInteger(input.controlRevision) || input.controlRevision < 0 || !(input.signal instanceof AbortSignal)) {
+      throw Object.assign(new TypeError('Goal dispatch input is invalid.'), { code: 'GOAL_REQUEST_INVALID' });
+    }
+    const identity = validateGoalRequestIdentity(input);
+    if (typeof authorizeGoalDispatch !== 'function' || typeof acquireSessionExecutionLock !== 'function'
+        || typeof conversationApplication.submitGoalRequest !== 'function') {
+      throw Object.assign(new Error('Goal dispatch requires authorization, persistence and a session lock.'), { code: 'GOAL_DISPATCH_UNAVAILABLE' });
+    }
+    return runInternal({ projectName: input.projectName, sessionId: input.sessionId, request: input.request, signal: input.signal },
+      { ...identity, controlRevision: input.controlRevision });
+  };
   if (typeof getCommandApprovals === 'function') runConversationWorkflow.getCommandApprovals = getCommandApprovals;
   if (typeof updateCommandApprovals === 'function') runConversationWorkflow.updateCommandApprovals = async (input = {}) => {
     const { recovery, ...approval } = input;
@@ -427,6 +463,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
       const latest = Array.isArray(entries) ? entries.findLastIndex((entry) => entry?.kind === 'user_query') : -1;
       const entry = entries?.[requestIndex];
       if (latest !== requestIndex || entry?.entry_id !== requestId || !['failed', 'stopped', 'interrupted'].includes(entry.turn_status)) return result('stale');
+      if (isGoalRequest(entry)) return result('unavailable');
       if (['execution', 'validation', 'permission', 'termination', 'preparation', 'cancelled'].includes(entry.recovery_reason)) {
         failureCategory = entry.recovery_reason;
       }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createConversationStore } from '../../src/application/conversation-store.js';
 import { createConversationApplication } from '../../src/application/conversation-application.js';
 import { createConversationWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
@@ -49,6 +50,7 @@ function setup(overrides = {}) {
       root: '/projects', fileSystem, paths,
       now: overrides.now ?? (() => new Date('2026-12-06T00:00:00.000Z')),
       createId: () => `aaaaaaaa-aaaa-4aaa-8aaa-${String(nextId++).padStart(12, '0')}`,
+      hashText: (value) => createHash('sha256').update(value).digest('hex'),
     }),
   };
 }
@@ -58,6 +60,74 @@ test('returns an empty contract when a valid session has no conversation file', 
   assert.deepEqual(await store.getConversation('Demo', sessionEntries[0].name), {
     schema_version: 1, artifact_type: 'conversation', entries: [],
   });
+});
+
+test('目標依頼は内部経路だけで記録し会話の変更と重複を拒否する', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'original' });
+  const head = await store.getConversationHead('Demo', sessionId);
+  const identity = { requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', goalRevision: 2, expectedHead: head };
+  const authorize = async () => {};
+  await assert.rejects(store.submitGoalRequest('Demo', sessionId, 'automatic', { ...identity, expectedHead: '0'.repeat(64) }, authorize));
+  assert.deepEqual(writes, []);
+  const result = await store.submitGoalRequest('Demo', sessionId, 'automatic', identity, authorize);
+  assert.deepEqual(result.entries[0].metadata, { request_origin: 'goal', goal_revision: 2 });
+  assert.equal(result.entries[0].entry_id, identity.requestId);
+  assert.equal(records.get(`${root}/${sessionId}.task.json`).goal, 'original');
+  await assert.rejects(store.submitGoalRequest('Demo', sessionId, 'automatic', identity, authorize));
+  await store.updateRequestStatus('Demo', sessionId, identity.requestId, 'stopped');
+  await assert.rejects(store.submitGoalRequest('Demo', sessionId, 'automatic', {
+    ...identity, expectedHead: await store.getConversationHead('Demo', sessionId),
+  }, authorize));
+  const normal = await store.submitRequest('Demo', sessionId, 'manual', {
+    metadata: { request_origin: 'goal', goal_revision: 999 }, goalRevision: 999,
+  });
+  assert.equal(normal.entries.at(-1).metadata, undefined);
+});
+
+test('追加指示と同時の目標依頼は保存時の会話版で競合を検出する', async () => {
+  const { store, records } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'original' });
+  const expectedHead = await store.getConversationHead('Demo', sessionId);
+  const identity = { requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', goalRevision: 2, expectedHead };
+  let authorizations = 0;
+  const authorize = async () => { authorizations++; };
+  const results = await Promise.allSettled([
+    store.submitGoalRequest('Demo', sessionId, 'first', identity, authorize),
+    store.submitGoalRequest('Demo', sessionId, 'second', { ...identity, requestId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }, authorize),
+  ]);
+  assert.equal(results[0].status, 'fulfilled');
+  assert.equal(results[1].reason.code, 'GOAL_CONVERSATION_STALE');
+  assert.equal(authorizations, 1);
+  await store.updateRequestStatus('Demo', sessionId, identity.requestId, 'stopped');
+  const oldHead = await store.getConversationHead('Demo', sessionId);
+  await store.submitRequest('Demo', sessionId, '追加指示');
+  await assert.rejects(store.submitGoalRequest('Demo', sessionId, 'stale', {
+    ...identity, requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', expectedHead: oldHead,
+  }, authorize), { code: 'GOAL_CONVERSATION_STALE' });
+  assert.equal(authorizations, 1);
+});
+
+test('保存直前の認可取消は会話とタスクを変更せず、目標依頼の編集も拒否する', async () => {
+  const { store, records, writes } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'original' });
+  const identity = { requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', goalRevision: 2,
+    expectedHead: await store.getConversationHead('Demo', sessionId) };
+  await assert.rejects(store.submitGoalRequest('Demo', sessionId, 'goal', identity, async () => { throw Error('revoked'); }), /revoked/u);
+  assert.deepEqual(writes, []);
+  await store.submitGoalRequest('Demo', sessionId, 'goal', identity, async () => {});
+  const count = writes.length;
+  await assert.rejects(store.setUserQuery('Demo', sessionId, 0, 'goal', 'edited'), { code: 'GOAL_REQUEST_REPLAY_FORBIDDEN' });
+  assert.equal(writes.length, count);
 });
 
 test('依頼送信は基準保存後にタスク・メタデータ・会話を一括更新する', async () => {
