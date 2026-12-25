@@ -196,3 +196,19 @@
 | 判断の適用範囲 | 実際に適用された一回の実行範囲。なければ該当なし／未記録 |
 | 再実行結果 | 実行した場合だけ記録。未実行なら未実行 |
 | 証拠 | ログ、artifact、関連テストへのリンク |
+
+### CMD-BLOCK-0012: Electron診断用イベントログの読み取り拒否
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | OS |
+| 発生日時 | 2026-12-25 14:25 JST頃。直後の時計は14:25:49 |
+| コマンド | `Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001;StartTime=(Get-Date).AddHours(-6)} -MaxEvents 100 -ErrorAction SilentlyContinue \| Where-Object { $_.Message -match '(?i)electron\.exe\|ataraxia' } \| Select-Object -First 8 TimeCreated,Id,ProviderName,Message \| Format-List` |
+| 作業ディレクトリ・実行主体 | Ataraxia、Codex |
+| 目的・対象 | Electron起動失敗の原因を既存のApplicationイベントから調査 |
+| 拒否・失敗結果 | Get-WinEvent: Attempted to perform an unauthorized operation. |
+| 拒否理由と根拠 | OSが通常権限の読み取りを拒否。起動失敗の原因は未確定 |
+| 経緯 | 昇格なし。再試行しない |
+| 既存の承認機構・適用範囲 | 昇格なし |
+| 再実行結果 | 未実施 |
+| 証拠 | 担当の実行結果 |
