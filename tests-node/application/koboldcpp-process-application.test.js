@@ -20,7 +20,7 @@ test('指定ポートが使用中なら子を起動せず競合を通知する',
   assert.deepEqual(app.getStatus(), { state: 'stopped' });
 });
 
-function fixture({ ready = true, onStatusChanged, readiness } = {}) {
+function fixture({ ready = true, onStatusChanged, readiness, stop } = {}) {
   const events = []; const logs = []; let exits;
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
@@ -29,7 +29,7 @@ function fixture({ ready = true, onStatusChanged, readiness } = {}) {
     getModelDirectory: async () => 'C:\\models',
     startProcess: async (plan) => { events.push(['start', plan]); return { pid: 42, onExit: (handler) => { exits = handler; } }; },
     waitUntilReady: async () => { events.push(['ready']); if (readiness) return readiness(); if (!ready) throw new Error('private readiness detail'); },
-    stopProcess: async () => { events.push(['stop']); },
+    stopProcess: async () => { events.push(['stop']); await stop?.(); },
     writeLog: async (entry) => logs.push(entry),
     onStatusChanged,
   });
@@ -210,6 +210,22 @@ test('KoboldCpp readiness failure stops child, records sanitized failure and all
   assert.deepEqual(f.events.map(([event]) => event), ['start', 'ready', 'stop']);
   assert.equal(f.logs[0].event, 'koboldcpp-start-failed');
   assert.equal(JSON.stringify(f.logs).includes('private readiness detail'), false);
+});
+
+test('起動失敗後の停止失敗は所有を保持し、停止の再試行まで再起動を拒否する', async () => {
+  let attempts = 0;
+  const f = fixture({ ready: false, stop: async () => {
+    if (++attempts === 1) throw Object.assign(new Error('private detail'), { code: 'STOP_FAILED' });
+  } });
+  await assert.rejects(f.app.start(), /See the application log/u);
+  assert.deepEqual(f.app.getStatus(), { state: 'running', pid: 42 });
+  assert.equal(f.app.getOwnedEndpoint(), null);
+  await assert.rejects(f.app.start(), { code: 'BACKEND_RECOVERY_REQUIRED' });
+  assert.equal(f.events.filter(([event]) => event === 'start').length, 1);
+  assert.equal(f.logs.some(({ event, errorCode }) => event === 'koboldcpp-stop-failed' && errorCode === 'STOP_FAILED'), true);
+  assert.equal(JSON.stringify(f.logs).includes('private detail'), false);
+  assert.deepEqual(await f.app.stop(), { state: 'stopped' });
+  assert.deepEqual(f.app.getStatus(), { state: 'stopped' });
 });
 
 test('KoboldCpp child exit is logged without model or user content', async () => {
