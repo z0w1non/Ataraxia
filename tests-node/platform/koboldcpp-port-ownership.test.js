@@ -63,3 +63,25 @@ test('応答後に所有者が変わった場合は準備完了にしない', as
   await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
     child: { pid: 10, raw: { exitCode: null, signalCode: null } }, timeoutMs: 100 }), { code: 'EADDRINUSE' });
 });
+
+test('バージョン応答後に待受所有者が変わった場合はモデル照会を送らない', async () => {
+  for (const [owner, code] of [['foreign', 'EADDRINUSE'], ['unknown', 'KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN']]) {
+    let checks = 0;
+    const requests = [];
+    const port = createKoboldCppProcessPort({
+      inspectPortOwnership: async ({ port: number, pid }) => {
+        assert.equal(number, 5001);
+        assert.equal(pid, 10);
+        return ++checks === 1 ? 'owned' : owner;
+      },
+      fetchImpl: async (url) => {
+        requests.push(url);
+        return { ok: true, json: async () => ({ version: '1' }) };
+      },
+    });
+    await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+      child: { pid: 10, raw: { exitCode: null, signalCode: null } }, timeoutMs: 100 }), { code });
+    assert.deepEqual(requests, ['http://127.0.0.1:5001/api/extra/version']);
+    assert.equal(checks, 2);
+  }
+});
