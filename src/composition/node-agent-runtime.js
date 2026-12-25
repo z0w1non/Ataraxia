@@ -36,6 +36,7 @@ import { createSessionGoalContinuationApplication } from '../application/session
 import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
 import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
+import { validateWorkflowBudgetSettings } from '../domain/workflow-request-budget.js';
 import { createStructuredStateStore } from '../application/structured-state-store.js';
 import { createAgentPermissionApplication } from '../application/agent-permission-application.js';
 import { createAgentPermissionStore } from '../application/agent-permission-store.js';
@@ -315,6 +316,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   };
   const goalModelRoute = createSessionGoalModelRouteApplication({
     monotonicNow, hashText: hashUtf8Sha256,
+    getWorkflowBudgetSettings: () => applicationConfig.workflow_budget,
     async getCompletionConfig({ project, session, signal }) {
       signal?.throwIfAborted();
       if (restrictedLocalWeb) return unavailableGoalPort();
@@ -508,14 +510,18 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     runningGoals.set(location, execution);
     return execution;
   }
+  function hasGoalBudgetSettings() {
+    try { validateWorkflowBudgetSettings(applicationConfig.workflow_budget); return true; }
+    catch { return false; }
+  }
   async function resumeGoal(project, session, expected) {
-    if (restrictedLocalWeb || !modelSettingsApplication.getCompletionConfig().workflow_budget) return unavailableGoalPort();
+    if (restrictedLocalWeb || !hasGoalBudgetSettings()) return unavailableGoalPort();
     await sessionGoalControlApplication.resume(project, session, expected);
     return runGoal(project, session);
   }
   // Restart only explicitly configured goal runtimes. Hold the session lock
   // while updating persisted state so another process cannot be interrupted.
-  if (!restrictedLocalWeb && applicationConfig.workflow_budget?.enabled === true) {
+  if (!restrictedLocalWeb && hasGoalBudgetSettings()) {
     for (const project of await projectStore.listProjectNames()) {
       for (const { id: session } of await sessionStore.listSessions(project)) {
         const goal = await sessionStore.getSessionGoal(project, session);
