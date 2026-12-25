@@ -47,6 +47,20 @@ test('rejects invalid MCP catalogs before calling the configuration save port', 
   assert.equal(saves, 0);
 });
 
+test('changes only the selected server state and serializes concurrent changes', async () => {
+  let configuration = { app_name: 'Ataraxia', integrations: { mcp_servers: [server, { ...server, id: 'other' }] } };
+  let saves = 0, requests = 0;
+  const application = createMcpServerApplication({ getConfiguration: async () => structuredClone(configuration),
+    saveConfiguration: async value => { saves++; configuration = structuredClone(value); },
+    createRequestId: () => 1, sendRequest: async () => { requests++; } });
+  await assert.rejects(application.setServerEnabled('missing', false), { code: 'MCP_SERVER_NOT_FOUND' });
+  assert.equal(saves, 0);
+  await Promise.all([application.setServerEnabled('tools', false), application.setServerEnabled('other', false)]);
+  assert.equal(configuration.app_name, 'Ataraxia');
+  assert.deepEqual(configuration.integrations.mcp_servers.map(item => [item.id, item.enabled]), [['tools', false], ['other', false]]);
+  assert.equal(requests, 0);
+});
+
 test('discovers a bounded tool catalog only after an explicit call and validates the response envelope', async () => {
   const { application, state } = setup({ mcp_servers: [server] });
   const tools = await application.discoverTools('tools');
