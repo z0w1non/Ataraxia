@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { assessMediaCapacity } from '../../src/domain/media-capacity.js';
+
+const requirements = { ram_bytes: 10, vram_bytes: 8, storage_bytes: 30, temporary_bytes: 20 };
+const snapshot = () => ({
+  gpu_inventory: 'complete',
+  gpus: [{ id: 'gpu1', name: 'GPU 1', total_bytes: 16, free_bytes: 12 }],
+  ram: { total_bytes: 50, free_bytes: 20 },
+  storage: [{ kind: 'destination', volume_id: 'a', free_bytes: 60 },
+    { kind: 'temporary', volume_id: 'a', free_bytes: 60 }]
+});
+
+test('shared storage combines requirements and selects a single GPU without pooling', () => {
+  const data = snapshot();
+  assert.equal(assessMediaCapacity(data, requirements).status, 'available');
+  data.storage[1].free_bytes = 40;
+  data.gpus = [{ id: 'a', name: 'A', total_bytes: 7, free_bytes: 5 },
+    { id: 'b', name: 'B', total_bytes: 7, free_bytes: 5 }];
+  const result = assessMediaCapacity(data, requirements);
+  assert.equal(result.status, 'insufficient');
+  assert.equal(result.gpu_state, 'insufficient');
+  assert.equal(result.checks.find((item) => item.kind === 'shared_storage').status, 'insufficient');
+});
+
+test('distinguishes unknown, CPU-only, contended and separate volumes', () => {
+  const data = snapshot();
+  data.gpus[0].free_bytes = 4;
+  assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'contended');
+  data.gpus[0].free_bytes = null;
+  assert.equal(assessMediaCapacity(data, requirements).status, 'unknown');
+  data.gpus = [];
+  assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'cpu_only');
+  data.gpu_inventory = 'unknown';
+  assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'unknown');
+  data.storage = [{ kind: 'destination', volume_id: 'a', free_bytes: 35 },
+    { kind: 'temporary', volume_id: 'b', free_bytes: 25 }];
+  assert.equal(assessMediaCapacity(data, { ...requirements, vram_bytes: 0 }).status, 'available');
+  data.storage[1].volume_id = null;
+  assert.equal(assessMediaCapacity(data, { ...requirements, vram_bytes: 0 }).status, 'insufficient');
+});
+
+test('rejects invalid and duplicate observations and unsafe byte counts', () => {
+  const data = snapshot();
+  data.gpus.push(data.gpus[0]);
+  assert.throws(() => assessMediaCapacity(data, requirements), TypeError);
+  assert.throws(() => assessMediaCapacity(snapshot(), { ...requirements, ram_bytes: -1 }), TypeError);
+  assert.throws(() => assessMediaCapacity(snapshot(), { ...requirements, storage_bytes: Number.MAX_SAFE_INTEGER }), TypeError);
+});

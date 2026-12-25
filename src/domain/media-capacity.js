@@ -1,0 +1,69 @@
+const bytes = (value) => Number.isSafeInteger(value) && value >= 0;
+const optionalBytes = (value) => value === null || bytes(value);
+
+// Unknown observations never authorize an acquisition or generation.
+export function assessMediaCapacity(snapshot, requirements) {
+  if (!snapshot || !Array.isArray(snapshot.gpus) || !Array.isArray(snapshot.storage)
+      || !['complete', 'unknown'].includes(snapshot.gpu_inventory)
+      || !optionalBytes(snapshot.ram?.free_bytes)
+      || !bytes(requirements?.ram_bytes) || !bytes(requirements?.vram_bytes)
+      || !bytes(requirements?.storage_bytes) || !bytes(requirements?.temporary_bytes)) {
+    throw new TypeError('Invalid media capacity observation or requirements.');
+  }
+  const ids = new Set();
+  for (const gpu of snapshot.gpus) {
+    if (!gpu || typeof gpu.id !== 'string' || !gpu.id || ids.has(gpu.id)
+        || typeof gpu.name !== 'string' || !optionalBytes(gpu.free_bytes)
+        || !optionalBytes(gpu.total_bytes)
+        || (gpu.free_bytes !== null && gpu.total_bytes !== null && gpu.free_bytes > gpu.total_bytes)) {
+      throw new TypeError('Invalid GPU observation.');
+    }
+    ids.add(gpu.id);
+  }
+  const storage = new Map();
+  for (const entry of snapshot.storage) {
+    if (!entry || !['destination', 'temporary'].includes(entry.kind) || storage.has(entry.kind)
+        || !optionalBytes(entry.free_bytes) || (entry.volume_id !== null && typeof entry.volume_id !== 'string')) {
+      throw new TypeError('Invalid storage observation.');
+    }
+    storage.set(entry.kind, entry);
+  }
+  const checks = [];
+  const check = (kind, available, required) => {
+    checks.push({ kind, status: required === 0 ? 'available' : available == null ? 'unknown'
+      : available >= required ? 'available' : 'insufficient', required_bytes: required, free_bytes: available ?? null });
+  };
+  check('ram', snapshot.ram.free_bytes, requirements.ram_bytes);
+  const eligible = requirements.vram_bytes === 0 ? []
+    : snapshot.gpus.filter((gpu) => gpu.free_bytes !== null && gpu.free_bytes >= requirements.vram_bytes);
+  const gpuUnknown = snapshot.gpu_inventory === 'unknown' || snapshot.gpus.some((gpu) => gpu.free_bytes === null);
+  const gpuState = requirements.vram_bytes === 0 ? 'not_required' : eligible.length ? 'available' : gpuUnknown ? 'unknown'
+    : !snapshot.gpus.length ? 'cpu_only'
+    : snapshot.gpus.some((gpu) => gpu.total_bytes !== null && gpu.total_bytes >= requirements.vram_bytes)
+      ? 'contended' : 'insufficient';
+  checks.push({ kind: 'vram', status: requirements.vram_bytes === 0 || eligible.length ? 'available'
+    : gpuUnknown ? 'unknown' : 'insufficient', required_bytes: requirements.vram_bytes,
+    gpu_ids: eligible.map((gpu) => gpu.id) });
+  const destination = storage.get('destination'), temporary = storage.get('temporary');
+  if (destination?.volume_id && destination.volume_id === temporary?.volume_id) {
+    const combined = requirements.storage_bytes + requirements.temporary_bytes;
+    if (!Number.isSafeInteger(combined)) throw new TypeError('Storage requirement exceeds safe range.');
+    const free = destination.free_bytes === null || temporary.free_bytes === null ? null
+      : Math.min(destination.free_bytes, temporary.free_bytes);
+    check('shared_storage', free, combined);
+  } else if (destination && temporary && (!destination.volume_id || !temporary.volume_id)) {
+    // The same volume may be reported twice; require the combined amount conservatively.
+    const combined = requirements.storage_bytes + requirements.temporary_bytes;
+    if (!Number.isSafeInteger(combined)) throw new TypeError('Storage requirement exceeds safe range.');
+    const free = destination.free_bytes === null || temporary.free_bytes === null ? null
+      : Math.min(destination.free_bytes, temporary.free_bytes);
+    check('unidentified_storage', free, combined);
+  } else {
+    check('destination', destination?.free_bytes, requirements.storage_bytes);
+    check('temporary', temporary?.free_bytes, requirements.temporary_bytes);
+  }
+  const status = checks.some((item) => item.status === 'insufficient') ? 'insufficient'
+    : checks.some((item) => item.status === 'unknown') ? 'unknown' : 'available';
+  return { status, checks, gpu_state: gpuState, cpu_only: requirements.vram_bytes === 0,
+    gpu_ids: eligible.map((gpu) => gpu.id), recheck_required: true };
+}

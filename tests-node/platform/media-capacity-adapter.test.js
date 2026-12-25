@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolve, dirname } from 'node:path';
+import { createNodeMediaCapacityAdapter } from '../../src/platform/node-media-capacity-adapter.js';
+import { createApprovedNvidiaCapacityQuery, createElectronMediaGpuInventory, parseNvidiaCapacityQuery,
+  nvidiaCapacityQueryArguments } from '../../src/platform/electron-media-gpu-inventory.js';
+
+test('GPU query preserves per-device memory and rejects malformed results', async () => {
+  const output = 'GPU-123, "NVIDIA, A", 8192, 4096\nGPU-456, B, 1024, [N/A]';
+  const parsed = parseNvidiaCapacityQuery(output);
+  assert.equal(parsed[0].name, 'NVIDIA, A');
+  assert.equal(parsed[0].free_bytes, 4096 * 1024 ** 2);
+  assert.equal(parsed[1].free_bytes, null);
+  assert.throws(() => parseNvidiaCapacityQuery('GPU-123, A, 1, 2'), TypeError);
+  assert.throws(() => parseNvidiaCapacityQuery('GPU-123, A, 1, 1\nGPU-123, B, 1, 1'), TypeError);
+  const read = createElectronMediaGpuInventory({
+    getGPUInfo: async () => ({ gpuDevice: [{ deviceString: 'NVIDIA, A' }, { deviceString: 'Other' }] }),
+    queryNvidia: async (args) => { assert.deepEqual(args, nvidiaCapacityQueryArguments); return output; }
+  });
+  const inventory = await read();
+  assert.equal(inventory.status, 'complete');
+  assert.equal(inventory.devices.find((device) => device.name === 'Other').free_bytes, null);
+  const unavailable = createElectronMediaGpuInventory({ getGPUInfo: async () => ({ gpuDevice: [] }) });
+  assert.equal((await unavailable()).status, 'unknown');
+});
+
+test('GPU query only uses fixed arguments through the approved runner', async () => {
+  let calls = 0;
+  const query = createApprovedNvidiaCapacityQuery({
+    executable: resolve('nvidia-smi'), workingDirectory: resolve('.'),
+    runApproved: async (command) => {
+      calls++;
+      assert.deepEqual(command.arguments, nvidiaCapacityQueryArguments);
+      return { exit_code: 0, timed_out: false, stdout: 'GPU-123, A, 1, 1' };
+    }
+  });
+  await assert.rejects(query(['--other']), TypeError);
+  assert.equal(calls, 0);
+  assert.equal(await query([...nvidiaCapacityQueryArguments]), 'GPU-123, A, 1, 1');
+  assert.equal(calls, 1);
+});
+
+test('observes parent volume for missing paths and preserves unknown on access failure', async () => {
+  const destination = resolve('missing-directory', 'models'), temporary = resolve('temp');
+  const visited = [];
+  const observe = createNodeMediaCapacityAdapter({
+    readGpuInventory: async () => ({ status: 'unknown', devices: [] }),
+    readFreeMemory: () => 100, readTotalMemory: () => 200,
+    inspectFileSystem: async (location) => {
+      visited.push(location);
+      if (location === destination) throw Object.assign(new Error(), { code: 'ENOENT' });
+      if (location === temporary) throw Object.assign(new Error(), { code: 'EACCES' });
+      return { bavail: 5n, bsize: 10n };
+    },
+    inspectFile: async () => ({ dev: 7n })
+  });
+  const result = await observe({ destination, temporary });
+  assert.ok(visited.includes(dirname(destination)));
+  assert.deepEqual(result.storage[0], { kind: 'destination', free_bytes: 50, volume_id: '7' });
+  assert.equal(result.storage[1].free_bytes, null);
+  assert.equal(result.gpu_inventory, 'unknown');
+  await assert.rejects(observe({ destination: 'relative', temporary }), TypeError);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(observe({ destination, temporary }, { signal: controller.signal }), { name: 'AbortError' });
+});
