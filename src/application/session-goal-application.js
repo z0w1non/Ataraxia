@@ -5,8 +5,9 @@ const identifier = value => typeof value === 'string' && value.length > 0 && val
   && !/[\u0000-\u001f\u007f]/u.test(value);
 const actions = new Set(['set', 'edit', 'clear', 'enable', 'disable', 'set-and-enable']);
 
-export function createSessionGoalApplication({ getSession, mutateSession, agentPermissions, hashText, verifyUserIntent = async () => null } = {}) {
-  if (![getSession, mutateSession, verifyUserIntent, hashText].every(port => typeof port === 'function')
+export function createSessionGoalApplication({ getSession, mutateSession, agentPermissions, hashText,
+  verifyUserIntent = async () => null, onGoalChanged = () => {} } = {}) {
+  if (![getSession, mutateSession, verifyUserIntent, hashText, onGoalChanged].every(port => typeof port === 'function')
       || typeof agentPermissions?.runAll !== 'function') throw new TypeError('Session goal application requires trusted ports.');
   function context(project, session) {
     if (!identifier(project) || !identifier(session)) throw denied();
@@ -19,11 +20,13 @@ export function createSessionGoalApplication({ getSession, mutateSession, agentP
   async function change(project, session, proposal, revision, { workflow = false, signal } = {}) {
     context(project, session);
     signal?.throwIfAborted();
-    return mutateSession(project, session, current => {
+    const result = await mutateSession(project, session, current => {
       signal?.throwIfAborted();
       const state = applySessionGoalChange(current ?? createSessionGoalState(), proposal, revision);
       return { state };
     }, { workflow });
+    onGoalChanged(project, session);
+    return result;
   }
   // Direct calls are reserved for the trusted user interface.
   const userChange = (project, session, action, goal, revision) => change(project, session,

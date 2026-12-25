@@ -1,5 +1,6 @@
 import { createSessionTaskTemplate } from './session-task-template.js';
 import { utf8ByteLength } from '../domain/utf8-byte-length.js';
+import { validateSessionGoalState } from '../domain/session-goal.js';
 import { createConversationBranch, validateConversation } from '../domain/conversation-model.js';
 import { validatePromptComponents } from '../domain/prompt-components.js';
 import { validateAgentProfile } from '../domain/agent-profile.js';
@@ -799,6 +800,27 @@ export function createSessionStore({
     return structuredClone(metadata.session_goal ?? null);
   }
 
+  async function getSessionGoalControl(projectName, sessionId) {
+    const { metadata } = await resolveSessionMetadata(projectName, sessionId);
+    const goal = structuredClone(metadata.session_goal ?? null);
+    return { goal, control: structuredClone(goal?.progress?.goal_control ?? null) };
+  }
+
+  function mutateSessionGoalControl(projectName, sessionId, mutate, { workflow = false } = {}) {
+    if (typeof mutate !== 'function') throw new TypeError('Session goal control mutation must be a function.');
+    const operation = async () => {
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      const goal = structuredClone(metadata.session_goal ?? null);
+      if (!goal?.goal) throw Object.assign(new Error('A session goal is required.'), { code: 'SESSION_GOAL_REQUIRED' });
+      const result = mutate({ goal, control: structuredClone(goal.progress?.goal_control ?? null) });
+      if (!result?.control || typeof result.control !== 'object') throw new TypeError('Invalid session goal control mutation.');
+      const updated = validateSessionGoalState({ ...goal, progress: { ...(goal.progress ?? {}), goal_control: result.control } });
+      await fileSystem.writeJsonAtomically(metadataPath, { ...metadata, session_goal: updated });
+      return structuredClone(result.control);
+    };
+    return workflow ? enqueueMetadataMutation(operation) : enqueueIdleSessionMutation(projectName, sessionId, operation);
+  }
+
   function mutateSessionGoal(projectName, sessionId, mutate, { workflow = false } = {}) {
     if (typeof mutate !== 'function') throw new TypeError('Session goal mutation must be a function.');
     const operation = async () => {
@@ -955,6 +977,7 @@ export function createSessionStore({
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection, getSessionRagSettings, setSessionRagSettings,
     getSessionRoleplaySelection, setSessionRoleplaySelection, getSessionStructuredState, mutateSessionStructuredState,
     getSessionGoal, mutateSessionGoal,
+    getSessionGoalControl, mutateSessionGoalControl,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
     getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
     setSessionPinned, setSessionArchived, setSessionUnread,

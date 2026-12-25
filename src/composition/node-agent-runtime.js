@@ -27,6 +27,7 @@ import { createAgentProfileStore } from '../application/agent-profile-store.js';
 import { createConfigurationSettingReferenceApplication } from '../application/configuration-setting-reference.js';
 import { createStructuredStateApplication } from '../application/structured-state-application.js';
 import { createSessionGoalApplication } from '../application/session-goal-application.js';
+import { createSessionGoalControlApplication } from '../application/session-goal-control-application.js';
 import { createStructuredStateStore } from '../application/structured-state-store.js';
 import { createAgentPermissionApplication } from '../application/agent-permission-application.js';
 import { createAgentPermissionStore } from '../application/agent-permission-store.js';
@@ -72,7 +73,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   sendCompletion = createCompletionHttpAdapter(), tokenizeWithSdk, countTokens: countTokensAdapter,
   getMaxWorkflowRoles: getMaxWorkflowRolesAdapter, resolveCoreGenerationConfig,
   now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID, restrictedLocalWeb = false,
-  verifyUserIntent } = {}) {
+  verifyUserIntent, verifyGoalControlIntent, checkRequestBudget = async () => false } = {}) {
   if (typeof userDataRoot !== 'string' || !userDataRoot || typeof repositoryRoot !== 'string' || !repositoryRoot
       || typeof configurationPath !== 'string' || !configurationPath
       || !applicationConfig || typeof applicationConfig !== 'object' || Array.isArray(applicationConfig)
@@ -300,10 +301,17 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     now: () => now().getTime(), createId, hashText: hashUtf8Sha256,
     audit: (event) => workflowLogger.write('agent-permission', event),
   });
+  const sessionGoalControlApplication = createSessionGoalControlApplication({
+    getSession: (...args) => sessionStore.getSessionGoalControl(...args),
+    mutateSession: (...args) => sessionStore.mutateSessionGoalControl(...args),
+    agentPermissions, now: () => now().getTime(), hashText: hashUtf8Sha256,
+    checkRequestBudget, verifyUserIntent: verifyGoalControlIntent,
+  });
   const sessionGoalApplication = createSessionGoalApplication({
     getSession: (...args) => sessionStore.getSessionGoal(...args),
     mutateSession: (...args) => sessionStore.mutateSessionGoal(...args),
     agentPermissions, verifyUserIntent, hashText: hashUtf8Sha256,
+    onGoalChanged: (...args) => sessionGoalControlApplication.cancel(...args),
   });
   const workspaceExecution = createWorkspaceExecutionApplication({
     agentPermissions,
@@ -411,7 +419,9 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   return Object.freeze({ projectStore, sessionStore, sessionApplication, conversationApplication, sessionExecutionStore,
     snapshotManagementApplication, sessionRecoveryApplication, workflowApplication, conversationWorkflowApplication,
     conversationReferenceBackground, workspaceIndexManagement, agentPermissions, agentPermissionStore, sessionGoalApplication,
+    sessionGoalControlApplication,
     getCompletionConfig, dispose: async () => {
+      await sessionGoalControlApplication.dispose();
       agentPermissions.invalidate();
       await workspaceIndexManagement.dispose();
       await conversationReferenceBackground.dispose();
