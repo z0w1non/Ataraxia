@@ -592,6 +592,14 @@
       ],
       "source_tests": [
         {
+          "path": "src/application/session-goal-evidence-bindings-application.js",
+          "tests": ["application/session-goal-evidence-bindings.test.js", "application/session-goal-runtime-flow.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-model-route-application.js",
+          "tests": ["application/session-goal-model-route.test.js"]
+        },
+        {
           "path": "src/application/session-goal-control-execution-application.js",
           "tests": ["application/session-goal-control-execution.test.js"]
         },
@@ -902,6 +910,10 @@
         }
       ],
       "source_tests": [
+        {
+          "path": "src/domain/completion-endpoint.js",
+          "tests": ["platform/completion-http-adapter.test.js", "platform/completion-stream.test.js"]
+        },
         {
           "path": "src/platform/canonical-user-data-directory.js",
           "tests": [
@@ -2419,6 +2431,7 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/session-goal-bindings-ui.test.js",
         "electron/session-goal-ui.test.js",
         "electron/session-goal-gui-smoke-contract.test.js",
         "electron/structured-state-ui.test.js",
@@ -2479,6 +2492,14 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/session-goal-bindings-ui.js",
+          "tests": ["electron/session-goal-bindings-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-evidence-bindings-ipc.js",
+          "tests": ["electron/session-goal-bindings-ui.test.js"]
+        },
         {
           "path": "src/electron/structured-state-ui.js",
           "tests": [
