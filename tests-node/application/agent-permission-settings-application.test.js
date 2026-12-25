@@ -7,7 +7,7 @@ import { createAgentPermissionSettingsApplication, agentPermissionPresets } from
 import { createAgentPermissionAuditStore } from '../../src/application/agent-permission-audit-store.js';
 
 const hashText = text => createHash('sha256').update(text).digest('hex');
-function fixture() {
+function fixture({ beforePermissionAudit = async () => {} } = {}) {
   let settings, audit, id = 0, time = 1000;
   const auditStore = createAgentPermissionAuditStore({ hashText,
     read: async () => { if (!audit) throw Object.assign(new Error(), { code: 'ENOENT' }); return structuredClone(audit); },
@@ -18,12 +18,36 @@ function fixture() {
     write: async value => { settings = structuredClone(value); }, onChange: () => permissions.invalidate(),
   });
   permissions = createAgentPermissionApplication({ loadPolicies: scope => store.layers(scope), now: () => time,
-    createId: () => 'id-' + ++id, hashText, audit: event => auditStore.append(event) });
+    createId: () => 'id-' + ++id, hashText, audit: async event => { await beforePermissionAudit(event); return auditStore.append(event); } });
   const app = createAgentPermissionSettingsApplication({ store, permissions, hashText, auditStore });
   return { app, store, permissions, audit: () => audit, advance: n => { time += n; } };
 }
 const session = { level: 'session', project: 'P', session: 'S' };
 const request = { project: 'P', session: 'S', requestId: 'request-1', operation: 'file.edit', target: { path: 'a.txt' } };
+
+test('上位設定の保存中に進行した承認は失効し別セッションにも適用されない', async () => {
+  let started, resume;
+  const ready = new Promise(resolve => { started = resolve; });
+  const wait = new Promise(resolve => { resume = resolve; });
+  const f = fixture({ beforePermissionAudit: async event => {
+    if (event.phase === 'granted') { started(); await wait; }
+  } });
+  const input = { ...request, operation: 'file.delete' };
+  await assert.rejects(f.permissions.preflight(input), { code: 'AGENT_PERMISSION_CONFIRM' });
+  const pending = (await f.app.approvals(session)).pending[0];
+  const approving = f.app.approve(pending.id, { scope: 'session', expiresAt: 2000 });
+  await ready;
+  const project = { level: 'project', project: session.project };
+  const view = await f.app.get(project);
+  await f.app.save(project, { rules: [{ operation: 'file.delete', decision: 'deny', locked: true }] }, view.revision);
+  resume();
+  await assert.rejects(approving, { code: 'AGENT_PERMISSION_REVOKED' });
+  assert.deepEqual((await f.app.approvals(session)).grants, []);
+  assert.deepEqual((await f.app.approvals({ ...session, session: 'Other' })).grants, []);
+  for (const candidate of [input, { ...input, session: 'Other' }]) {
+    await assert.rejects(f.permissions.run(candidate, () => assert.fail('dispatched')), { code: 'AGENT_PERMISSION_DENIED' });
+  }
+});
 
 test('階層のロックを表示し、競合した設定は保存せず、継承へ戻せる', async () => {
   const f = fixture(), global = await f.app.get({ level: 'application' });
