@@ -1,3 +1,5 @@
+import { readGoalInstructions } from '../domain/session-goal-instructions.js';
+
 // Explicit user selection associates a criterion with a pinned workspace artifact.
 export function createSessionGoalBindingsUi({ document, api, translate = String } = {}) {
   const el = (tag, label, className) => {
@@ -12,7 +14,7 @@ export function createSessionGoalBindingsUi({ document, api, translate = String 
   panel.append(el('summary', '達成根拠の対応付け'));
   panel.append(el('p', '利用者が確認した成果物と達成条件を対応付けます。SHA-256 が一致した場合だけ根拠として使用します。'));
   const rows = el('div'), status = el('p'); status.setAttribute('role', 'status');
-  let target, saved, goal, entries = [], serial = 0, generation = 0;
+  let target, saved, goal, instructions = [], entries = [], serial = 0, generation = 0;
   const button = (label, handler) => {
     const node = el('button', label, 'ui-button'); node.type = 'button'; node.addEventListener('click', handler); return node;
   };
@@ -23,7 +25,7 @@ export function createSessionGoalBindingsUi({ document, api, translate = String 
     const row = el('div', null, 'ui-field');
     const criterion = el('select', null, 'ui-input'); criterion.setAttribute('aria-label', translate('達成条件'));
     const criteria = [['goal:original', goal.original], ...goal.conditions.map((text, i) => ['condition:' + i, text]),
-      ...goal.constraints.map((text, i) => ['constraint:' + i, text])];
+      ...goal.constraints.map((text, i) => ['constraint:' + i, text]), ...instructions.map(item => ['instruction:' + item.id, item.text])];
     for (const [id, text] of criteria) {
       const option = el('option'); option.value = id; option.textContent = text; criterion.append(option);
     }
@@ -66,7 +68,7 @@ export function createSessionGoalBindingsUi({ document, api, translate = String 
     try {
       const result = await api.get(project, session);
       if (token !== generation || result.revision !== state.revision) return;
-      target = { project, session }; saved = result; goal = state.goal;
+      target = { project, session }; saved = result; goal = state.goal; instructions = readGoalInstructions(state);
       entries = result.bindings.filter(item => item.kind === 'artifact').map(makeRow);
       serial = result.bindings.length;
       render();

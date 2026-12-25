@@ -77,6 +77,8 @@ import { createSessionGoalEvaluationApplication } from '../application/session-g
 import { createSessionGoalControlExecutionApplication } from '../application/session-goal-control-execution-application.js';
 import { createSessionGoalContinuationApplication } from '../application/session-goal-continuation-application.js';
 import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
+import { createSessionGoalInstructionsApplication } from '../application/session-goal-instructions-application.js';
+import { registerSessionGoalInstructionsIpc } from './session-goal-instructions-ipc.js';
 import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
 import { registerSessionGoalEvidenceBindingsIpc } from './session-goal-evidence-bindings-ipc.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
@@ -11698,6 +11700,19 @@ async function start() {
     ipcMain, application: goalBindings, getMainWindow: () => mainWindow,
   });
   app.once('will-quit', disposeGoalBindingsIpc);
+  const goalInstructions = createSessionGoalInstructionsApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
+    async beforeChange(project, session) {
+      await sessionGoalContinuation.cancelAndWait(project, session);
+      const current = await sessionGoalControl.get(project, session);
+      if (current && ['ready', 'running'].includes(current.status)) {
+        await sessionGoalControl.stop(project, session, { goalRevision: current.goal_revision, controlRevision: current.revision });
+      }
+    },
+  });
+  const disposeGoalInstructionsIpc = registerSessionGoalInstructionsIpc({ ipcMain, application: goalInstructions, getMainWindow: () => mainWindow });
+  app.once('will-quit', disposeGoalInstructionsIpc);
   const goalCollector = createSessionGoalWorkspaceCollector({
     getGoal: (...args) => sessionStore.getSessionGoal(...args),
     getExecutionData: (...args) => sessionExecutionStore.getExecutionData(...args),
@@ -12849,7 +12864,9 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           ['sessionSummary-68', () => !result.sessionSummary.generatedUnsaved],
           ['sessionSummary-69', () => !result.sessionSummary.saved],
           ['sessionSummary-70', () => !result.sessionSummary.restored],
-          ['sessionGoal', () => !result.sessionGoal?.saved || !result.sessionGoal.edited || !result.sessionGoal.enabled || !result.sessionGoal.cleared],
+          ['sessionGoal', () => !result.sessionGoal?.saved || !result.sessionGoal.edited || !result.sessionGoal.enabled || !result.sessionGoal.cleared
+            || !result.sessionGoal.instructionDiscarded || !result.sessionGoal.instructionDraftBlocked
+            || !result.sessionGoal.instructionSaved || !result.sessionGoal.instructionRestored],
           ['knowledgeNotes-71', () => !result.knowledgeNotes],
           ['knowledgeNotes-72', () => !result.knowledgeNotes.cancelPreserved],
           ['knowledgeNotes-73', () => !result.knowledgeNotes.invalidRejected],

@@ -194,6 +194,8 @@ try {
       || !result.sessionSummary || !result.sessionSummary.cancelPreserved || !result.sessionSummary.generatedUnsaved
       || !result.sessionSummary.saved || !result.sessionSummary.restored
       || !result.sessionGoal?.saved || !result.sessionGoal.edited || !result.sessionGoal.enabled || !result.sessionGoal.cleared
+      || !result.sessionGoal.instructionDiscarded || !result.sessionGoal.instructionDraftBlocked
+      || !result.sessionGoal.instructionSaved || !result.sessionGoal.instructionRestored
       || !result.knowledgeNotes || !result.knowledgeNotes.cancelPreserved || !result.knowledgeNotes.invalidRejected
       || !result.knowledgeNotes.imported || !result.knowledgeNotes.edited
       || !result.knowledgeNotes.knowledgeEditPreviewShown || !result.knowledgeNotes.knowledgeNoteSavedInUi

@@ -1,6 +1,7 @@
 import { parseSessionGoalUserRequest } from '../domain/session-goal-user-request.js';
 import { createUiDialog } from './ui-control-catalog.js';
 import { createSessionGoalBindingsUi } from './session-goal-bindings-ui.js';
+import { createSessionGoalInstructionsUi } from './session-goal-instructions-ui.js';
 
 export const goalLines = text => text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
 
@@ -54,6 +55,9 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   let control, controlDirty = false;
   const controlPanel = el('details', null, 'ui-disclosure');
   const bindingsUi = createSessionGoalBindingsUi({ document, api: api.bindings, translate });
+  const instructionsUi = createSessionGoalInstructionsUi({ document, api: api.instructions, translate,
+    canSave: () => !dirty && !controlDirty && !busy,
+    onSaved: location => { notify(translate('追加指示を更新しました。'), location); dialog.close(); } });
   controlPanel.id = 'session-goal-control';
   const controlHeading = el('summary', '目標達成の制御と進捗');
   controlPanel.append(controlHeading);
@@ -82,7 +86,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   const progress = el('div'); progress.id = 'session-goal-progress';
   controlPanel.append(restartField, configure, stop, resume, refresh, controlStatus, progress);
   controlPanel.hidden = true;
-  dialog.append(title, description, original.wrapper, conditions.wrapper, constraints.wrapper, controlPanel, bindingsUi.panel, status, actions);
+  dialog.append(title, description, original.wrapper, conditions.wrapper, constraints.wrapper, instructionsUi.panel, controlPanel, bindingsUi.panel, status, actions);
   function renderControl(preserveDraft = false) {
     controlPanel.hidden = !state?.goal || Boolean(request) || !control;
     if (controlPanel.hidden) return;
@@ -179,7 +183,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   dialog.addEventListener('close', () => {
     // close イベントが再表示より遅れて届いた場合、新しい編集対象を破棄しない。
     if (dialog.open || opening) return;
-    generation++; target = state = request = undefined; busy = false; void bindingsUi.load(); opener?.focus();
+    generation++; target = state = request = undefined; busy = false; void bindingsUi.load(); void instructionsUi.load(); opener?.focus();
   });
   const goalValue = () => ({ original: original.input.value.trim(), conditions: goalLines(conditions.input.value),
     constraints: goalLines(constraints.input.value) });
@@ -214,6 +218,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       if (draft) request = { original: draft, parsed: parseSessionGoalUserRequest(draft) };
       if (request && !request.parsed) { target = undefined; return; }
       await bindingsUi.load(project, session, state, draft);
+      await instructionsUi.load(project, session, state, draft);
       if (token !== generation) return;
       const goal = state.goal;
       original.input.value = request?.parsed.goalText || goal?.original || '';

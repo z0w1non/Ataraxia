@@ -27,6 +27,47 @@ export async function inspectSessionGoalRoundTrip(project, session, waitForState
   await open(); write('original', 'Edited synthetic goal'); click('save');
   await wait(() => !dialog.open, 'edit');
   const edited = await get();
+  // Additional instructions require an explicit confirmation in their own editor.
+  const instructions = window.ataraxia.sessions.goal.instructions;
+  const getInstructions = () => instructions.get(project, session);
+  const initialInstructions = await getInstructions();
+  const panel = document.querySelector('#session-goal-instructions');
+  const input = document.querySelector('#session-goal-instructions-text');
+  const writeInstructions = value => {
+    input.value = value; input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const showInstructions = async () => {
+    await wait(() => !panel.hidden, 'instruction editor');
+    if (!panel.open) panel.querySelector('summary').click();
+    await wait(() => panel.open, 'instruction disclosure');
+  };
+  await open(); await showInstructions();
+  writeInstructions('Discarded synthetic instruction');
+  click('close'); await wait(() => !dialog.open, 'instruction cancel');
+  const afterCancel = await getInstructions();
+  await open(); await showInstructions();
+  const instructionDiscarded = afterCancel.version === initialInstructions.version
+    && input.value === initialInstructions.instructions.join('\n');
+  // A pending goal edit must be saved or cancelled before an instruction can be saved.
+  write('original', 'Unsaved synthetic goal');
+  writeInstructions('Synthetic instruction one\nSynthetic instruction two');
+  panel.querySelector('button').click();
+  await wait(() => panel.querySelector('[role="status"]').textContent.length > 0, 'instruction draft warning');
+  const afterBlocked = await getInstructions();
+  const instructionDraftBlocked = dialog.open && afterBlocked.version === initialInstructions.version;
+  click('close'); await wait(() => !dialog.open, 'unsaved goal cancel');
+  await open(); await showInstructions();
+  writeInstructions('Synthetic instruction one\nSynthetic instruction two');
+  panel.querySelector('button').click();
+  await wait(() => !dialog.open, 'instruction save');
+  const savedInstructions = await getInstructions();
+  const updatedGoal = await get();
+  const instructionSaved = savedInstructions.revision > initialInstructions.revision
+    && updatedGoal.revision === savedInstructions.revision
+    && savedInstructions.instructions.join('\n') === 'Synthetic instruction one\nSynthetic instruction two';
+  await open(); await showInstructions();
+  const instructionRestored = input.value === savedInstructions.instructions.join('\n');
+  click('close'); await wait(() => !dialog.open, 'instruction close');
   await open(); click('mode'); await wait(() => !dialog.open, 'mode');
   const enabled = await get();
   await open();
@@ -61,6 +102,7 @@ export async function inspectSessionGoalRoundTrip(project, session, waitForState
   return { saved: saved.goal?.original === 'Synthetic goal' && saved.goal.conditions[0] === 'Synthetic condition'
       && saved.goal.constraints[0] === 'Synthetic constraint' && !saved.mode_enabled,
     edited: edited.goal?.original === 'Edited synthetic goal',
+    instructionDiscarded, instructionDraftBlocked, instructionSaved, instructionRestored,
     enabled: enabled.mode_enabled === true && !configured.limits.requests.enabled && stopped.status === 'stopped',
     cleared: cleared.goal === null && cleared.mode_enabled === false };
 }

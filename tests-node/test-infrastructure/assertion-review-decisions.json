@@ -656,7 +656,7 @@
 {"file":"tests-node/electron/gui-smoke-windows-accessibility.test.js","target":"動作保持","reason":"Windows操作要素の照合指定と名前の引渡しを検証する。","lines":[12,13],"sha256":"2fb3080411673d2b7c1851ef123580f3127f88ef60b7f5aa67ff8c7923a40fd3"},
 {"file":"tests-node/electron/model-comparison-dialog-layout.test.js","target":"構造保持","reason":"狭いdialogでcheckboxの全幅操作領域を保持する。","lines":[48,49],"sha256":"69ce6f9850608fcc38070f2242ba58e6082cc461c266b506974fbf40ecca3f74"},
 {"file":"tests-node/electron/placeholder-contrast.test.js","target":"構造保持","reason":"入力とtextareaのplaceholderにテーマ色と完全不透明度を使う。","lines":[7,8],"sha256":"c7094439176e0584f5eead2ec886f9b93c9a90d4936740238843969b9c9735d0"},
-{"file":"tests-node/electron/project-bridge.test.js","target":"構造保持","reason":"preloadの公開操作を型付きProject・Session・会話・Workflowへ限定する。","lines":[182,405],"sha256":"f5b44762a481f1040cdffc9cb02723f3405e5b916df8b915358b5cdad123c64c"},
+{"file":"tests-node/electron/project-bridge.test.js","target":"構造保持","reason":"preloadの公開操作を型付きProject・Session・会話・Workflowへ限定する。","lines":[184,408],"sha256":"7802db30112d5167d13c72d14d652a8a758f10af75b1c6a5a6a78395daba2993"},
 {"file":"tests-node/electron/react-mcp-resource-fields.test.js","target":"構造保持","reason":"resource変数の名前・IDと変更通知を対応付ける。","lines":[14,15],"sha256":"0b971c61c816f2d87b3a6d9fd066a05b8630a9176c0cb1058de656318e9f3f68"},
 {"file":"tests-node/electron/react-model-directories.test.js","target":"構造保持","reason":"探索先削除に対象と起点buttonを渡し名前を表示する。","lines":[17,18],"sha256":"55230dbed499b164f429be4733e6121215e9c0d34ba21235b33e8d3e90d31d1c"},
 {"file":"tests-node/electron/react-model-parameter-inputs.test.js","target":"構造保持","reason":"数値欄とsliderに同じ制約と名前を使う。","lines":[19,21],"sha256":"36af56e9f71c34362e87268759347c68eface7d5d18ffd5d36994b31374142a1"},

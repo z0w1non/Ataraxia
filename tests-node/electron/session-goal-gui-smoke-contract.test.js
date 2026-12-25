@@ -13,10 +13,20 @@ test('目標GUI smokeは保存・編集・モード・解除の実操作と保�
     assert.ok(probe.includes(operation), operation);
   }
   assert.ok(main.includes('inspectSessionGoalRoundTrip.toString()'));
-  for (const field of ['saved', 'edited', 'enabled', 'cleared']) {
+  for (const field of ['saved', 'edited', 'enabled', 'cleared', 'instructionDiscarded', 'instructionDraftBlocked',
+    'instructionSaved', 'instructionRestored']) {
     assert.ok((main.includes('result.sessionGoal.' + field) || main.includes('result.sessionGoal?.' + field))
       && (runner.includes('result.sessionGoal.' + field) || runner.includes('result.sessionGoal?.' + field)), field);
   }
   assert.match(ui, /aria-labelledby/u);
   assert.match(ui, /aria-describedby/u);
+});
+
+test('追加指示のGUI smokeは取消・未保存の拒否・明示確定と再表示を検証する', async () => {
+  const probe = await readFile(new URL('../../src/electron/gui-smoke-session-goal.js', import.meta.url), 'utf8');
+  for (const operation of ['sessions.goal.instructions', '#session-goal-instructions-text',
+    "click('close')", "write('original', 'Unsaved synthetic goal')", "panel.querySelector('button').click()",
+    'afterCancel.version === initialInstructions.version', 'afterBlocked.version === initialInstructions.version',
+    'savedInstructions.revision > initialInstructions.revision', 'updatedGoal.revision === savedInstructions.revision',
+    'input.value === savedInstructions.instructions.join']) assert.ok(probe.includes(operation), operation);
 });

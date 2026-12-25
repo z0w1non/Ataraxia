@@ -1321,5 +1321,12 @@
   "SHA-256": "SHA-256",
   "対応を削除": "Remove binding",
   "達成根拠の対応を保存しました。": "Evidence bindings saved.",
-  "対応を保存できませんでした。パス、SHA-256、重複と目標の変更を確認してください。": "Could not save bindings. Check paths, SHA-256 values, duplicates and goal changes."
+  "対応を保存できませんでした。パス、SHA-256、重複と目標の変更を確認してください。": "Could not save bindings. Check paths, SHA-256 values, duplicates and goal changes.",
+  "追加指示": "Additional instructions",
+  "追加指示を1行ずつ入力して確定します。変更時は実行を停止し、達成根拠を再確認します。": "Enter and confirm one instruction per line. Changes stop execution and require completion evidence to be checked again.",
+  "追加指示（1行ずつ）": "Additional instructions (one per line)",
+  "追加指示を確定": "Confirm additional instructions",
+  "目標と制御設定の変更を先に保存してください。": "Save changes to the goal and controls first.",
+  "追加指示を保存できませんでした。最新の状態と入力内容を確認してください。": "Could not save additional instructions. Check the latest state and your input.",
+  "追加指示を更新しました。": "Additional instructions updated."
 }

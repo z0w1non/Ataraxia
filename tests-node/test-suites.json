@@ -2477,6 +2477,7 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/session-goal-instructions-ui.test.js",
         "electron/session-goal-bindings-ui.test.js",
         "electron/session-goal-ui.test.js",
         "electron/session-goal-gui-smoke-contract.test.js",
@@ -2643,6 +2644,14 @@
         {
           "path": "src/electron/session-goal-bindings-ui.js",
           "tests": ["electron/session-goal-bindings-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-instructions-ui.js",
+          "tests": ["electron/session-goal-instructions-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-instructions-ipc.js",
+          "tests": ["electron/session-goal-instructions-ui.test.js"]
         },
         {
           "path": "src/electron/session-goal-evidence-bindings-ipc.js",
