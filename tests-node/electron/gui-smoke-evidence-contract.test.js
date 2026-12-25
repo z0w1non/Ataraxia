@@ -1877,3 +1877,16 @@ test('起動直後の設定保存とプロジェクト作成はDOM通知を待�
   assert.doesNotMatch(flow, /await new Promise\(\(resolve\) => setTimeout\(resolve, (?:20|25)\)\)/u,
     'GUI状態を短い周期で再確認しないでください');
 });
+
+test('権限設定のGUI検証は合成セッション作成後に実行する', async () => {
+  const stages = [];
+  const result = await runFocusedGuiSmoke('permission-settings', {
+    async perform(stage) {
+      stages.push(stage);
+      return { passed: true, projectName: 'synthetic', sessionId: 'session-synthetic' };
+    },
+    async close() {},
+  });
+  assert.deepEqual(stages, ['create-project', 'create-session', 'agent-permission-settings']);
+  assert.equal(assessFocusedGuiResult('permission-settings', result), true);
+});

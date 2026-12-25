@@ -143,7 +143,9 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
         if (search.value && ![row.operation, labels[row.operation]].some(value => value.toLowerCase().includes(search.value.toLowerCase()))) continue;
         if (changed.checked && JSON.stringify(rule) === JSON.stringify(original)) continue;
         const line = el('div', null, 'agent-permission-row');
+        line.dataset.permissionOperation = row.operation;
         const choice = select(Object.entries(decisions).filter(([id]) => id !== 'inherit' || scope.level !== 'application'));
+        choice.dataset.permissionDecision = row.operation;
         choice.value = rule?.decision ?? 'inherit';
         const lock = el('input'); lock.type = 'checkbox'; lock.checked = rule?.locked === true;
         choice.disabled = lock.disabled = row.operation === 'permissions.change';
@@ -210,6 +212,7 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
     const inherit = button('継承に戻す', () => {
       draft = null; mark(); updateExceptions(); renderRows(); void refreshPreview();
     });
+    inherit.dataset.permissionAction = 'inherit';
     inherit.hidden = scope.level === 'application';
     const save = button('変更を確認', () => {
       if (!dirty || !exceptionsValid) { if (!exceptionsValid) exceptions.reportValidity(); return; }
@@ -220,6 +223,7 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
         await open(scope, opener);
       });
     });
+    save.dataset.permissionAction = 'review';
     const approval = button('承認と監査', () => void showApprovals());
     dialog.replaceChildren(title, identity, field('検索', search), field('変更項目のみ', changed), field('プリセット', preset),
       rows, field('対象別例外（JSON）', exceptions), targetDetails, field('独自プリセット名', presetName), presetSave,
@@ -234,9 +238,12 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
     const message = el('pre'); message.textContent = details;
     const error = el('p'); error.setAttribute('role', 'status');
     const cancel = button('キャンセル', () => confirm.close());
-    confirm.append(heading, message, error, cancel, button('確定する', async () => {
+    cancel.dataset.permissionAction = 'cancel';
+    const accept = button('確定する', async () => {
       try { await action(); confirm.close(); } catch { error.textContent = translate('設定が変更されました。再読込してください。'); }
-    }));
+    });
+    accept.dataset.permissionAction = 'accept';
+    confirm.append(heading, message, error, cancel, accept);
     layer.append(confirm);
     confirm.addEventListener('close', () => confirm.remove(), { once: true });
     confirm.showModal(); cancel.focus();

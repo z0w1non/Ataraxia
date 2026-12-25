@@ -2,6 +2,7 @@ import { inspectApplicationConfiguration } from './gui-smoke-application-configu
 import { inspectCommandPolicy } from './gui-smoke-command-policy.js';
 import { inspectConversationBranch, inspectConversationExchange } from './gui-smoke-conversation-checks.js';
 import { inspectConversationSettings } from './gui-smoke-conversation-settings.js';
+import { inspectAgentPermissions } from './gui-smoke-agent-permissions.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
 import { inspectMcpToolApproval } from './gui-smoke-mcp-tools.js';
@@ -189,6 +190,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         }
         case 'conversation-exchange': return call(submitSmokeConversation, projectName, sessionId, inspectConversationExchange, waitForGuiSmokeState);
         case 'conversation-settings-change': return { passed: (await call(inspectConversationSettings, waitForGuiDomState)).passed };
+        case 'agent-permission-settings': return { passed: (await call(inspectAgentPermissions, waitForGuiDomState, projectName, sessionId)).passed };
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})
             .then((sessions) => sessions.find((session) => session.id === ${JSON.stringify(sessionId)})?.title)`);
