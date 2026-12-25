@@ -7,7 +7,7 @@ const startupFailureReasons = new Set(['out_of_memory', 'address_in_use', 'model
 
 function getStartupFailure(child, error, phase) {
   const diagnostics = child?.getStartupDiagnostics?.();
-  const codeReason = phase === 'spawn'
+  const codeReason = error?.code === 'EADDRINUSE' ? 'address_in_use' : phase === 'spawn'
     ? { ENOENT: 'executable_missing', EACCES: 'permission_denied', EPERM: 'permission_denied', ENOEXEC: 'invalid_image' }[error?.code]
     : phase === 'readiness' && error?.code === 'LOCAL_SOCKET_PERMISSION_DENIED' ? 'local_socket_denied' : undefined;
   const reason = codeReason ?? (diagnostics?.reason && diagnostics.reason !== 'unknown' ? diagnostics.reason
@@ -29,13 +29,14 @@ function getStartupFailure(child, error, phase) {
     ...(windowsStatus !== null ? { windowsStatus } : {}) };
 }
 
-export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog, pathApi, onStatusChanged } = {}) {
+export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, ensurePortAvailable, writeLog, pathApi, onStatusChanged } = {}) {
   for (const [name, port] of Object.entries({ getInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog })) {
     if (typeof port !== 'function') throw new TypeError(`KoboldCpp process application requires ${name}.`);
   }
   if (ensureInstallation !== undefined && typeof ensureInstallation !== 'function') {
     throw new TypeError('KoboldCpp process application requires ensureInstallation to be a function when provided.');
   }
+  if (ensurePortAvailable !== undefined && typeof ensurePortAvailable !== 'function') throw new TypeError('Port availability check must be a function.');
   if (onStatusChanged !== undefined && typeof onStatusChanged !== 'function') throw new TypeError('Status listener must be a function.');
   if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('KoboldCpp process application requires the platform path adapter.');
   let active = null;
@@ -96,6 +97,8 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           const modelDirectory = await getModelDirectory();
           if (request.controller.signal.aborted) return await cancelStartup();
           const plan = createKoboldCppLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory, pathApi });
+          await ensurePortAvailable?.({ host: plan.host, port: plan.port, signal: request.controller.signal });
+          if (request.controller.signal.aborted) return await cancelStartup();
           phase = 'spawn';
           child = await startProcess(plan);
           request.child = child;

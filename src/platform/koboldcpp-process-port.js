@@ -5,6 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
 import { createBackgroundProcessOptions } from './background-process-options.js';
 import { isKoboldCppStartupStage } from '../domain/koboldcpp-startup-diagnostics.js';
+import { createKoboldCppPortOwnershipInspector } from './koboldcpp-port-ownership.js';
 
 function latestStartupStage(text, previousLength) {
   const patterns = [
@@ -64,11 +65,25 @@ function classifyWindowsStartupExit(platform, exitCode) {
 }
 
 export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = globalThis.fetch, now = () => performance.now(), delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  stopGraceMs = 5000, platform = process.platform, terminateProcessTree = createProcessTreeTerminator({ platform, spawnProcess: spawnImpl }) } = {}) {
+  stopGraceMs = 5000, platform = process.platform, terminateProcessTree = createProcessTreeTerminator({ platform, spawnProcess: spawnImpl }),
+  inspectPortOwnership = createKoboldCppPortOwnershipInspector({ platform }) } = {}) {
   if (!['win32', 'darwin', 'linux'].includes(platform)) {
     throw new TypeError(`KoboldCpp process adapter requires a supported platform. (platform: ${platform})`);
   }
+  if (typeof inspectPortOwnership !== 'function') throw new TypeError('Port ownership inspection is required.');
+  const ownershipError = (code) => Object.assign(new Error('KoboldCpp port ownership could not be established.'), { code });
+  async function inspect(port, pid, signal) {
+    const owner = await inspectPortOwnership({ port, pid, signal });
+    signal?.throwIfAborted();
+    if (owner === 'foreign') throw ownershipError('EADDRINUSE');
+    if (!['owned', 'unbound'].includes(owner)) throw ownershipError('KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN');
+    return owner;
+  }
   return Object.freeze({
+    ensurePortAvailable: async ({ host, port, signal }) => {
+      if (host !== '127.0.0.1' || !Number.isSafeInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid KoboldCpp endpoint.');
+      if (await inspect(port, undefined, signal) !== 'unbound') throw ownershipError('EADDRINUSE');
+    },
     startProcess: async ({ executablePath, args, cwd }) => {
       const child = spawnImpl(executablePath, [...args], createBackgroundProcessOptions({
         platform, cwd, stdio: ['ignore', 'pipe', 'pipe'],
@@ -181,6 +196,12 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
         if (child.raw.exitCode !== null || child.raw.signalCode !== null) {
           throw Object.assign(new Error('KoboldCpp exited before the local port became ready.'), { probes });
         }
+        if (await inspect(port, child.pid ?? child.raw.pid, signal) !== 'owned') {
+          const remaining = end - now();
+          if (remaining > 0) await delay(Math.min(250, remaining));
+          continue;
+        }
+        if (child.raw.exitCode !== null || child.raw.signalCode !== null) throw new Error('KoboldCpp exited before ownership was confirmed.');
         probes = [];
         let ready = false;
         try {
@@ -202,7 +223,9 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
           }
           ready = false;
         }
-        if (ready && child.raw.exitCode === null && child.raw.signalCode === null) return { probes };
+        if (ready && child.raw.exitCode === null && child.raw.signalCode === null
+            && await inspect(port, child.pid ?? child.raw.pid, signal) === 'owned'
+            && child.raw.exitCode === null && child.raw.signalCode === null) return { probes };
         if (signal?.aborted) signal.throwIfAborted();
         const remaining = end - now();
         if (remaining > 0) await delay(Math.min(250, remaining));
