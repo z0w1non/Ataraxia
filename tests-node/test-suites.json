@@ -25,10 +25,6 @@
       ],
       "source_tests": [
         {
-          "path": "src/domain/session-goal-control-roles.js",
-          "tests": ["domain/session-goal-control-comparison.test.js"]
-        },
-        {
           "path": "scripts/compare-role-model-selections.js",
           "tests": [
             "domain/role-model-selection-evaluation.test.js"
@@ -595,6 +591,30 @@
         }
       ],
       "source_tests": [
+        {
+          "path": "src/application/session-goal-control-execution-application.js",
+          "tests": ["application/session-goal-control-execution.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-evidence-bindings-application.js",
+          "tests": ["application/session-goal-evidence-bindings.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-default-plan.js",
+          "tests": ["application/session-goal-evidence-bindings.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-continuation-application.js",
+          "tests": ["application/session-goal-continuation-application.test.js", "application/session-goal-runtime-flow.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-workspace-collector.js",
+          "tests": ["application/session-goal-workspace-collector.test.js", "application/session-goal-runtime-flow.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-evidence-adapter.js",
+          "tests": ["application/session-goal-evidence-adapter.test.js", "application/session-goal-runtime-flow.test.js"]
+        },
         {
           "path": "src/composition/media-capacity-runtime.js",
           "tests": ["application/media-capacity-runtime.test.js"]
@@ -2414,6 +2434,7 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/session-goal-bindings-ui.test.js",
         "electron/session-goal-ui.test.js",
         "electron/session-goal-gui-smoke-contract.test.js",
         "electron/structured-state-ui.test.js",
@@ -2574,7 +2595,15 @@
         },
         {
           "path": "src/electron/session-goal-ui.js",
-          "tests": ["electron/session-goal-ui.test.js", "electron/session-goal-gui-smoke-contract.test.js"]
+          "tests": ["electron/session-goal-ui.test.js", "electron/session-goal-gui-smoke-contract.test.js", "electron/session-goal-bindings-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-bindings-ui.js",
+          "tests": ["electron/session-goal-bindings-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-evidence-bindings-ipc.js",
+          "tests": ["electron/session-goal-bindings-ui.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-orphan-cleanup.js",
