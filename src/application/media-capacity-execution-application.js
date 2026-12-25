@@ -3,16 +3,27 @@ export function createMediaCapacityExecutionApplication({ checkCapacity, operati
   if (typeof checkCapacity !== 'function' || !operations || typeof operations !== 'object') {
     throw new TypeError('Capacity checking and operations are required.');
   }
-  const ports = new Map(['acquisition', 'extraction', 'generation']
-    .filter((phase) => typeof operations[phase] === 'function')
-    .map((phase) => [phase, operations[phase]]));
+  const ports = new Map();
+  for (const phase of ['acquisition', 'extraction', 'generation']) {
+    const port = operations[phase];
+    if (port === undefined) continue;
+    if (typeof port?.prepare !== 'function' || typeof port?.execute !== 'function') {
+      throw new TypeError('Each media operation requires preparation and execution.');
+    }
+    ports.set(phase, { prepare: port.prepare, execute: port.execute });
+  }
   return async function execute(request, { signal } = {}) {
     // Keep the checked paths and requirements identical to those passed to the operation.
     const input = structuredClone(request);
-    const operation = ports.get(input?.phase);
+    const phase = input?.phase;
+    const operation = ports.get(phase);
     if (!operation) throw new TypeError('A supported media operation is required.');
     signal?.throwIfAborted();
-    const assessment = await checkCapacity(input, { signal });
+    // The trusted operation derives paths and requirements from its own artifacts.
+    const prepared = structuredClone(await operation.prepare(input, { signal }));
+    signal?.throwIfAborted();
+    const assessment = await checkCapacity({ phase, paths: prepared.paths,
+      requirements: prepared.requirements, alternatives: prepared.alternatives }, { signal });
     signal?.throwIfAborted();
     if (assessment.status !== 'available') {
       const error = new Error('Media capacity is unavailable.');
@@ -20,6 +31,6 @@ export function createMediaCapacityExecutionApplication({ checkCapacity, operati
       error.assessment = assessment;
       throw error;
     }
-    return operation(input, { signal });
+    return operation.execute(prepared.input, { signal });
   };
 }

@@ -20,7 +20,8 @@ test('each operation observes capacity immediately before execution', async () =
     events.push('observe'); return snapshot(free);
   } });
   const operations = Object.fromEntries(['acquisition', 'extraction', 'generation'].map((phase) =>
-    [phase, async () => { events.push(phase); }]));
+    [phase, { prepare: (input) => ({ ...input, input: phase }),
+      execute: async (value) => { events.push(value); } }]));
   const execute = createMediaCapacityExecutionApplication({ checkCapacity, operations });
   await execute(request('acquisition'));
   await execute(request('extraction'));
@@ -38,7 +39,7 @@ test('cancellation after observation and unsupported operations have no side eff
   let called = false;
   const execute = createMediaCapacityExecutionApplication({
     checkCapacity: async () => { controller.abort(); return { status: 'available' }; },
-    operations: { generation: () => { called = true; } }
+    operations: { generation: { prepare: (input) => input, execute: () => { called = true; } } }
   });
   await assert.rejects(execute(request('generation'), { signal: controller.signal }), { name: 'AbortError' });
   await assert.rejects(execute(request('acquisition')), TypeError);
@@ -52,9 +53,24 @@ test('request mutations during observation cannot change the executed input', as
       input.paths.destination = 'changed'; input.requirements.ram_bytes = 1000;
       return { status: 'available' };
     },
-    operations: { generation: (checked) => checked }
+    operations: { generation: { prepare: (value) => ({ ...value, input: value }), execute: (checked) => checked } }
   });
   const result = await execute(input);
   assert.equal(result.paths.destination, 'a');
   assert.equal(result.requirements.ram_bytes, 10);
+});
+
+test('capacity requirements come from the trusted operation, not the request', async () => {
+  let called = false;
+  const execute = createMediaCapacityExecutionApplication({
+    checkCapacity: createMediaCapacityApplication({ observe: async () => snapshot(20) }),
+    operations: { generation: {
+      prepare: () => ({ paths: { destination: 'a', temporary: 'b' },
+        requirements: { ...requirements, ram_bytes: 50 }, input: 'trusted artifact' }),
+      execute: () => { called = true; }
+    } }
+  });
+  await assert.rejects(execute({ phase: 'generation', requirements: { ...requirements, ram_bytes: 0 } }),
+    { code: 'MEDIA_CAPACITY_UNAVAILABLE' });
+  assert.equal(called, false);
 });
