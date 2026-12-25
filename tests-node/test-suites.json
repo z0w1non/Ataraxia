@@ -636,6 +636,10 @@
           "tests": ["application/koboldcpp-managed-installation-inspector.test.js"]
         },
         {
+          "path": "src/application/tracked-backend-completion.js",
+          "tests": ["application/tracked-backend-completion.test.js"]
+        },
+        {
           "path": "src/composition/koboldcpp-configured-backend-runtime.js",
           "tests": ["application/koboldcpp-configured-backend-runtime.test.js"]
         },
