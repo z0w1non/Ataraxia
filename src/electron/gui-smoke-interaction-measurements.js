@@ -1,3 +1,8 @@
+export const INTERACTION_OPERATION_STEPS = Object.freeze({
+  'input-draft': Object.freeze(['focus', 'enter-text']),
+  'conversation-edit-cancel': Object.freeze(['open-menu', 'open-edit', 'cancel']),
+});
+
 // This function is serialized into the synthetic smoke renderer.
 export function installInteractionMeasurements() {
   const selectors = {
@@ -10,6 +15,7 @@ export function installInteractionMeasurements() {
   const controls = 'button, input, select, textarea, summary, a[href], [role="tab"], [role="button"]';
   const samples = {};
   const timings = [];
+  const operations = [];
   const capture = (state) => {
     if (!['normal', 'running', 'approval', 'failed'].includes(state)) throw new TypeError('Invalid interaction state.');
     if (Object.hasOwn(samples, state)) throw new Error('Interaction state was already captured: ' + state);
@@ -30,15 +36,9 @@ export function installInteractionMeasurements() {
     }, 3000);
     const frame = requestAnimationFrame(() => { clearTimeout(timeout); resolve(); });
   });
-  const measureClick = async (id, target, ready) => {
-    if (timings.some((entry) => entry.id === id)) throw new Error('Interaction was already measured: ' + id);
-    if (!target || !target.checkVisibility({ checkVisibilityCSS: true }) || target.disabled) {
-      throw new Error('Interaction target is unavailable: ' + id);
-    }
-    const started = performance.now();
-    target.click();
+  const waitForRender = async (id, ready) => {
     // Wait for the DOM state and a subsequent frame so layout can be presented.
-    const deadline = started + 3000;
+    const deadline = performance.now() + 3000;
     do {
       await nextFrame();
       if (ready()) break;
@@ -46,6 +46,15 @@ export function installInteractionMeasurements() {
     if (!ready()) throw new Error('Interaction did not reach its DOM state: ' + id);
     await nextFrame();
     if (!ready()) throw new Error('Interaction did not reach its DOM state: ' + id);
+  };
+  const measureClick = async (id, target, ready) => {
+    if (timings.some((entry) => entry.id === id)) throw new Error('Interaction was already measured: ' + id);
+    if (!target || !target.checkVisibility({ checkVisibilityCSS: true }) || target.disabled) {
+      throw new Error('Interaction target is unavailable: ' + id);
+    }
+    const started = performance.now();
+    target.click();
+    await waitForRender(id, ready);
     timings.push({ id, clicks: 1, elapsed_ms: performance.now() - started });
   };
   const measureNavigation = async () => {
@@ -70,8 +79,67 @@ export function installInteractionMeasurements() {
       } finally { if (menu?.matches(':popover-open')) menu.hidePopover(); }
     }
   };
-  window.__ataraxiaInteractionMeasurements = { capture, measureNavigation,
-    finish: () => ({ samples, timings: [...timings] }),
+  const recordOperation = (id, steps, started) => {
+    operations.push({ id, steps: [...steps], elapsed_ms: performance.now() - started });
+  };
+  // Count logical UI actions. Text entry is one input operation, independent of character count.
+  const measureConversationInput = async (expectedBody) => {
+    const input = document.querySelector('#conversation-request');
+    const query = [...document.querySelectorAll('#conversation-entries li[data-entry-kind="user_query"]')].at(-1);
+    if (typeof expectedBody !== 'string' || !expectedBody || query?.dataset.tokenCountBody !== expectedBody
+        || !visible(input) || input.disabled || !visible(query) || input.value
+        || document.querySelector('.conversation-query-edit-dialog[open], [data-conversation-entry-context-menu="true"]')) {
+      throw new Error('Conversation interaction fixture is not ready.');
+    }
+    const originalFocus = document.activeElement;
+    const steps = [];
+    try {
+      let started = performance.now();
+      input.click();
+      input.focus();
+      await waitForRender('input-focus', () => document.activeElement === input);
+      steps.push('focus');
+      input.value = 'Synthetic unsent interaction draft';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await waitForRender('input-draft', () => input.value === 'Synthetic unsent interaction draft'
+        && !document.querySelector('#conversation-submit')?.disabled);
+      steps.push('enter-text');
+      recordOperation('input-draft', steps, started);
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await waitForRender('input-restore', () => input.value === '');
+      const editSteps = [];
+      started = performance.now();
+      query.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
+      const menu = () => query.querySelector('[data-conversation-entry-context-menu="true"]');
+      await waitForRender('conversation-menu', () => visible(menu()));
+      editSteps.push('open-menu');
+      const edit = menu().querySelector('[data-edit-conversation-query="true"]');
+      if (!edit || edit.disabled) throw new Error('Conversation edit is unavailable.');
+      edit.click();
+      const dialog = () => document.querySelector('.conversation-query-edit-dialog[open]');
+      await waitForRender('conversation-edit', () => visible(dialog()));
+      if (dialog().querySelector('textarea')?.value !== expectedBody) throw new Error('Conversation edit target changed.');
+      editSteps.push('open-edit');
+      const cancel = dialog().querySelector('[data-icon="dialog-close"]');
+      if (!cancel || cancel.disabled) throw new Error('Conversation edit cancellation is unavailable.');
+      cancel.click();
+      await waitForRender('conversation-cancel', () => !dialog());
+      if (query.dataset.tokenCountBody !== expectedBody) throw new Error('Conversation changed during cancellation.');
+      editSteps.push('cancel');
+      recordOperation('conversation-edit-cancel', editSteps, started);
+    } finally {
+      if (input.value) {
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.querySelector('.conversation-query-edit-dialog[open] [data-icon="dialog-close"]')?.click();
+      if (document.querySelector('[data-conversation-entry-context-menu="true"]')) input.click();
+      originalFocus?.focus();
+    }
+  };
+  window.__ataraxiaInteractionMeasurements = { capture, measureNavigation, measureConversationInput,
+    finish: () => ({ samples, timings: [...timings], operations: [...operations] }),
     dispose: () => { delete window.__ataraxiaInteractionMeasurements; } };
 }
 
@@ -85,7 +153,10 @@ export function assessInteractionMeasurements(result) {
       && entry.enabled >= 0 && entry.enabled <= entry.visible;
   })) && ['project', 'session', 'input'].every(scope => result.samples.normal[scope].visible > 0)
     && result.samples.approval.approval.visible > 0
-    && Array.isArray(result?.timings) && result.timings.length === actions.length
-    && actions.every((id) => result.timings.filter((entry) => entry.id === id
-    && entry.clicks === 1 && Number.isFinite(entry.elapsed_ms) && entry.elapsed_ms >= 0).length === 1);
+    && Array.isArray(result?.timings) && result.timings.length === actions.length && actions.every((id) => result.timings.filter((entry) => entry.id === id
+    && entry.clicks === 1 && Number.isFinite(entry.elapsed_ms) && entry.elapsed_ms >= 0).length === 1)
+    && Array.isArray(result.operations) && result.operations.length === Object.keys(INTERACTION_OPERATION_STEPS).length
+    && Object.entries(INTERACTION_OPERATION_STEPS).every(([id, steps]) =>
+      result.operations.filter((entry) => entry.id === id && JSON.stringify(entry.steps) === JSON.stringify(steps)
+        && Number.isFinite(entry.elapsed_ms) && entry.elapsed_ms >= 0).length === 1);
 }

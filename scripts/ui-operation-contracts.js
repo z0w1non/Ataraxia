@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runFocusedGuiSmoke } from '../src/electron/gui-smoke-feature-plan.js';
+import { INTERACTION_OPERATION_STEPS } from '../src/electron/gui-smoke-interaction-measurements.js';
 
 const surfaces = new Set(['projects', 'conversation', 'input', 'settings', 'dialogs', 'menus']);
 const text = (value) => typeof value === 'string' && value.trim().length > 0;
@@ -31,6 +32,11 @@ export function collectInteractionTimingChecks(source) {
     for (const match of scopes.matchAll(/'([a-z-]+)'/gu)) direct.add(match[1] + '-menu');
   }
   return new Set(actions.filter((action) => direct.has(action)));
+}
+
+export function collectInteractionOperationChecks(source) {
+  const recorded = new Set([...source.matchAll(/recordOperation\('([a-z-]+)'/gu)].map((match) => match[1]));
+  return new Set(Object.keys(INTERACTION_OPERATION_STEPS).filter((id) => recorded.has(id)));
 }
 
 // スモーク結果を拒否条件で確認する項目を抽出する。実行成功は別途確認する。
@@ -86,9 +92,10 @@ export async function readUiOperationContractAudit(root) {
   const port = await readFile(path.join(root, 'src/electron/gui-smoke-feature-port.js'), 'utf8');
   const timingSource = await readFile(path.join(root, 'src/electron/gui-smoke-interaction-measurements.js'), 'utf8');
   const timingChecks = collectInteractionTimingChecks(timingSource);
+  const operationChecks = collectInteractionOperationChecks(timingSource);
   const focusedChecks = await collectFocusedUiSmokeChecks(contracts.flatMap((item) =>
     (item.focusedSmoke ?? []).map((key) => key.split(':')[0])), port);
-  const report = assessUiOperationContracts(contracts, { testFiles, smokeKeys, smokeChecks, focusedChecks, timingChecks, requireSmokeChecks: true });
+  const report = assessUiOperationContracts(contracts, { testFiles, smokeKeys, smokeChecks, focusedChecks, timingChecks, operationChecks, requireSmokeChecks: true });
   return { ...report, unmapped_smoke_check_candidates: findUnmappedUiSmokeGateCandidates(contracts, smokeChecks) };
 }
 
@@ -102,7 +109,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
 }
 
 // 参照の存在は操作成功の証拠にしない。実行結果は各テストとスモークで別途確認する。
-export function assessUiOperationContracts(contracts, { testFiles, smokeKeys, smokeChecks = new Set(), focusedChecks = new Set(), timingChecks = new Set(), requireSmokeChecks = false }) {
+export function assessUiOperationContracts(contracts, { testFiles, smokeKeys, smokeChecks = new Set(), focusedChecks = new Set(), timingChecks = new Set(), operationChecks = new Set(), requireSmokeChecks = false }) {
   if (!Array.isArray(contracts) || !contracts.length || !(testFiles instanceof Set) || !(smokeKeys instanceof Set)) {
     throw new TypeError('UI操作契約と参照一覧が必要です。');
   }
@@ -122,11 +129,16 @@ export function assessUiOperationContracts(contracts, { testFiles, smokeKeys, sm
     if (!Array.isArray(item.smoke) || !item.smoke.every(text) || new Set(item.smoke).size !== item.smoke.length
         || (item.focusedSmoke !== undefined && (!Array.isArray(item.focusedSmoke) || !item.focusedSmoke.length
           || new Set(item.focusedSmoke).size !== item.focusedSmoke.length || item.focusedSmoke.some((key) => !text(key) || !focusedChecks.has(key))))
-        || (!item.smoke.length && !item.focusedSmoke)) throw new TypeError('UI操作契約のスモーク参照が不正です。 ' + item.id);
+        || (!item.smoke.length && !item.focusedSmoke && !item.interactionOperations)) throw new TypeError('UI操作契約のスモーク参照が不正です。 ' + item.id);
     if (item.interactionTimings !== undefined && (!Array.isArray(item.interactionTimings) || !item.interactionTimings.length
         || new Set(item.interactionTimings).size !== item.interactionTimings.length
         || item.interactionTimings.some((key) => !text(key) || !timingChecks.has(key)))) {
       throw new TypeError('UI操作契約の時間測定参照が不正です。 ' + item.id);
+    }
+    if (item.interactionOperations !== undefined && (!Array.isArray(item.interactionOperations) || !item.interactionOperations.length
+        || new Set(item.interactionOperations).size !== item.interactionOperations.length
+        || item.interactionOperations.some((key) => !text(key) || !operationChecks.has(key)))) {
+      throw new TypeError('UI操作契約の操作手数測定参照が不正です。 ' + item.id);
     }
     if (item.tests.some((file) => !testFiles.has(file)) || item.smoke.some((key) => !smokeKeys.has(key))) {
       throw new TypeError('UI操作契約の参照がありません。 ' + item.id);

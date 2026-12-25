@@ -3157,6 +3157,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               baseSnapshot?.manifest.workspace_files.length].join('_')}`,
           });
         }
+        await mainWindow.webContents.executeJavaScript(
+          "window.__ataraxiaInteractionMeasurements.measureConversationInput('Synthetic partial workspace failure')", true);
         guiSmokeFailedTurnScenario = undefined;
         const retryUi = await mainWindow.webContents.executeJavaScript(`(async () => {
           const input = document.querySelector('#conversation-request');

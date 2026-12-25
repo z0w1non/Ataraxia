@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { assessUiOperationContracts, readUiOperationContractAudit, findUiOperationOverlapCandidates, collectUiSmokeGateChecks, collectFocusedUiSmokeChecks, collectInteractionTimingChecks, findUnmappedUiSmokeGateCandidates } from '../../scripts/ui-operation-contracts.js';
+import { assessUiOperationContracts, readUiOperationContractAudit, findUiOperationOverlapCandidates, collectUiSmokeGateChecks, collectFocusedUiSmokeChecks, collectInteractionTimingChecks, collectInteractionOperationChecks, findUnmappedUiSmokeGateCandidates } from '../../scripts/ui-operation-contracts.js';
 
 // 正本とGUIソースは同じテスト実行内で共有し、全体監査は専用検査で行う。
 const uiContractsSource = await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8');
@@ -102,8 +102,10 @@ test('現行のUI操作契約は実在するテストとスモーク結果へ対
   const port = await read('src/electron/gui-smoke-feature-port.js');
   const focusedChecks = await collectFocusedUiSmokeChecks(contracts.flatMap((item) =>
     (item.focusedSmoke ?? []).map((key) => key.split(':')[0])), port);
-  const timingChecks = collectInteractionTimingChecks(await read('src/electron/gui-smoke-interaction-measurements.js'));
-  assert.equal(assessUiOperationContracts(contracts, { testFiles, smokeKeys, smokeChecks: collectUiSmokeGateChecks(main), focusedChecks, timingChecks }).operationCount, contracts.length);
+  const measurement = await read('src/electron/gui-smoke-interaction-measurements.js');
+  const timingChecks = collectInteractionTimingChecks(measurement);
+  const operationChecks = collectInteractionOperationChecks(measurement);
+  assert.equal(assessUiOperationContracts(contracts, { testFiles, smokeKeys, smokeChecks: collectUiSmokeGateChecks(main), focusedChecks, timingChecks, operationChecks }).operationCount, contracts.length);
   assert.equal((await readUiOperationContractAudit(process.cwd())).operationCount, contracts.length);
 });
 
@@ -145,6 +147,20 @@ test('計測した画面遷移と行メニューの操作を契約へ対応付�
     smokeKeys: new Set(['settingsLayoutVariants']), timingChecks: checks };
   assert.throws(() => assessUiOperationContracts([{ ...contract(), interactionTimings: ['unmeasured'] }], references));
   assert.equal(collectInteractionTimingChecks('').size, 0);
+});
+
+test('会話と入力の操作手数を実行測定へ対応付ける', async () => {
+  const source = await readFile(new URL('../../src/electron/gui-smoke-interaction-measurements.js', import.meta.url), 'utf8');
+  const checks = collectInteractionOperationChecks(source);
+  const contracts = JSON.parse(uiContractsSource);
+  for (const [id, operation] of [['UIOP-057', 'input-draft'], ['UIOP-058', 'conversation-edit-cancel']]) {
+    assert.deepEqual(contracts.find((item) => item.id === id).interactionOperations, [operation]);
+    assert.ok(checks.has(operation));
+  }
+  const references = { testFiles: new Set(['electron/settings-tab-layout.test.js']),
+    smokeKeys: new Set(['settingsLayoutVariants']), operationChecks: checks };
+  assert.throws(() => assessUiOperationContracts([{ ...contract(), interactionOperations: ['unmeasured'] }], references));
+  assert.equal(collectInteractionOperationChecks('').size, 0);
 });
 
 test('同じセッションスモーク内でも保存と取消の異なる操作を個別に追跡する', async () => {

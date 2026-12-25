@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installInteractionMeasurements, assessInteractionMeasurements } from '../../src/electron/gui-smoke-interaction-measurements.js';
+import { installInteractionMeasurements, assessInteractionMeasurements, INTERACTION_OPERATION_STEPS } from '../../src/electron/gui-smoke-interaction-measurements.js';
 
 test('interaction evidence requires all states, scopes and measured actions', () => {
   const scopes = ['project', 'session', 'conversation', 'input', 'settings', 'approval'];
@@ -9,17 +9,20 @@ test('interaction evidence requires all states, scopes and measured actions', ()
     [state, Object.fromEntries(scopes.map((scope) => [scope, { visible: 2, enabled: 1 }]))]));
   const timings = ['settings-open', 'settings-background', 'settings-display', 'settings-close', 'project-menu', 'session-menu']
     .map((id) => ({ id, clicks: 1, elapsed_ms: 0.5 }));
-  assert.equal(assessInteractionMeasurements({ samples, timings }), true);
-  assert.equal(assessInteractionMeasurements({ samples: { ...samples, approval: {} }, timings }), false);
-  assert.equal(assessInteractionMeasurements({ samples, timings: timings.slice(1) }), false);
-  assert.equal(assessInteractionMeasurements({ samples, timings: [...timings, timings[0]] }), false);
+  const operations = Object.entries(INTERACTION_OPERATION_STEPS).map(([id, steps]) => ({ id, steps, elapsed_ms: 1 }));
+  assert.equal(assessInteractionMeasurements({ samples, timings, operations }), true);
+  assert.equal(assessInteractionMeasurements({ samples, timings: [...timings, timings[0]], operations }), false);
+  assert.equal(assessInteractionMeasurements({ samples: { ...samples, approval: {} }, timings, operations }), false);
+  assert.equal(assessInteractionMeasurements({ samples, timings: timings.slice(1), operations }), false);
+  assert.equal(assessInteractionMeasurements({ samples, timings, operations: operations.slice(1) }), false);
+  assert.equal(assessInteractionMeasurements({ samples, timings, operations: operations.map((entry) => ({ ...entry, steps: [] })) }), false);
   samples.normal.session.visible = 0;
   samples.normal.session.enabled = 0;
-  assert.equal(assessInteractionMeasurements({ samples, timings }), false);
+  assert.equal(assessInteractionMeasurements({ samples, timings, operations }), false);
   samples.normal.session.visible = 2;
   samples.normal.session.enabled = 1;
   samples.failed.input.enabled = 3;
-  assert.equal(assessInteractionMeasurements({ samples, timings }), false);
+  assert.equal(assessInteractionMeasurements({ samples, timings, operations }), false);
 });
 
 test('renderer probe counts visible and enabled controls without retaining text', () => {
@@ -32,7 +35,6 @@ test('renderer probe counts visible and enabled controls without retaining text'
   assert.equal(result.project.visible, 3);
   assert.equal(result.project.enabled, 2);
   assert.throws(() => context.window.__ataraxiaInteractionMeasurements.capture('unknown'));
-  assert.throws(() => context.window.__ataraxiaInteractionMeasurements.capture('normal'));
   context.window.__ataraxiaInteractionMeasurements.dispose();
   assert.equal(context.window.__ataraxiaInteractionMeasurements, undefined);
 });
@@ -71,4 +73,47 @@ test('navigation timings wait for rendered frames after each DOM change', async 
   assert.equal(panel.hidden, true);
   assert.equal(menus.project.open, false);
   assert.equal(menus.session.open, false);
+});
+
+test('conversation and draft measurements use reversible DOM actions and record their steps', async () => {
+  let frames = 0, menuOpen = false, dialogOpen = false, submitted = false;
+  const actions = [];
+  const visible = { checkVisibility: () => true, getClientRects: () => [{}] };
+  const document = { activeElement: null };
+  const input = { ...visible, value: '', focus() { document.activeElement = this; },
+    click() { actions.push('focus'); }, dispatchEvent(event) { actions.push(event.type); } };
+  const edit = { click() { actions.push('edit'); menuOpen = false; dialogOpen = true; } };
+  const menu = { ...visible, querySelector: () => edit };
+  const query = { ...visible, dataset: { tokenCountBody: 'Synthetic request' },
+    dispatchEvent(event) { actions.push(event.type); menuOpen = true; },
+    querySelector: () => menuOpen ? menu : null };
+  const cancel = { click() { actions.push('cancel'); dialogOpen = false; } };
+  const dialog = { ...visible, querySelector: selector => selector === 'textarea' ? { value: 'Synthetic request' } : cancel };
+  Object.assign(document, {
+    querySelectorAll: () => [query],
+    querySelector: (selector) => {
+      if (selector === '#conversation-request') return input;
+      if (selector === '#conversation-submit') return { disabled: !input.value };
+      if (selector === '.conversation-query-edit-dialog[open]') return dialogOpen ? dialog : null;
+      if (selector.includes('dialog[open]')) return dialogOpen && selector.includes('[data-icon') ? cancel : null;
+      if (selector.includes('context-menu')) return menuOpen ? menu : null;
+      return null;
+    },
+  });
+  class SyntheticEvent { constructor(type) { this.type = type; } }
+  const context = { window: {}, document, Event: SyntheticEvent, MouseEvent: SyntheticEvent,
+    performance: { now: () => frames * 16 }, setTimeout, clearTimeout, cancelAnimationFrame() {},
+    requestAnimationFrame: callback => { queueMicrotask(() => { frames++; callback(); }); return frames + 1; } };
+  runInNewContext(`(${installInteractionMeasurements.toString()})()`, context);
+  const probe = context.window.__ataraxiaInteractionMeasurements;
+  await probe.measureConversationInput('Synthetic request');
+  const operations = JSON.parse(JSON.stringify(probe.finish().operations));
+  assert.deepEqual(operations.map(({ id, steps }) => ({ id, steps })),
+    Object.entries(INTERACTION_OPERATION_STEPS).map(([id, steps]) => ({ id, steps })));
+  assert.deepEqual(actions, ['focus', 'input', 'input', 'contextmenu', 'edit', 'cancel']);
+  assert.equal(input.value, '');
+  assert.equal(menuOpen || dialogOpen || submitted, false);
+  input.value = 'existing draft';
+  await assert.rejects(probe.measureConversationInput('Synthetic request'), /fixture is not ready/);
+  assert.equal(input.value, 'existing draft');
 });

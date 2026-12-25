@@ -574,5 +574,25 @@
     "effects": ["検査画面の表示は保存済みの依頼を変更しない"],
     "tests": ["electron/prompt-inspection-ui-contract.test.js"],
     "smoke": ["promptInspectionOperation"], "smokeChecks": ["promptInspectionOperation"]
+  },
+  {
+    "id": "UIOP-057", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼入力に下書きを入力する",
+    "steps": ["依頼欄にフォーカスする", "文章を入力する"],
+    "expected": ["送信可能になり、入力だけでは会話を送信しない"],
+    "effects": ["下書きだけを変更し測定後に元へ戻す"],
+    "tests": ["electron/gui-smoke-interaction-measurements.test.js"],
+    "smoke": [], "smokeChecks": [],
+    "interactionOperations": ["input-draft"]
+  },
+  {
+    "id": "UIOP-058", "surface": "conversation", "smokeMode": "hidden",
+    "task": "会話の依頼編集を取り消す",
+    "steps": ["依頼のメニューを開く", "編集画面を開く", "取消で閉じる"],
+    "expected": ["編集画面が閉じ、依頼内容を保持する"],
+    "effects": ["保存や再実行を行わない"],
+    "tests": ["electron/gui-smoke-interaction-measurements.test.js"],
+    "smoke": [], "smokeChecks": [],
+    "interactionOperations": ["conversation-edit-cancel"]
   }
 ]
