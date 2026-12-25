@@ -98,3 +98,24 @@ test('GPU query rechecks the task after permission confirmation', async () => {
   await assert.rejects(query([...nvidiaCapacityQueryArguments]), { code: 'COMMAND_NOT_APPROVED' });
   assert.deepEqual(events, []);
 });
+
+test('session GPU confirmation cannot execute after the diagnostic request expires', async () => {
+  const { ports, task, events } = fixture();
+  let time = 0, sequence = 0;
+  const requests = [];
+  const observe = createSessionMediaCapacityObservation({ ...ports,
+    getGPUInfo: async () => ({ gpuDevice: [{ deviceString: 'A' }] }), getTask: async () => task,
+    resolveWorkspace: async () => resolve('.'), createId: () => 'request-' + ++sequence,
+    now: () => time, agentPermissions: { async runAll(input, execute) {
+      requests.push(input[0].requestId);
+      if (requests.length === 1) time = 120_000;
+      return execute(new AbortController().signal);
+    } } });
+  const identity = { projectName: 'Project', sessionId: 'session-test' };
+  const paths = { destination: resolve('.'), temporary: resolve('.') };
+  assert.equal((await observe(identity, paths)).gpus[0].free_bytes, null);
+  assert.deepEqual(events, []);
+  assert.equal((await observe(identity, paths)).gpus[0].free_bytes, 1024 * 1024);
+  assert.deepEqual(requests, ['request-1', 'request-2']);
+  assert.deepEqual(events, ['run']);
+});

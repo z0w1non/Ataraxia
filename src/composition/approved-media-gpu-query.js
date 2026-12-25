@@ -85,6 +85,9 @@ export function createSessionMediaCapacityObservation({ getGPUInfo, getTask, get
     }
     const queryNvidia = createPolicyApprovedMediaGpuQuery({ executable: rule.executable, workingDirectory: directory,
       commandId: rule.id, getContext: async () => {
+        if (now() >= request.expires || pending.get(key) !== request) {
+          throw Object.assign(new Error('GPU query request expired.'), { code: 'COMMAND_APPROVAL_STALE' });
+        }
         const currentTask = await getTask(projectName, sessionId);
         if (hashText(JSON.stringify(currentTask)) !== taskHash) throw Object.assign(new Error('Task changed.'), { code: 'COMMAND_APPROVAL_STALE' });
         return { project: projectName, session: sessionId, requestId: request.id, task: currentTask };
@@ -92,7 +95,7 @@ export function createSessionMediaCapacityObservation({ getGPUInfo, getTask, get
       agentPermissions, processRunner });
     const capacity = createMediaCapacityObservation({ getGPUInfo, queryNvidia: async (args, options) => {
       const result = await queryNvidia(args, options);
-      pending.delete(key);
+      if (pending.get(key) === request) pending.delete(key);
       return result;
     } });
     return capacity(paths, { signal });

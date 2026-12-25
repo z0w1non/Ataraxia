@@ -244,3 +244,19 @@
 | 既存の承認機構・適用範囲 | 通常権限試行では昇格申請なし。先行実行の許可はその実行に限定 |
 | 再実行結果 | 通常権限での GUI 検証は未完了。原因と実行環境が確認できた時点で再評価 |
 | 証拠 | GUI_HIDDEN_EVIDENCE 記録 `2662881d-a7b3-4d10-b57b-691f02b1e9e7` |
+
+### CMD-BLOCK-0015: 専用 worktree 作成時の Git 書き込み拒否
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | サンドボックスの書き込み制限 |
+| 発生日時 | 2026-12-25 19:11 JST頃 |
+| コマンド | `git worktree add -b codex/01a2acae-dev293-capacity runtime/worktrees/01a2acae-dev293-capacity b417df83` |
+| 作業ディレクトリ・実行主体 | Ataraxia、Codex |
+| 目的・対象 | DEV-293 の専用 worktree 作成 |
+| 拒否・失敗結果 | `.git/refs/heads` のロック作成が Permission denied |
+| 拒否理由と根拠 | 通常権限で Git の参照書き込みが拒否された |
+| 経緯 | 既存の承認機構で同じコマンドを昇格実行 |
+| 既存の承認機構・適用範囲 | 当該 worktree とブランチの作成 |
+| 再実行結果 | 作成成功 |
+| 証拠 | 当該コマンドの実行結果 |
