@@ -358,3 +358,15 @@ test('extracts EPUB spine sections through the injected parser port and reports 
   assert.deepEqual(failedResult.extraction_failures, ['.epub']);
   assert.equal(JSON.stringify(failedResult).includes('private-name'), false);
 });
+
+test('permission filtering precedes file hashes and reference reads', async () => {
+  const { root, adapter, hashCalls } = setup({ 'public.txt': 'public', 'private/secret.txt': 'secret' });
+  const filterReadablePaths = async (paths) => paths.filter((path) => !path.startsWith('private/'));
+  const snapshot = await adapter.readWorkspaceFiles(root, { filterReadablePaths });
+  assert.deepEqual(snapshot.map((file) => file.path), ['public.txt']);
+  assert.equal(hashCalls.length, 1);
+  const references = await adapter.readWorkspaceReferenceFiles(root, {
+    filterReadablePaths, maxFileBytes: 1024, maxTotalBytes: 8192, maxFiles: 10,
+  });
+  assert.deepEqual(references.files.map((file) => file.path), ['public.txt']);
+});

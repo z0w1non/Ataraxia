@@ -248,6 +248,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     maxFiles = 256,
     ignoredDirectories = ['.git', '.svn'],
     snapshotFiles = [],
+    filterReadablePaths,
   } = {}) {
     if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) {
       throw new TypeError('Workspace reference root must be an absolute path.');
@@ -282,6 +283,13 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
       }
     }
     listedFiles.sort((left, right) => left.relativePath < right.relativePath ? -1 : left.relativePath > right.relativePath ? 1 : 0);
+    if (filterReadablePaths !== undefined) {
+      if (typeof filterReadablePaths !== 'function') throw new TypeError('Workspace permission filter must be a function.');
+      const allowed = new Set(await filterReadablePaths(listedFiles.map((file) => file.relativePath)));
+      for (let index = listedFiles.length - 1; index >= 0; index -= 1) {
+        if (!allowed.has(listedFiles[index].relativePath)) listedFiles.splice(index, 1);
+      }
+    }
     const textExtensions = new Set(['.md', '.markdown', '.txt', '.rst', '.csv', '.json', '.jsonl',
       '.xml', '.html', '.htm', '.yml', '.yaml', '.toml']);
     const unsupportedExtensions = new Set();
@@ -514,6 +522,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     maxTotalBytes = 16_384,
     maximumEntries = 100_000,
     ignoredDirectories = ['.git', '.svn'],
+    filterReadablePaths,
   } = {}) {
     if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1
         || !Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < 1
@@ -542,10 +551,17 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
       }
     }
     files.sort((left, right) => left.absolutePath.localeCompare(right.absolutePath, 'en'));
+    let allowed;
+    if (filterReadablePaths !== undefined) {
+      if (typeof filterReadablePaths !== 'function') throw new TypeError('Workspace permission filter must be a function.');
+      const relative = files.map((file) => pathApi.relative(workspaceRoot, file.absolutePath).split(pathApi.sep).join('/'));
+      allowed = new Set(await filterReadablePaths(relative));
+    }
     let totalBytes = 0;
     const snapshot = [];
     for (const file of files) {
       const relativePath = pathApi.relative(workspaceRoot, file.absolutePath).split(pathApi.sep).join('/');
+      if (allowed && !allowed.has(relativePath)) continue;
       const available = file.byteLength <= maxFileBytes && totalBytes + file.byteLength <= maxTotalBytes;
       let content = '';
       const hash = await fileSystem.hashFile(file.absolutePath);

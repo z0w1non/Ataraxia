@@ -48,7 +48,7 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
   }
   return Object.freeze({
     async discoverLegacy({ workspaceRoot, maxFileBytes, maxTotalBytes, mediaExtensions = Object.keys(mimeByExtension).map((extension) => `.${extension}`), ignoredDirectories = ['.git', '.svn'],
-      maximumEntries = 100_000 } = {}) {
+      maximumEntries = 100_000, filterReadablePaths } = {}) {
       if (typeof fileSystem.listEntries !== 'function' || typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
           || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1 || maxFileBytes > 10_485_760
           || !Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < 1
@@ -85,10 +85,17 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
         }
       }
       candidates.sort((a, b) => a.target.localeCompare(b.target, 'en'));
+      let readable;
+      if (filterReadablePaths !== undefined) {
+        if (typeof filterReadablePaths !== 'function') throw new TypeError('Media permission filter must be a function.');
+        const relative = candidates.map(({ target }) => pathApi.relative(root, target).split(pathApi.sep).join('/'));
+        readable = new Set(await filterReadablePaths(relative));
+      }
       const result = [];
       const counts = { image: 0, audio: 0 };
       let total = 0;
       for (const candidate of candidates) {
+        if (readable && !readable.has(pathApi.relative(root, candidate.target).split(pathApi.sep).join('/'))) continue;
         if (counts[candidate.kind] >= 64 || total + candidate.size > maxTotalBytes) continue;
         const item = await readWorkspacePath(root, candidate.target, { maxFileBytes });
         if (total + item.byte_length > maxTotalBytes) continue;
