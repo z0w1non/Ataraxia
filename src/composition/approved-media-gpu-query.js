@@ -100,9 +100,23 @@ export function createSessionMediaCapacityObservation({ getGPUInfo, getTask, get
       }, getCommandSettings, testCommandRegex, hashText,
       agentPermissions, processRunner });
     const capacity = createMediaCapacityObservation({ getGPUInfo, queryNvidia: async (args, options) => {
-      const result = await queryNvidia(args, options);
-      if (pending.get(key) === request) pending.delete(key);
-      return result;
+      // Concurrent diagnostics for the same approved request share its execution.
+      if (!request.inFlight) {
+        const flight = queryNvidia(args, options).then(result => {
+          if (pending.get(key) === request) pending.delete(key);
+          return result;
+        });
+        request.inFlight = flight;
+        void flight.finally(() => { if (request.inFlight === flight) delete request.inFlight; }).catch(() => {});
+      }
+      const callerSignal = options?.signal;
+      if (!callerSignal) return request.inFlight;
+      callerSignal.throwIfAborted();
+      return new Promise((resolve, reject) => {
+        const abort = () => reject(callerSignal.reason);
+        callerSignal.addEventListener('abort', abort, { once: true });
+        request.inFlight.then(resolve, reject).finally(() => callerSignal.removeEventListener('abort', abort));
+      });
     } });
     return capacity(paths, { signal });
   };

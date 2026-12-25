@@ -99,6 +99,29 @@ test('GPU query rechecks the task after permission confirmation', async () => {
   assert.deepEqual(events, []);
 });
 
+test('concurrent session diagnostics share one approved GPU query', async () => {
+  const { ports, task, events } = fixture();
+  let start, release;
+  const started = new Promise(resolve => { start = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const run = ports.processRunner.run;
+  const observe = createSessionMediaCapacityObservation({ ...ports,
+    getGPUInfo: async () => ({ gpuDevice: [{ deviceString: 'A' }] }), getTask: async () => task,
+    resolveWorkspace: async () => resolve('.'), createId: () => 'shared-request',
+    processRunner: { async run(...args) { start(); await gate; return run(...args); } } });
+  const identity = { projectName: 'Project', sessionId: 'session-test' };
+  const paths = { destination: resolve('.'), temporary: resolve('.') };
+  const first = observe(identity, paths);
+  await started;
+  const second = observe(identity, paths);
+  await new Promise(resolve => setImmediate(resolve));
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.gpus[0].free_bytes, 1024 * 1024);
+  assert.equal(b.gpus[0].free_bytes, 1024 * 1024);
+  assert.deepEqual(events, [['command.run', 'process.start'], 'run']);
+});
+
 test('session GPU confirmation cannot execute after the diagnostic request expires', async () => {
   const { ports, task, events } = fixture();
   let time = 0, sequence = 0;
