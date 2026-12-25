@@ -201,6 +201,13 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-329": {"priority":4,"requires":[{"id":"DEV-328","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"デザイントークンと共通部品の契約を検証する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"テーマと共通React部品"},
   "DEV-330": {"priority":4,"requires":[{"id":"DEV-329","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"画面ごとの操作・表示を移行前と照合する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"入力・操作部品と画面への展開"},
   "DEV-331": {"priority":4,"requires":[{"id":"DEV-330","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"未使用CSSを撤去し、GUIと配布の受け入れを確認する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"旧CSS撤去と最終検証"},
+  "DEV-332": {"priority":10,"requires":[],"parallel":true,"resources":["開発検証","測定"],"remaining":"試験移行の型安全性、ビルド時間、実行・配布への影響を比較し採否を判断する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。採用不可なら後続を再評価する。","scope":"試験移行と採否判断"},
+  "DEV-333": {"priority":10,"requires":[{"id":"DEV-332","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"コンパイルとテストの基盤"},
+  "DEV-334": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Domainの型と処理"},
+  "DEV-335": {"priority":10,"requires":[{"id":"DEV-334","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"入出力と失敗時の契約、実行時の入力検証を維持する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Applicationとポート"},
+  "DEV-336": {"priority":10,"requires":[{"id":"DEV-335","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI"],"remaining":"IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"ElectronとReactの型"},
+  "DEV-337": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"テストと開発ツール"},
+  "DEV-338": {"priority":10,"requires":[{"id":"DEV-336","complete":true},{"id":"DEV-337","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI","測定"],"remaining":"クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"配布と最終検証"},
   "DEV-266": {"priority":0,"requires":[],"parallel":true,"resources":["計画選択"],"remaining":"DEV-266 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"依存関係に基づく作業の自動選択"}
 }
 ```
@@ -340,6 +347,28 @@ Windowsで操作権限と停止時の副作用を先行テストする。合成�
 1. 更新元はユーザーの明示編集とワークフロー実行中のLLMに限定する。LLMに選択中の定義と必要な現在値を渡し、変更提案を検証して成功時に対象セッションへ反映する。プログラム独自の規則による自動更新と、任意の時点を保存・復元するセーブ・ロード機能は対象外とする。
 2. 両経路で対象セッション、選択状態、項目、型、制約、更新元の版を検証する。複数変更の一部が不正な場合、生成の失敗・取消、明示編集との競合では提案を部分適用しない。回答の再生成・候補切替で同じ変更を重複適用しない。
 3. Windowsでロールプレイと作業進捗の合成例を使い、設定タブでの定義管理、未選択・単一・複数選択、解除、明示編集、LLM更新、次の実行への反映を確認する。同一プロジェクトの別セッションと別プロジェクトで同じ定義を使い、切替・再起動後も選択と値が混在せず、拒否時に保存値が変わらないことを検証する。
+
+## DEV-332〜DEV-338 TypeScript段階移行の候補
+
+既存JavaScriptの保守性と変更時の検出能力を評価する。全面移行は未承認とし、試験結果に基づいて採否と範囲を決める。各段階でWindowsの起動・テストを維持する。製品仕様の変更は含めない。
+
+| ID | 対象と先行条件 | 受け入れ条件 |
+|---|---|---|
+| DEV-332 | DEV-333以降は採用決定後に限る。否決時は後続を再評価する。 現行JSの基準を測り、代表的なDomainとElectron境界で試験する。 | 試験移行の型安全性、ビルド時間、実行・配布への影響を比較し採否を判断する。 |
+| DEV-333 | 採用決定後に基盤を整備する。 採用決定後、コンパイラ設定、出力先、開発・テストの起動経路を整備する。 | 型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる。 |
+| DEV-334 | 基盤整備後に独立したDomain単位で進める。 Domainの型と純粋な処理を境界単位で移行する。 | 公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す。 |
+| DEV-335 | Domainの契約確定後に進める。 ユースケースとポートの型をDomainの契約に合わせて移行する。 | 入出力と失敗時の契約、実行時の入力検証を維持する。 |
+| DEV-336 | Applicationの契約確定後に境界ごとに進める。 main、preload、rendererと共有画面を境界ごとに移行する。 | IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する。 |
+| DEV-337 | 基盤整備後、製品コードと独立した範囲から進める。 移行の進捗に合わせてテストとスクリプトの型付け範囲を選ぶ。 | JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する。 |
+| DEV-338 | 画面と検証基盤の移行後に進める。 移行した出力と配布資産を整理し、Windows配布を検証する。 | クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する。 |
+
+評価では型による不具合検出、型定義の保守量、ビルド時間、配布サイズ、起動時間を比較し、許容範囲と撤退手順を定める。採用決定時のみ進捗根拠に「段階移行の採用を決定」を記録する。
+
+ES Modulesの実行時拡張子と出力先、HTMLのモジュール参照、sandbox preloadのCommonJS出力、既存のローカル配布とCSPを確認する。JSON、IPC、外部入力の実行時検証は維持する。テストの探索と依存グラフはJS・TS混在を扱い、追跡不能時は既存の安全な検証へ切り替える。
+
+共有契約確定後は独立した実装単位を専用worktreeで並行化できる。全スクリプトの型付けは必須とせず、費用対効果で選ぶ。追加依存と配布方式の採用は評価後に判断する。
+
+
 
 ## DEV-328〜DEV-331 Mantineによる汎用表示の委譲
 
@@ -535,6 +564,13 @@ REQ-004・013・014。再生成中は旧回答を隠して途中出力を表示�
 
 | 優先項目 | 状態 | 根拠 |
 |---|---|---|
+| DEV-332 TypeScript試験移行と採否評価 | 候補 | 試験移行の型安全性、ビルド時間、実行・配布への影響を比較し採否を判断する。 |
+| DEV-333 TypeScriptビルドと検証基盤 | 候補 | 型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる。 |
+| DEV-334 Domainの段階移行 | 候補 | 公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す。 |
+| DEV-335 Applicationの段階移行 | 候補 | 入出力と失敗時の契約、実行時の入力検証を維持する。 |
+| DEV-336 Electronと画面の段階移行 | 候補 | IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する。 |
+| DEV-337 テストと開発スクリプトの整理 | 候補 | JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する。 |
+| DEV-338 TypeScript移行の配布検証 | 候補 | クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する。 |
 | DEV-328 Mantineの導入評価 | 候補 | 設定画面の試験導入で操作・性能・配布を比較し採否を判断する。 |
 | DEV-329 Mantine共通部品とテーマの整備 | 候補 | テーマと共通部品の契約を整理する。 |
 | DEV-330 汎用コントロールの段階移行 | 候補 | 採用判断後に汎用コントロールを画面単位で移行する。 |
