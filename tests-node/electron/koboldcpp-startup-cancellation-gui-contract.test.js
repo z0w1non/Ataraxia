@@ -37,12 +37,12 @@ test('Electron startup follows the legacy automatic KoboldCpp acquire-and-start 
     '未導入時は公式release取得Applicationをauto buildで呼び出してください');
   assert.match(main, /getInstallation:\s*inspectKoboldCppInstallation/u,
     '起動サービスは確認済みのインストール参照を使用してください');
-  const installationStart = main.indexOf('const inspectKoboldCppInstallation = async () =>');
+  const installationStart = main.indexOf('const inspectKoboldCppInstallationState = async');
   assert.ok(installationStart >= 0);
   const installationBlock = main.slice(installationStart, installationStart + 1600);
-  assert.match(installationBlock, /if \(error\?\.code !== 'ENOENT'\) throw error;[\s\S]{0,700}findKoboldCppExecutable/u,
-    'manifest欠損時は設定済み実行ファイルを検査し、permission・I/O失敗は隠さないでください');
-  assert.match(installationBlock, /return executablePath \? \{ assetName: nodePaths\.basename\(executablePath\), executablePath \} : null/u,
+  assert.match(installationBlock, /await inspectManagedKoboldCpp\(\{ signal \}\);[\s\S]{0,700}findKoboldCppExecutable/u,
+    '台帳欠損時だけ設定済み実行ファイルを検査してください');
+  assert.match(installationBlock, /return executablePath \? \{ condition: 'available', installation: \{ assetName: nodePaths\.basename\(executablePath\), executablePath \} \} : state/u,
     'manifest欠損でも設定済みまたは既定directoryの有効な実行ファイルを利用し、両方不在なら導入へ進めてください');
 });
 

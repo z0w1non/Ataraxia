@@ -226,6 +226,7 @@ import { createModelFileSystemAdapter } from '../platform/model-file-system-adap
 import { resolveModelsDirectory } from '../platform/models-directory.js';
 import { createKoboldCppProcessApplication } from '../application/koboldcpp-process-application.js';
 import { createKoboldCppBackendLifecycle } from '../application/koboldcpp-backend-lifecycle.js';
+import { createKoboldCppManagedInstallationInspector } from '../application/koboldcpp-managed-installation-inspector.js';
 import { findKoboldCppExecutable, resolveKoboldCppRuntimePaths } from '../composition/koboldcpp-runtime-paths.js';
 import { createKoboldCppProcessPort } from '../platform/koboldcpp-process-port.js';
 import { createPlatformBackgroundSpawn } from '../platform/background-process-spawn.js';
@@ -11317,23 +11318,31 @@ async function start() {
           'runtime', 'windows', 'hidden-console-launcher.exe') }),
     }),
   });
+  const inspectManagedKoboldCpp = createKoboldCppManagedInstallationInspector({
+    readManifest: () => fileSystem.readJson(nodePaths.join(userDataRoot, 'koboldcpp-installation.json')),
+    resolveExecutable: resolveInstalledKoboldCppExecutable,
+    hashFile: (filePath) => fileSystem.hashFile(filePath),
+  });
+  const inspectKoboldCppInstallationState = async ({ signal } = {}) => {
+    signal?.throwIfAborted();
+    if (isGuiSmokeMode()) return { condition: 'available', installation: { assetName: 'synthetic-koboldcpp.exe',
+      executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') } };
+    const state = await inspectManagedKoboldCpp({ signal });
+    if (state.condition !== 'uninstalled') return state;
+    // 旧環境の実行物は既存の探索経路で扱い、管理台帳を勝手に作成しない。
+    const runtimePaths = resolveKoboldCppRuntimePaths({ configurationRoot,
+      settings: appConfig.koboldcpp, assetName: 'koboldcpp.exe', pathApi: nodePaths });
+    const executablePath = await findKoboldCppExecutable({ runtimePaths,
+      inspectPath: (filePath) => fileSystem.inspectPath(filePath) });
+    signal?.throwIfAborted();
+    return executablePath ? { condition: 'available', installation: { assetName: nodePaths.basename(executablePath), executablePath } } : state;
+  };
   const inspectKoboldCppInstallation = async () => {
-    if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') };
-    let manifest;
-    try { manifest = await fileSystem.readJson(nodePaths.join(userDataRoot, 'koboldcpp-installation.json')); }
-    catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-      const runtimePaths = resolveKoboldCppRuntimePaths({ configurationRoot,
-        settings: appConfig.koboldcpp, assetName: 'koboldcpp.exe', pathApi: nodePaths });
-      const executablePath = await findKoboldCppExecutable({ runtimePaths,
-        inspectPath: (filePath) => fileSystem.inspectPath(filePath) });
-      return executablePath ? { assetName: nodePaths.basename(executablePath), executablePath } : null;
+    const state = await inspectKoboldCppInstallationState();
+    if (!['available', 'uninstalled'].includes(state.condition)) {
+      throw Object.assign(new Error('KoboldCpp installation requires repair.'), { code: 'KOBOLDCPP_INSTALLATION_REPAIR_REQUIRED' });
     }
-    const allowedAssets = new Set(['koboldcpp.exe', 'koboldcpp-nocuda.exe', 'koboldcpp-oldpc.exe',
-      'koboldcpp-linux-x64', 'koboldcpp-linux-x64-nocuda', 'koboldcpp-linux-x64-oldpc', 'koboldcpp-mac-arm64']);
-    if (!allowedAssets.has(manifest.assetName)) throw new Error('KoboldCpp installation manifest is invalid.');
-    const executablePath = await resolveInstalledKoboldCppExecutable(manifest.assetName);
-    return executablePath ? { ...manifest, executablePath } : null;
+    return state.installation;
   };
   const koboldcppProcessService = createKoboldCppProcessApplication({
     pathApi: paths.pathApi,
@@ -11383,6 +11392,7 @@ async function start() {
   });
   koboldcppProcessApplication = createKoboldCppBackendLifecycle({
     processApplication: koboldcppProcessService, inspectInstallation: inspectKoboldCppInstallation,
+    inspectInstallationState: inspectKoboldCppInstallationState,
     // 既存の信頼済みIPCとアプリ終了経路の許可境界を保持する。
     authorize: () => true,
   });

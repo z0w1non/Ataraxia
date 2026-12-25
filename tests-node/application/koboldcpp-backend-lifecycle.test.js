@@ -82,3 +82,19 @@ test('起動中の停止は既存サービスへ伝播し、所有プロセス�
   assert.deepEqual(await stopped, { state: 'stopped' });
   assert.deepEqual(events, ['start', 'stop']);
 });
+
+test('管理台帳の状態を公開し、再起動と復旧は所有サービスを使う', async () => {
+  const { service, events } = fixture();
+  let condition = 'corrupt';
+  const app = createKoboldCppBackendLifecycle({ processApplication: service, authorize: () => true,
+    inspectInstallation: async () => null,
+    inspectInstallationState: async () => ({ condition, installation: condition === 'available' ? {} : null }) });
+  assert.equal((await app.inspect()).condition, 'corrupt');
+  condition = 'available';
+  await app.start();
+  await app.restart();
+  await app.stop();
+  await app.recover();
+  await app.stop();
+  assert.deepEqual(events, ['start', 'stop', 'start', 'stop', 'start', 'stop']);
+});
