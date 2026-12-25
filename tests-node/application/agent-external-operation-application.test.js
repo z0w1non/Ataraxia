@@ -93,3 +93,16 @@ test('MCP adapter passes the resolved server snapshot to the existing tool servi
   assert.equal(await adapter.execute(context, { server: 'srv', tool: 'tool', payload: {} }), 'ok');
   assert.deepEqual(invocation[3].expectedServer, server);
 });
+
+test('agent MCP calls cannot launch an unconfined stdio server', async () => {
+  const permissions = createAgentPermissionApplication({ loadPolicies: async () => [{ rules: [
+    ...['mcp.invoke', 'process.start', 'process.stop'].map(operation => ({ operation, decision: 'allow' })),
+  ] }], now: Date.now, createId: () => 'id', hashText, audit: async () => {} });
+  let called = false;
+  const adapter = createAgentMcpOperationApplication({ permissions, hashText, mcp: {
+    listServers: async () => [{ id: 'local', enabled: true, transport: 'stdio' }],
+    callTool: async () => { called = true; },
+  } });
+  await assert.rejects(adapter.execute(context, { server: 'local', tool: 'tool', payload: {} }));
+  assert.equal(called, false);
+});

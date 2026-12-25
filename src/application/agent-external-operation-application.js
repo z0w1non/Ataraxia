@@ -1,6 +1,6 @@
 // The registry and dispatcher are supplied by trusted composition, never by model output.
 export function createAgentExternalOperationApplication({ permissions, hashText, resolve, dispatch } = {}) {
-  if (['run', 'preflight'].some(key => typeof permissions?.[key] !== 'function')
+  if (typeof permissions?.runAll !== 'function'
       || [hashText, resolve, dispatch].some(port => typeof port !== 'function')) {
     throw new TypeError('External operation ports are required.');
   }
@@ -31,7 +31,7 @@ export function createAgentExternalOperationApplication({ permissions, hashText,
       }
       const requestContext = structuredClone(context);
       const payload = kind === 'fetch' ? null : snapshotPayload(input.payload);
-      const route = await resolve({ kind, server, tool });
+      const route = structuredClone(await resolve({ kind, server, tool }));
       signal?.throwIfAborted();
       if (!route || (kind !== 'mcp' && (route.transport !== 'http' || typeof route.endpoint !== 'string'))
           || (kind === 'mcp' && !['http', 'stdio'].includes(route.transport))
@@ -54,12 +54,8 @@ export function createAgentExternalOperationApplication({ permissions, hashText,
             : { operation: 'mcp.invoke', target: { server, tool, payloadHash } },
         ];
       const requests = operations.map(operation => ({ ...requestContext, ...operation }));
-      for (const request of requests) await permissions.preflight(request);
-      const run = (index, currentSignal) => index === requests.length
-        ? dispatch({ kind, server, tool, endpoint, route: structuredClone(route),
-          ...(payload ? { payload: payload.value } : {}), signal: currentSignal })
-        : permissions.run(requests[index], nextSignal => run(index + 1, nextSignal), { signal: currentSignal });
-      return run(0, signal);
+      return permissions.runAll(requests, currentSignal => dispatch({ kind, server, tool, endpoint,
+        route: structuredClone(route), ...(payload ? { payload: payload.value } : {}), signal: currentSignal }), { signal });
     },
   });
 }
