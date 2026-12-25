@@ -16,6 +16,17 @@ const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js
 const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const electronMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
+test('目標由来の依頼だけを自動依頼として表示する', () => {
+  const view = createView({ entries: [
+    { kind: 'user_query', body: '自動', metadata: { request_origin: 'goal', goal_revision: 3 } },
+    { kind: 'user_query', body: '手動' },
+    { kind: 'user_query', body: '不明', metadata: { request_origin: 'goal', goal_revision: -1 } },
+  ] });
+  const descendants = node => [node, ...node.children.flatMap(descendants)];
+  assert.deepEqual(view.children.map(row => descendants(row).some(node => node.dataset.requestOrigin === 'goal')),
+    [true, false, false]);
+});
+
 test('最後が回答ならスナップショットの有無にかかわらず再回答を表示する', () => {
   const view = createView({ entries: [
     { entry_id: 'q', kind: 'user_query', body: '質問', turn_status: 'completed' },

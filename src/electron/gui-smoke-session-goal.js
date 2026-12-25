@@ -29,10 +29,31 @@ export async function inspectSessionGoalRoundTrip(project, session, waitForState
   const edited = await get();
   await open(); click('mode'); await wait(() => !dialog.open, 'mode');
   const enabled = await get();
+  await open();
+  const control = window.ataraxia.sessions.goal.control;
+  const beforeControl = await control.get(project, session);
+  document.querySelector('#session-goal-control > summary').click();
+  const limit = document.querySelector('#session-goal-limit-requests');
+  limit.checked = false; limit.dispatchEvent(new Event('change', { bubbles: true }));
+  click('control-save');
+  const configured = await wait(async () => {
+    const value = await control.get(project, session);
+    return value.revision > beforeControl.revision && !value.limits.requests.enabled ? value : false;
+  }, 'control configuration');
+  click('stop');
+  const stopped = await wait(async () => {
+    const value = await control.get(project, session); return value.status === 'stopped' ? value : false;
+  }, 'manual stop');
+  click('resume');
+  await wait(async () => {
+    const value = await control.get(project, session); return value.status === 'ready' ? value : false;
+  }, 'manual resume');
+  click('close');
   await open(); click('clear'); click('clear'); await wait(() => !dialog.open, 'clear');
   const cleared = await get();
   return { saved: saved.goal?.original === 'Synthetic goal' && saved.goal.conditions[0] === 'Synthetic condition'
       && saved.goal.constraints[0] === 'Synthetic constraint' && !saved.mode_enabled,
-    edited: edited.goal?.original === 'Edited synthetic goal', enabled: enabled.mode_enabled === true,
+    edited: edited.goal?.original === 'Edited synthetic goal',
+    enabled: enabled.mode_enabled === true && !configured.limits.requests.enabled && stopped.status === 'stopped',
     cleared: cleared.goal === null && cleared.mode_enabled === false };
 }

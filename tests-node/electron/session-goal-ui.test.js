@@ -8,6 +8,7 @@ class Element {
   constructor(tag, document) { this.tag = tag; this.document = document; this.children = []; this.events = new Map();
     this.classList = { add() {} }; this.value = ''; }
   append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
   setAttribute(key, value) { this[key] = value; }
   addEventListener(type, handler) { this.events.set(type, handler); }
   dispatchEvent(event) { this.events.get(event.type)?.(event); }
@@ -18,18 +19,50 @@ class Element {
   find(id) { return this.id === id ? this : this.children.map(node => node.find(id)).find(Boolean); }
 }
 
-function uiFixture() {
+function uiFixture(initial, controlApi) {
   const document = { createElement(tag) { return new Element(tag, document); } };
   const layer = document.createElement('div'), calls = [];
-  let state = { revision: 0, goal: null, mode_enabled: false };
+  let state = initial ?? { revision: 0, goal: null, mode_enabled: false };
   const change = (name, update) => async (...args) => { calls.push([name, ...args]); state = { ...state, ...update(args), revision: state.revision + 1 }; return structuredClone(state); };
   const api = { get: async () => structuredClone(state), set: change('set', args => ({ goal: args[2] })),
     edit: change('edit', args => ({ goal: args[2] })), clear: change('clear', () => ({ goal: null, mode_enabled: false })),
-    mode: change('mode', args => ({ mode_enabled: args[2] })), request: change('request', () => ({})) };
+    mode: change('mode', args => ({ mode_enabled: args[2] })), request: change('request', () => ({})), control: controlApi };
   const ui = createSessionGoalUi({ document, api, layer });
   return { ui, calls, get: id => layer.find('session-goal-' + id), state: () => state };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('制御画面は個別上限と再起動設定を明示保存し停止と再開を版付きで行う', async () => {
+  let control = { revision: 2, goal_revision: 1, status: 'ready', reason: null, restart_auto_resume: false,
+    limits: Object.fromEntries([['requests', 30], ['elapsed_minutes', 120], ['no_progress', 3], ['same_failure', 3]]
+      .map(([key, value]) => [key, { enabled: true, value }])),
+    usage: { requests: 1, elapsed_ms: 60000, no_progress: 0, same_failure: 0 } };
+  const calls = [];
+  const api = { get: async () => structuredClone(control) };
+  for (const name of ['configure', 'stop', 'resume']) api[name] = async (_p, _s, ...args) => {
+    calls.push([name, ...args]);
+    if (name === 'configure') control = { ...control, ...args[0] };
+    else control.status = name === 'stop' ? 'stopped' : 'ready';
+    control.revision++; return structuredClone(control);
+  };
+  const f = uiFixture({ revision: 1, goal: { original: 'Goal', conditions: [], constraints: [] }, mode_enabled: true,
+    progress: { goal_assessment_history: [{ assessment: { status: 'continue', criteria: [
+      { text: 'Criterion', status: 'satisfied', evidence_ids: ['e1'] }], remaining: [], blockers: [] } }] } }, api);
+  await f.ui.open('P', 'S');
+  assert.equal(f.get('control').hidden, false);
+  assert.ok(f.get('progress').children.length);
+  f.get('limit-requests').checked = false; f.get('limit-requests').dispatchEvent({ type: 'change' });
+  f.get('limit-no_progress-value').value = '7'; f.get('limit-no_progress-value').dispatchEvent({ type: 'input' });
+  f.get('restart').checked = true; f.get('restart').dispatchEvent({ type: 'change' });
+  f.get('control-save').click(); await settle();
+  assert.equal(calls[0][1].limits.requests.enabled, false);
+  assert.equal(calls[0][1].limits.no_progress.value, 7);
+  assert.equal(calls[0][1].restart_auto_resume, true);
+  assert.deepEqual(calls[0][2], { goalRevision: 1, controlRevision: 2 });
+  f.get('stop').click(); await settle(); f.get('resume').click(); await settle();
+  assert.deepEqual(calls.slice(1), [['stop', { goalRevision: 1, controlRevision: 3 }],
+    ['resume', { goalRevision: 1, controlRevision: 4 }]]);
+});
 
 test('明示依頼だけを識別し引用・成果物・追加指示を解釈しない', () => {
   assert.deepEqual(parseSessionGoalUserRequest('このセッションの目標を設定してください。\n成果を検証する'),
@@ -82,6 +115,23 @@ test('IPCは信頼済み画面だけを受け付け意図を対象と版に束�
     goal: { original: 'Goal', conditions: [], constraints: [] } });
   assert.throws(() => authority.verify(captured), { code: 'SESSION_GOAL_INTENT_DENIED' });
   dispose(); assert.equal(handlers.size, 0);
+});
+
+test('制御IPCは信頼済み画面だけを許可し設定と停止を対象に渡す', async () => {
+  const handlers = new Map(), calls = [];
+  const control = Object.fromEntries(['get', 'configureUser', 'stop', 'resume'].map(name => [name, (...args) => {
+    calls.push([name, ...args]); return true;
+  }]));
+  registerSessionGoalIpc({ ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, application: {}, control,
+    authority: {}, getMainWindow: () => ({ webContents: { id: 1, getURL: () => 'file://app' } }) });
+  const event = { sender: { id: 1 }, senderFrame: { url: 'file://app', parent: null } };
+  const configure = handlers.get('ataraxia:session-goal:control-configure');
+  assert.throws(() => configure({ ...event, sender: { id: 2 } }, 'P', 'S'), { code: 'SESSION_GOAL_INTENT_DENIED' });
+  assert.deepEqual(calls, []);
+  const settings = { limits: { requests: { enabled: false } } }, expected = { goalRevision: 1, controlRevision: 2 };
+  assert.equal(configure(event, 'P', 'S', settings, expected), true);
+  handlers.get('ataraxia:session-goal:control-stop')(event, 'P', 'S', expected);
+  assert.deepEqual(calls, [['configureUser', 'P', 'S', settings, expected], ['stop', 'P', 'S', expected]]);
 });
 
 test('確認待ちの同一依頼だけは承認再試行時に依頼IDを保持する', async () => {

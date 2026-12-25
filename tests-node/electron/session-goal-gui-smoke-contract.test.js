@@ -7,7 +7,8 @@ test('目標GUI smokeは保存・編集・モード・解除の実操作と保�
     '../../src/electron/gui-smoke-session-goal.js', '../../src/electron/main.js',
     '../run-electron-hidden-ui-smoke.js', '../../src/electron/session-goal-ui.js',
   ].map(file => readFile(new URL(file, import.meta.url), 'utf8')));
-  for (const operation of ["click('save')", "click('mode')", "click('clear')", "write('original'", 'saved.goal', 'cleared.goal']) {
+  for (const operation of ["click('save')", "click('mode')", "click('clear')", "write('original'", 'saved.goal', 'cleared.goal',
+    "click('control-save')", "click('stop')", "click('resume')", 'configured.limits.requests.enabled']) {
     assert.ok(probe.includes(operation), operation);
   }
   assert.ok(main.includes('inspectSessionGoalRoundTrip.toString()'));

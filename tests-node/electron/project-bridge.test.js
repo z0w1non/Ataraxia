@@ -451,7 +451,12 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
   assert.deepEqual(Object.keys(bridge.media), ['pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['goal', 'list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
-  assert.deepEqual(Object.keys(bridge.sessions.goal), ['get', 'set', 'edit', 'clear', 'mode', 'request']);
+  assert.deepEqual(Object.keys(bridge.sessions.goal), ['control', 'get', 'set', 'edit', 'clear', 'mode', 'request']);
+  assert.deepEqual(Object.keys(bridge.sessions.goal.control), ['get', 'configure', 'stop', 'resume']);
+  await bridge.sessions.goal.control.configure('Research', 'session-a', { restart_auto_resume: true },
+    { goalRevision: 1, controlRevision: 2 });
+  assert.deepEqual(calls.at(-1), ['ataraxia:session-goal:control-configure', 'Research', 'session-a',
+    { restart_auto_resume: true }, { goalRevision: 1, controlRevision: 2 }]);
   await bridge.sessions.goal.request('Research', 'session-a', { action: 'enable', revision: 1, original: '目標達成モードを有効にして' });
   assert.deepEqual(calls.at(-1), ['ataraxia:session-goal:request', 'Research', 'session-a',
     { action: 'enable', revision: 1, original: '目標達成モードを有効にして' }]);

@@ -39,7 +39,7 @@ export function createSessionGoalIntentAuthority({ createId }) {
   });
 }
 
-export function registerSessionGoalIpc({ ipcMain, application, authority, getMainWindow }) {
+export function registerSessionGoalIpc({ ipcMain, application, control, authority, getMainWindow }) {
   const operations = {
     get: (project, session) => application.get(project, session),
     set: (project, session, goal, revision) => application.setGoal(project, session, goal, revision),
@@ -63,6 +63,12 @@ export function registerSessionGoalIpc({ ipcMain, application, authority, getMai
       } finally { authority.revoke(envelope.intentId, keepPending); }
     },
   };
+  if (control) Object.assign(operations, {
+    'control-get': (project, session) => control.get(project, session),
+    'control-configure': (project, session, settings, expected) => control.configureUser(project, session, settings, expected),
+    'control-stop': (project, session, expected) => control.stop(project, session, expected),
+    'control-resume': (project, session, expected) => control.resume(project, session, expected),
+  });
   for (const [name, operation] of Object.entries(operations)) {
     ipcMain.handle('ataraxia:session-goal:' + name, (event, ...args) => {
       const window = getMainWindow();
