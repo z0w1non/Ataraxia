@@ -2816,6 +2816,7 @@
       "id": "gui-conversation",
       "description": "Conversation、composer、draft、export、Markdown",
       "roots": [
+        "electron/conversation-menu-availability.test.js",
         "presentation/conversation-latest-action.test.js",
         "electron/saved-response-comparison.test.js",
         "electron/conversation-rendering.test.js",
