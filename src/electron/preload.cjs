@@ -43,6 +43,14 @@ contextBridge.exposeInMainWorld(
       getSettings: (name) => ipcRenderer.invoke('ataraxia:projects:get-settings', name),
     }),
     sessions: Object.freeze({
+      goal: Object.freeze({
+        get: (project, session) => ipcRenderer.invoke('ataraxia:session-goal:get', project, session),
+        set: (project, session, goal, revision) => ipcRenderer.invoke('ataraxia:session-goal:set', project, session, goal, revision),
+        edit: (project, session, goal, revision) => ipcRenderer.invoke('ataraxia:session-goal:edit', project, session, goal, revision),
+        clear: (project, session, revision) => ipcRenderer.invoke('ataraxia:session-goal:clear', project, session, revision),
+        mode: (project, session, enabled, revision) => ipcRenderer.invoke('ataraxia:session-goal:mode', project, session, enabled, revision),
+        request: (project, session, request) => ipcRenderer.invoke('ataraxia:session-goal:request', project, session, request),
+      }),
       list: (projectName) => ipcRenderer.invoke('ataraxia:sessions:list', projectName),
       getSummary: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:sessions:summary:get', projectName, sessionId),
       saveSummary: (projectName, sessionId, summary) => ipcRenderer.invoke('ataraxia:sessions:summary:save', projectName, sessionId, summary),

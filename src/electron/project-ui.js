@@ -10,6 +10,8 @@ import { connectSettingsChangeReview } from './settings-change-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createStructuredStateUi } from './structured-state-ui.js';
 import { createAgentPermissionUi, proposePermissionFromDraft } from './agent-permission-ui.js';
+import { createSessionGoalUi } from './session-goal-ui.js';
+import { parseSessionGoalUserRequest } from '../domain/session-goal-user-request.js';
 import { createUiDialog, createUiMenuItem } from './ui-control-catalog.js';
 import { openRagSettingsDialog } from './rag-settings-dialog.js';
 import { getSessionBranchTree } from '../domain/session-branch-navigation.js';
@@ -239,6 +241,18 @@ const localeData = await window.ataraxia.ui.getLocale();
 const localizedUi = localizeStaticDocument(document, localeData.language, localeData.sourceLocale, localeData.targetLocale,
   localeData.literalTranslations);
 const translate = localizedUi.translate;
+const sessionGoalUi = createSessionGoalUi({ document, api: window.ataraxia.sessions.goal, layer: dialogLayer, translate,
+  onPermissionRequired: (target, trigger) => {
+    if (target) void agentPermissionUi.openApprovals({ level: 'session', ...target }, trigger);
+  },
+  notify: (message, completed) => {
+    projectStatus.textContent = message;
+    if (completed?.completedRequest && selectedSession?.projectName === completed.project && selectedSession.id === completed.session
+        && conversationRequest.value === completed.completedRequest) {
+      conversationRequest.value = '';
+      conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  } });
 const agentPermissionUi = createAgentPermissionUi({ document, api: window.ataraxia.agentPermissions, translate, layer: dialogLayer });
 document.querySelector('#application-agent-permissions').addEventListener('click', event => {
   void agentPermissionUi.open({ level: 'application' }, event.currentTarget);
@@ -5265,7 +5279,9 @@ function createSessionMenuBindings(projectName, session, list) {
     action('versions', 'side-chat', translate('共通プロンプトの履歴'), { 'data-prompt-versions': 'session', 'data-prompt-version-session-id': session.id },
       (button) => openPromptVersionManager('session', { ...target, sessionTitle: session.title }, button),
       { accessible: formatUi`${session.title}の共通プロンプト履歴を管理する` })],
-    configuration: [action('memories', 'project-prompt-button', translate('個人メモリを管理'), { 'data-manage-personal-memories': '' },
+    configuration: [action('goal', 'dialog-text', translate('セッション目標'), { 'data-session-goal': '' },
+      (_button, trigger) => sessionGoalUi.open(projectName, session.id, trigger)),
+    action('memories', 'project-prompt-button', translate('個人メモリを管理'), { 'data-manage-personal-memories': '' },
       (button, trigger) => openPersonalMemoryManagement(button, trigger), { accessible: formatUi`${session.title}から個人メモリを管理する` }),
     action('permissions', 'settings', translate('エージェント権限'), { 'data-session-agent-permissions': '' },
       (_button, trigger) => agentPermissionUi.open({ level: 'session', project: projectName, session: session.id }, trigger)),
@@ -6381,6 +6397,11 @@ conversationForm.addEventListener('submit', async (event) => {
   }
   if (continueReporter && (continueReporterButton.disabled || conversationRequest.value.trim()
       || selectedReferenceAttachments.length > 0 || selectedWorkspaceMediaAttachments.length > 0)) return;
+  if (!regeneration && !continueReporter && !running && !selectedReferenceAttachments.length && !selectedWorkspaceMediaAttachments.length
+      && parseSessionGoalUserRequest(conversationRequest.value)) {
+    void sessionGoalUi.open(submittedSession.projectName, submittedSession.id, conversationRequest, conversationRequest.value);
+    return;
+  }
   const queuedAction = !regeneration && !continueReporter && !conversationRequest.value.trim()
     ? requestQueueApplication.actionState({ projectName: submittedSession.projectName, sessionId: submittedSession.id,
       workflowRunning: false, draft: '' }) : undefined;
