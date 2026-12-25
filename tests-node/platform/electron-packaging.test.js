@@ -22,6 +22,22 @@ test('配布指紋は欠落・差異・空の対象を成功にしない', () =>
   assert.equal(comparePackageFingerprints(new Map(), new Map()).passed, false);
 });
 
+test('Electron downloads use a workspace cache and the installed package checksum', () => {
+  const root = path.resolve('ataraxia-root');
+  const base = { root, outputDirectory: path.join(root, 'dist', 'bundle'), platform: 'win32', arch: 'x64' };
+  const file = 'electron-v45.6.1-win32-x64.zip';
+  const hash = 'a'.repeat(64);
+  const options = createElectronPackagingOptions({ ...base,
+    electronDownload: { version: '45.6.1', checksums: { [file]: hash, other: 'ignored' } } });
+  assert.equal(options.electronVersion, '45.6.1');
+  assert.equal(options.download.cacheRoot, path.join(root, 'node_modules', '.cache', 'ataraxia-electron'));
+  assert.deepEqual(options.download.checksums, { [file]: hash });
+  for (const electronDownload of [null, { version: 'invalid', checksums: {} },
+    { version: '45.6.1', checksums: { [file]: 'bad' } }]) {
+    assert.throws(() => createElectronPackagingOptions({ ...base, electronDownload }), TypeError);
+  }
+});
+
 test('配布物は依存キャッシュの検証複製を除外し実行依存を維持する', () => {
   const root = path.resolve('ataraxia-root');
   const options = createElectronPackagingOptions({ root, outputDirectory: path.join(root, 'dist', 'bundle'),

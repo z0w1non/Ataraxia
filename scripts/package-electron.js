@@ -15,8 +15,12 @@ const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = nodePaths.resolve(nodePaths.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDirectory = nodePaths.resolve(process.env.ATARAXIA_PACKAGE_OUTPUT_DIRECTORY
   || nodePaths.join(repositoryRoot, 'dist', 'electron-windows-x64'));
+const electronRoot = nodePaths.join(repositoryRoot, 'node_modules', 'electron');
+const electronVersion = JSON.parse(await readFile(nodePaths.join(electronRoot, 'package.json'), 'utf8')).version;
+const electronChecksums = JSON.parse(await readFile(nodePaths.join(electronRoot, 'checksums.json'), 'utf8'));
 const options = createElectronPackagingOptions({ root: repositoryRoot, outputDirectory,
   platform: process.platform, arch: process.arch,
+  electronDownload: { version: electronVersion, checksums: electronChecksums },
   overwrite: process.env.ATARAXIA_PACKAGE_OVERWRITE === '1',
   pathApi: nodePaths,
   electronZipDir: process.env.ATARAXIA_ELECTRON_ZIP_DIRECTORY
@@ -101,5 +105,5 @@ if (process.platform === 'win32') {
   }
 }
 process.stdout.write(`${JSON.stringify({ result: 'pass', platform: process.platform, architecture: process.arch,
-  electronVersion: JSON.parse(await readFile(nodePaths.join(repositoryRoot, 'node_modules', 'electron', 'package.json'), 'utf8')).version,
+  electronVersion,
   directories: packagedDirectories })}\n`);

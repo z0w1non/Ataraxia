@@ -47,7 +47,7 @@ export function getElectronPackagedAsarPath(bundleDirectory, platform, pathApi =
     : pathApi.join(bundleDirectory, 'resources', 'app.asar');
 }
 
-export function createElectronPackagingOptions({ root, outputDirectory, platform, arch, electronZipDir, overwrite = false,
+export function createElectronPackagingOptions({ root, outputDirectory, platform, arch, electronZipDir, electronDownload, overwrite = false,
   pathApi = createNodePathAdapter().pathApi } = {}) {
   if (!pathApi || typeof pathApi.isAbsolute !== 'function' || typeof pathApi.resolve !== 'function'
       || typeof pathApi.join !== 'function' || typeof pathApi.relative !== 'function'
@@ -69,6 +69,17 @@ export function createElectronPackagingOptions({ root, outputDirectory, platform
   if (electronZipDir !== undefined && (typeof electronZipDir !== 'string' || !pathApi.isAbsolute(electronZipDir))) {
     throw new TypeError('Electron ZIP cache directory must be absolute.');
   }
+  let download;
+  if (electronDownload !== undefined) {
+    const { version, checksums } = electronDownload ?? {};
+    const file = `electron-v${version}-${platform}-${arch}.zip`;
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(version)
+        || typeof checksums?.[file] !== 'string' || !/^[a-f0-9]{64}$/u.test(checksums[file])) {
+      throw new TypeError('The installed Electron version and ZIP checksum are required.');
+    }
+    download = { cacheRoot: pathApi.join(normalizedRoot, 'node_modules', '.cache', 'ataraxia-electron'),
+      checksums: { [file]: checksums[file] } };
+  }
   return {
     dir: normalizedRoot,
     out: normalizedOutput,
@@ -76,6 +87,7 @@ export function createElectronPackagingOptions({ root, outputDirectory, platform
     executableName: 'Ataraxia',
     platform,
     arch,
+    ...(download ? { electronVersion: electronDownload.version, download } : {}),
     ...(electronZipDir ? { electronZipDir: pathApi.resolve(electronZipDir) } : {}),
     asar: true,
     prune: true,
