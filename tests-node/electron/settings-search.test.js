@@ -92,6 +92,25 @@ test('設定参照の非同期検索は古い入力結果を表示しない', as
   assert.deepEqual(results, [[{ label: 'new', purpose: 'latest' }]]);
 });
 
+test('参照結果で検索先が画面外へ移動した場合は現在の検索先だけを再表示する', async () => {
+  const handlers = {};
+  const input = { value: '', addEventListener: (name, callback) => { handlers[name] = callback; } };
+  let top = 100;
+  let scrolls = 0;
+  let resolveReferences;
+  const group = { open: false, getBoundingClientRect: () => ({ top, height: 200 }),
+    scrollIntoView() { scrolls++; top = 160; } };
+  connectSettingsSearch({ input, status: {}, groups: { 'web-search': group }, scrollContainer: { clientHeight: 600 },
+    searchReferences: () => new Promise(resolve => { resolveReferences = resolve; }),
+    onReferencesChanged: () => { top = 800; } });
+  input.value = 'Web検索設定'; handlers.input();
+  await Promise.resolve();
+  resolveReferences([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scrolls, 2);
+  assert.equal(top, 160);
+});
+
 test('固定検索欄の実寸を設定内容のスクロール余白へ反映し非表示時のゼロ寸法を無視する', async () => {
   let height = 72.3;
   let notify;

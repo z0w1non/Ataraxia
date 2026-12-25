@@ -77,7 +77,7 @@ foreach ($control in $controls) {
     }
   }
 }
-if (@($observed | ForEach-Object { $_.id } | Select-Object -Unique).Count -lt @($expected).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 150 }
+if ($matched.Count -lt @($expected).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 150 }
 else { break }
 } while ([DateTime]::UtcNow -lt $deadline)
 $action = $null

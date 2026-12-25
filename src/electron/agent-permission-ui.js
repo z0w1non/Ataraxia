@@ -42,6 +42,7 @@ export function permissionChanges(before, after) {
 
 export function createAgentPermissionUi({ document, api, translate = String, layer }) {
   const dialog = createUiDialog(document);
+  dialog.id = 'agent-permission-dialog';
   dialog.classList.add('agent-permission-dialog');
   dialog.setAttribute('aria-labelledby', 'agent-permission-title');
   layer.append(dialog);
@@ -233,12 +234,15 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
   }
   function confirmAction(title, details, action) {
     const confirm = createUiDialog(document);
+    confirm.id = 'agent-permission-confirm-dialog';
+    confirm.classList.add('confirmation-dialog');
     const heading = el('h2', title);
     heading.id = 'agent-permission-confirm-title';
     confirm.setAttribute('aria-labelledby', heading.id);
     const message = el('pre'); message.textContent = details;
     const error = el('p'); error.setAttribute('role', 'status');
     const cancel = button('キャンセル', () => confirm.close());
+    cancel.autofocus = true;
     cancel.dataset.permissionAction = 'cancel';
     const accept = button('確定する', async () => {
       try { await action(); confirm.close(); } catch { error.textContent = translate('設定が変更されました。再読込してください。'); }
@@ -254,6 +258,7 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
       const result = await api.approvals(scope);
       const list = el('div');
       const panel = createUiDialog(document);
+      panel.id = 'agent-approval-dialog';
       const title = el('h2', '承認と監査'); title.id = 'agent-approval-title';
       panel.setAttribute('aria-labelledby', title.id);
       for (const item of result.pending) {

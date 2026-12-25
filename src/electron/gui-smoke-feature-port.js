@@ -2,6 +2,8 @@ import { inspectApplicationConfiguration } from './gui-smoke-application-configu
 import { inspectCommandPolicy } from './gui-smoke-command-policy.js';
 import { inspectConversationBranch, inspectConversationExchange } from './gui-smoke-conversation-checks.js';
 import { inspectConversationSettings } from './gui-smoke-conversation-settings.js';
+import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
+import { openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
 import { inspectAgentPermissions } from './gui-smoke-agent-permissions.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
@@ -173,6 +175,10 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: (await call(inspectModelProfileManagement, waitForGuiDomState, profileMessages)).passed };
         case 'create-project': return call(createSmokeProject, waitForGuiSmokeState);
         case 'create-session': return call(createSmokeSession, projectName, waitForGuiSmokeState);
+        case 'session-goal': {
+          const result = await call(inspectSessionGoalRoundTrip, projectName, sessionId, waitForGuiSmokeState, openGuiSmokeSessionAction);
+          return { passed: ['saved', 'edited', 'enabled', 'cleared'].every(key => result[key] === true) };
+        }
         case 'knowledge-notes': {
           const result = await call(inspectKnowledgeNoteRoundTrip, projectName);
           return { passed: Object.values(result).length > 0 && Object.values(result).every((value) => value === true) };
@@ -190,7 +196,10 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         }
         case 'conversation-exchange': return call(submitSmokeConversation, projectName, sessionId, inspectConversationExchange, waitForGuiSmokeState);
         case 'conversation-settings-change': return { passed: (await call(inspectConversationSettings, waitForGuiDomState)).passed };
-        case 'agent-permission-settings': return { passed: (await call(inspectAgentPermissions, waitForGuiDomState, projectName, sessionId)).passed };
+        case 'agent-permission-settings': {
+          const result = await call(inspectAgentPermissions, waitForGuiDomState, projectName, sessionId);
+          return { passed: result.passed };
+        }
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})
             .then((sessions) => sessions.find((session) => session.id === ${JSON.stringify(sessionId)})?.title)`);

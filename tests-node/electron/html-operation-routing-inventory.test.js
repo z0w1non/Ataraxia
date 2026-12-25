@@ -398,6 +398,7 @@ function hasRendererOperationConnection(control, sources) {
     return Boolean(formId && hasSubmitListenerForForm(formId, sources));
   }
   if (control.tag === 'button') return hasDirectInteractionListener(control.id, ['click'], sources)
+    || hasDocumentDelegatedButtonRoute(control.id, sources)
     || hasSharedInputAdapterBinding(control.id, sources)
     || hasExpandedComposerAdapterBinding(control.id, sources)
     || hasTextComparisonAdapterBinding(control.id, sources);
@@ -415,6 +416,12 @@ function hasRendererOperationConnection(control, sources) {
   }
   return sources.some(({ source }) => source.includes(`#${control.id}`)
     || source.includes(`getElementById('${control.id}')`) || source.includes(`getElementById("${control.id}")`));
+}
+
+function hasDocumentDelegatedButtonRoute(controlId, sources) {
+  const escapedId = controlId.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const route = new RegExp(`document\\.addEventListener\\(['"]click['"],\\s*(?:\\([^)]*\\)|[\\w$]+)\\s*=>\\s*\\{\\s*(?:const|let)\\s+[\\w$]+\\s*=\\s*event\\.target\\.closest\\??\\.\\(['"]#${escapedId}['"]\\)`, 'u');
+  return sources.some(({ source }) => route.test(source));
 }
 
 function hasDelegatedButtonRoute({ variable, dataProperty, owner, sources }) {

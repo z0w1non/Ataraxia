@@ -36,6 +36,7 @@ const stages = Object.freeze({
   project: ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete'],
   conversation: ['create-project', 'create-session', 'conversation-exchange', 'conversation-branch'],
   'settings-change': ['create-project', 'create-session', 'conversation-settings-change'],
+  'session-goal': ['create-project', 'create-session', 'session-goal'],
   'permission-settings': ['create-project', 'create-session', 'agent-permission-settings'],
   media: ['create-project', 'create-session', 'media-tools'],
   knowledge: ['create-project', 'knowledge-notes'],

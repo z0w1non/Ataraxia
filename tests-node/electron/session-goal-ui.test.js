@@ -32,6 +32,25 @@ function uiFixture(initial, controlApi) {
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test('遅れて届く close は再表示中または再表示済みの目標を破棄しない', async () => {
+  const control = { revision: 2, goal_revision: 1, status: 'ready', reason: null, restart_auto_resume: false,
+    limits: Object.fromEntries(['requests', 'elapsed_minutes', 'no_progress', 'same_failure'].map(key => [key, { enabled: true, value: 3 }])),
+    usage: { requests: 0, elapsed_ms: 0, no_progress: 0, same_failure: 0 } };
+  let stopped = 0;
+  const f = uiFixture({ revision: 1, goal: { original: 'Goal', conditions: [], constraints: [] }, mode_enabled: true }, {
+    get: async () => structuredClone(control), stop: async () => { stopped++; return { ...control, status: 'stopped' }; },
+  });
+  await f.ui.open('P', 'S');
+  const dialog = f.get('dialog');
+  dialog.open = false;
+  const reopening = f.ui.open('P', 'S');
+  dialog.dispatchEvent({ type: 'close' });
+  await reopening;
+  dialog.dispatchEvent({ type: 'close' });
+  f.get('stop').click(); await settle();
+  assert.equal(stopped, 1);
+});
+
 test('目標結果は完了と停止理由を表示し未知の状態を通知しない', () => {
   assert.equal(formatSessionGoalResult({ status: 'complete' }), '目標達成');
   assert.equal(formatSessionGoalResult({ status: 'paused', reason: 'no_progress_limit' }), '一時停止 · 進捗なしの上限');

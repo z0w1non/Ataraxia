@@ -263,10 +263,11 @@ const agentPermissionUi = createAgentPermissionUi({ document, api: window.atarax
 document.querySelector('#application-agent-permissions').addEventListener('click', event => {
   void agentPermissionUi.open({ level: 'application' }, event.currentTarget);
 });
-document.querySelector('#conversation-agent-permissions').addEventListener('click', event => {
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('#conversation-agent-permissions');
+  if (!button) return;
   if (!selectedSession) return;
   const scope = { level: 'session', project: selectedSession.projectName, session: selectedSession.id };
-  const button = event.currentTarget;
   if (button.dataset.pending === 'true') {
     delete button.dataset.pending; button.textContent = translate('権限設定');
     void agentPermissionUi.openApprovals(scope, button);

@@ -36,7 +36,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
     const input = el('textarea', null, 'ui-textarea'); input.id = id; input.maxLength = maxLength; input.rows = rows;
     wrapper.append(name, input); return { wrapper, input };
   };
-  let target, state, request, opener, generation = 0, busy = false, confirmingClear = false, dirty = false;
+  let target, state, request, opener, generation = 0, busy = false, opening = false, confirmingClear = false, dirty = false;
   const title = el('h3', 'セッション目標'); title.id = 'session-goal-title';
   const description = el('p'); description.id = 'session-goal-description';
   const original = field('session-goal-original', '目標原文', 32768, 6);
@@ -176,7 +176,11 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
     }
   }
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-    dialog.addEventListener('close', () => { generation++; target = state = request = undefined; busy = false; void bindingsUi.load(); opener?.focus(); });
+  dialog.addEventListener('close', () => {
+    // close イベントが再表示より遅れて届いた場合、新しい編集対象を破棄しない。
+    if (dialog.open || opening) return;
+    generation++; target = state = request = undefined; busy = false; void bindingsUi.load(); opener?.focus();
+  });
   const goalValue = () => ({ original: original.input.value.trim(), conditions: goalLines(conditions.input.value),
     constraints: goalLines(constraints.input.value) });
   for (const item of [original, conditions, constraints]) item.input.addEventListener('input', () => { dirty = true; });
@@ -193,6 +197,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   }
   async function open(project, session, trigger, draft) {
     const token = ++generation;
+    opening = true;
     target = { project, session }; opener = trigger; request = undefined; state = control = undefined;
     confirmingClear = dirty = controlDirty = false; controlPanel.hidden = true; controlPanel.open = false;
     approvals.hidden = true;
@@ -222,6 +227,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       if (!dialog.open) dialog.showModal();
       if (!original.wrapper.hidden) original.input.focus(); else save.focus();
     } catch { if (token === generation) notify(translate('目標を読み込めませんでした。')); }
+    finally { if (token === generation) opening = false; }
   }
   async function perform(kind) {
     if (!target || !state || busy) return;

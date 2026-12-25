@@ -40,13 +40,20 @@ export async function inspectSessionGoalRoundTrip(project, session, waitForState
     const value = await control.get(project, session);
     return value.revision > beforeControl.revision && !value.limits.requests.enabled ? value : false;
   }, 'control configuration');
+  await wait(() => !document.querySelector('#session-goal-stop').disabled
+    && !document.querySelector('#session-goal-control-save').disabled, 'control configuration rendered');
   click('stop');
   const stopped = await wait(async () => {
     const value = await control.get(project, session); return value.status === 'stopped' ? value : false;
   }, 'manual stop');
+  await wait(() => document.querySelector('#session-goal-stop').disabled
+    && !document.querySelector('#session-goal-resume').disabled, 'resume button');
   click('resume');
   await wait(async () => {
-    const value = await control.get(project, session); return value.status === 'ready' ? value : false;
+    const value = await control.get(project, session);
+    // 再開直後に自動実行へ移る場合もあるため、保存済みの遷移を確認する。
+    return value.revision > stopped.revision && (['ready', 'running'].includes(value.status)
+      || (value.status === 'paused' && value.reason !== 'manual_stop')) ? value : false;
   }, 'manual resume');
   click('close');
   await open(); click('clear'); click('clear'); await wait(() => !dialog.open, 'clear');

@@ -203,9 +203,13 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
   input.addEventListener('input', () => {
     const revision = ++searchRevision;
     const query = String(input.value ?? '').trim();
+    let realignAfterReferences = () => {};
     if (!query || !searchReferences) onReferencesChanged([]);
     else Promise.resolve().then(() => searchReferences(query)).then((results) => {
-      if (revision === searchRevision) onReferencesChanged(Array.isArray(results) ? results.slice(0, 20) : []);
+      if (revision === searchRevision) {
+        onReferencesChanged(Array.isArray(results) ? results.slice(0, 20) : []);
+        realignAfterReferences();
+      }
     }).catch(() => { if (revision === searchRevision) onReferencesChanged([]); });
     if (query && expandedBeforeSearch === null) {
       expandedBeforeSearch = new Map(Object.entries(groups).map(([id, element]) => [id, Boolean(element?.open)]));
@@ -260,6 +264,12 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
         refreshScrollInset();
         (target ?? groups[navigationTarget])?.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'instant' : 'smooth' });
       };
+      // 参照結果の非同期描画で移動先が押し下げられた場合だけ位置を補正する。
+      realignAfterReferences = () => requestFrame(() => {
+        if (revision !== searchRevision || !scrollContainer?.clientHeight) return;
+        const rect = (target ?? groups[navigationTarget])?.getBoundingClientRect?.();
+        if (rect && (rect.top < 0 || rect.top + Math.min(rect.height, 44) > scrollContainer.clientHeight)) scroll();
+      });
       if (target) requestFrame(scroll);
       else scroll();
     }

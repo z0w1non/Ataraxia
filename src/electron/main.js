@@ -43,6 +43,7 @@ import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke
 import { inspectExpandedComposerZoomLayout } from './gui-smoke-expanded-composer-layout.js';
 import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel, openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
 import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
+import { inspectAgentPermissions } from './gui-smoke-agent-permissions.js';
 import { inspectSessionSnapshotRoundTrip } from './gui-smoke-session-snapshot.js';
 import { inspectOrphanCleanup } from './gui-smoke-orphan-cleanup.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -12611,6 +12612,9 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           `(${inspectSessionSummaryRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
         result.sessionGoal = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionGoalRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
+        result.agentPermissions = await mainWindow.webContents.executeJavaScript(
+          `(${inspectAgentPermissions.toString()})(${waitForGuiDomState.toString()}, 'HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+        if (!result.agentPermissions.passed) throw new Error('Agent permission smoke failed: ' + result.agentPermissions.phase);
         result.sessionManagement = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionManagement.toString()})('HiddenSmoke', ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()}, ${JSON.stringify(guiSmokeLiteralMessages)})`, true);
         result.knowledgeNotes = await mainWindow.webContents.executeJavaScript(
@@ -12716,18 +12720,35 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         // UI Automationによる検索値変更は動的な検索結果を生成するため、操作監査の完了後に実施する。
         if (process.platform === 'win32') {
           const accessibilityWasEnabled = app.accessibilitySupportEnabled;
+          const accessibilityBounds = mainWindow.getBounds();
+          const accessibilityMinimum = mainWindow.getMinimumSize();
+          const accessibilityArea = screen.getPrimaryDisplay().workArea;
+          // UI Automation の画面外判定が実ディスプレイの範囲を超えないようにする。
+          mainWindow.setMinimumSize(640, 480);
+          mainWindow.setBounds({ x: accessibilityArea.x + 8, y: accessibilityArea.y + 8,
+            width: Math.min(800, accessibilityArea.width - 16), height: Math.min(600, accessibilityArea.height - 16) });
           if (!accessibilityWasEnabled) app.setAccessibilitySupportEnabled(true);
           const readAccessibilityResponse = (id) => fsPromises.readFile(
             nodePaths.join(userDataRoot, `windows-accessibility-${id}.json`), 'utf8');
           let settingsOpened = false;
           try {
-            await mainWindow.webContents.executeJavaScript(`(() => {
-              const toggle = document.querySelector('#settings-view-toggle');
-              if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
-              toggle.scrollIntoView({ block: 'center', inline: 'nearest' });
-            })()`, true);
-            result.windowsAccessibility = { mainView: await inspectWindowsAccessibility(mainWindow, app,
-              ['settings-view-toggle', 'conversation-request'], readAccessibilityResponse) };
+            const mainControls = [];
+            for (const id of ['settings-view-toggle', 'conversation-request']) {
+              await mainWindow.webContents.executeJavaScript(`(() => {
+                if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
+                const control = document.getElementById(${JSON.stringify(id)});
+                if (control.id === 'settings-view-toggle') window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+                else control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+                const rect = control.getBoundingClientRect();
+                if (rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth) {
+                  throw new Error('Windows accessibility target is outside the viewport: ' + control.id + ' ' + JSON.stringify(rect.toJSON()));
+                }
+              })()`, true);
+              mainControls.push(await inspectWindowsAccessibility(mainWindow, app, [id], readAccessibilityResponse));
+            }
+            result.windowsAccessibility = { mainView: { ...mainControls[1],
+              matched: mainControls.flatMap(view => view.matched), readiness: mainControls.flatMap(view => view.readiness),
+              buttons: Math.max(...mainControls.map(view => view.buttons)), edits: Math.max(...mainControls.map(view => view.edits)) } };
             await mainWindow.webContents.executeJavaScript(`(async () => {
               document.querySelector('#settings-view-toggle').click();
               const ready = await (${waitForGuiDomState.toString()})(() => !document.querySelector('#settings-panel').hidden
@@ -12741,6 +12762,8 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
               if (settingsOpened) await mainWindow.webContents.executeJavaScript("document.querySelector('#settings-close').click(); true", true);
             } finally {
               if (!accessibilityWasEnabled) app.setAccessibilitySupportEnabled(false);
+              mainWindow.setMinimumSize(...accessibilityMinimum);
+              mainWindow.setBounds(accessibilityBounds);
             }
           }
           if (!assessWindowsAccessibility(result.windowsAccessibility)) {
