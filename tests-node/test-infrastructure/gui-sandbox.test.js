@@ -8,6 +8,36 @@ import { buildNodeTestArguments } from '../node-test-suite-selection.js';
 import { createSandboxTestProgress } from './gui-sandbox-progress.js';
 import { performanceContext } from './test-performance-store.js';
 import { isTransientSandboxReadError } from './gui-sandbox.js';
+import { selectVisualTestExecution, visualTestNames } from '../../scripts/visual-test-policy.js';
+
+test('可視テストは平日7時以上9時未満と19時以降、土日は終日Sandboxで実行する', () => {
+  const select = (day, hour, minute = 0) => selectVisualTestExecution('smoke:electron',
+    { enabled: true }, new Date(2026, 11, day, hour, minute));
+  assert.equal(select(25, 0), 'host');
+  assert.equal(select(25, 6, 59), 'host');
+  assert.equal(select(25, 7), 'sandbox');
+  assert.equal(select(25, 8, 59), 'sandbox');
+  assert.equal(select(25, 9), 'host');
+  assert.equal(select(25, 18, 59), 'host');
+  assert.equal(select(25, 19), 'sandbox');
+  assert.equal(select(25, 23, 59), 'sandbox');
+  assert.equal(select(26, 0), 'sandbox');
+  assert.equal(select(26, 12), 'sandbox');
+  assert.equal(select(27, 12), 'sandbox');
+  assert.equal(select(27, 23, 59), 'sandbox');
+  assert.equal(select(28, 0), 'host');
+  assert.equal(select(28, 12), 'host');
+});
+
+test('方針の無効化は可視テストだけに作用し未知の設定と入口は拒否する', () => {
+  for (const name of visualTestNames) {
+    assert.equal(selectVisualTestExecution(name, { enabled: false }, new Date(2026, 11, 26, 12)), 'host');
+    assert.equal(selectVisualTestExecution(name, { enabled: true }, new Date(2026, 11, 26, 12)), 'sandbox');
+  }
+  assert.throws(() => selectVisualTestExecution('smoke:electron:hidden', { enabled: true }, new Date()));
+  assert.throws(() => selectVisualTestExecution('smoke:electron', {}, new Date()));
+  assert.throws(() => selectVisualTestExecution('smoke:electron', { enabled: true }, new Date(NaN)));
+});
 
 test('共有進捗の一時的なロックは次の読み取りで再試行する', () => {
   for (const code of ['ENOENT', 'EBUSY', 'EACCES']) assert.equal(isTransientSandboxReadError({ code }), true);
@@ -35,7 +65,7 @@ test('GUI検証だけを既知の実行入口へ対応付ける', () => {
     ['tests-node/run-ui-tests.js', '--changed-path', 'src/a.js']);
   assert.deepEqual(resolveGuiSandboxCommand('test:ui:changed', []), ['tests-node/run-ui-tests.js', '--changed']);
   assert.deepEqual(resolveGuiSandboxCommand('integration:native-confirmation', []),
-    ['tests-node/run-native-picker-smoke.js', '--confirmation']);
+    ['tests-node/run-isolated-integration.js', 'run-native-picker-smoke.js', '--confirmation']);
   assert.deepEqual(resolveGuiSandboxCommand('test:all:wsb', []),
     ['tests-node/run-test-and-prune.js', '--suite', 'all', '--partition', 'regular']);
   assert.deepEqual(resolveGuiSandboxCommand('test:all:links:wsb', []),

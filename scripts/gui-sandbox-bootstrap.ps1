@@ -29,6 +29,10 @@ try {
   }
   $request = Get-Content 'C:\AtaraxiaInput\request.json' -Raw | ConvertFrom-Json
   $node = 'C:\AtaraxiaInput\node.exe'
+  if ($request.name -in @('smoke:electron', 'smoke:packaged-electron', 'test:ui', 'test:ui:changed', 'smoke:electron:hidden')) {
+    & $node 'scripts/build-react-runtime.js'
+    if ($LASTEXITCODE -ne 0) { throw 'React描画資産の生成に失敗しました。' }
+  }
   if ($request.name -eq 'smoke:packaged-electron') {
     # ネットワークを無効にしたSandboxでは同じバージョンの配置済みランタイムを使う。
     $version = (Get-Content "$work\node_modules\electron\package.json" -Raw | ConvertFrom-Json).version

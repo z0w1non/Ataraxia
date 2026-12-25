@@ -41,8 +41,8 @@ export function resolveGuiSandboxCommand(name, args = []) {
     'smoke:electron-runtime': ['tests-node/run-smoke-and-prune.js', 'run-electron-runtime-smoke.js'],
     'smoke:electron-safe-storage': ['tests-node/run-smoke-and-prune.js', 'run-electron-safe-storage-smoke.js'],
     'smoke:packaged-electron': ['tests-node/run-smoke-and-prune.js', 'run-packaged-electron-smoke.js'],
-    'integration:native-picker': ['tests-node/run-native-picker-smoke.js'],
-    'integration:native-confirmation': ['tests-node/run-native-picker-smoke.js', '--confirmation'],
+    'integration:native-picker': ['tests-node/run-isolated-integration.js', 'run-native-picker-smoke.js'],
+    'integration:native-confirmation': ['tests-node/run-isolated-integration.js', 'run-native-picker-smoke.js', '--confirmation'],
   };
   if (!Object.hasOwn(commands, name) || args.length) throw new TypeError('GUI検証の入口または引数が不正です。');
   return commands[name];

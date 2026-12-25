@@ -404,3 +404,27 @@
 | 原因 | 未特定。権限不足を示す証拠は得られていない |
 | 経緯 | 昇格再試行なし。test:ui は非表示操作を含め成功。実表示の確認は未完了 |
 | 証拠 | Codex のコマンド実行結果 |
+
+### CMD-BLOCK-0028: WSB CLIの通常権限での起動失敗
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | OSのファイルアクセス失敗。事後記録 |
+| 発生日時 | 2026-12-25 07時44分頃、日本時間 |
+| 作業ディレクトリ・実行主体 | Ataraxiaの可視テスト方針用worktree、Codex |
+| コマンド・目的 | `wsb --version` と `wsb list --raw`。WSBの利用可否と既存環境の確認 |
+| 観測結果 | WindowsAppsのwsb.exe起動時に「ファイルにアクセスできません」と表示。両コマンドとも起動できなかった |
+| 理由と経緯 | 詳細なOS原因は未確定。自動レビュー拒否は観測していない。実WSB検証は未実施で、実行主体を変えた再試行も行っていない |
+
+### CMD-BLOCK-0029: 専用worktreeのコミット時にGit書き込みが拒否
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | OSのアクセス拒否 |
+| 発生日時 | 2026-12-25 08:41頃、日本時間 |
+| コマンド | `git add -- docs/SPECIFICATION.md scripts/visual-test-policy.js tests-node/test-infrastructure/gui-sandbox.test.js`、`git commit -m "Adjust Windows Sandbox weekday usage hours"` |
+| 作業ディレクトリ・実行主体 | `runtime/worktrees/wsb-off-hours-policy`、Codex |
+| 目的・影響範囲 | WSB時間設定の変更を専用ブランチに記録する |
+| 観測結果 | Gitのworktree用 `index.lock` 作成が Permission denied。ステージングとコミットは失敗した |
+| 理由と経緯 | OSの拒否を観測した。詳細な権限設定の原因は未確定。対象変更に限定して既存の昇格機構を使用する |
+| 既存の承認機構・適用範囲 | 初回は未使用。再実行結果は未記録 |

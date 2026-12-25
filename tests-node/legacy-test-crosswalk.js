@@ -6,11 +6,11 @@ const states = new Set(['unreviewed', 'partial', 'covered', 'retired']);
 // 台帳の証拠は実際にその入口から実行される検査に結び付ける。
 const smokeRoutes = {
   'smoke:electron': {
-    script: 'node tests-node/run-smoke-and-prune.js run-electron-gui-smoke.js',
+    script: 'node scripts/run-visual-test.js smoke:electron',
     sources: ['src/electron/main.js', 'tests-node/electron/gui-smoke-report.js'],
   },
   'smoke:packaged-electron': {
-    script: 'node tests-node/run-smoke-and-prune.js run-packaged-electron-smoke.js',
+    script: 'node scripts/run-visual-test.js smoke:packaged-electron',
     sources: ['src/electron/main.js', 'tests-node/run-packaged-electron-smoke.js'],
   },
   'smoke:audio-transcription-loopback': {
@@ -22,11 +22,11 @@ const smokeRoutes = {
     sources: ['tests-node/run-node-cli-workflow-loopback-smoke.js'],
   },
   'integration:native-picker': {
-    script: 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js',
+    script: 'node scripts/run-visual-test.js integration:native-picker',
     sources: ['tests-node/native-picker-probe.js'],
   },
   'integration:native-confirmation': {
-    script: 'node tests-node/run-isolated-integration.js run-native-picker-smoke.js --confirmation',
+    script: 'node scripts/run-visual-test.js integration:native-confirmation',
     sources: ['tests-node/native-picker-evidence.js'],
   },
 };
