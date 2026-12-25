@@ -63,6 +63,23 @@ function setup(executeRole, options = {}) {
   return { run, saves, getData: () => structuredClone(data) };
 }
 
+test('目標予算は設定照合後に引き継ぎ通常入力から注入できない', async () => {
+  const config = { workflow_budget: { max_model_calls: 3, max_generated_tokens: 100, max_elapsed_ms: 1000 } };
+  const handoff = { config, initialBudgetUsage: { model_calls: 2, charged_generated_tokens: 20, missing_usage: 0, elapsed_ms: 5 } };
+  const seen = [];
+  const { run } = setup(async ({ modelBudget }) => {
+    seen.push(modelBudget?.snapshot());
+    throw new Error('synthetic stop');
+  }, { monotonicNow: () => 0 });
+  const input = { projectName: 'Research', sessionId: 'session-a', request: '合成依頼', config };
+  await assert.rejects(run.withGoalBudgetWithExecutionLockHeld(input, handoff), /synthetic stop/u);
+  assert.equal(seen[0].model_calls, 2);
+  await assert.rejects(run.withGoalBudget(input, { ...handoff, config: { ...config, model_id: 'changed' } }),
+    { code: 'GOAL_WORKFLOW_BUDGET_STALE' });
+  await assert.rejects(run({ ...input, initialBudgetUsage: handoff.initialBudgetUsage }), /synthetic stop/u);
+  assert.equal(seen[1].model_calls, 0);
+});
+
 test('実行失敗には保存済みの復旧記録だけを付ける', async () => {
   const { run } = setup(async ({ role }) => {
     if (role.id === 'core') return { result: 'plan', role_text: '計画',
