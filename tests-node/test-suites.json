@@ -227,6 +227,18 @@
           ]
         },
         {
+          "path": "src/domain/goal-conversation-contract.js",
+          "tests": [
+            "conversation/conversation-store.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/session-goal-control-roles.js",
+          "tests": [
+            "domain/session-goal-control-comparison.test.js"
+          ]
+        },
+        {
           "path": "src/domain/response-refinement-templates.js",
           "tests": [
             "domain/response-refinement.test.js"
