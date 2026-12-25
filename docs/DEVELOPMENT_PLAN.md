@@ -176,7 +176,7 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-275": {"priority":8,"requires":[{"id":"DEV-276","complete":true},{"id":"DEV-265","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-224","evidence":"固定した合成採点票"}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"目標の保存、依頼による操作、制御4候補と三つの判定、個別設定と権限に従う自動実行を順に検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"セッション目標と目標達成モード"},
   "DEV-279": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"品質・判断・文脈管理の5候補の比較"},
   "DEV-280": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"残る12候補の独立化の要否判定"},
-  "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"非表示GUIの起動失敗を診断し、所有境界と実プロセスの受け入れを確認する","environment":"Windows","resume":"実行環境の阻害を確認し、残条件を検証する","scope":"汎用バックエンド管理"},
+  "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"実バックエンドの応答とポート競合回避、既存GUI経路を検証する","environment":"Windows","resume":"実行環境の阻害を確認し、残条件を検証する","scope":"汎用バックエンド管理"},
   "DEV-293": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"承認済みGPU照会と生成経路への接続を確認し、実環境の容量判定を検証する","environment":"Windows","resume":"許可済み観測経路と対象環境が揃ったら残条件を確認する","scope":"ハードウェアと容量の判定"},
   "DEV-294": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true},{"id":"DEV-276","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"取得許可から検証済み環境への切替と復旧を確認する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"自動取得・導入・修復"},
   "DEV-295": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"適合モデルと取得対象を選び、共有・再利用を検証する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"モデルカタログと自動選択"},
@@ -872,7 +872,7 @@ REQ-004・013・014。再生成中は旧回答を隠して途中出力を表示�
 | DEV-275 セッション目標と目標達成モード | 候補 | DEV-276の権限判定を前提に、利用者の依頼による目標設定とモード有効化、制御4候補の比較、達成判定と自動依頼、各防止設定の個別無効化を段階8に登録。未実装。 |
 | DEV-279 品質と判断を支援するロール | 候補 | 品質・判断・文脈管理の5候補の比較を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
 | DEV-280 高度な自律実行を支援するロール | 候補 | 残る12候補の独立化の要否判定を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-292 汎用バックエンド管理 | 実施中 | 管理契約と既存KoboldCpp経路を接続。関連132件、GUI純粋1411件成功。非表示Electronは起動時に終了2147483651。実プロセスと他バックエンドの受け入れは未確認。 |
+| DEV-292 汎用バックエンド管理 | 実施中 | 管理契約とKoboldCpp経路を接続。関連132件、GUI純粋1411件成功。ネットワークなしの所有子プロセスで起動・異常終了・復旧・再起動・停止を確認。実バックエンドの応答・ポート競合は未確認。 |
 | DEV-293 ハードウェアと容量の判定 | 実施中 | 容量評価と観測ポートを実装。関連9件成功、WindowsのRAM・保存先を読取確認。実GPU照会と生成経路への接続は未確認。 |
 | DEV-294 自動取得・導入・修復 | 候補 | 取得許可から検証済み環境への切替と復旧を確認する。未実施。 |
 | DEV-295 モデルカタログと自動選択 | 候補 | 適合モデルと取得対象を選び、共有・再利用を検証する。未実施。 |
