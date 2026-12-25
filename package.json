@@ -77,7 +77,8 @@
     "migration:legacy-projects:recover": "node scripts/plan-legacy-project-migration.js",
     "start": "electron .",
     "cli": "node scripts/ataraxia-cli.js",
-    "smoke:koboldcpp-process": "node tests-node/run-smoke-and-prune.js run-koboldcpp-process-smoke.js"
+    "smoke:koboldcpp-process": "node tests-node/run-smoke-and-prune.js run-koboldcpp-process-smoke.js",
+    "integration:backend-lifecycle-process": "node tests-node/run-backend-lifecycle-process-smoke.js"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",
