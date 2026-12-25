@@ -6,6 +6,18 @@ import { createKoboldCppProcessPort } from '../../src/platform/koboldcpp-process
 const row = (address, state, pid) => `  TCP    ${address}    0.0.0.0:0    ${state}    ${pid}`;
 const unrelated = row('127.0.0.1:1234', 'LISTENING', 1);
 
+test('空の Windows 接続一覧は既知の英語・日本語ヘッダーだけで判定する', () => {
+  const english = 'Active Connections\n\n Proto Local Address Foreign Address State PID\n';
+  const japanese = 'アクティブな接続\n\n プロトコル ローカル アドレス 外部アドレス 状態 PID\n';
+  for (const output of [english, japanese, english + ' UDP 0.0.0.0:1234 *:* 10\n']) {
+    assert.equal(classifyKoboldCppPortOwnership(output, 5001), 'unbound');
+  }
+  for (const output of ['', 'unexpected PID', english + 'unrecognized row']) {
+    assert.equal(classifyKoboldCppPortOwnership(output, 5001), 'unknown');
+  }
+  assert.equal(classifyKoboldCppPortOwnership(Buffer.from(english), 5001), 'unknown');
+});
+
 test('待受 PID が起動ハンドルと一致する場合だけ所有を認める', () => {
   const classify = (output, pid = 10) => classifyKoboldCppPortOwnership(output, 5001, pid);
   assert.equal(classify(unrelated), 'unbound');
