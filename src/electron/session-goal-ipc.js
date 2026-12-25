@@ -39,13 +39,20 @@ export function createSessionGoalIntentAuthority({ createId }) {
   });
 }
 
-export function registerSessionGoalIpc({ ipcMain, application, control, authority, getMainWindow }) {
+export function registerSessionGoalIpc({ ipcMain, application, control, authority, getMainWindow, startEnabledGoal, resumeGoal }) {
+  if ((startEnabledGoal !== undefined && typeof startEnabledGoal !== 'function')
+      || (resumeGoal !== undefined && typeof resumeGoal !== 'function')) throw denied();
+  async function startIfEnabled(project, session, state) {
+    if (state?.mode_enabled === true && startEnabledGoal) await startEnabledGoal(project, session);
+    return state;
+  }
   const operations = {
     get: (project, session) => application.get(project, session),
     set: (project, session, goal, revision) => application.setGoal(project, session, goal, revision),
     edit: (project, session, goal, revision) => application.editGoal(project, session, goal, revision),
     clear: (project, session, revision) => application.clearGoal(project, session, revision),
-    mode: (project, session, enabled, revision) => application.setMode(project, session, enabled, revision),
+    mode: async (project, session, enabled, revision) =>
+      startIfEnabled(project, session, await application.setMode(project, session, enabled, revision)),
     async request(project, session, { action, goal, revision, original } = {}) {
       if (parseSessionGoalUserRequest(original)?.action === 'enable' && action === 'set-and-enable') {
         const state = await application.get(project, session);
@@ -55,7 +62,8 @@ export function registerSessionGoalIpc({ ipcMain, application, control, authorit
       let keepPending = false;
       try {
         const { requestId, intentId } = envelope;
-        return await application.applyUserRequest(project, session, { requestId, intentId, action, revision, ...(goal ? { goal } : {}) });
+        const state = await application.applyUserRequest(project, session, { requestId, intentId, action, revision, ...(goal ? { goal } : {}) });
+        return ['enable', 'set-and-enable'].includes(action) ? await startIfEnabled(project, session, state) : state;
       } catch (error) {
         keepPending = error?.code === 'AGENT_PERMISSION_CONFIRM';
         if (keepPending) throw Object.assign(new Error('AGENT_PERMISSION_CONFIRM'), { code: 'AGENT_PERMISSION_CONFIRM' });
@@ -67,7 +75,8 @@ export function registerSessionGoalIpc({ ipcMain, application, control, authorit
     'control-get': (project, session) => control.get(project, session),
     'control-configure': (project, session, settings, expected) => control.configureUser(project, session, settings, expected),
     'control-stop': (project, session, expected) => control.stop(project, session, expected),
-    'control-resume': (project, session, expected) => control.resume(project, session, expected),
+    'control-resume': (project, session, expected) => resumeGoal
+      ? resumeGoal(project, session, expected) : control.resume(project, session, expected),
   });
   for (const [name, operation] of Object.entries(operations)) {
     ipcMain.handle('ataraxia:session-goal:' + name, (event, ...args) => {

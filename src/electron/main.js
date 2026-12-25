@@ -70,6 +70,15 @@ import { createRelatedConversationSearchApplication } from '../application/relat
 import { createSessionSummaryApplication } from '../application/session-summary-application.js';
 import { createSessionGoalApplication } from '../application/session-goal-application.js';
 import { createSessionGoalControlApplication } from '../application/session-goal-control-application.js';
+import { createSessionGoalEvidenceAdapter } from '../application/session-goal-evidence-adapter.js';
+import { createSessionGoalWorkspaceCollector } from '../application/session-goal-workspace-collector.js';
+import { createSessionGoalEvaluationApplication } from '../application/session-goal-evaluation-application.js';
+import { createSessionGoalControlExecutionApplication } from '../application/session-goal-control-execution-application.js';
+import { createSessionGoalContinuationApplication } from '../application/session-goal-continuation-application.js';
+import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
+import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
+import { registerSessionGoalEvidenceBindingsIpc } from './session-goal-evidence-bindings-ipc.js';
+import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
 import { createSessionGoalIntentAuthority, registerSessionGoalIpc } from './session-goal-ipc.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
@@ -303,6 +312,7 @@ let sessionApplication;
 let conversationApplication;
 let disposeConversationReferenceBackground = async () => {};
 let disposeWorkspaceIndexManagement = () => {};
+let disposeSessionGoalRuntime = async () => {};
 let conversationExportApplication;
 let conversationExportFileAdapter;
 let conversationImportApplication;
@@ -10601,6 +10611,7 @@ async function start() {
     fileSystem,
     paths,
     createId: randomUUID,
+    hashText: hashUtf8Sha256,
   });
   conversationApplication = createConversationApplication(
     observeConversationReferenceChanges(conversationStore, () => conversationReferenceBackground), {
@@ -11437,11 +11448,25 @@ async function start() {
   });
   app.once('will-quit', disposeAgentPermissionIpc);
   const goalIntentAuthority = createSessionGoalIntentAuthority({ createId: randomUUID });
+  let sessionGoalContinuation;
+  const goalModelRoute = createSessionGoalModelRouteApplication({
+    getWorkflowBudgetSettings: () => structuredClone(appConfig.workflow_budget),
+    async getCompletionConfig({ project, session, signal }) {
+      signal?.throwIfAborted();
+      const config = { ...modelSettingsApplication.getCompletionConfig(), core_workflow_enabled: appConfig.core_workflow_enabled !== false };
+      const selection = await sessionModelParameterPresetApplication.getSnapshot(project, session);
+      signal?.throwIfAborted();
+      return selection ? { ...config, ...applySessionModelParameterPreset(config, selection,
+        { validateParameters: validateModelRequestParameters }) } : config;
+    },
+    monotonicNow, hashText: hashUtf8Sha256,
+  });
   const sessionGoalControl = createSessionGoalControlApplication({
     getSession: (...args) => sessionStore.getSessionGoalControl(...args),
     mutateSession: (...args) => sessionStore.mutateSessionGoalControl(...args),
     agentPermissions, now: () => Date.now(), hashText: hashUtf8Sha256,
-    checkRequestBudget: async () => false,
+    checkRequestBudget: goalModelRoute.checkRequestBudget,
+    onCancel: (project, session) => sessionGoalContinuation?.cancel(project, session),
   });
   const sessionGoalApplication = createSessionGoalApplication({
     getSession: (...args) => sessionStore.getSessionGoal(...args),
@@ -11449,11 +11474,6 @@ async function start() {
     agentPermissions, hashText: hashUtf8Sha256, verifyUserIntent: goalIntentAuthority.verify,
     onGoalChanged: (...args) => sessionGoalControl.cancel(...args),
   });
-  const disposeSessionGoalIpc = registerSessionGoalIpc({
-    ipcMain, application: sessionGoalApplication, control: sessionGoalControl,
-    authority: goalIntentAuthority, getMainWindow: () => mainWindow,
-  });
-  app.once('will-quit', disposeSessionGoalIpc);
   const workspaceExecution = createWorkspaceExecutionApplication({
     agentPermissions,
     monotonicNow,
@@ -11512,8 +11532,16 @@ async function start() {
     conversationApplication,
     now: monotonicNow,
     acquireSessionExecutionLock,
-    executeWorkflow: (input, lockHeld) => {
+    onUserRequest: ({ projectName, sessionId }) => sessionGoalContinuation?.cancelAndWait(projectName, sessionId),
+    authorizeGoalDispatch: ({ projectName: project, sessionId: session, requestId, goalRevision, controlRevision, signal }) =>
+      sessionGoalControl.authorizeDispatch({ project, session, requestId, goalRevision, controlRevision, signal }),
+    takeGoalBudget: goalModelRoute.takeWorkflowBudgetUsage,
+    executeWorkflow: (input, lockHeld, handoff) => {
       if (isGuiSmokeMode()) guiSmokeWorkflowExecutionCount += 1;
+      if (handoff) {
+        if (!lockHeld) throw new Error('Goal workflow requires the session execution lock.');
+        return runSessionWorkflow.withGoalBudgetWithExecutionLockHeld({ ...input, config: handoff.config }, handoff);
+      }
       return (lockHeld ? runSessionWorkflow.withExecutionLockHeld : runSessionWorkflow)({
         ...input, config: { ...modelSettingsApplication.getCompletionConfig(),
           core_workflow_enabled: input.answerOnly ? false : appConfig.core_workflow_enabled !== false },
@@ -11629,6 +11657,128 @@ async function start() {
     },
     activeSessionRegistry,
   });
+  const goalBindings = createSessionGoalEvidenceBindingsApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
+    async beforeChange(project, session) {
+      await sessionGoalContinuation.cancelAndWait(project, session);
+      const current = await sessionGoalControl.get(project, session);
+      if (current && ['ready', 'running'].includes(current.status)) {
+        await sessionGoalControl.stop(project, session, { goalRevision: current.goal_revision, controlRevision: current.revision });
+      }
+    },
+  });
+  const disposeGoalBindingsIpc = registerSessionGoalEvidenceBindingsIpc({
+    ipcMain, application: goalBindings, getMainWindow: () => mainWindow,
+  });
+  app.once('will-quit', disposeGoalBindingsIpc);
+  const goalCollector = createSessionGoalWorkspaceCollector({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    getExecutionData: (...args) => sessionExecutionStore.getExecutionData(...args),
+    loadBindings: goalBindings.loadBindings,
+    resolveWorkspace, workspaceChanges, agentPermissions, hashText: hashUtf8Sha256, createRequestId: randomUUID,
+  });
+  const goalEvidence = createSessionGoalEvidenceAdapter({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args),
+    hashText: hashUtf8Sha256, collectVerifiedEvidence: goalCollector.collect, verifyCollectedEvidence: goalCollector.verifyCurrent,
+  });
+  const goalEvaluation = createSessionGoalEvaluationApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args), loadEvidence: goalEvidence.loadEvidence,
+    commitAssessment: goalEvidence.commitAssessment, agentPermissions,
+  });
+  const goalRoleExecution = createSessionGoalControlExecutionApplication({
+    executeRole, agentPermissions, hashText: hashUtf8Sha256, resolveModel: goalModelRoute.resolveModel,
+    async loadSnapshot(project, session, signal) {
+      const goalState = await sessionStore.getSessionGoal(project, session);
+      if (!goalState?.goal) throw new Error('Session goal is required.');
+      return { ...await goalEvidence.loadEvidence(project, session, goalState.revision, signal), goalState };
+    },
+  });
+  sessionGoalContinuation = createSessionGoalContinuationApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    getHead: (...args) => conversationApplication.getConversationHead(...args),
+    refreshEvidence: goalEvidence.refreshEvidence, loadEvidence: goalEvidence.loadEvidence,
+    verifyEvidence: goalEvidence.verifyEvidence, recordAssessment: goalEvaluation.record,
+    proposeRole: goalRoleExecution.propose,
+    runConversation: conversationWorkflowApplication.runGoalRequest, closeRequest: goalModelRoute.closeRequest,
+    createId: randomUUID, control: sessionGoalControl,
+  });
+  const runningGoals = new Map();
+  const goalLocation = (project, session) => JSON.stringify([project, session]);
+  function runGoal(project, session) {
+    const location = goalLocation(project, session);
+    if (runningGoals.has(location)) return runningGoals.get(location);
+    const execution = sessionGoalContinuation.run({ project, session }).finally(() => {
+      if (runningGoals.get(location) === execution) runningGoals.delete(location);
+    });
+    runningGoals.set(location, execution);
+    return execution;
+  }
+  function scheduleGoal(project, session) {
+    void runGoal(project, session).catch(error => {
+      try { Promise.resolve(logger.write('session-goal-execution-failed', { code: error?.code ?? 'FAILED' })).catch(() => {}); } catch {}
+    });
+  }
+  async function resumeGoal(project, session, expected) {
+    const control = await sessionGoalControl.resume(project, session, expected);
+    scheduleGoal(project, session);
+    return control;
+  }
+  async function startEnabledGoal(project, session) {
+    try {
+      await sessionGoalContinuation.cancelAndWait(project, session);
+      await runningGoals.get(goalLocation(project, session))?.catch(() => {});
+      const current = await sessionGoalControl.get(project, session);
+      if (!current || current.status === 'running') return;
+      await resumeGoal(project, session, { goalRevision: current.goal_revision, controlRevision: current.revision });
+    } catch (error) {
+      try { await logger.write('session-goal-start-failed', { code: error?.code ?? 'FAILED' }); } catch {}
+    }
+  }
+  const disposeSessionGoalIpc = registerSessionGoalIpc({
+    ipcMain, application: sessionGoalApplication, control: sessionGoalControl, startEnabledGoal, resumeGoal,
+    authority: goalIntentAuthority, getMainWindow: () => mainWindow,
+  });
+  app.once('will-quit', disposeSessionGoalIpc);
+  let stoppingGoals = false;
+  async function restoreGoals() {
+    for (const project of await projectStore.listProjectNames()) {
+      for (const { id: session } of await sessionStore.listSessions(project)) {
+        if (stoppingGoals) return;
+        const goal = await sessionStore.getSessionGoal(project, session);
+        if (!goal?.goal || !goal.progress?.goal_control) continue;
+        let release;
+        try {
+          release = await acquireSessionExecutionLock({ projectName: project, sessionId: session });
+          const current = await sessionGoalControl.get(project, session);
+          if (!current) continue;
+          const restarted = await sessionGoalControl.onRestart(project, session,
+            { goalRevision: current.goal_revision, controlRevision: current.revision });
+          if (restarted.status === 'ready' && !stoppingGoals) {
+            await release(); release = undefined;
+            if (!stoppingGoals) scheduleGoal(project, session);
+          }
+        } catch (error) {
+          if (error?.code !== 'WORKFLOW_ALREADY_RUNNING') {
+            try { await logger.write('session-goal-restart-failed', { code: error?.code ?? 'FAILED' }); } catch {}
+          }
+        } finally { if (release) await release(); }
+      }
+    }
+  }
+  const restoringGoals = isGuiSmokeMode() ? Promise.resolve() : restoreGoals().catch(async (error) => {
+    try { await logger.write('session-goal-restart-failed', { code: error?.code ?? 'FAILED' }); } catch {}
+  });
+  disposeSessionGoalRuntime = async () => {
+    stoppingGoals = true;
+    await restoringGoals;
+    const goals = [...runningGoals.entries()];
+    await Promise.all(goals.map(([location]) => sessionGoalContinuation.cancelAndWait(...JSON.parse(location))));
+    await Promise.allSettled(goals.map(([, execution]) => execution));
+    await sessionGoalControl.dispose();
+    goalModelRoute.dispose();
+  };
   if (isGuiSmokeMode()) {
     const backgroundDirectory = nodePaths.join(desktopDataPaths.data, 'backgrounds');
     const backgroundFixture = nodePaths.join(userDataRoot, 'synthetic-background-folder');
@@ -12820,6 +12970,7 @@ registerElectronApplicationLifecycle({
   onQuitCancelled: () => restartApplication.cancel(),
   stopOwnedProcess: () => koboldcppProcessApplication?.stop(),
   disposeRuntimeResources: async () => {
+    await disposeSessionGoalRuntime();
     await disposeWorkspaceIndexManagement();
     await disposeConversationReferenceBackground();
     await disposeLmStudioSdkTokenizer();
