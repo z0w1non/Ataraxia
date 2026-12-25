@@ -222,7 +222,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
     finally { await finishTransport(server, transportContext); }
   }
 
-  async function callTool(serverId, toolName, args, { signal } = {}) {
+  async function callTool(serverId, toolName, args, { signal, expectedServer } = {}) {
     if (typeof serverId !== 'string' || !serverId.trim() || typeof toolName !== 'string' || !toolName.trim()) {
       throw invalid('MCP server ID and tool name are required.');
     }
@@ -230,6 +230,9 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
         || utf8ByteLength(JSON.stringify(args)) > 65_536) throw invalid('MCP tool arguments must be a bounded JSON object.');
     const server = (await readServers()).find((candidate) => candidate.id === serverId);
     if (!server) throw Object.assign(invalid('MCP server was not found.'), { code: 'MCP_SERVER_NOT_FOUND' });
+    if (expectedServer !== undefined && !deepEqualJson(server, expectedServer)) {
+      throw Object.assign(invalid('MCP server configuration changed before execution.'), { code: 'MCP_SERVER_CHANGED' });
+    }
     if (!server.enabled) throw invalid('MCP server is disabled.');
     if (!['stdio', 'streamable-http'].includes(server.transport)) throw invalid('MCP transport is not supported.');
     const transportContext = {};
