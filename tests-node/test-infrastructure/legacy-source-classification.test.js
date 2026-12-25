@@ -269,6 +269,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['audio-transcription-http-port', ['fetch'], 'rejects remote endpoints, redirects, invalid JSON and oversized responses before accepting a transcript'],
     ['completion-http-adapter', ['fetch'], 'rejects unsafe server and endpoint values before invoking fetch'],
     ['koboldcpp-download-port', ['fetch'], 'follows only bounded HTTPS GitHub release redirects and rejects unsafe destinations before I/O'],
+    ['koboldcpp-external-backend-port', ['fetch'], 'rejects redirect, oversized response and non-HTTPS remote endpoint'],
     ['koboldcpp-process-port', ['fetch'], 'KoboldCpp process adapter uses executable plus argument array with no shell'],
     ['koboldcpp-release-http-port', ['fetch'], 'reads only the fixed official latest-release endpoint with bounded unauthenticated JSON semantics'],
     ['local-model-diagnostic-adapter', ['fetch'], 'rejects remote hosts and invalid or excessive diagnostic responses'],

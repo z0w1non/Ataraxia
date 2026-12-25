@@ -52,8 +52,8 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     }
   };
   // 中断を無視するポートがあっても呼び出し元を無期限に待たせない。
-  const bounded = async (operation, controller) => {
-    const signal = controller.signal;
+  const bounded = async (operation, controller, externalSignal) => {
+    const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal;
     if (signal.aborted) throw failure('BACKEND_CANCELLED');
     let timer, abort;
     const interrupted = new Promise((_, reject) => {
@@ -219,11 +219,15 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       if (entry.handle || entry.pending) throw failure('BACKEND_RECOVERY_REQUIRED');
       return startOwned(entry);
     }); },
-    connect: (id) => { const entry = lookup(id); return enqueue(entry, async () => {
+    connect: (id, { signal } = {}) => { const entry = lookup(id); return enqueue(entry, async () => {
+      if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('Invalid backend cancellation signal.');
+      signal?.throwIfAborted();
       if (canLaunchBackend(entry.descriptor.mode)) throw failure('BACKEND_NOT_EXTERNAL');
       await permit(entry, 'connect');
+      signal?.throwIfAborted();
       if (!canStartBackend(await inspect(entry))) throw failure('BACKEND_NOT_AVAILABLE');
-      const connected = await bounded((signal) => entry.port.probe(entry.descriptor, { signal }), new AbortController());
+      const connected = await bounded((signal) => entry.port.probe(entry.descriptor, { signal }), new AbortController(), signal);
+      signal?.throwIfAborted();
       if (connected !== true) throw failure('BACKEND_NOT_READY');
       entry.state = 'connected';
       return snapshot(entry);
