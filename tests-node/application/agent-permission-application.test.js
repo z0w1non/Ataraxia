@@ -5,6 +5,44 @@ import { createAgentPermissionApplication } from '../../src/application/agent-pe
 import { AGENT_PERMISSION_OPERATIONS, evaluateAgentPermission } from '../../src/domain/agent-permission.js';
 
 const request = { operation: 'file.edit', project: 'p', session: 's', requestId: 'r', target: { path: 'a.txt' } };
+
+test('invalidation during confirmation audit cannot resurrect a pending approval', async () => {
+  let resume, started;
+  const ready = new Promise(resolve => { started = resolve; });
+  const wait = new Promise(resolve => { resume = resolve; });
+  const app = createAgentPermissionApplication({
+    loadPolicies: async () => [{ rules: [{ operation: 'file.edit', decision: 'confirm' }] }],
+    now: () => 100, createId: () => 'id',
+    hashText: text => createHash('sha256').update(text).digest('hex'),
+    audit: async event => { if (event.phase === 'confirmation-required') { started(); await wait; } },
+  });
+  const checking = app.preflight(request);
+  await ready;
+  app.invalidate();
+  resume();
+  await assert.rejects(checking, { code: 'AGENT_PERMISSION_REVOKED' });
+  assert.deepEqual(app.listApprovals().pending, []);
+});
+
+test('dismissal during approval audit cannot grant a dismissed request', async () => {
+  let resume, started, sequence = 0;
+  const ready = new Promise(resolve => { started = resolve; });
+  const wait = new Promise(resolve => { resume = resolve; });
+  const app = createAgentPermissionApplication({
+    loadPolicies: async () => [{ rules: [{ operation: 'file.edit', decision: 'confirm' }] }],
+    now: () => 100, createId: () => String(++sequence),
+    hashText: text => createHash('sha256').update(text).digest('hex'),
+    audit: async event => { if (event.phase === 'granted') { started(); await wait; } },
+  });
+  await assert.rejects(app.preflight(request), { code: 'AGENT_PERMISSION_CONFIRM' });
+  const id = app.listApprovals().pending[0].id;
+  const approving = app.approvePending(id, { scope: 'session', expiresAt: 200 });
+  await ready;
+  await app.dismissPending(id);
+  resume();
+  await assert.rejects(approving, { code: 'AGENT_PERMISSION_REVOKED' });
+  assert.deepEqual(app.listApprovals().grants, []);
+});
 function fixture() {
   let policy = [{ rules: [{ operation: 'file.edit', decision: 'confirm' }] }], time = 100, sequence = 0;
   const events = [];
