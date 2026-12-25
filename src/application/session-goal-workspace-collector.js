@@ -1,4 +1,5 @@
 import { validateSessionGoalState } from '../domain/session-goal.js';
+import { evaluateSessionGoal } from '../domain/session-goal-evaluation.js';
 
 const fail = code => Object.assign(new Error('Goal workspace evidence could not be verified.'), { code: 'GOAL_WORKSPACE_EVIDENCE_' + code });
 const id = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/u.test(value);
@@ -27,8 +28,6 @@ export function createSessionGoalWorkspaceCollector({ getGoal, getExecutionData,
     if (!goal.mode_enabled || !goal.goal) throw fail('STALE');
     const request = (operation, target) => ({ project, session, requestId, operation, target });
     const base = [request('session.read', { id: session }), request('agent.autonomous', { id: session })];
-    const criteria = new Set(['goal:original', ...goal.goal.conditions.map((_, i) => 'condition:' + i),
-      ...goal.goal.constraints.map((_, i) => 'constraint:' + i)]);
     return agentPermissions.runAll(base, async authorized => {
       const check = () => { signal?.throwIfAborted(); authorized?.throwIfAborted(); };
       const checkGoal = async () => {
@@ -43,6 +42,13 @@ export function createSessionGoalWorkspaceCollector({ getGoal, getExecutionData,
       if (!bindingSet || bindingSet.project !== project || bindingSet.session !== session || bindingSet.revision !== goal.revision
           || !Array.isArray(bindingSet.bindings) || bindingSet.bindings.length > 100) throw fail('INVALID');
       const bindings = structuredClone(bindingSet.bindings), used = new Set(), covered = new Set();
+      const plan = Object.fromEntries(['instructions', 'work', 'blockers'].map(name =>
+        [name, structuredClone(bindingSet[name] ?? [])]));
+      // Validate trusted plan metadata with the same criterion rules as the evaluator.
+      evaluateSessionGoal({ goalState: goal, goalRevision: goal.revision, ...plan, evidence: [] },
+        { revision: goal.revision, status: 'paused', assessments: [] });
+      const criteria = new Set(['goal:original', ...goal.goal.conditions.map((_, i) => 'condition:' + i),
+        ...goal.goal.constraints.map((_, i) => 'constraint:' + i), ...plan.instructions.map(item => 'instruction:' + item.id)]);
       for (const item of bindings) {
         // 複数の必要条件の一部だけを選んで満足としないよう、現契約では基準ごとに一つの証明を要求する。
         if (!item || !id(item.id) || used.has(item.id) || !criteria.has(item.criterionId) || covered.has(item.criterionId)) throw fail('INVALID');
@@ -100,7 +106,7 @@ export function createSessionGoalWorkspaceCollector({ getGoal, getExecutionData,
       if (digest(bindingSet) !== digest(latestBindings) || digest(observations) !== digest(repeated)) throw fail('STALE');
       await checkGoal();
       return { project, session, goalRevision: goal.revision, sourceVersion: digest({ project, session, revision: goal.revision,
-        bindings, observations }), instructions: [], evidence: observations.observations, work: [], blockers: [] };
+        bindings, observations, plan }), ...plan, evidence: observations.observations };
     }, { signal });
   }
   return Object.freeze({ collect, async verifyCurrent(receipt, context) {

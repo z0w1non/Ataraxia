@@ -8,6 +8,17 @@ const key = 'a'.repeat(64);
 const change = (control, event, now = 100, state = goal) =>
   transitionGoalControl(state, control, key, event, now, { goalRevision: state.revision, controlRevision: control.revision });
 
+test('evidence and completion pauses cannot restart automatically', () => {
+  for (const reason of ['evidence_required', 'user_input', 'permission_required', 'completed', 'execution_failed']) {
+    let control = change(createGoalControl(goal, key), { type: 'resume' });
+    control = change(control, { type: 'configure', restart_auto_resume: true });
+    control = change(control, { type: 'pause', reason });
+    control = change(control, { type: 'restart' });
+    assert.equal(control.status, 'paused');
+    assert.equal(control.reason, reason);
+  }
+});
+
 test('limits default independently and can be disabled and re-enabled without losing values', () => {
   let control = createGoalControl(goal, key);
   assert.deepEqual(Object.values(control.limits).map(item => item.value), [30, 120, 3, 3]);

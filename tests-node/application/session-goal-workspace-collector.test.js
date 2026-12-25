@@ -22,7 +22,8 @@ function fixture(options = {}) {
   ] }], now: () => 100, createId: () => 'grant', hashText: sha, audit: async () => {} });
   const collector = createSessionGoalWorkspaceCollector({ getGoal: async () => structuredClone(state),
     getExecutionData: async () => structuredClone(execution), resolveWorkspace: async () => 'workspace',
-    loadBindings: async ({ project, session, revision }) => ({ project, session, revision, bindings: options.bindings ?? [artifact, command] }),
+    loadBindings: async ({ project, session, revision }) => ({ project, session, revision, bindings: options.bindings ?? [artifact, command],
+      ...options.plan }),
     workspaceChanges: { async readExplicitWorkspaceAttachments(_root, { paths, expectedSourceHashes }) {
       calls++; options.onRead?.({ calls, permissions });
       if (sha(content) !== expectedSourceHashes[paths[0]]) throw Object.assign(new Error('changed'), { code: 'WORKSPACE_REFERENCE_CHANGED' });
@@ -42,6 +43,17 @@ test('承認済みの基準対応と実ファイル・確定済みコマンド�
   f.setContent('changed');
   assert.equal(await f.collector.verifyCurrent(receipt, f.context), false);
   assert.equal((await f.collector.collect(f.context)).evidence[0].outcome, 'unknown');
+});
+
+test('only trusted plans supply additional instructions, work and blockers', async () => {
+  const plan = { instructions: [{ id: 'u1', source: 'user', text: 'Check layout' }],
+    work: [{ id: 'w1', criterion_id: 'instruction:u1', available: true }], blockers: [] };
+  const f = fixture({ bindings: [], plan });
+  const receipt = await f.collector.collect(f.context);
+  assert.deepEqual(receipt.instructions, plan.instructions);
+  assert.deepEqual(receipt.work, plan.work);
+  await assert.rejects(fixture({ bindings: [], plan: { ...plan, instructions: [{ ...plan.instructions[0], source: 'model' }] } })
+    .collector.collect(f.context));
 });
 
 test('モデルの検証申告や未確定の実行結果を成功証拠にしない', async () => {

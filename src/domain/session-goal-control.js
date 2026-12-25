@@ -10,7 +10,9 @@ const defaults = { requests: 30, elapsed_minutes: 120, no_progress: 3, same_fail
 const limitNames = Object.keys(defaults);
 const statuses = ['ready', 'running', 'paused', 'stopped'];
 const reasons = [null, 'not_started', 'manual_stop', 'mode_disabled', 'goal_changed', 'restart', 'interrupted',
-  'requests_limit', 'elapsed_minutes_limit', 'no_progress_limit', 'same_failure_limit'];
+  'requests_limit', 'elapsed_minutes_limit', 'no_progress_limit', 'same_failure_limit',
+  'evidence_required', 'user_input', 'permission_required', 'completed', 'execution_failed'];
+const continuationPauses = ['evidence_required', 'user_input', 'permission_required', 'completed', 'execution_failed'];
 function validLimit(value) {
   return record(value) && Object.keys(value).every(key => ['enabled', 'value'].includes(key))
     && typeof value.enabled === 'boolean' && integer(value.value) && value.value > 0 && value.value <= 1_000_000;
@@ -93,7 +95,7 @@ function pause(control, reason) {
 export function transitionGoalControl(goal, control, goalKey, event, now, expected) {
   const current = synchronizeGoalControl(goal, control, goalKey, now);
   if (!expected || expected.goalRevision !== goal.revision || expected.controlRevision !== current.revision) throw error('STALE');
-  if (!record(event) || !['configure', 'resume', 'stop', 'restart', 'begin', 'finish', 'tick', 'interrupt'].includes(event.type)) throw error('INVALID');
+  if (!record(event) || !['configure', 'resume', 'stop', 'restart', 'begin', 'finish', 'tick', 'interrupt', 'pause'].includes(event.type)) throw error('INVALID');
   accrue(current, now, ['stop', 'interrupt', 'restart'].includes(event.type));
   switch (event.type) {
     case 'configure': {
@@ -127,9 +129,13 @@ export function transitionGoalControl(goal, control, goalKey, event, now, expect
     case 'interrupt':
       if (current.status === 'running') pause(current, 'interrupted');
       break;
+    case 'pause':
+      if (!continuationPauses.includes(event.reason) || current.active_request !== null || current.status === 'stopped') throw error('BLOCKED');
+      pause(current, event.reason); break;
     case 'restart': {
       if (current.status === 'stopped') break;
       if (current.active_request !== null) { pause(current, 'interrupted'); break; }
+      if (current.status === 'paused' && continuationPauses.includes(current.reason)) break;
       const reason = limitReason(current);
       if (reason) pause(current, reason);
       else if (current.restart_auto_resume && goal.mode_enabled && (current.status === 'ready' || current.reason === 'restart')) {
