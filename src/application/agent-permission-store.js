@@ -17,7 +17,7 @@ export const createDefaultAgentPermissionSettings = () => ({
 });
 
 export function validateAgentPermissionSettings(value) {
-  if (!record(value) || Object.keys(value).some((key) => !['version', 'application', 'projects', 'sessions'].includes(key))
+  if (!record(value) || Object.keys(value).some((key) => !['version', 'application', 'projects', 'sessions', 'presets'].includes(key))
       || value.version !== 1 || !record(value.projects) || !record(value.sessions)
       || utf8ByteLength(JSON.stringify(value)) > 1_048_576) throw invalid();
   const checkLayer = (layer) => {
@@ -25,6 +25,13 @@ export function validateAgentPermissionSettings(value) {
     if (result.source === 'invalid') throw invalid();
   };
   checkLayer(value.application);
+  if (value.presets !== undefined) {
+    if (!record(value.presets) || Object.keys(value.presets).length > 100) throw invalid();
+    for (const [id, layer] of Object.entries(value.presets)) {
+      if (!name(id)) throw invalid();
+      checkLayer(layer);
+    }
+  }
   if (Object.keys(value.projects).length > 1024 || Object.keys(value.sessions).length > 1024) throw invalid();
   for (const [project, layer] of Object.entries(value.projects)) {
     if (!name(project)) throw invalid();

@@ -279,7 +279,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
       const workflowStartedAt = now();
       try {
         signal?.throwIfAborted();
-        result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config,
+        result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
           ...(answerOnly ? { answerOnly: true } : {}),
           ...(signal ? { signal } : {}),
           ...(mediaAttachments === undefined ? {} : { mediaAttachments: structuredClone(mediaAttachments) }),

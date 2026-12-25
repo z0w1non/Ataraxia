@@ -25,6 +25,14 @@
       ],
       "source_tests": [
         {
+          "path": "src/application/agent-permission-settings-application.js",
+          "tests": ["application/agent-permission-settings-application.test.js"]
+        },
+        {
+          "path": "src/application/agent-permission-audit-store.js",
+          "tests": ["application/agent-permission-settings-application.test.js"]
+        },
+        {
           "path": "scripts/compare-role-model-selections.js",
           "tests": [
             "domain/role-model-selection-evaluation.test.js"
@@ -1783,6 +1791,7 @@
       "id": "gui-foundation",
       "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
       "roots": [
+        "electron/agent-permission-wiring.test.js",
         "electron/settings-change-review.test.js",
         "electron/application-config-ui-coverage.test.js",
         "electron/accessibility-tree-audit.test.js",
@@ -1884,6 +1893,14 @@
         "assets/ui-icons"
       ],
       "source_tests": [
+        {
+          "path": "src/electron/agent-permission-ui.js",
+          "tests": ["electron/agent-permission-wiring.test.js"]
+        },
+        {
+          "path": "src/electron/agent-permission-ipc.js",
+          "tests": ["electron/agent-permission-wiring.test.js"]
+        },
         {
           "path": "src/electron/settings-change-review.js",
           "tests": ["electron/settings-change-review.test.js"]

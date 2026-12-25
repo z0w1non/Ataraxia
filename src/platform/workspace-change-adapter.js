@@ -116,11 +116,18 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     return results;
   }
 
+  async function assertNoPendingRecovery(workspaceRoot) {
+    const journalPath = pathApi.join(workspaceRoot, journalName);
+    if (await fileSystem.inspectPath(journalPath)) {
+      throw invalid('WORKSPACE_RECOVERY_REQUIRED', 'Explicit workspace recovery is required before continuing.');
+    }
+  }
+
   async function prepareChanges(workspaceRoot, changes) {
     if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) throw new TypeError('Workspace root must be an absolute path.');
     const rootInfo = await fileSystem.inspectPath(workspaceRoot);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
-    await recoverChanges(workspaceRoot);
+    await assertNoPendingRecovery(workspaceRoot);
     if (!Array.isArray(changes) || changes.length > maximumFiles) throw new RangeError('A role may change at most 100 workspace files.');
     const seen = new Set();
     const plan = [];
@@ -261,7 +268,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     const root = pathApi.resolve(workspaceRoot);
     const rootInfo = await fileSystem.inspectPath(root);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
-    await recoverChanges(root);
+    await assertNoPendingRecovery(root);
     const directories = [root];
     const listedFiles = [];
     let visitedEntries = 0;
@@ -407,7 +414,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     const root = pathApi.resolve(workspaceRoot);
     const rootInfo = await fileSystem.inspectPath(root);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
-    await recoverChanges(root);
+    await assertNoPendingRecovery(root);
 
     const hashEntries = expectedSourceHashes;
     if (hashEntries !== undefined && (!hashEntries || typeof hashEntries !== 'object' || Array.isArray(hashEntries))) {
@@ -532,7 +539,7 @@ export function createWorkspaceChangeAdapter({ fileSystem, paths, extractPdfText
     }
     const rootInfo = await fileSystem.inspectPath(workspaceRoot);
     if (!rootInfo?.isDirectory || rootInfo.isSymbolicLink) throw invalid('UNSAFE_WORKSPACE_PATH', 'Assigned workspace must be a real directory.');
-    await recoverChanges(workspaceRoot);
+    await assertNoPendingRecovery(workspaceRoot);
     const directories = [workspaceRoot];
     const files = [];
     let visitedEntries = 0;

@@ -9,6 +9,7 @@ import { connectFirstUseGuide } from './first-use-guide.js';
 import { connectSettingsChangeReview } from './settings-change-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createStructuredStateUi } from './structured-state-ui.js';
+import { createAgentPermissionUi, proposePermissionFromDraft } from './agent-permission-ui.js';
 import { createUiDialog, createUiMenuItem } from './ui-control-catalog.js';
 import { openRagSettingsDialog } from './rag-settings-dialog.js';
 import { getSessionBranchTree } from '../domain/session-branch-navigation.js';
@@ -238,6 +239,28 @@ const localeData = await window.ataraxia.ui.getLocale();
 const localizedUi = localizeStaticDocument(document, localeData.language, localeData.sourceLocale, localeData.targetLocale,
   localeData.literalTranslations);
 const translate = localizedUi.translate;
+const agentPermissionUi = createAgentPermissionUi({ document, api: window.ataraxia.agentPermissions, translate, layer: dialogLayer });
+document.querySelector('#application-agent-permissions').addEventListener('click', event => {
+  void agentPermissionUi.open({ level: 'application' }, event.currentTarget);
+});
+document.querySelector('#conversation-agent-permissions').addEventListener('click', event => {
+  if (!selectedSession) return;
+  const scope = { level: 'session', project: selectedSession.projectName, session: selectedSession.id };
+  const button = event.currentTarget;
+  if (button.dataset.pending === 'true') {
+    delete button.dataset.pending; button.textContent = translate('権限設定');
+    void agentPermissionUi.openApprovals(scope, button);
+  } else void agentPermissionUi.open(scope, button,
+    proposePermissionFromDraft(document.querySelector('#conversation-request').value));
+});
+const removePermissionPendingListener = window.ataraxia.agentPermissions.onPending(context => {
+  if (selectedSession?.projectName === context.project && selectedSession?.id === context.session) {
+    const button = document.querySelector('#conversation-agent-permissions');
+    button.textContent = translate('権限の承認を確認');
+    button.dataset.pending = 'true';
+  }
+});
+window.addEventListener('pagehide', removePermissionPendingListener, { once: true });
 const disposeReactControls = reactRuntime.mountInitialControls(document);
 const disposeSettingsPages = reactRuntime.mountSettingsPages(document);
 window.addEventListener('pagehide', disposeSettingsPages, { once: true });
@@ -1644,6 +1667,7 @@ projectDeleteConfirm.addEventListener('click', async () => {
       sessionSelectionRevision += 1;
       clearPromptInspection();
       selectedSession = undefined;
+      document.querySelector('#conversation-agent-permissions').disabled = true;
       syncFirstUseGuide();
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
@@ -1773,6 +1797,7 @@ sessionDeleteConfirm.addEventListener('click', async () => {
       sessionSelectionRevision += 1;
       clearPromptInspection();
       selectedSession = undefined;
+      document.querySelector('#conversation-agent-permissions').disabled = true;
       syncFirstUseGuide();
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
@@ -2341,6 +2366,10 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
         mountQuote: connectConversationQuoteSource,
         reviewSettingsProposal: reviewConversationSettingsProposal,
         openSettingsHistory: openConversationSettingsHistory,
+        reviewPermissionProposal: (proposal, trigger) => {
+          if (selectedSession) void agentPermissionUi.open({ level: 'session', project: selectedSession.projectName,
+            session: selectedSession.id }, trigger, proposal);
+        },
       })));
     },
     visibleCount: page.visibleCount, autoScroll: false,
@@ -3999,6 +4028,10 @@ async function selectSession(projectName, session) {
       submittedBody === conversationRequest.value ? '' : conversationRequest.value);
   }
   selectedSession = { projectName, id: session.id, title: session.title };
+  const permissionButton = document.querySelector('#conversation-agent-permissions');
+  permissionButton.disabled = false;
+  delete permissionButton.dataset.pending;
+  permissionButton.textContent = translate('権限設定');
   syncFirstUseGuide();
   void refreshConversationRoleplayIcons(projectName, session.id);
   selectedSessionView.update(formatUi`${projectName} / ${session.title}`);
@@ -5234,6 +5267,8 @@ function createSessionMenuBindings(projectName, session, list) {
       { accessible: formatUi`${session.title}の共通プロンプト履歴を管理する` })],
     configuration: [action('memories', 'project-prompt-button', translate('個人メモリを管理'), { 'data-manage-personal-memories': '' },
       (button, trigger) => openPersonalMemoryManagement(button, trigger), { accessible: formatUi`${session.title}から個人メモリを管理する` }),
+    action('permissions', 'settings', translate('エージェント権限'), { 'data-session-agent-permissions': '' },
+      (_button, trigger) => agentPermissionUi.open({ level: 'session', project: projectName, session: session.id }, trigger)),
     agent, preset, action('roleplay', 'dialog-text', translate('ロールプレイ設定'), {}, async () => {
       try { await roleplayUi.select(projectName, session.id); } catch { projectStatus.textContent = translate('操作を完了できませんでした。'); }
     }), action('structured-state', 'dialog-text', translate('構造化状態'), { 'data-session-structured-state': '' }, async (button) => {
@@ -6160,6 +6195,11 @@ function populateProjectRow(name, item, refreshRevision) {
     const sessionList = document.createElement('ul');
     sessionList.setAttribute('aria-label', formatUi`${name}のセッション一覧`);
     const projectCommonPromptButton = projectMenuAction('common');
+    const projectPermissionsButton = projectMenuAction('permissions');
+    projectPermissionsButton.addEventListener('click', () => {
+      closeProjectContextMenu(projectActionsMenu);
+      void agentPermissionUi.open({ level: 'project', project: name }, projectActionsTrigger);
+    });
     projectCommonPromptButton.addEventListener('click', () => { void openCommonPromptEditor({ scope: 'project', projectName: name }, projectCommonPromptButton); });
     const projectRagButton = projectMenuAction('rag');
     projectRagButton.addEventListener('click', () => {

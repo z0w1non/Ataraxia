@@ -171,6 +171,7 @@
             <button id="conversation-stop" class="icon-button ui-button" data-icon="stop" type="button" aria-label="実行を停止" data-tooltip="実行を停止" hidden></button>
           </div>
           <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
+            <button id="conversation-agent-permissions" type="button" class="ui-button" disabled>権限設定</button>
             <button id="prompt-inspection-open" type="button" hidden disabled class="icon-button ui-button" data-icon="dialog-text" aria-label="今回の検査内容を表示" data-tooltip="今回の検査内容を表示"></button>
             <button id="conversation-attachment-pick" class="icon-button ui-button" data-icon="add" type="button" aria-label="ファイルを添付" data-tooltip="ファイルを添付" disabled></button>
             <button id="media-tools-open" class="icon-button ui-button" data-icon="image-caption" type="button" aria-label="メディア処理" data-tooltip="メディア処理" disabled></button>
@@ -835,6 +836,7 @@
         </details>
       </section>
       <section id="settings-page-application" role="tabpanel" aria-labelledby="settings-tab-application" data-settings-content="application" hidden>
+        <button id="application-agent-permissions" type="button" class="ui-button">エージェント権限</button>
         <details id="application-resources-details" open class="ui-disclosure">
           <summary class="ui-disclosure-trigger">アプリケーションとリソース</summary>
           <div class="ui-field">

@@ -211,8 +211,8 @@ test('commits a validated batch and restores already changed files when a later 
   assert.deepEqual(writes, [path.join(root, 'a.txt'), path.join(root, 'b.txt'), path.join(root, 'a.txt')]);
 });
 
-test('keeps a durable journal after incomplete compensation and restores it on the next run', async () => {
-  const { root, adapter, files, jsonFiles, failWrite, allowWrite } = setup({ 'a.txt': 'before A', 'b.txt': 'before B' });
+test('keeps a durable journal until explicit recovery and never restores it during reads', async () => {
+  const { root, adapter, files, jsonFiles, writes, failWrite, allowWrite } = setup({ 'a.txt': 'before A', 'b.txt': 'before B' });
   const aPath = path.join(root, 'a.txt');
   const bPath = path.join(root, 'b.txt');
   const plan = await adapter.prepareChanges(root, [replace('a.txt', 'before A', 'after A'), replace('b.txt', 'before B', 'after B')]);
@@ -227,7 +227,13 @@ test('keeps a durable journal after incomplete compensation and restores it on t
   await assert.rejects(adapter.recoverChanges(root), { code: 'WORKSPACE_ROLLBACK_CONFLICT' });
   assert.equal(jsonFiles.has(path.join(root, '.ataraxia-run-journal.json')), true);
   files.set(bPath, Buffer.from('before B'));
-  await adapter.readWorkspaceFiles(root);
+  const previousWrites = writes.length;
+  await assert.rejects(adapter.readWorkspaceFiles(root), { code: 'WORKSPACE_RECOVERY_REQUIRED' });
+  await assert.rejects(adapter.prepareChanges(root, []), { code: 'WORKSPACE_RECOVERY_REQUIRED' });
+  assert.equal(writes.length, previousWrites);
+  assert.equal(files.get(aPath).toString(), 'after A');
+  assert.equal(jsonFiles.has(path.join(root, '.ataraxia-run-journal.json')), true);
+  await adapter.recoverChanges(root);
   assert.equal(files.get(aPath).toString(), 'before A');
   assert.equal(files.get(bPath).toString(), 'before B');
   assert.equal(jsonFiles.has(path.join(root, '.ataraxia-run-journal.json')), false);

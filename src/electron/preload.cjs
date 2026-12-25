@@ -3,6 +3,22 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld(
   'ataraxia',
   Object.freeze({
+    agentPermissions: Object.freeze({
+      onPending: listener => {
+        const handler = (_event, context) => listener(context);
+        ipcRenderer.on('ataraxia:agent-permissions:pending', handler);
+        return () => ipcRenderer.removeListener('ataraxia:agent-permissions:pending', handler);
+      },
+      get: scope => ipcRenderer.invoke('ataraxia:agent-permissions:get', scope),
+      preview: (scope, layer) => ipcRenderer.invoke('ataraxia:agent-permissions:preview', scope, layer),
+      previewTarget: (scope, layer, operation, target) => ipcRenderer.invoke('ataraxia:agent-permissions:previewTarget', scope, layer, operation, target),
+      save: (scope, layer, revision) => ipcRenderer.invoke('ataraxia:agent-permissions:save', scope, layer, revision),
+      savePreset: (name, layer, revision) => ipcRenderer.invoke('ataraxia:agent-permissions:savePreset', name, layer, revision),
+      approvals: scope => ipcRenderer.invoke('ataraxia:agent-permissions:approvals', scope),
+      approve: (id, options) => ipcRenderer.invoke('ataraxia:agent-permissions:approve', id, options),
+      dismiss: id => ipcRenderer.invoke('ataraxia:agent-permissions:dismiss', id),
+      revoke: id => ipcRenderer.invoke('ataraxia:agent-permissions:revoke', id),
+    }),
     structuredState: Object.freeze({
       catalog: () => ipcRenderer.invoke('ataraxia:structured-state:catalog'),
       get: (project, session) => ipcRenderer.invoke('ataraxia:structured-state:get', project, session),

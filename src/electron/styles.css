@@ -3541,3 +3541,24 @@ dialog.ui-dialog .dialog-actions {
   display: block;
   overflow-wrap: anywhere;
 }
+
+.agent-permission-dialog {
+  width: min(54rem, 90vw);
+}
+.agent-permission-rows {
+  display: grid;
+  gap: 0.35rem;
+}
+.agent-permission-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(7rem, auto) auto minmax(8rem, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+.agent-permission-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  .agent-permission-row { grid-template-columns: 1fr 1fr; }
+}
