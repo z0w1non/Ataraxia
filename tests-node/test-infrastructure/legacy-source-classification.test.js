@@ -156,6 +156,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     ['scripts/package-electron.js', 'tests-node/platform/electron-packaging.test.js', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
     ['scripts/profile-gui-tests.js', 'tests-node/test-infrastructure/gui-test-runner.test.js', 'GUI実行の段階と整理の時間を個別に通知する'],
     ['scripts/profile-test-resources.js', 'tests-node/test-infrastructure/test-performance-observation.test.js', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
+    ['src/platform/koboldcpp-port-ownership.js', 'tests-node/platform/koboldcpp-port-ownership.test.js', 'OS 検査は固定の netstat 引数を使用し、失敗・非対応環境では不明を返す'],
     ['src/platform/koboldcpp-process-port.js', 'tests-node/platform/koboldcpp-process-port.test.js', 'KoboldCpp process adapter uses executable plus argument array with no shell'],
     ['src/platform/mcp-stdio-process-port.js', 'tests-node/platform/mcp-stdio-process-port.test.js', 'starts MCP process without a shell and passes only fixed plus explicitly selected environment values'],
     ['src/platform/node-process-runner.js', 'tests-node/platform/node-process-runner.test.js', 'runs an approved command without a shell in the assigned workspace and bounds sanitized output'],

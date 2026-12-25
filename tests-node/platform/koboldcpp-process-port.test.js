@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createKoboldCppProcessPort } from '../../src/platform/koboldcpp-process-port.js';
+import { createKoboldCppProcessPort as createProcessPort } from '../../src/platform/koboldcpp-process-port.js';
+
+// HTTP 応答を試す既存テストでは OS の所有確認を合成する。
+const createKoboldCppProcessPort = (options = {}) => createProcessPort({ inspectPortOwnership: async () => 'owned', ...options });
 
 test('起動終了後の遅延出力をcloseまで収集してから診断する', async () => {
   const child = new EventEmitter();

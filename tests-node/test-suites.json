@@ -227,6 +227,18 @@
           ]
         },
         {
+          "path": "src/domain/goal-conversation-contract.js",
+          "tests": [
+            "conversation/conversation-store.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/session-goal-control-roles.js",
+          "tests": [
+            "domain/session-goal-control-comparison.test.js"
+          ]
+        },
+        {
           "path": "src/domain/response-refinement-templates.js",
           "tests": [
             "domain/response-refinement.test.js"
@@ -584,6 +596,19 @@
           "tests": ["application/media-capacity-runtime.test.js"]
         },
         {
+          "path": "src/application/agent-mcp-operation-application.js",
+          "tests": [
+            "application/agent-external-operation-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/agent-permission-application.js",
+          "tests": [
+            "application/agent-permission-application.test.js",
+            "application/agent-external-operation-application.test.js"
+          ]
+        },
+        {
           "path": "src/application/agent-permission-settings-application.js",
           "tests": ["application/agent-permission-settings-application.test.js"]
         },
@@ -596,10 +621,6 @@
           "tests": [
             "application/agent-permission-integration.test.js"
           ]
-        },
-        {
-          "path": "src/application/agent-mcp-operation-application.js",
-          "tests": ["application/agent-external-operation-application.test.js"]
         },
         {
           "path": "locales/configuration-setting-reference.json",
@@ -2389,6 +2410,8 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/session-goal-ui.test.js",
+        "electron/session-goal-gui-smoke-contract.test.js",
         "electron/structured-state-ui.test.js",
         "electron/catalog-save-cancellation.test.js",
         "electron/prompt-component-save-cancellation.test.js",
@@ -2532,6 +2555,22 @@
           "tests": [
             "electron/session-action-operation-smoke-contract.test.js"
           ]
+        },
+        {
+          "path": "src/domain/session-goal-user-request.js",
+          "tests": ["electron/session-goal-ui.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-session-goal.js",
+          "tests": ["electron/session-goal-gui-smoke-contract.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-ipc.js",
+          "tests": ["electron/session-goal-ui.test.js"]
+        },
+        {
+          "path": "src/electron/session-goal-ui.js",
+          "tests": ["electron/session-goal-ui.test.js", "electron/session-goal-gui-smoke-contract.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-orphan-cleanup.js",

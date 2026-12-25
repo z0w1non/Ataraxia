@@ -190,6 +190,12 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
     throw new TypeError('MCP server application requires configuration, request, and ID ports.');
   }
   if (typeof finishTransport !== 'function') throw new TypeError('MCP transport cleanup port must be a function.');
+  let settingsQueue = Promise.resolve();
+  function updateSettings(operation) {
+    const next = settingsQueue.then(operation);
+    settingsQueue = next.catch(() => {});
+    return next;
+  }
 
   async function readServers() {
     const configuration = await getConfiguration();
@@ -201,7 +207,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
 
   async function listServers() { return readServers(); }
 
-  async function updateServers(candidates) {
+  async function saveServers(candidates) {
     const servers = validateMcpServerCatalog(candidates);
     const current = await getConfiguration();
     if (!current || typeof current !== 'object' || Array.isArray(current)) throw invalid('Ataraxia configuration must be an object.');
@@ -209,6 +215,25 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
     if (utf8ByteLength(JSON.stringify(updated)) > 4_194_304) throw invalid('Ataraxia configuration exceeds the MCP settings copy limit.');
     await saveConfiguration(updated);
     return structuredClone(servers);
+  }
+
+  function updateServers(candidates) {
+    const snapshot = structuredClone(candidates);
+    return updateSettings(() => saveServers(snapshot));
+  }
+
+  function setServerEnabled(serverId, enabled) {
+    if (typeof serverId !== 'string' || !serverId || typeof enabled !== 'boolean') {
+      throw invalid('MCP server ID and enabled state are required.');
+    }
+    return updateSettings(async () => {
+      const servers = await readServers();
+      if (!servers.some(server => server.id === serverId)) {
+        throw Object.assign(invalid('MCP server was not found.'), { code: 'MCP_SERVER_NOT_FOUND' });
+      }
+      await saveServers(servers.map(server => server.id === serverId ? { ...server, enabled } : server));
+      return { id: serverId, enabled };
+    });
   }
 
   async function discoverTools(serverId, { signal } = {}) {
@@ -257,7 +282,7 @@ export function createMcpServerApplication({ getConfiguration, saveConfiguration
   const promptApplication = createMcpPromptApplication({
     getServers: readServers, sendRequest, createRequestId, finishTransport, validateArguments: validateMcpArguments,
   });
-  return Object.freeze({ listServers, updateServers, discoverTools, callTool,
+  return Object.freeze({ listServers, updateServers, setServerEnabled, discoverTools, callTool,
     discoverResources: resourceApplication.discoverResources,
     readResource: resourceApplication.readResource,
     discoverPrompts: promptApplication.discoverPrompts,
