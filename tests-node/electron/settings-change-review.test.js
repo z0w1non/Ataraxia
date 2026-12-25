@@ -48,3 +48,31 @@ test('確認の取消は保存せず、初期値選択は保存したときだ�
   assert.equal(result.accepted, true);
   assert.equal(result.value, 1);
 });
+
+test('会話提案の編集値は保存時だけ返し、不正な数値は確認を継続する', async () => {
+  class Control extends EventTarget {
+    textContent = ''; value = ''; disabled = false;
+    setCustomValidity(value) { this.validationMessage = value; }
+    reportValidity() { return !this.validationMessage; }
+  }
+  class Dialog extends EventTarget {
+    controls = Object.fromEntries(['label', 'current', 'next', 'default', 'scope', 'reset', 'cancel', 'save', 'edit', 'edit-field']
+      .map(key => [key, new Control()]));
+    querySelector(selector) { return this.controls[selector.match(/"([^"]+)"/u)[1]]; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event('close')); }
+  }
+  const dialog = new Dialog();
+  const review = connectSettingsChangeReview({ dialog, getDefault: async () => 100, translateKey: String });
+  const result = review('gui.font_scale', 100, 110, '文字', { editable: true, appliesAt: 'next_request' });
+  for (let i = 0; i < 10 && !dialog.open; i++) await Promise.resolve();
+  assert.equal(dialog.controls.scope.textContent, 'gui_review_next_request');
+  dialog.controls.edit.value = 'invalid';
+  dialog.controls.save.dispatchEvent(new Event('click'));
+  assert.equal(dialog.open, true);
+  assert.ok(dialog.controls.edit.validationMessage);
+  dialog.controls.edit.value = '120';
+  dialog.controls.edit.dispatchEvent(new Event('input'));
+  dialog.controls.save.dispatchEvent(new Event('click'));
+  assert.deepEqual(await result, { accepted: true, value: 120 });
+});

@@ -40,6 +40,7 @@
   "gui_review_disabled": "Disabled",
   "gui_review_restart": "This setting applies when the application restarts after saving.",
   "gui_review_immediate": "The setting applies after saving.",
+  "gui_review_next_request": "The setting applies to the next request after saving.",
   "gui_first_use_open": "Getting started",
   "gui_first_use_intro": "Review your existing settings and prepare your first request.",
   "gui_first_use_model": "Configure and verify the model connection",

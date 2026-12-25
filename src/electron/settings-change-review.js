@@ -18,12 +18,15 @@ export function formatSettingsReviewValue(value, { sensitive = false, booleanLab
 export function connectSettingsChangeReview({ dialog, getDefault, translateKey }) {
   const find = (name) => dialog.querySelector('[data-settings-review="' + name + '"]');
   let queue = Promise.resolve();
-  return function reviewChange(path, current, next, label) {
+  return function reviewChange(path, current, next, label, { editable = false, allowReset = true, appliesAt } = {}) {
     const operation = queue.then(async () => {
       const defaultValue = await getDefault(path);
       const review = createSettingsChangeReview(path, current, next, defaultValue);
       if (!review.changed) return { accepted: false };
       let proposed = next;
+      const editField = find('edit-field');
+      const edit = editable ? find('edit') : null;
+      if (editField) editField.hidden = !editable;
       const render = () => {
         const format = (value) => formatSettingsReviewValue(value, {
           sensitive: review.sensitive,
@@ -33,8 +36,11 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
         find('current').textContent = format(current);
         find('next').textContent = format(proposed);
         find('default').textContent = review.hasDefault ? format(defaultValue) : '—';
-        find('scope').textContent = translateKey(review.scope === 'restart' ? 'gui_review_restart' : 'gui_review_immediate');
-        find('reset').disabled = !review.hasDefault;
+        find('scope').textContent = appliesAt === 'next_request' && review.scope !== 'restart'
+          ? translateKey('gui_review_next_request')
+          : translateKey(review.scope === 'restart' ? 'gui_review_restart' : 'gui_review_immediate');
+        find('reset').disabled = !review.hasDefault || !allowReset;
+        if (edit) { edit.value = String(proposed); edit.setCustomValidity(''); }
       };
       render();
       return new Promise((resolve, reject) => {
@@ -43,22 +49,39 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
           find('save').removeEventListener('click', onSave);
           find('cancel').removeEventListener('click', onCancel);
           find('reset').removeEventListener('click', onReset);
+          edit?.removeEventListener('input', onEdit);
           resolve(result);
         };
         const onClose = () => finish({ accepted: false });
-        const onSave = () => { finish({ accepted: true, value: proposed }); dialog.close('save'); };
+        const onSave = () => {
+          if (edit) {
+            let value;
+            try { value = typeof next === 'string' ? edit.value : JSON.parse(edit.value); }
+            catch { value = undefined; }
+            if (typeof value !== typeof next || (typeof value === 'number' && !Number.isFinite(value))) {
+              edit.setCustomValidity('Invalid value');
+              edit.reportValidity();
+              return;
+            }
+            proposed = value;
+          }
+          finish({ accepted: true, value: proposed }); dialog.close('save');
+        };
+        const onEdit = () => edit?.setCustomValidity('');
         const onCancel = () => dialog.close('cancel');
         const onReset = () => { proposed = defaultValue; render(); };
         dialog.addEventListener('close', onClose);
         find('save').addEventListener('click', onSave);
         find('cancel').addEventListener('click', onCancel);
         find('reset').addEventListener('click', onReset);
+        edit?.addEventListener('input', onEdit);
         try { dialog.showModal(); }
         catch (error) {
           dialog.removeEventListener('close', onClose);
           find('save').removeEventListener('click', onSave);
           find('cancel').removeEventListener('click', onCancel);
           find('reset').removeEventListener('click', onReset);
+          edit?.removeEventListener('input', onEdit);
           reject(error);
         }
       });

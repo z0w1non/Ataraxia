@@ -23,6 +23,7 @@ import { addWorkspaceCitationCatalog, getWorkspaceCitationCatalog, resolveWorksp
 import { normalizeReadOnlyReviewReport, normalizeReviewImprovementReport } from '../domain/read-only-review-report.js';
 import { normalizeIncompleteReporter } from '../domain/incomplete-reporter.js';
 import { createStructuredStateReportSchema, readStructuredStateProposal } from '../domain/structured-state-workflow.js';
+import { createConfigurationChangeReportSchema, readConfigurationChangeProposal } from '../domain/configuration-change-proposal.js';
 import { isModelRejectionCategory } from '../domain/model-rejection-category.js';
 import { getWorkflowEvidenceProvenance, withWorkflowEvidenceProvenance } from '../domain/workflow-evidence-provenance.js';
 import { createPendingWorkflowClarification, resolvePendingWorkflowClarification } from './workflow-clarification-application.js';
@@ -560,6 +561,9 @@ export function createWorkflowExecutionApplication(dependencies) {
           const reporterLanguage = isFinalAnswerRole(stage.role)
             ? resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') : undefined;
           const validateReporterOutput = isFinalAnswerRole(stage.role) ? (candidate) => {
+            if (config.configuration_setting_references?.length) {
+              readConfigurationChangeProposal(candidate.configuration_changes, config.configuration_setting_references);
+            }
             if (config.structured_state?.definitions?.length) {
               readStructuredStateProposal(config.structured_state, candidate.structured_state_changes, workflowRunId);
             }
@@ -655,8 +659,10 @@ export function createWorkflowExecutionApplication(dependencies) {
               getVerificationCriteria(currentState.history, currentTask)) } : {}),
             ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles,
               input.required_workflow_roles) } : {}),
-            ...(isFinalAnswerRole(stage.role) && config.structured_state?.definitions?.length
-              ? { outputSchema: createStructuredStateReportSchema(role.output_schema, config.structured_state) } : {}),
+            ...(isFinalAnswerRole(stage.role) && (config.structured_state?.definitions?.length || config.configuration_setting_references?.length)
+              ? { outputSchema: createConfigurationChangeReportSchema(
+              createStructuredStateReportSchema(role.output_schema, config.structured_state),
+              config.configuration_setting_references) } : {}),
             ...(preparedMediaForRequest.length ? { workspaceMedia: structuredClone(preparedMediaForRequest) } : {}) });
           signal?.throwIfAborted();
           let pendingCoreClarification;
@@ -800,6 +806,9 @@ export function createWorkflowExecutionApplication(dependencies) {
       runStatus = 'passed';
       return { task: currentTask, state: recordBudget(currentState), complete: true, steps_completed: stepsCompletedThisCall,
         response_text: reporter.result.response_text,
+        ...(config.configuration_setting_references?.length && reporter.result.configuration_changes !== undefined
+          ? { configuration_change_proposal: readConfigurationChangeProposal(reporter.result.configuration_changes,
+            config.configuration_setting_references) } : {}),
         ...(config.structured_state?.definitions?.length && reporter.result.structured_state_changes !== undefined
           ? { structured_state_proposal: readStructuredStateProposal(config.structured_state,
             reporter.result.structured_state_changes, workflowRunId) } : {}) };

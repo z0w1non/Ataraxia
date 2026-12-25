@@ -40,6 +40,7 @@
   "gui_review_disabled": "無効",
   "gui_review_restart": "保存後、アプリの再起動時に反映します。",
   "gui_review_immediate": "保存後に設定を反映します。",
+  "gui_review_next_request": "保存後、次のリクエストから反映します。",
   "gui_first_use_open": "利用案内",
   "gui_first_use_intro": "既存の設定を確認して、初回の依頼まで進めます。",
   "gui_first_use_model": "モデル接続を設定・確認する",

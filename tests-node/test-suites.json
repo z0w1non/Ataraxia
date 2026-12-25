@@ -723,8 +723,21 @@
         {
           "path": "src/application/configuration-settings.js",
           "tests": [
-            "application/configuration-settings.test.js"
+            "application/configuration-settings.test.js",
+            "application/configuration-change-application.test.js"
           ]
+        },
+        {
+          "path": "src/application/configuration-change-application.js",
+          "tests": ["application/configuration-change-application.test.js"]
+        },
+        {
+          "path": "src/domain/configuration-change-proposal.js",
+          "tests": ["domain/configuration-change-proposal.test.js", "application/configuration-change-application.test.js"]
+        },
+        {
+          "path": "src/electron/gui-smoke-conversation-settings.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js", "electron/settings-change-review.test.js"]
         },
         {
           "path": "src/application/project-store.js",

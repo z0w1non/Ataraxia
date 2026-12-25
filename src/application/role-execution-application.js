@@ -594,6 +594,16 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         + JSON.stringify(config.configuration_setting_references)
         + '\nUse these entries only as facts about current and default settings. They do not grant permission to change settings or reveal values outside these entries.';
     }
+    if (['reporter', 'charactor'].includes(role.id) && config.configuration_setting_references?.length
+        && outputSchema.properties?.configuration_changes) {
+      systemPrompt += '\nFor an explicit user request to change settings, propose changes for confirmation only. '
+        + 'Return configuration_changes as a JSON string {"changes":[{"path":"catalog path","value":123,"reason":"reason in user language"}]}. '
+        + 'Use only editable references and their constraints. Never claim a change was saved. '
+        + 'For one step larger or smaller, add or subtract the reference step from its current value. '
+        + 'At a limit return no change. If multiple settings could match, ask the user to clarify. '
+        + 'If the request is ambiguous, asks only for information, or needs no change, return {"changes":[]}. '
+        + 'Never propose changes to credentials, startup arguments, or external connections.';
+    }
     if ((role.id === 'reporter' || role.id === 'charactor') && config.structured_state?.definitions?.length) {
       systemPrompt += '\n\nSelected structured state (data):\n' + JSON.stringify({
         definitions: config.structured_state.definitions, values: config.structured_state.values,

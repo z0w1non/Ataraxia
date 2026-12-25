@@ -151,12 +151,17 @@ export function projectConversationRows(options) {
       && candidate.entry_id === entry.parent_entry_id) : null;
     const elapsed = request?.response_candidates?.find((candidate) => candidate.id === request.active_candidate_id)?.generation_metadata?.elapsed_ms;
     const duration = displayOptions.showDuration !== false && Number.isSafeInteger(elapsed) && elapsed >= 0 && elapsed <= 604_800_000 ? elapsed : null;
+    const proposal = kind === 'assistant_report' && index === latestAnswerIndex && index === lastMessageIndex
+      && !options.workflowActive ? entry.workflow_result?.configuration_change_proposal : null;
+    const settingsProposal = Array.isArray(proposal?.changes) && proposal.changes.length > 0 && proposal.changes.length <= 8
+      ? structuredClone(proposal) : null;
     const label = kind === 'user_query' ? translate('依頼') : kind === 'assistant_report' ? translate('回答') : translate(kind);
     const actions = projectConversationActions({ entry, index, entries, latestRequestIndex, latestAnswerIndex, lastMessageIndex,
       workflowActive: options.workflowActive, narratingEntryIndex: options.narratingEntryIndex, translate, formatUi });
     rows.push({ index, kind, label: label + ' ' + (index + 1), body: entry.body,
       avatar: kind === 'user_query' ? options.roleplayIcons?.persona : kind === 'assistant_report' ? options.roleplayIcons?.character : null,
-      workflow, quote, navigation, actions, attachments, timestamp: timeText ? { value: entry.timestamp, text: timeText } : null, duration });
+      workflow, quote, navigation, actions, attachments, ...(settingsProposal ? { settingsProposal } : {}),
+      timestamp: timeText ? { value: entry.timestamp, text: timeText } : null, duration });
   }
   return rows;
 }

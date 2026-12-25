@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createConfigurationChangeReportSchema, readConfigurationChangeProposal } from '../../src/domain/configuration-change-proposal.js';
+import { searchConfigurationSettingReferences } from '../../src/domain/configuration-setting-reference.js';
+
+const references = [
+  { path: 'gui.font_scale', label: '会話文字サイズ', current: 100, default: 100, editable: true,
+    appliesAt: 'immediate', constraints: { minimum: 80, maximum: 140, step: 10 } },
+  { path: 'koboldcpp.server.api_key', current: 'secret', editable: false },
+];
+const change = (value, path = 'gui.font_scale') => ({ path, value, reason: '文字を読みやすくする' });
+const read = changes => readConfigurationChangeProposal(JSON.stringify({ changes }), references);
+
+test('最終回答の構造に提案を追加し、現在値と初期値を添えて検証する', () => {
+  const schema = { type: 'object', properties: { response_text: { type: 'string' } }, required: ['response_text'] };
+  const result = createConfigurationChangeReportSchema(schema, references);
+  assert.ok(result.required.includes('configuration_changes'));
+  assert.equal(schema.properties.configuration_changes, undefined);
+  assert.deepEqual(read([change(110)]).changes[0], { path: 'gui.font_scale', current: 100, value: 110,
+    reason: '文字を読みやすくする', label: '会話文字サイズ', default: 100, appliesAt: 'immediate' });
+  assert.equal(read([]), null);
+});
+
+test('範囲外・刻み違反・重複・秘密・未登録の変更を拒否する', () => {
+  for (const changes of [[change(150)], [change(115)], [change(100)], [change('110')],
+    [change(110), change(120)], [change('x', 'koboldcpp.server.api_key')], [change(1, '__proto__.x')]]) {
+    assert.throws(() => read(changes), { code: 'CONFIGURATION_PROPOSAL_INVALID' });
+  }
+  assert.throws(() => readConfigurationChangeProposal('{', references));
+});
+
+test('自然文から関連する許可設定を検索する', () => {
+  const catalog = [{ path: 'gui.font_scale', label: '会話文字サイズ', purpose: '文字を拡大します。',
+    keywords: ['文字', 'フォント', '大きく'], constraints: { minimum: 80, maximum: 140, step: 10 },
+    dependsOn: [], scope: ['global'], appliesAt: 'immediate', editable: true, referenceable: true }];
+  const results = searchConfigurationSettingReferences({ catalog, query: '文字を一段階大きくして',
+    current: { gui: { font_scale: 100 } }, defaults: { gui: { font_scale: 100 } } });
+  assert.equal(results[0].path, 'gui.font_scale');
+});

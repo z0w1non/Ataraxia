@@ -94,24 +94,7 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
     return operation;
   }
   function update(transform) { return enqueueUpdate(transform); }
-  return Object.freeze({
-    get() { return clone(typeof readCurrent === 'function' ? readCurrent() : current); },
-    getDefault(path) {
-      if (typeof path !== 'string' || !schema.has(path)) throw new TypeError('Configuration path is unsupported.');
-      return clone(schema.get(path));
-    },
-    update,
-    async renameProjectReference(oldName, newName) {
-      if (![oldName, newName].every((name) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(name))) {
-        throw new TypeError('Project reference is invalid.');
-      }
-      return enqueueUpdate((candidate) => {
-        if (typeof candidate.project_name !== 'string' || candidate.project_name.toLowerCase() !== oldName.toLowerCase()) return undefined;
-        candidate.project_name = newName;
-        return candidate;
-      }, true);
-    },
-    async set(path, value) {
+  function validateValue(path, value) {
       if (typeof path !== 'string' || !schema.has(path)) throw new TypeError(`Configuration path is unsupported: ${path}`);
       const expected = schema.get(path);
       const modelParameter = path.startsWith('koboldcpp.request_parameters.')
@@ -140,6 +123,27 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
           || (path === 'gui.recent_sessions_max' && value > 100)
           || (path === 'workflow_settings.max_workflow_roles' && value > 2147483647)
           || (path === 'json_indent' && value > 8)) throw new TypeError(`Configuration value is invalid for: ${path}`);
+  }
+  return Object.freeze({
+    get() { return clone(typeof readCurrent === 'function' ? readCurrent() : current); },
+    getDefault(path) {
+      if (typeof path !== 'string' || !schema.has(path)) throw new TypeError('Configuration path is unsupported.');
+      return clone(schema.get(path));
+    },
+    update,
+    validateValue,
+    async renameProjectReference(oldName, newName) {
+      if (![oldName, newName].every((name) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(name))) {
+        throw new TypeError('Project reference is invalid.');
+      }
+      return enqueueUpdate((candidate) => {
+        if (typeof candidate.project_name !== 'string' || candidate.project_name.toLowerCase() !== oldName.toLowerCase()) return undefined;
+        candidate.project_name = newName;
+        return candidate;
+      }, true);
+    },
+    async set(path, value) {
+      validateValue(path, value);
       const requested = clone(value);
       return update((candidate) => { setPath(candidate, path, requested); return candidate; });
     },

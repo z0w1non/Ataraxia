@@ -91,6 +91,21 @@ function rank(entry, query) {
   if (label.includes(query)) return 40;
   if (purpose.includes(query)) return 30;
   if (`${label} ${purpose} ${keywords.join(' ')}`.includes(query)) return 20;
+  // 自然文の依頼では、登録語が依頼文に含まれる場合も検索する。
+  const generic = new Set(['設定', 'モデル', '生成', '会話', '変更', '調整', '大きく', '小さく',
+    'settings', 'setting', 'model', 'change', 'adjust', 'larger', 'smaller']);
+  const present = term => {
+    if (term.length < 2 || generic.has(term)) return false;
+    if (/^[a-z0-9 _-]+$/u.test(term)) {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      return new RegExp('(?:^|[^a-z0-9])' + escaped + '(?:$|[^a-z0-9])', 'u').test(query);
+    }
+    return query.includes(term);
+  };
+  if (present(path)) return 45;
+  if (present(label)) return 38;
+  const matched = [...new Set(keywords.filter(present))];
+  if (matched.length) return 15 + Math.min(12, matched.reduce((sum, term) => sum + Math.min(term.length, 6), 0));
   return 0;
 }
 
@@ -100,6 +115,7 @@ export function searchConfigurationSettingReferences({ catalog, query, current, 
   const text = normalized(query.trim());
   if (!text) return [];
   const validated = validateCatalog(catalog);
+  if (validated.some(entry => !entry.referenceable && [entry.path, entry.label].some(value => normalized(value) === text))) return [];
   const matches = validated.filter((entry) => entry.referenceable
       && !entry.path.split('.').some(isNonReferenceablePathPart))
     .map((entry) => ({ entry, score: rank(entry, text) }))
