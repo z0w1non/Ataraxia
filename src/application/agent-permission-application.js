@@ -97,7 +97,7 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
     }
     throw error('CONFIRM');
   }
-  return Object.freeze({
+  const application = Object.freeze({
     async inspect(input) {
       const request = snapshot(input);
       return inspect(request);
@@ -154,6 +154,59 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
         { decision: 'confirm', source: 'approval', target: grant.target, revision: grant.revision }, 'revoked', grant.scope);
     },
     revoke, invalidate,
+    // The trusted caller derives the complete set from the operation it will dispatch.
+    // Model output must never supply its own permission requirements.
+    async runAll(inputs, execute, { signal } = {}) {
+      if (!Array.isArray(inputs) || !inputs.length || inputs.length > 1024 || typeof execute !== 'function'
+          || (signal !== undefined && !(signal instanceof AbortSignal))) throw error('DENIED');
+      const requests = inputs.map(snapshot);
+      const first = requests[0];
+      if (requests.some(request => request.project !== first.project || request.session !== first.session
+          || request.requestId !== first.requestId)) throw error('DENIED');
+      const unique = [...new Map(requests.map(request => [digest({ operation: request.operation, target: request.target }), request])).values()];
+      const observed = generation;
+      const evaluations = [];
+      for (const request of unique) {
+        signal?.throwIfAborted();
+        evaluations.push(await inspect(request));
+      }
+      if (generation !== observed || evaluations.some(item => item.revision !== evaluations[0].revision)) throw error('REVOKED');
+      const denied = evaluations.findIndex(evaluation => evaluation.decision === 'deny');
+      if (denied !== -1) {
+        await record(unique[denied], evaluations[denied], 'denied');
+        throw error(evaluations[denied].source === 'isolation' ? 'ISOLATION_REQUIRED' : 'DENIED');
+      }
+      let confirmationRequired = false;
+      for (const [index, evaluation] of evaluations.entries()) {
+        const request = unique[index];
+        if (evaluation.decision !== 'confirm' || findGrant(undefined, request, evaluation)[1]) continue;
+        try { await requireConfirmation(request, evaluation); }
+        catch (failure) {
+          if (failure?.code !== 'AGENT_PERMISSION_CONFIRM') throw failure;
+          confirmationRequired = true;
+        }
+      }
+      if (generation !== observed) throw error('REVOKED');
+      if (confirmationRequired) throw error('CONFIRM');
+      // Each run rechecks the latest policy and retains its cancellation lease
+      // until the entire dispatch finishes.
+      const dispatch = async (index, currentSignal) => {
+        if (index !== unique.length) {
+          return application.run(unique[index], nextSignal => dispatch(index + 1, nextSignal), { signal: currentSignal });
+        }
+        for (const [position, request] of unique.entries()) {
+          currentSignal?.throwIfAborted();
+          const current = await inspect(request);
+          if (current.revision !== evaluations[position].revision || current.decision !== evaluations[position].decision) {
+            throw error('REVOKED');
+          }
+        }
+        currentSignal?.throwIfAborted();
+        if (generation !== observed) throw error('REVOKED');
+        return execute(currentSignal);
+      };
+      return dispatch(0, signal);
+    },
     async preflight(input) {
       const request = snapshot(input), evaluation = await inspect(request);
       if (evaluation.decision === 'deny') {
@@ -221,4 +274,5 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
       }
     },
   });
+  return application;
 }
