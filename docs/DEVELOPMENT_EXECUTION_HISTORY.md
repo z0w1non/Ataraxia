@@ -3700,11 +3700,14 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 
 | DEV-276 エージェント権限管理の共通基盤 | 完了 | 三階層・対象別の判定、期限付き承認、取消と監査、ワークスペース実行への強制を実装。全登録操作の拒否時無副作用と対象差替え・失効・迂回を検証。Windows通常4249成功・7スキップ、リンク7成功。非隔離プロセスは制約を保証できない場合拒否する。 |
 
+| DEV-131 作業分割と並行性 | 対象外 | ユーザー指示によりサブエージェントの運用ルールと委任効果の比較評価を廃止。資料取得の逐次比較は3反復で双方7,931バイト。エージェント分割の総利用量と完遂率は未確認。 |
+
 ### 旧作業選択条件
 
 <!-- archived-development-work-selection -->
 ```json
 {
+  "DEV-131": {"priority":9,"requires":[],"parallel":true,"resources":["測定"],"remaining":"対象外","environment":"Windows・許可済み評価環境","resume":"廃止","scope":"作業分割と並行性"},
   "DEV-276": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"なし。権限の操作経路または判定規則の変更時に再検証する","environment":"Windows","resume":"新しい操作経路は共通判定に接続し、拒否・取消・監査を確認する","scope":"エージェント権限管理の共通基盤"},
   "DEV-143": {"priority":9,"requires":[{"id":"DEV-138","complete":true},{"id":"DEV-139","complete":true},{"id":"DEV-140","complete":true},{"id":"DEV-141","complete":true},{"id":"DEV-142","complete":true}],"parallel":true,"resources":["file:scripts/audit-test-waits.js","file:scripts/trace-test-waits.js","file:scripts/test-wait-trace-core.js","file:scripts/test-wait-trace-preload.js","file:tests-node/test-infrastructure/test-wait-inventory.test.js","file:tests-node/test-infrastructure/wait-trace.test.js"],"remaining":"なし。対象または検出規則の変更時に再照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機監査・追跡器と回帰検証。全体回帰と性能比較は DEV-136、196、197、201 完了後に実施","verificationResources":["Windows GUI","測定"],"verificationAfter":["DEV-136","DEV-196","DEV-197","DEV-201"]},
   "DEV-136": {"priority":9,"requires":[],"parallel":true,"resources":["file:scripts/test-wait-contexts.js","file:tests-node/test-infrastructure/direct-wait-review.json","file:tests-node/test-infrastructure/gui-wait-review.json","file:tests-node/test-infrastructure/process-wait-review.json"],"remaining":"なし。対象または検出規則の変更時に再照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機候補の文脈と分類台帳。監査全体の実行は監査変更と調整する"},
