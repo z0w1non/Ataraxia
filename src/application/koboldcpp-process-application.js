@@ -87,7 +87,8 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
     },
     start: () => {
       if (startup) return startup.operation;
-      if (active) return Promise.resolve({ state: 'running', pid: active.pid });
+      if (active) return activeEndpoint ? Promise.resolve({ state: 'running', pid: active.pid })
+        : Promise.reject(Object.assign(new Error('KoboldCpp requires a successful stop before restarting.'), { code: 'BACKEND_RECOVERY_REQUIRED' }));
       const request = { controller: new AbortController(), child: null, operation: null,
         stopRequested: false, stopProcessPromise: null, processStopped: false, stopError: null };
       startup = request;
@@ -154,8 +155,14 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           }
           const startupFailure = getStartupFailure(child, error, phase);
           if (child) {
-            try { await stopProcess(child); } catch {}
-            if (active === child) active = null;
+            try {
+              await stopProcess(child);
+              if (active === child) { active = null; activeEndpoint = null; }
+            } catch (stopError) {
+              // 停止に失敗した所有ハンドルを保持し、明示的な停止で再試行できるようにする。
+              await writeLog({ event: 'koboldcpp-stop-failed', pid: child.pid,
+                errorCode: typeof stopError?.code === 'string' ? stopError.code : null });
+            }
           }
           child?.clearStartupDiagnostics?.();
           await writeLog({ event: 'koboldcpp-start-failed', pid: child?.pid ?? null,
