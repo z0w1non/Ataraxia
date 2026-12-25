@@ -65,3 +65,17 @@ test('distinguishes known contention, unknown capacity and provable hardware lim
   data.gpus[2].free_bytes = 9;
   assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'available');
 });
+
+test('a requested GPU cannot be replaced by capacity on a different device', () => {
+  const data = snapshot();
+  data.gpus = [{ id: 'a', name: 'A', total_bytes: 20, free_bytes: 2 },
+    { id: 'b', name: 'B', total_bytes: 100, free_bytes: 100 }];
+  const result = assessMediaCapacity(data, { ...requirements, gpu_id: 'a' });
+  assert.equal(result.status, 'insufficient');
+  assert.equal(result.gpu_state, 'contended');
+  assert.deepEqual(result.gpu_ids, []);
+  assert.equal(assessMediaCapacity(data, { ...requirements, gpu_id: 'missing' }).status, 'insufficient');
+  data.gpu_inventory = 'unknown';
+  assert.equal(assessMediaCapacity(data, { ...requirements, gpu_id: 'missing' }).status, 'unknown');
+  assert.throws(() => assessMediaCapacity(data, { ...requirements, gpu_id: '' }), TypeError);
+});
