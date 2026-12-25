@@ -11716,7 +11716,12 @@ async function start() {
     return execution;
   }
   function scheduleGoal(project, session) {
-    void runGoal(project, session).catch(error => {
+    void runGoal(project, session).then(result => {
+      if (['complete', 'paused'].includes(result?.status) && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('ataraxia:session-goal:result', { project, session, status: result.status,
+          ...(result.reason ? { reason: result.reason } : {}) });
+      }
+    }).catch(error => {
       try { Promise.resolve(logger.write('session-goal-execution-failed', { code: error?.code ?? 'FAILED' })).catch(() => {}); } catch {}
     });
   }

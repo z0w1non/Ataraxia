@@ -57,8 +57,10 @@ export function createSessionGoalContinuationApplication({ getGoal, getHead, ref
         const goalState = await getGoal(project, session);
         const state = await control.get(project, session);
         revision = goalState?.revision;
-        if (!goalState?.mode_enabled || !goalState.goal || !state || state.status !== 'ready'
-            || state.goal_revision !== revision) return { status: 'paused', reason: 'not_ready' };
+        if (!goalState?.mode_enabled || !goalState.goal || !state || state.goal_revision !== revision) {
+          return { status: 'paused', reason: 'not_ready' };
+        }
+        if (state.status !== 'ready') return { status: 'paused', reason: state.reason ?? 'not_ready' };
         const head = await getHead(project, session);
         const requestId = createId();
         if (typeof head !== 'string' || !head || typeof requestId !== 'string' || !requestId) throw fail('INVALID');

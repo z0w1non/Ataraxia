@@ -10,7 +10,7 @@ import { connectSettingsChangeReview } from './settings-change-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createStructuredStateUi } from './structured-state-ui.js';
 import { createAgentPermissionUi, proposePermissionFromDraft } from './agent-permission-ui.js';
-import { createSessionGoalUi } from './session-goal-ui.js';
+import { createSessionGoalUi, formatSessionGoalResult } from './session-goal-ui.js';
 import { parseSessionGoalUserRequest } from '../domain/session-goal-user-request.js';
 import { createUiDialog, createUiMenuItem } from './ui-control-catalog.js';
 import { openRagSettingsDialog } from './rag-settings-dialog.js';
@@ -253,6 +253,12 @@ const sessionGoalUi = createSessionGoalUi({ document, api: window.ataraxia.sessi
       conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
     }
   } });
+const removeGoalResultListener = window.ataraxia.sessions.goal.onResult(({ project, session, status, reason }) => {
+  if (selectedSession?.projectName !== project || selectedSession.id !== session) return;
+  const message = formatSessionGoalResult({ status, reason }, translate);
+  if (message) projectStatus.textContent = message;
+});
+window.addEventListener('pagehide', removeGoalResultListener, { once: true });
 const agentPermissionUi = createAgentPermissionUi({ document, api: window.ataraxia.agentPermissions, translate, layer: dialogLayer });
 document.querySelector('#application-agent-permissions').addEventListener('click', event => {
   void agentPermissionUi.open({ level: 'application' }, event.currentTarget);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSessionGoalUi } from '../../src/electron/session-goal-ui.js';
+import { createSessionGoalUi, formatSessionGoalResult } from '../../src/electron/session-goal-ui.js';
 import { parseSessionGoalUserRequest } from '../../src/domain/session-goal-user-request.js';
 import { createSessionGoalIntentAuthority, registerSessionGoalIpc } from '../../src/electron/session-goal-ipc.js';
 
@@ -31,6 +31,12 @@ function uiFixture(initial, controlApi) {
   return { ui, calls, get: id => layer.find('session-goal-' + id), state: () => state };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('目標結果は完了と停止理由を表示し未知の状態を通知しない', () => {
+  assert.equal(formatSessionGoalResult({ status: 'complete' }), '目標達成');
+  assert.equal(formatSessionGoalResult({ status: 'paused', reason: 'no_progress_limit' }), '一時停止 · 進捗なしの上限');
+  assert.equal(formatSessionGoalResult({ status: 'invalid' }), '');
+});
 
 test('制御画面は個別上限と再起動設定を明示保存し停止と再開を版付きで行う', async () => {
   let control = { revision: 2, goal_revision: 1, status: 'ready', reason: null, restart_auto_resume: false,

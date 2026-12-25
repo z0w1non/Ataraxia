@@ -4,6 +4,16 @@ import { createSessionGoalBindingsUi } from './session-goal-bindings-ui.js';
 
 export const goalLines = text => text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
 
+export function formatSessionGoalResult({ status, reason } = {}, translate = String) {
+  if (!['complete', 'paused'].includes(status)) return '';
+  const reasons = { evidence_required: '根拠の確認が必要', user_input: '利用者の判断が必要',
+    permission_required: '権限の承認が必要', execution_failed: '実行失敗', completed: '目標達成',
+    requests_limit: '依頼回数の上限', elapsed_minutes_limit: '実行時間の上限', no_progress_limit: '進捗なしの上限',
+    same_failure_limit: '同一失敗の上限', manual_stop: '利用者による停止', not_ready: '未開始' };
+  return [translate(status === 'complete' ? '目標達成' : '一時停止'),
+    status === 'paused' && reasons[reason] && translate(reasons[reason])].filter(Boolean).join(' · ');
+}
+
 export function createSessionGoalUi({ document, api, layer, translate = String, notify = () => {}, onPermissionRequired = () => {} }) {
   const dialog = createUiDialog(document);
   dialog.id = 'session-goal-dialog';

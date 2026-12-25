@@ -44,6 +44,11 @@ contextBridge.exposeInMainWorld(
     }),
     sessions: Object.freeze({
       goal: Object.freeze({
+        onResult: listener => {
+          const handler = (_event, result) => listener(result);
+          ipcRenderer.on('ataraxia:session-goal:result', handler);
+          return () => ipcRenderer.removeListener('ataraxia:session-goal:result', handler);
+        },
         bindings: Object.freeze({
           get: (project, session) => ipcRenderer.invoke('ataraxia:goal-bindings:get', project, session),
           save: (project, session, input) => ipcRenderer.invoke('ataraxia:goal-bindings:save', project, session, input),
