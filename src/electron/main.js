@@ -11320,6 +11320,7 @@ async function start() {
   };
   const koboldcppProcessService = createKoboldCppProcessApplication({
     pathApi: paths.pathApi,
+    ensurePortAvailable: isGuiSmokeMode() ? undefined : koboldcppProcessPorts.ensurePortAvailable,
     onStatusChanged: (status) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:models:koboldcpp-status-changed', status);
     },

@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createKoboldCppProcessApplication } from '../../src/application/koboldcpp-process-application.js';
 
+test('指定ポートが使用中なら子を起動せず競合を通知する', async () => {
+  let starts = 0;
+  const app = createKoboldCppProcessApplication({ pathApi: path.win32,
+    getInstallation: async () => ({ executablePath: 'C:/runtime/koboldcpp.exe' }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+      request_parameters: { context_size: 8192 }, startup_parameters: [] }), getModelDirectory: async () => 'C:/models',
+    ensurePortAvailable: async ({ host, port }) => {
+      assert.equal(host, '127.0.0.1'); assert.equal(port, 5001);
+      throw Object.assign(new Error('occupied'), { code: 'EADDRINUSE' });
+    },
+    startProcess: async () => { starts++; }, waitUntilReady: async () => {}, stopProcess: async () => {}, writeLog: async () => {},
+  });
+  await assert.rejects(app.start(), (error) => error.startupFailure.reason === 'address_in_use');
+  assert.equal(starts, 0);
+  assert.deepEqual(app.getStatus(), { state: 'stopped' });
+});
+
 function fixture({ ready = true, onStatusChanged, readiness } = {}) {
   const events = []; const logs = []; let exits;
   const app = createKoboldCppProcessApplication({
