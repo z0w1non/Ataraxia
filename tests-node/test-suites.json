@@ -592,6 +592,14 @@
       ],
       "source_tests": [
         {
+          "path": "src/domain/completion-endpoint.js",
+          "tests": ["application/session-goal-model-route.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-model-route-application.js",
+          "tests": ["application/session-goal-model-route.test.js"]
+        },
+        {
           "path": "src/application/session-goal-control-execution-application.js",
           "tests": ["application/session-goal-control-execution.test.js"]
         },
