@@ -448,3 +448,13 @@
 | コマンド | `npm run package:desktop` |
 | 観測結果 | 通常実行で github.com の ENOTFOUND。既存の実行許可機構による同コマンドの再実行で Windows x64 配布ビルド成功 |
 | 理由と経緯 | DNS 失敗の詳細原因は未確定。公式 Electron 配布物の取得に必要な範囲で再実行した |
+
+### CMD-BLOCK-0032: 統合済み worktree の長いパスによる削除失敗
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | Git の Windows パス制限 |
+| 発生日時 | 2026-12-25 JST |
+| コマンド | 統合済み専用 worktree の `git worktree remove` |
+| 観測結果 | Filename too long。Git メタデータは削除済みで専用ディレクトリが残った |
+| 理由と経緯 | 未登録・統合済み・再解析ポイントなしを確認し、所有する残存物を拡張パスで整理。ローカルブランチを削除した |
