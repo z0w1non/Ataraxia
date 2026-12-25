@@ -1,41 +1,28 @@
-import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import process from 'node:process';
-import { classifyKoboldCppPortOwnership, createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp-port-ownership.js';
+import { createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp-port-ownership.js';
+import { createKoboldCppExternalBackendRuntime } from '../src/composition/koboldcpp-external-backend-runtime.js';
+import { verifyKoboldCppReadonlyAcceptance } from './koboldcpp-readonly-acceptance.js';
 
-// Explicit Windows integration check. It only reads netstat output and never
-// creates a listener, connects to a port, starts a model, or stops a process.
-if (process.argv.length !== 3 || process.argv[2] !== '--read-only') {
-  throw new Error('Run explicitly with --read-only.');
+// --probe を明示した場合だけ、照合済みの既存 IPv4 loopback に GET を送る。
+// 起動・停止・生成は行わない。通信が拒否された場合に再試行しない。
+const args = process.argv.slice(2);
+const match = args.length === 5 || args.length === 6;
+if (!match || args[0] !== '--read-only' || args[1] !== '--port' || args[3] !== '--pid'
+    || !/^[1-9]\d{0,4}$/u.test(args[2]) || !/^[1-9]\d{0,9}$/u.test(args[4])
+    || (args.length === 6 && args[5] !== '--probe')) {
+  throw new Error('Run explicitly with --read-only --port <port> --pid <expected-pid> [--probe].');
 }
 if (process.platform !== 'win32') throw new Error('Windows is required.');
-
-let output, executionError;
-const inspect = createKoboldCppPortOwnershipInspector({ run(executable, args, options, callback) {
-  return execFile(executable, args, options, (error, stdout) => {
-    executionError = error;
-    if (Buffer.isBuffer(stdout)) {
-      try { output = new TextDecoder('utf-8', { fatal: true }).decode(stdout); }
-      catch { output = new TextDecoder('shift_jis', { fatal: true }).decode(stdout); }
-    } else output = stdout;
-    callback(error, stdout);
-  });
-} });
-const status = await inspect({ port: 65535 });
-if (executionError) throw Object.assign(new Error('Read-only netstat execution failed.'), { code: executionError.code });
-assert.ok(['unbound', 'foreign'].includes(status), 'The OS output must be classifiable.');
-assert.equal(typeof output, 'string');
-
-// Exercise PID matching with an existing listener only when one is present.
-// This is a parser check against a captured listing, not an ownership claim.
-let matched = false;
-for (const line of output.split(/\r?\n/u)) {
-  const row = /^\s*TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0|\[::\]):(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$/iu.exec(line);
-  if (!row) continue;
-  const port = Number(row[1]), pid = Number(row[2]);
-  if (classifyKoboldCppPortOwnership(output, port, pid) !== 'owned') continue;
-  assert.equal(classifyKoboldCppPortOwnership(output, port), 'foreign');
-  matched = true;
-  break;
-}
-process.stdout.write(JSON.stringify({ platform: process.platform, probe: status, existingListenerPidMatch: matched }) + '\n');
+const port = Number(args[2]), pid = Number(args[4]);
+if (port > 65535 || pid > 0xffffffff) throw new RangeError('Invalid port or PID.');
+const inspect = createKoboldCppPortOwnershipInspector();
+const probe = args[5] === '--probe' ? async ({ signal }) => {
+  // lifecycle の接続許可はこの明示指定の固定接続先だけに限定する。
+  const backend = createKoboldCppExternalBackendRuntime({ id: 'readonly-acceptance', mode: 'external',
+    endpoint: 'http://127.0.0.1:' + port,
+    authorize: request => request.id === 'readonly-acceptance' && request.mode === 'external' && request.action === 'connect' });
+  try { return (await backend.connect({ signal })).state === 'connected'; }
+  finally { await backend.disconnect(); }
+} : undefined;
+const evidence = await verifyKoboldCppReadonlyAcceptance({ port, pid, inspect, probe });
+process.stdout.write(JSON.stringify({ platform: process.platform, port, pid, ...evidence }) + '\n');
