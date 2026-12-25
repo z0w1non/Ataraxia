@@ -4,6 +4,124 @@ import { createConversationWorkflowApplication as createWorkflowApplication } fr
 
 const createConversationWorkflowApplication = (options = {}) => createWorkflowApplication({ now: () => 0, ...options });
 
+test('目標依頼は内部入口で再確認し停止後に実行しない', async () => {
+  const events = [];
+  const controller = new AbortController();
+  const requestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const workflow = createConversationWorkflowApplication({
+    conversationApplication: {
+      addRequest() { throw Error('unexpected'); }, updateRequestStatus() { events.push('status'); }, addAssistantReport() {},
+      async submitGoalRequest(_p, _s, body, identity, beforeCommit) {
+        events.push('save');
+        await beforeCommit({ requestId, requestIndex: 0 });
+        controller.abort();
+        return { entries: [{ entry_id: identity.requestId, kind: 'user_query', body }] };
+      },
+    },
+    acquireSessionExecutionLock: async () => () => {},
+    authorizeGoalDispatch: async ({ phase }) => { events.push(phase); return true; },
+    executeWorkflow: async () => { events.push('execute'); return {}; },
+  });
+  const input = { projectName: 'P', sessionId: 'S', request: 'goal', requestId, goalRevision: 2, controlRevision: 3,
+    expectedHead: 'a'.repeat(64), signal: controller.signal };
+  await assert.rejects(workflow.runGoalRequest(input), { name: 'AbortError' });
+  assert.deepEqual(events, ['before-save', 'save', 'before-save', 'status']);
+  assert.equal(events.includes('execute'), false);
+});
+
+test('目標依頼の認可失敗と通常入口の出所偽装では保存・実行しない', async () => {
+  let writes = 0, executions = 0;
+  const workflow = createConversationWorkflowApplication({
+    conversationApplication: { addRequest() { writes++; }, submitGoalRequest() { writes++; },
+      updateRequestStatus() {}, addAssistantReport() {} },
+    acquireSessionExecutionLock: async () => () => {},
+    authorizeGoalDispatch: async () => { throw Object.assign(Error('stopped'), { code: 'GOAL_STOPPED' }); },
+    executeWorkflow: async () => { executions++; },
+  });
+  const input = { projectName: 'P', sessionId: 'S', request: 'goal', requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    goalRevision: 2, controlRevision: 3, expectedHead: 'a'.repeat(64), signal: new AbortController().signal };
+  await assert.rejects(workflow.runGoalRequest(input), { code: 'GOAL_STOPPED' });
+  assert.equal(writes, 0);
+  assert.equal(executions, 0);
+});
+
+test('保存後の停止または版変更は実行直前に拒否し依頼を失敗として確定する', async () => {
+  const events = [];
+  const requestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const workflow = createConversationWorkflowApplication({
+    conversationApplication: {
+      addRequest() {}, addAssistantReport() {},
+      async submitGoalRequest(_p, _s, _body, identity, beforeCommit) {
+        await beforeCommit({ requestId, requestIndex: 0 });
+        events.push('saved');
+        return { entries: [{ entry_id: identity.requestId }] };
+      },
+      async updateRequestStatus(_p, _s, _id, status) { events.push(status); },
+    },
+    acquireSessionExecutionLock: async () => () => {},
+    authorizeGoalDispatch: async ({ phase }) => {
+      events.push(phase);
+      if (phase === 'before-execute') throw Object.assign(Error('stale'), { code: 'GOAL_STALE' });
+      return true;
+    },
+    executeWorkflow: async () => { events.push('executed'); },
+  });
+  await assert.rejects(workflow.runGoalRequest({ projectName: 'P', sessionId: 'S', request: 'goal', requestId,
+    goalRevision: 2, controlRevision: 3, expectedHead: 'a'.repeat(64), signal: new AbortController().signal }),
+  { code: 'GOAL_STALE' });
+  assert.deepEqual(events, ['before-save', 'before-save', 'saved', 'before-execute', 'failed']);
+});
+
+test('自動依頼は通常の再生成・再試行・再開で再実行しない', async () => {
+  let writes = 0, executions = 0;
+  const entry = { kind: 'user_query', entry_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', body: 'goal',
+    turn_status: 'completed', metadata: { request_origin: 'goal', goal_revision: 2 } };
+  const workflow = createConversationWorkflowApplication({
+    conversationApplication: {
+      addRequest() { writes++; }, updateRequestStatus() { writes++; }, addAssistantReport() { writes++; },
+      getConversation: async () => ({ entries: [entry] }),
+    },
+    executeWorkflow: async () => { executions++; },
+    restoreRegeneratedExecution: async () => {}, hasRegeneratedCandidateSnapshot: async () => false,
+  });
+  const input = { projectName: 'P', sessionId: 'S', request: 'goal' };
+  await assert.rejects(workflow({ ...input, regenerate: { entryIndex: 0, requestId: entry.entry_id, expectedBody: 'goal' } }),
+    { code: 'GOAL_REQUEST_REPLAY_FORBIDDEN' });
+  entry.turn_status = 'failed';
+  await assert.rejects(workflow({ ...input, retryRequest: { entryIndex: 0, requestId: entry.entry_id, expectedBody: 'goal' } }),
+    { code: 'GOAL_REQUEST_REPLAY_FORBIDDEN' });
+  await assert.rejects(workflow({ ...input, resume: true }), { code: 'GOAL_REQUEST_REPLAY_FORBIDDEN' });
+  assert.equal(writes, 0);
+  assert.equal(executions, 0);
+});
+
+test('実行中の目標依頼と追加依頼は同一セッションで重複実行しない', async () => {
+  let release, entered;
+  const started = new Promise((resolve) => { entered = resolve; });
+  const waiting = new Promise((resolve) => { release = resolve; });
+  const requestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const workflow = createConversationWorkflowApplication({
+    conversationApplication: {
+      addRequest() { throw Error('unexpected'); }, updateRequestStatus() {}, addAssistantReport() { return {}; },
+      async submitGoalRequest(_p, _s, _body, _identity, beforeCommit) {
+        await beforeCommit({ requestId, requestIndex: 0 });
+        return { entries: [{ entry_id: requestId }] };
+      },
+    },
+    acquireSessionExecutionLock: async () => () => {},
+    authorizeGoalDispatch: async () => true,
+    executeWorkflow: async () => { entered(); await waiting; return { response_text: 'done' }; },
+  });
+  const input = { projectName: 'P', sessionId: 'S', request: 'goal', requestId, goalRevision: 2, controlRevision: 3,
+    expectedHead: 'a'.repeat(64), signal: new AbortController().signal };
+  const running = workflow.runGoalRequest(input);
+  await started;
+  await assert.rejects(workflow.runGoalRequest(input), { code: 'WORKFLOW_ALREADY_RUNNING' });
+  await assert.rejects(workflow({ projectName: 'P', sessionId: 'S', request: '追加指示' }), { code: 'WORKFLOW_ALREADY_RUNNING' });
+  release();
+  await running;
+});
+
 function setup(runWorkflow, lifecycle = {}) {
   const calls = [];
   const forwardedSelections = [];

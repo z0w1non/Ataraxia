@@ -112,11 +112,32 @@ export function createConversationApplication(conversationStore, { activeSession
       return toConversationView(await conversationStore.restoreConversation(projectName, sessionId, conversation));
     },
     async addRequest(projectName, sessionId, body, options) {
-      return toConversationView(await conversationStore.addRequest(projectName, sessionId, body, options));
+      const key = `${String(projectName).toLowerCase()}\0${sessionId}`;
+      if (activeSessions.has(key)) {
+        throw Object.assign(new Error('A request cannot be added during a session workflow.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
+      }
+      activeSessions.add(key);
+      let release;
+      try {
+        if (acquireSessionExecutionLock) {
+          release = await acquireSessionExecutionLock({ projectName, sessionId });
+          if (typeof release !== 'function') throw new TypeError('Session lock port must return a release function.');
+        }
+        return toConversationView(await conversationStore.addRequest(projectName, sessionId, body, options));
+      } finally {
+        try { if (release) await release(); }
+        finally { activeSessions.delete(key); }
+      }
     },
     ...(typeof conversationStore.submitRequest === 'function' ? {
       async submitRequest(projectName, sessionId, body, options, beforeCommit) {
         return toConversationView(await conversationStore.submitRequest(projectName, sessionId, body, options, beforeCommit));
+      },
+    } : {}),
+    ...(typeof conversationStore.submitGoalRequest === 'function' && typeof conversationStore.getConversationHead === 'function' ? {
+      getConversationHead: (...args) => conversationStore.getConversationHead(...args),
+      async submitGoalRequest(...args) {
+        return toConversationView(await conversationStore.submitGoalRequest(...args));
       },
     } : {}),
     ...(typeof conversationStore.recoverRequestTransaction === 'function' ? {

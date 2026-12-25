@@ -16,11 +16,12 @@ import {
   validateConversation,
 } from '../domain/conversation-model.js';
 import { createRequestTransaction } from './request-transaction.js';
+import { validateGoalRequestIdentity } from '../domain/goal-conversation-contract.js';
 
 const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
-export function createConversationStore({ root, fileSystem, paths, now, createId }) {
+export function createConversationStore({ root, fileSystem, paths, now, createId, hashText }) {
   if (typeof root !== 'string' || !root
       || typeof fileSystem?.listDirectories !== 'function'
       || typeof fileSystem?.readJson !== 'function'
@@ -90,7 +91,28 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
       journal: resolveFile('request-transaction.json') } };
   }
 
+  function conversationHead(conversation) {
+    if (typeof hashText !== 'function') throw new TypeError('Goal requests require a conversation hash port.');
+    const digest = hashText(JSON.stringify(conversation));
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/u.test(digest)) throw new TypeError('Conversation hash must be SHA-256.');
+    return digest;
+  }
+
+  async function getConversationHead(projectName, sessionId) {
+    return conversationHead(await getConversation(projectName, sessionId));
+  }
+
   function submitRequest(projectName, sessionId, body, options = {}, beforeCommit = async () => {}) {
+    return submitRequestInternal(projectName, sessionId, body, options, beforeCommit);
+  }
+
+  function submitGoalRequest(projectName, sessionId, body, identity, beforeCommit) {
+    const goal = validateGoalRequestIdentity(identity);
+    if (typeof beforeCommit !== 'function') throw new TypeError('Goal request requires a dispatch authorization hook.');
+    return submitRequestInternal(projectName, sessionId, body, { preserveTaskGoal: true }, beforeCommit, goal);
+  }
+
+  function submitRequestInternal(projectName, sessionId, body, options, beforeCommit, goal) {
     const result = mutationQueue.then(async () => {
       if (typeof beforeCommit !== 'function') throw new TypeError('Request snapshot hook must be a function.');
       const { session, files } = await resolveRequestPaths(projectName, sessionId);
@@ -106,14 +128,26 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
       const current = conversationInfo
         ? validateConversation(JSON.parse((await fileSystem.readUtf8Text(files.conversation, 16_777_216)).replace(/^\uFEFF/u, '')))
         : { schema_version: 1, artifact_type: 'conversation', entries: [] };
+      if (goal && conversationHead(current) !== goal.expectedHead) {
+        throw Object.assign(new Error('Conversation changed before the goal request could be saved.'), { code: 'GOAL_CONVERSATION_STALE' });
+      }
+      if (goal && current.entries.some((entry) => entry.entry_id === goal.requestId)) {
+        throw Object.assign(new Error('Goal request has already been recorded.'), { code: 'GOAL_REQUEST_DUPLICATE' });
+      }
       const latest = current.entries.findLast((entry) => entry.kind === 'user_query');
       if (!options.replaceLatest && latest?.turn_status === 'running') {
         throw Object.assign(new Error('A request is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
       }
       const instant = now();
       const timestamp = instant instanceof Date ? instant.toISOString() : new Date(instant).toISOString();
-      const conversation = createRequestConversation(current, body, timestamp, { ...options, createId });
+      let legacyIds = current.entries.filter((entry) => !entry.entry_id).length;
+      const requestIdProvider = goal ? () => legacyIds-- > 0 ? createId() : goal.requestId : createId;
+      const conversation = createRequestConversation(current, body, timestamp, { ...options, createId: requestIdProvider });
       const requestIndex = conversation.entries.findLastIndex((entry) => entry.kind === 'user_query');
+      if (goal) {
+        conversation.entries[requestIndex].metadata = { request_origin: 'goal', goal_revision: goal.goalRevision };
+        validateConversation(conversation);
+      }
       await beforeCommit({ requestId: conversation.entries[requestIndex].entry_id, requestIndex });
       const updatedTask = options.preserveTaskGoal ? task : { ...task, goal: body,
         request_media_paths: structuredClone(options.attachments ?? []),
@@ -330,6 +364,6 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
     return result;
   }
 
-  return Object.freeze({ getConversation, restoreConversation, addRequest, submitRequest, recoverRequestTransaction, updateTurnStatus, updateRequestStatus,
+  return Object.freeze({ getConversation, getConversationHead, restoreConversation, addRequest, submitRequest, submitGoalRequest, recoverRequestTransaction, updateTurnStatus, updateRequestStatus,
     setCandidateFavorite, setCandidateSnapshot, selectImportedCandidate, selectUncapturedCandidate, setEntryVisibility, setUserQuery, setAnswer, deleteEntry, addAssistantReport, addRefinedCandidate, addComparedCandidate });
 }
