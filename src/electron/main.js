@@ -36,6 +36,7 @@ import { inspectSettingsTabLayout, assessSettingsTabLayout, settingsRectanglesOv
 import { inspectWorkspaceTextLayout, assessWorkspaceTextLayout } from './gui-smoke-workspace-text-layout.js';
 import { assessDialogTextSamples, assessDialogScrollTextSamples, inspectDialogTextLayout, inspectDialogScrollTextLayout } from './gui-smoke-dialog-text-layout.js';
 import { inspectContextMenuLayout, assessContextMenuLayoutSamples } from './gui-smoke-context-menu-layout.js';
+import { installInteractionMeasurements, assessInteractionMeasurements } from './gui-smoke-interaction-measurements.js';
 import { inspectProjectSearchSpacing, inspectProjectLabelLayout, assessProjectLabelLayout } from './gui-smoke-project-search-spacing.js';
 import { inspectSidebarRowStyles } from './gui-smoke-project-accordion.js';
 import { inspectProjectAccordion, inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, createGuiSmokeProjectName, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection, inspectSessionArchiveVisibility, inspectSessionArchiveRoundTrip, inspectKnowledgeNoteRoundTrip, inspectQuickRequestRoundTrip, inspectRecreatedProjectControls, inspectRecentSessionsDisclosure, inspectProjectCreateValidation } from './gui-smoke-project-accordion.js';
@@ -3076,6 +3077,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         })()`, true);
         if (!selected) throw new Error('Failed-turn smoke could not select its Session.');
         guiSmokeFailedTurnScenario = scenario;
+        await mainWindow.webContents.executeJavaScript(`(${installInteractionMeasurements.toString()})()`, true);
+        await mainWindow.webContents.executeJavaScript(`(async () => {
+          await window.__ataraxiaInteractionMeasurements.measureNavigation();
+          window.__ataraxiaInteractionMeasurements.capture('normal');
+        })()`, true);
         const failedUi = await mainWindow.webContents.executeJavaScript(`(async () => {
           const sessionButton = () => [...document.querySelectorAll('#project-list [data-session-select]')]
             .find((item) => item.dataset.sessionId === ${JSON.stringify(targetId)});
@@ -3093,6 +3099,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           document.querySelector('#conversation-submit').click();
           const sessionBusyBeforeFinish = sessionButton()?.getAttribute('aria-busy') === 'true'
             && sessionButton()?.querySelector('[data-session-workflow-status]')?.hidden === false;
+          if (sessionBusyBeforeFinish) window.__ataraxiaInteractionMeasurements.capture('running');
           const deadline = Date.now() + 10000;
           while (Date.now() < deadline && (document.querySelector('#conversation-form').getAttribute('aria-busy') !== 'false'
             || document.querySelector('#workflow-status').textContent !== ${JSON.stringify(guiSmokeLiteralMessages['Workflowを完了できませんでした。接続設定と会話状態を確認してください。'])})) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -3100,6 +3107,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             && sessionButton()?.querySelector('[data-session-workflow-status]')?.hidden === true;
           const composerRestored = !input.disabled && !document.querySelector('#conversation-submit').disabled
             && document.querySelector('#conversation-stop').hidden;
+          if (document.querySelector('#conversation-form').getAttribute('aria-busy') === 'false') {
+            window.__ataraxiaInteractionMeasurements.capture('failed');
+          }
           return { sessionBusyBeforeFinish, sessionIndicatorCleared, composerRestored,
             failed: document.querySelector('#workflow-status').textContent === ${JSON.stringify(guiSmokeLiteralMessages['Workflowを完了できませんでした。接続設定と会話状態を確認してください。'])},
             draft: input.value, query: [...document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]')]
@@ -3217,6 +3227,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             const reviewDialog = document.querySelector('.pending-workspace-change-review');
             const reviewShown = Boolean(reviewDialog?.open && reviewDialog.textContent.includes('git_status')
               && document.activeElement === reviewDialog.querySelector('button'));
+            if (reviewShown) window.__ataraxiaInteractionMeasurements.capture('approval');
             reviewDialog?.querySelector('button')?.click();
             const reviewClosed = Boolean(await wait(() => !document.querySelector('.pending-workspace-change-review')));
             query?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
@@ -3249,6 +3260,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             document.querySelector('#command-approval-close').click();
             return { reviewShown, reviewClosed, opened: Boolean(open), initiallyUnchecked, focused, cancelled, cancelledUnchanged, saved, closedAfterSave: !dialog.open };
           })()`, true);
+          const interactionMeasurements = await mainWindow.webContents.executeJavaScript(
+            `window.__ataraxiaInteractionMeasurements.finish()`, true);
+          if (!assessInteractionMeasurements(interactionMeasurements)) throw new Error('Interaction measurements are incomplete.');
+          logger.write('gui-smoke-interaction-measurements', interactionMeasurements);
           const afterApprovals = await conversationWorkflowApplication.getCommandApprovals(approvalIdentity);
           commandApprovalRecoveryVerified = failed?.recovery_evidence?.approval_command_id === 'git_status'
             && afterApprovals.approved_ids.includes('git_status') && Object.values(approvalUi).every(Boolean)
@@ -3263,6 +3278,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       } finally {
         guiSmokeFailedTurnScenario = undefined;
         await mainWindow.webContents.executeJavaScript(`(async () => {
+          window.__ataraxiaInteractionMeasurements?.dispose();
           const input = document.querySelector('#conversation-request');
           input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
           const source = [...document.querySelectorAll('#project-list > li[data-project-name="${smokeName}"] [data-session-select]')]

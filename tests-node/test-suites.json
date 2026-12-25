@@ -3338,6 +3338,7 @@
       "id": "gui-crosscutting",
       "description": "複数GUI領域をまたぐsmoke契約、診断、共通操作",
       "roots": [
+        "electron/gui-smoke-interaction-measurements.test.js",
         "electron/command-approval-loading-state.test.js",
         "electron/command-approval-selection-race.test.js",
         "electron/disclosure-target-size-contract.test.js",
@@ -3379,6 +3380,10 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/gui-smoke-interaction-measurements.js",
+          "tests": ["electron/gui-smoke-interaction-measurements.test.js"]
+        },
         {
           "path": "src/electron/workspace-file-opener.js",
           "tests": [
