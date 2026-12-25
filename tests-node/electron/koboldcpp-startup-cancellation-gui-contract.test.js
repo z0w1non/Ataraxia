@@ -35,7 +35,10 @@ test('Electron startup follows the legacy automatic KoboldCpp acquire-and-start 
     'アプリ起動時に既存のKoboldCpp start操作を実行してください');
   assert.match(main, /ensureInstallation:\s*async\s*\(\{\s*signal\s*\}\s*=\s*\{\}\)\s*=>\s*\{[\s\S]{0,500}installLatest\('auto',\s*\{\s*signal\s*\}\)/u,
     '未導入時は公式release取得Applicationをauto buildで呼び出してください');
-  const installationStart = main.indexOf('getInstallation: async () =>');
+  assert.match(main, /getInstallation:\s*inspectKoboldCppInstallation/u,
+    '起動サービスは確認済みのインストール参照を使用してください');
+  const installationStart = main.indexOf('const inspectKoboldCppInstallation = async () =>');
+  assert.ok(installationStart >= 0);
   const installationBlock = main.slice(installationStart, installationStart + 1600);
   assert.match(installationBlock, /if \(error\?\.code !== 'ENOENT'\) throw error;[\s\S]{0,700}findKoboldCppExecutable/u,
     'manifest欠損時は設定済み実行ファイルを検査し、permission・I/O失敗は隠さないでください');
@@ -48,10 +51,13 @@ test('KoboldCpp起動は設定画面と同じ既定設定フォールバック�
     '画面初期化はconfig.json内の統合モデル設定を使ってください');
   assert.match(main, /getSettings:\s*async \(\) => structuredClone\(appConfig\.koboldcpp\)/u,
     '起動処理は画面設定と同じconfig内のモデル設定を使ってください');
-  const processStart = main.indexOf('koboldcppProcessApplication = createKoboldCppProcessApplication(');
+  const processStart = main.indexOf('const koboldcppProcessService = createKoboldCppProcessApplication(');
+  assert.ok(processStart >= 0);
   const processComposition = main.slice(processStart, processStart + 2600);
   assert.match(processComposition, /getSettings:\s*async \(\) => structuredClone\(appConfig\.koboldcpp\)/u,
     '起動処理は利用者設定が未作成でも統合済み既定設定を使う必要があります');
   assert.match(processComposition, /resolveApplicationModelsDirectory\(\)/u,
     'モデルdirectoryは一覧と同じ参照元から取得する必要があります');
+  assert.match(main, /koboldcppProcessApplication = createKoboldCppBackendLifecycle\(\{[\s\S]{0,300}processApplication: koboldcppProcessService/u,
+    '既存サービスはバックエンド管理契約を通じて接続してください');
 });

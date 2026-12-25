@@ -10,15 +10,21 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
   if (!Array.isArray(entries) || typeof authorize !== 'function'
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new TypeError('Invalid backend lifecycle ports.');
   const backends = new Map();
-  for (const { descriptor: raw, port } of entries) {
+  for (const { descriptor: raw, port, service } of entries) {
     const descriptor = validateBackendDescriptor(raw);
+    // 既存の管理サービスがプロセス所有権と起動取消を保持する場合、その実装へ委譲する。
+    // サービスと低水準ポートを同時登録して二重にプロセスを管理しない。
+    if (service && (!canLaunchBackend(descriptor.mode) || port
+        || ['getStatus', 'inspect', 'start', 'stop'].some((name) => typeof service[name] !== 'function'))) {
+      throw new TypeError('Invalid delegated backend service.');
+    }
     const methods = canLaunchBackend(descriptor.mode)
       ? ['inspect', 'reserveEndpoint', 'releaseEndpoint', 'launch', 'waitReady', 'stop', 'onExit']
       : ['inspect', 'probe'];
-    if (backends.has(descriptor.id) || methods.some((name) => typeof port?.[name] !== 'function')) {
+    if (backends.has(descriptor.id) || (!service && methods.some((name) => typeof port?.[name] !== 'function'))) {
       throw new TypeError('Invalid or duplicate backend registration.');
     }
-    backends.set(descriptor.id, { descriptor, port, condition: null, state: 'stopped', handle: null,
+    backends.set(descriptor.id, { descriptor, port, service, metadata: {}, condition: null, state: 'stopped', handle: null,
       pending: null, controller: null, unsubscribe: null, generations: 0, generationEpoch: 0, queue: Promise.resolve() });
   }
   const lookup = (id) => {
@@ -26,8 +32,15 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     if (!entry) throw failure('BACKEND_UNKNOWN');
     return entry;
   };
-  const snapshot = (entry) => ({ ...entry.descriptor, condition: entry.condition, state: entry.state,
-    owned: entry.handle !== null, activeGenerations: entry.generations });
+  const snapshot = (entry) => {
+    const native = entry.service?.getStatus();
+    const state = native ? ({ running: 'waiting', starting: 'starting', stopped: entry.state === 'failed' ? 'failed' : 'stopped' })[native.state] : entry.state;
+    if (!state) throw failure('BACKEND_INVALID_SERVICE_STATE');
+    return { ...entry.descriptor, ...entry.metadata, condition: entry.condition,
+      state: state === 'waiting' && entry.generations ? 'generating' : state,
+      owned: native ? Number.isSafeInteger(native.pid) && native.pid > 0 : entry.handle !== null,
+      activeGenerations: entry.generations };
+  };
   const enqueue = (entry, operation) => {
     const result = entry.queue.then(operation);
     entry.queue = result.catch(() => undefined);
@@ -61,8 +74,11 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     if (typeof unsubscribe === 'function') unsubscribe();
   };
   const inspect = async (entry) => {
-    const result = await bounded((signal) => entry.port.inspect(entry.descriptor, { signal }), new AbortController());
-    entry.condition = validateBackendInspection(result).condition;
+    const result = await bounded((signal) => (entry.service ?? entry.port).inspect(entry.descriptor, { signal }), new AbortController());
+    const inspected = validateBackendInspection(result);
+    entry.condition = inspected.condition;
+    entry.metadata = { ...(inspected.version !== undefined ? { version: inspected.version } : {}),
+      ...(inspected.storageRef !== undefined ? { storageRef: inspected.storageRef } : {}) };
     return entry.condition;
   };
   const stopOwned = async (entry) => {
@@ -152,11 +168,28 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     inspect: (id) => { const entry = lookup(id); return enqueue(entry, async () => {
       await inspect(entry); return snapshot(entry);
     }); },
-    start: (id) => { const entry = lookup(id); return enqueue(entry, () => startOwned(entry)); },
+    start: (id) => {
+      const entry = lookup(id);
+      if (entry.service) return (async () => {
+        await permit(entry, 'start');
+        try {
+          const result = await entry.service.start();
+          entry.state = 'stopped';
+          return result;
+        } catch (error) { entry.state = 'failed'; throw error; }
+      })();
+      return enqueue(entry, () => startOwned(entry));
+    },
     stop: async (id) => {
       const entry = lookup(id);
       if (!canLaunchBackend(entry.descriptor.mode)) throw failure('BACKEND_NOT_OWNED');
       await permit(entry, 'stop');
+      // stop をキューの後ろに置かず、既存サービスの起動取消を直ちに伝える。
+      if (entry.service) {
+        const result = await entry.service.stop();
+        entry.state = 'stopped'; entry.generations = 0; entry.generationEpoch++;
+        return result;
+      }
       entry.controller?.abort();
       return enqueue(entry, () => stopOwned(entry));
     },
@@ -164,6 +197,12 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       const entry = lookup(id);
       await permit(entry, 'restart');
       if (!canLaunchBackend(entry.descriptor.mode)) throw failure('BACKEND_NOT_OWNED');
+      if (entry.service) {
+        await permit(entry, 'stop');
+        await permit(entry, 'start');
+        await entry.service.stop();
+        return entry.service.start();
+      }
       entry.controller?.abort();
       return enqueue(entry, async () => {
         await stopOwned(entry);
@@ -172,6 +211,11 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     },
     recover: (id) => { const entry = lookup(id); return enqueue(entry, async () => {
       await permit(entry, 'recover');
+      if (entry.service) {
+        if (entry.service.getStatus().state !== 'stopped') throw failure('BACKEND_RECOVERY_REQUIRED');
+        await permit(entry, 'start');
+        return entry.service.start();
+      }
       if (entry.handle || entry.pending) throw failure('BACKEND_RECOVERY_REQUIRED');
       return startOwned(entry);
     }); },
@@ -190,7 +234,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     }); },
     beginGeneration: (id) => {
       const entry = lookup(id);
-      if (!['waiting', 'generating', 'connected'].includes(entry.state)) throw failure('BACKEND_NOT_READY');
+      if (!['waiting', 'generating', 'connected'].includes(snapshot(entry).state)) throw failure('BACKEND_NOT_READY');
       entry.generations++;
       const epoch = entry.generationEpoch;
       if (entry.state !== 'connected') entry.state = 'generating';

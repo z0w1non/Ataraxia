@@ -1,0 +1,33 @@
+import { createBackendLifecycleApplication } from './backend-lifecycle-application.js';
+
+// 既存サービスが起動取消、準備確認、子プロセス所有権を管理する。
+// 互換入口は既存の信頼済み呼出元だけに接続し、新しい起動経路を公開しない。
+export function createKoboldCppBackendLifecycle({ processApplication, inspectInstallation, authorize } = {}) {
+  if (typeof inspectInstallation !== 'function'
+      || ['getStatus', 'start', 'stop'].some((name) => typeof processApplication?.[name] !== 'function')) {
+    throw new TypeError('KoboldCpp process service and installation inspection are required.');
+  }
+  const service = {
+    getStatus: () => processApplication.getStatus(),
+    inspect: async () => {
+      const installation = await inspectInstallation();
+      return { condition: installation ? 'available' : 'uninstalled',
+        version: typeof installation?.releaseTag === 'string' ? installation.releaseTag : null,
+        storageRef: 'koboldcpp-installation' };
+    },
+    start: () => processApplication.start(),
+    stop: () => processApplication.stop(),
+  };
+  const id = 'koboldcpp';
+  const lifecycle = createBackendLifecycleApplication({ authorize, entries: [{
+    descriptor: { id, mode: 'managed', capabilities: ['text'], version: null, storageRef: 'koboldcpp-installation' },
+    service,
+  }] });
+  return Object.freeze({
+    getStatus: service.getStatus,
+    start: () => lifecycle.start(id),
+    stop: () => lifecycle.stop(id),
+    getLifecycleStatus: () => lifecycle.status(id),
+    inspect: () => lifecycle.inspect(id),
+  });
+}

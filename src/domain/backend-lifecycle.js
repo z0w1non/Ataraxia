@@ -20,8 +20,13 @@ export function validateBackendDescriptor(value) {
 }
 
 export function validateBackendInspection(value) {
-  if (!value || !backendConditions.includes(value.condition)) throw new TypeError('Invalid backend inspection.');
-  return Object.freeze({ condition: value.condition });
+  const validReference = (item) => item === undefined || item === null
+    || (typeof item === 'string' && item.length > 0 && item.length <= 160 && !/[\r\n\0]/u.test(item));
+  if (!value || !backendConditions.includes(value.condition) || !validReference(value.version)
+      || !validReference(value.storageRef)) throw new TypeError('Invalid backend inspection.');
+  return Object.freeze({ condition: value.condition,
+    ...(value.version !== undefined ? { version: value.version } : {}),
+    ...(value.storageRef !== undefined ? { storageRef: value.storageRef } : {}) });
 }
 
 export function canLaunchBackend(mode) {
