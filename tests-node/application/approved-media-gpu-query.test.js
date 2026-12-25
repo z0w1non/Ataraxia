@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { createPolicyApprovedMediaGpuQuery } from '../../src/composition/approved-media-gpu-query.js';
+import { createPolicyApprovedMediaGpuQuery, createSessionMediaCapacityObservation } from '../../src/composition/approved-media-gpu-query.js';
 import { getCommandPolicyFingerprint } from '../../src/domain/command-policy.js';
 import { nvidiaCapacityQueryArguments } from '../../src/platform/electron-media-gpu-inventory.js';
 
@@ -59,4 +59,42 @@ test('GPU query fails closed for stale approval, changed executable and denied p
   denied.deny();
   await assert.rejects(createPolicyApprovedMediaGpuQuery(denied.ports)([...nvidiaCapacityQueryArguments]), /denied/u);
   assert.deepEqual(denied.events, [['command.run', 'process.start']]);
+});
+
+test('session diagnostics use stored task approval and retain the request across confirmation retries', async () => {
+  const { ports, task, events } = fixture();
+  let id = 0, denied = true;
+  const requests = [];
+  const permissions = { async runAll(input, execute) {
+    requests.push(input[0].requestId);
+    if (denied) throw new Error('confirmation required');
+    return execute(new AbortController().signal);
+  } };
+  const observe = createSessionMediaCapacityObservation({ ...ports,
+    getGPUInfo: async () => ({ gpuDevice: [{ deviceString: 'A' }] }), getTask: async () => task,
+    getCommandSettings: async () => ports.getCommandSettings(), resolveWorkspace: async () => resolve('.'),
+    agentPermissions: permissions, createId: () => 'request-' + ++id });
+  const identity = { projectName: 'Project', sessionId: 'session-test' };
+  const paths = { destination: resolve('.'), temporary: resolve('.') };
+  assert.equal((await observe(identity, paths)).gpus[0].free_bytes, null);
+  assert.deepEqual(events, []);
+  denied = false;
+  const result = await observe(identity, paths);
+  assert.equal(result.gpus[0].free_bytes, 1024 * 1024);
+  assert.deepEqual(requests, ['request-1', 'request-1']);
+  assert.deepEqual(events, ['run']);
+  task.approved_command_ids = [];
+  await observe(identity, paths);
+  assert.deepEqual(events, ['run']);
+  await assert.rejects(observe({ ...identity, projectName: '../bad' }, paths), TypeError);
+});
+
+test('GPU query rechecks the task after permission confirmation', async () => {
+  const { ports, task, events } = fixture();
+  const query = createPolicyApprovedMediaGpuQuery({ ...ports, agentPermissions: { async runAll(_requests, execute) {
+    task.approved_command_ids = [];
+    return execute(new AbortController().signal);
+  } } });
+  await assert.rejects(query([...nvidiaCapacityQueryArguments]), { code: 'COMMAND_NOT_APPROVED' });
+  assert.deepEqual(events, []);
 });

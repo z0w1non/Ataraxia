@@ -1,6 +1,7 @@
-import { basename } from 'node:path';
-import { resolveAllowedCommand } from '../domain/command-policy.js';
+import { basename, isAbsolute } from 'node:path';
+import { getTaskApprovedCommandIds, resolveAllowedCommand } from '../domain/command-policy.js';
 import { createApprovedNvidiaCapacityQuery } from '../platform/electron-media-gpu-inventory.js';
+import { createMediaCapacityObservation } from './media-capacity-runtime.js';
 
 // Context and policy must come from the trusted task application, never model output.
 export function createPolicyApprovedMediaGpuQuery({ executable, workingDirectory, commandId, getContext,
@@ -27,9 +28,73 @@ export function createPolicyApprovedMediaGpuQuery({ executable, workingDirectory
         { ...permission, operation: 'process.start', target: { id: commandId, owner: 'workspace' } },
       ], async authorizedSignal => {
         authorizedSignal?.throwIfAborted();
-        return processRunner.run({ ...resolved, timeout_seconds: Math.min(resolved.timeout_seconds, command.timeout_seconds) },
+        const current = await getContext();
+        if (current?.project !== context.project || current.session !== context.session || current.requestId !== context.requestId) {
+          throw Object.assign(new Error('GPU query context changed.'), { code: 'COMMAND_APPROVAL_STALE' });
+        }
+        const latest = await resolveAllowedCommand(await getCommandSettings(), current.task,
+          { command_id: commandId, arguments: command.arguments }, testCommandRegex, hashText);
+        if (JSON.stringify(latest) !== JSON.stringify(resolved)) {
+          throw Object.assign(new Error('GPU query policy changed.'), { code: 'COMMAND_APPROVAL_STALE' });
+        }
+        authorizedSignal?.throwIfAborted();
+        return processRunner.run({ ...latest, timeout_seconds: Math.min(latest.timeout_seconds, command.timeout_seconds) },
           directory, { signal: authorizedSignal });
       }, { signal });
     },
   });
+}
+
+// A session-specific request is explicit. The renderer cannot choose a command, path or task.
+export function createSessionMediaCapacityObservation({ getGPUInfo, getTask, getCommandSettings,
+  resolveWorkspace, testCommandRegex, hashText, agentPermissions, processRunner, createId, now = Date.now } = {}) {
+  if (![getGPUInfo, getTask, getCommandSettings, resolveWorkspace, testCommandRegex, hashText,
+    createId, now, agentPermissions?.runAll, processRunner?.run].every(port => typeof port === 'function')) {
+    throw new TypeError('Session capacity observation ports are required.');
+  }
+  const pending = new Map();
+  const observe = createMediaCapacityObservation({ getGPUInfo });
+  return async function observeSession(identity, paths, { signal } = {}) {
+    const { projectName, sessionId } = identity ?? {};
+    if (typeof projectName !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(projectName)
+        || typeof sessionId !== 'string' || !/^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(sessionId)) {
+      throw new TypeError('A valid session identity is required.');
+    }
+    signal?.throwIfAborted();
+    const task = await getTask(projectName, sessionId);
+    const settings = await getCommandSettings();
+    signal?.throwIfAborted();
+    let ids;
+    try { ids = getTaskApprovedCommandIds(settings, task, hashText); }
+    catch { return observe(paths, { signal }); }
+    const candidates = settings.allowed_commands.filter(rule => ids.includes(rule.id) && isAbsolute(rule.executable)
+      && /^nvidia-smi(?:\.exe)?$/iu.test(basename(rule.executable)));
+    if (candidates.length !== 1) return observe(paths, { signal });
+    const rule = candidates[0];
+    const directory = await resolveWorkspace({ projectName, sessionId, task });
+    signal?.throwIfAborted();
+    const taskHash = hashText(JSON.stringify(task));
+    const key = hashText(JSON.stringify([projectName, sessionId, taskHash, rule]));
+    const time = now();
+    for (const [id, entry] of pending) if (entry.expires <= time) pending.delete(id);
+    let request = pending.get(key);
+    if (!request) {
+      if (pending.size >= 64) return observe(paths, { signal });
+      request = { id: createId(), expires: time + 120_000 };
+      pending.set(key, request);
+    }
+    const queryNvidia = createPolicyApprovedMediaGpuQuery({ executable: rule.executable, workingDirectory: directory,
+      commandId: rule.id, getContext: async () => {
+        const currentTask = await getTask(projectName, sessionId);
+        if (hashText(JSON.stringify(currentTask)) !== taskHash) throw Object.assign(new Error('Task changed.'), { code: 'COMMAND_APPROVAL_STALE' });
+        return { project: projectName, session: sessionId, requestId: request.id, task: currentTask };
+      }, getCommandSettings, testCommandRegex, hashText,
+      agentPermissions, processRunner });
+    const capacity = createMediaCapacityObservation({ getGPUInfo, queryNvidia: async (args, options) => {
+      const result = await queryNvidia(args, options);
+      pending.delete(key);
+      return result;
+    } });
+    return capacity(paths, { signal });
+  };
 }
