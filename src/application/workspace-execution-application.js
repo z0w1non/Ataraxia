@@ -26,7 +26,7 @@ function committedFileOperations(plan, filesChanged) {
   });
 }
 
-export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, paths, workspaceSettings = {}, commandSettings = {}, processRunner, testCommandRegex,
+export function createWorkspaceExecutionApplication({ resolveWorkspace, workspaceChanges, paths, workspaceSettings = {}, commandSettings = {}, processRunner, testCommandRegex, agentPermissions,
   hashText, getEmbeddingProfile = async () => null, embedWorkspaceTexts, getKnowledgeEvidence, getConversationEvidence,
   workspaceMediaFilePort, referenceIndex, monotonicNow,
   getReferenceSettings = async () => null,
@@ -55,6 +55,25 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   }
   if (typeof getReferenceSettings !== 'function') throw new TypeError('Workspace reference settings port is invalid.');
   const referenceResultCache = new Map();
+  if (agentPermissions !== undefined && (typeof agentPermissions?.run !== 'function'
+      || typeof agentPermissions?.readablePaths !== 'function')) throw new TypeError('Invalid agent permission port.');
+  const permissionContext = ({ projectName, sessionId, workflowRunId }) => ({
+    project: projectName, session: sessionId, requestId: workflowRunId,
+  });
+  function permissionRequest(context, operation, target) {
+    return { ...context, operation, target };
+  }
+  async function withPermissions(context, operations, execute, signal) {
+    if (!agentPermissions || operations.length === 0) return execute(signal);
+    const [first, ...rest] = operations;
+    return agentPermissions.run(permissionRequest(context, first.operation, first.target),
+      (nextSignal) => withPermissions(context, rest, execute, nextSignal), { signal });
+  }
+  function readOptions(context) {
+    return agentPermissions ? { filterReadablePaths: (pathsToRead) =>
+      agentPermissions.readablePaths(permissionRequest(context, 'file.read', { path: '.' }), pathsToRead) } : {};
+  }
+  const filePermission = (operation, path) => ({ operation: 'file.' + operation, target: { path } });
 
   async function resolve(input) {
     return resolveWorkspace({ projectName: input.projectName, sessionId: input.sessionId, task: structuredClone(input.task) });
@@ -68,27 +87,29 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return workspaceChanges.recoverChanges(workspaceRoot);
   }
 
-  async function prepareRoleMedia({ projectName, sessionId, task, paths: selectedPaths } = {}) {
+  async function prepareRoleMedia({ projectName, sessionId, workflowRunId, task, paths: selectedPaths } = {}) {
     if (!Array.isArray(selectedPaths) || selectedPaths.length === 0) return [];
     if (typeof workspaceMediaFilePort?.readSelected !== 'function') {
       throw Object.assign(new Error('Workspace media reader is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    return workspaceMediaFilePort.readSelected({ workspaceRoot, paths: selectedPaths,
+    return withPermissions(permissionContext({ projectName, sessionId, workflowRunId }),
+      selectedPaths.map((path) => filePermission('read', path)), () => workspaceMediaFilePort.readSelected({ workspaceRoot, paths: selectedPaths,
       maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
-      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520 });
+      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520 }));
   }
 
-  async function prepareLegacyRoleMedia({ projectName, sessionId, task } = {}) {
+  async function prepareLegacyRoleMedia({ projectName, sessionId, workflowRunId, task } = {}) {
     if (typeof workspaceMediaFilePort?.discoverLegacy !== 'function') {
       throw Object.assign(new Error('Legacy workspace media discovery is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    return workspaceMediaFilePort.discoverLegacy({ workspaceRoot,
+    const context = permissionContext({ projectName, sessionId, workflowRunId });
+    return withPermissions(context, [filePermission('search', '.')], () => workspaceMediaFilePort.discoverLegacy({ workspaceRoot, ...readOptions(context),
       maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
       maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520,
       mediaExtensions: workspaceSettings.media_extensions,
-      ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'] });
+      ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'] }));
   }
 
   function getAllowedCommands(task) {
@@ -96,13 +117,15 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return structuredClone((commandSettings.allowed_commands ?? []).filter((rule) => approvedIds.has(rule.id)));
   }
 
-  async function prepareRoleInput({ projectName, sessionId, task, stage, input, referenceAttachments, onReferenceTiming, signal } = {}) {
+  async function prepareRoleInput({ projectName, sessionId, workflowRunId, task, stage, input, referenceAttachments, onReferenceTiming, signal } = {}) {
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const workspaceFiles = await workspaceChanges.readWorkspaceFiles(workspaceRoot, {
+    const context = permissionContext({ projectName, sessionId, workflowRunId });
+    const workspaceFiles = await withPermissions(context, [filePermission('search', '.')], () => workspaceChanges.readWorkspaceFiles(workspaceRoot, {
+      ...readOptions(context),
       maxFileBytes: workspaceSettings.max_file_bytes ?? 8192,
       maxTotalBytes: workspaceSettings.max_total_bytes ?? 16_384,
       ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'],
-    });
+    }), signal);
     let roleInput = { ...structuredClone(input), workspace_root: '.', workspace_files: workspaceFiles };
     const roleId = stage?.role;
     const query = typeof input?.goal === 'string' ? input.goal
@@ -126,13 +149,14 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
         if (typeof paths?.pathsEqual !== 'function') {
           throw new TypeError('Explicit workspace attachments require an OS path identity adapter.');
         }
-        const selected = await workspaceChanges.readExplicitWorkspaceAttachments(workspaceRoot, {
+        const selected = await withPermissions(context, referenceAttachments.paths.map((path) => filePermission('read', path)),
+          () => workspaceChanges.readExplicitWorkspaceAttachments(workspaceRoot, {
           paths: referenceAttachments.paths,
           expectedSourceHashes: referenceAttachments.expectedSourceHashes,
           maxFileBytes: limits.maximumFileBytes,
           maxTotalBytes: limits.maximumTotalBytes,
           maxContextBytes: limits.maximumContextBytes,
-        });
+        }), signal);
         for (const reference of selected) {
           attachedPaths.push(reference.path);
           references.push(reference);
@@ -141,13 +165,14 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
 
       if (referenceSettings.reference_enabled !== false && query.trim()
           && typeof workspaceChanges.readWorkspaceReferenceFiles === 'function' && typeof hashText === 'function') {
-        const referenceSources = await workspaceChanges.readWorkspaceReferenceFiles(workspaceRoot, {
+        const referenceSources = await withPermissions(context, [filePermission('search', '.')], () => workspaceChanges.readWorkspaceReferenceFiles(workspaceRoot, {
+          ...readOptions(context),
           maxFileBytes: limits.maximumFileBytes,
           maxTotalBytes: limits.maximumTotalBytes,
           maxFiles: limits.maximumFiles,
           ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'],
           snapshotFiles: workspaceFiles,
-        });
+        }), signal);
         if (referenceSources.unsupported_extensions.length) {
           onUnsupportedReferenceExtensions({ projectName, sessionId, extensions: [...referenceSources.unsupported_extensions] });
         }
@@ -251,7 +276,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return roleInput;
   }
 
-  async function validateStageResult({ projectName, sessionId, task, result } = {}) {
+  async function validateStageResult({ projectName, sessionId, workflowRunId, task, result } = {}) {
     const normalizedResult = normalizeRequiredArtifactChanges(task, result);
     if (!Array.isArray(normalizedResult?.file_changes) || !Array.isArray(normalizedResult?.commands)) {
       throw Object.assign(new TypeError('Executor output must contain file_changes and commands arrays.'), { code: 'EXECUTOR_OUTPUT_INVALID' });
@@ -277,7 +302,10 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       }
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const plan = await workspaceChanges.prepareChanges(workspaceRoot, structuredClone(normalizedResult.file_changes));
+    const context = permissionContext({ projectName, sessionId, workflowRunId });
+    const reads = normalizedResult.file_changes.filter((change) => ['modify', 'delete'].includes(change.action))
+      .map((change) => filePermission('read', change.path));
+    const plan = await withPermissions(context, reads, () => workspaceChanges.prepareChanges(workspaceRoot, structuredClone(normalizedResult.file_changes)));
     const artifactContract = getRequiredArtifactContract(task);
     if (artifactContract.headings.length > 0 || artifactContract.maxLines > 0 || artifactContract.bulletLabels.length > 0
         || artifactContract.bulletCount > 0 || artifactContract.bulletsPerHeading > 0
@@ -303,10 +331,11 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       approvalRequired.changeReview = changeReview;
       throw approvalRequired;
     }
-    return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands), normalizedResult, changeReview });
+    return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands), normalizedResult, changeReview,
+      ...(agentPermissions ? { permissionContext: context } : {}) });
   }
 
-  async function validateVerifierResult({ projectName, sessionId, task, state, result, language = 'Japanese' } = {}) {
+  async function validateVerifierResult({ projectName, sessionId, workflowRunId, task, state, result, language = 'Japanese' } = {}) {
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.verified !== true)
       return normalizeArtifactVerifierSummary(result, task, language);
     const criteria = getVerificationCriteria(state?.history, task);
@@ -354,10 +383,12 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
           evidence.push(`[artifact-operation-${index + 1}] ${expected.path}: committed ${expected.action} operation confirmed from the validated workspace plan.`);
         }
       }
-      const workspaceFiles = await workspaceChanges.readWorkspaceFiles(workspaceRoot, {
+      const context = permissionContext({ projectName, sessionId, workflowRunId });
+      const workspaceFiles = await withPermissions(context, [filePermission('search', '.')], () => workspaceChanges.readWorkspaceFiles(workspaceRoot, {
+        ...readOptions(context),
         maxFileBytes: 1_048_576, maxTotalBytes: 4_194_304,
         ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'],
-      });
+      }));
       if (checkArtifactQuoteEvidence(evidence, workspaceFiles.filter((file) => file.content_available)).length) {
         throw Object.assign(new Error('Verifier artifact quote does not match the current workspace file.'), {
           code: 'ARTIFACT_QUOTE_MISMATCH',
@@ -391,33 +422,41 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     for (const command of validation.commands) resolvedCommands.push(await resolveAllowedCommand(commandSettings, task,
       structuredClone(command), testCommandRegex, hashText));
     signal?.throwIfAborted();
-    const committed = await workspaceChanges.commitChanges(validation.workspaceRoot, validation.plan, {
-      retainJournal: resolvedCommands.length > 0,
-    });
-    const commandsRun = [];
-    try {
-      for (const command of resolvedCommands) {
-        signal?.throwIfAborted();
-        const result = signal ? await processRunner.run(command, validation.workspaceRoot, { signal })
-          : await processRunner.run(command, validation.workspaceRoot);
-        signal?.throwIfAborted();
-        if (!result || result.timed_out !== false || result.exit_code !== 0) {
-          throw Object.assign(new Error('An approved command did not complete successfully.'), {
-            code: 'PROCESS_EXIT_UNSUCCESSFUL',
-          });
+    const context = validation.permissionContext;
+    if (agentPermissions && !context) throw Object.assign(new Error('Missing permission context.'), { code: 'AGENT_PERMISSION_DENIED' });
+    const writes = validation.plan.map((item) => filePermission(!item.beforeExists ? 'create' : item.afterExists ? 'edit' : 'delete', item.relativePath));
+    const processPermissions = resolvedCommands.flatMap((command) => [
+      { operation: 'command.run', target: { commandId: command.id, arguments: command.arguments } },
+      { operation: 'process.start', target: { id: command.id, owner: 'workspace' } },
+    ]);
+    return withPermissions(context, [...writes, ...processPermissions], async (authorizedSignal) => {
+      authorizedSignal?.throwIfAborted();
+      const retainJournal = resolvedCommands.length > 0 || Boolean(agentPermissions && validation.plan.length);
+      const committed = await workspaceChanges.commitChanges(validation.workspaceRoot, validation.plan, { retainJournal });
+      const commandsRun = [];
+      try {
+        for (const command of resolvedCommands) {
+          authorizedSignal?.throwIfAborted();
+          const result = authorizedSignal ? await processRunner.run(command, validation.workspaceRoot, { signal: authorizedSignal })
+            : await processRunner.run(command, validation.workspaceRoot);
+          authorizedSignal?.throwIfAborted();
+          if (!result || result.timed_out !== false || result.exit_code !== 0) {
+            throw Object.assign(new Error('An approved command did not complete successfully.'), { code: 'PROCESS_EXIT_UNSUCCESSFUL' });
+          }
+          commandsRun.push(result);
         }
-        commandsRun.push(result);
+        authorizedSignal?.throwIfAborted();
+        if (retainJournal) await workspaceChanges.finalizeChanges(validation.workspaceRoot);
+      } catch (error) {
+        if (retainJournal && error?.code !== 'PROCESS_TERMINATION_UNCONFIRMED') {
+          try { await workspaceChanges.recoverChanges(validation.workspaceRoot); }
+          catch (rollbackError) { throw new AggregateError([error, rollbackError], 'Command execution failed and workspace recovery remains pending.'); }
+        }
+        throw error;
       }
-      if (resolvedCommands.length > 0) await workspaceChanges.finalizeChanges(validation.workspaceRoot);
-    } catch (error) {
-      if (resolvedCommands.length > 0 && error?.code !== 'PROCESS_TERMINATION_UNCONFIRMED') {
-        try { await workspaceChanges.recoverChanges(validation.workspaceRoot); }
-        catch (rollbackError) { throw new AggregateError([error, rollbackError], 'Command execution failed and workspace recovery remains pending.'); }
-      }
-      throw error;
-    }
-    return { files_changed: structuredClone(committed.files_changed),
-      file_operations: committedFileOperations(validation.plan, committed.files_changed), commands_run: commandsRun };
+      return { files_changed: structuredClone(committed.files_changed),
+        file_operations: committedFileOperations(validation.plan, committed.files_changed), commands_run: commandsRun };
+    }, signal);
   }
 
   return Object.freeze({ prepareRoleInput, prepareRoleMedia, prepareLegacyRoleMedia, getAllowedCommands, validateStageResult,

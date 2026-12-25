@@ -580,6 +580,18 @@
       ],
       "source_tests": [
         {
+          "path": "src/application/agent-permission-store.js",
+          "tests": [
+            "application/agent-permission-integration.test.js"
+          ]
+        },
+        {
+          "path": "locales/configuration-setting-reference.json",
+          "tests": [
+            "application/configuration-setting-reference.test.js"
+          ]
+        },
+        {
           "path": "src/application/structured-state-store.js",
           "tests": [
             "application/structured-state-application.test.js"

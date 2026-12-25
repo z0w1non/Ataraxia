@@ -27,6 +27,8 @@ import { createAgentProfileStore } from '../application/agent-profile-store.js';
 import { createConfigurationSettingReferenceApplication } from '../application/configuration-setting-reference.js';
 import { createStructuredStateApplication } from '../application/structured-state-application.js';
 import { createStructuredStateStore } from '../application/structured-state-store.js';
+import { createAgentPermissionApplication } from '../application/agent-permission-application.js';
+import { createAgentPermissionStore } from '../application/agent-permission-store.js';
 import { validateCommandPolicy } from '../domain/command-policy.js';
 import { resolveInterfaceLocaleName } from '../domain/interface-language.js';
 import { createAgentWorkflowRuntime } from './agent-workflow-runtime.js';
@@ -281,7 +283,23 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     getTask: async (name, id) => (await sessionExecutionStore.getExecutionData(name, id)).task,
     resolveWorkspace: workspaceResolver, readFiles: workspaceChanges.readWorkspaceReferenceFiles,
     getSettings: async (name, id) => ({ ...harnessSettings.workspace, ...(await ragSettingsApplication.get(name, id)).effective }) });
+  const permissionPath = pathApi.join(userDataRoot, 'agent-permissions.json');
+  let agentPermissions;
+  const agentPermissionStore = createAgentPermissionStore({
+    read: () => fileSystem.readJson(permissionPath),
+    write: (value) => fileSystem.writeJsonAtomically(permissionPath, value),
+    onChange: () => agentPermissions.invalidate(),
+    auditChange: (phase, before, after) => workflowLogger.write('agent-permission-settings', {
+      phase, before: hashUtf8Sha256(JSON.stringify(before)), after: hashUtf8Sha256(JSON.stringify(after)),
+    }),
+  });
+  agentPermissions = createAgentPermissionApplication({
+    loadPolicies: (context) => agentPermissionStore.layers(context),
+    now: () => now().getTime(), createId, hashText: hashUtf8Sha256,
+    audit: (event) => workflowLogger.write('agent-permission', event),
+  });
   const workspaceExecution = createWorkspaceExecutionApplication({
+    agentPermissions,
     monotonicNow,
     getReferenceSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
     referenceIndex,
@@ -385,8 +403,9 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   });
   return Object.freeze({ projectStore, sessionStore, sessionApplication, conversationApplication, sessionExecutionStore,
     snapshotManagementApplication, sessionRecoveryApplication, workflowApplication, conversationWorkflowApplication,
-    conversationReferenceBackground, workspaceIndexManagement,
+    conversationReferenceBackground, workspaceIndexManagement, agentPermissions, agentPermissionStore,
     getCompletionConfig, dispose: async () => {
+      agentPermissions.invalidate();
       await workspaceIndexManagement.dispose();
       await conversationReferenceBackground.dispose();
       if (ownsSdkTokenizer) await sdkTokenizer.dispose?.();

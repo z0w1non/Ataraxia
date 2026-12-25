@@ -406,9 +406,9 @@ export function createWorkflowExecutionApplication(dependencies) {
         throw Object.assign(new Error('Workspace media preparation is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
       }
       const preparedMediaForRequest = legacyMedia
-        ? await dependencies.prepareLegacyRoleMedia({ projectName, sessionId, task: structuredClone(currentTask) })
+        ? await dependencies.prepareLegacyRoleMedia({ projectName, sessionId, workflowRunId, task: structuredClone(currentTask) })
         : selectedMedia.length && typeof dependencies.prepareRoleMedia === 'function'
-        ? await dependencies.prepareRoleMedia({ projectName, sessionId, task: structuredClone(currentTask),
+        ? await dependencies.prepareRoleMedia({ projectName, sessionId, workflowRunId, task: structuredClone(currentTask),
           paths: structuredClone(selectedMedia) }) : [];
       if (!Array.isArray(preparedMediaForRequest)) {
         throw new TypeError('Workspace media preparation returned an invalid value.');
@@ -521,7 +521,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           if (stage.role === 'executor') baseInput.allowed_commands = allowedCommands.map(
             ({ id, executable, arguments_regex }) => ({ id, executable, arguments_regex }));
           let input = typeof dependencies.prepareRoleInput === 'function'
-            ? await measure('input_preparation', () => dependencies.prepareRoleInput({ projectName, sessionId, task: structuredClone(currentTask),
+            ? await measure('input_preparation', () => dependencies.prepareRoleInput({ projectName, sessionId, workflowRunId, task: structuredClone(currentTask),
               state: structuredClone(roleState), stage: structuredClone(stage), input: baseInput,
               ...(signal ? { signal } : {}),
               onReferenceTiming: ({ status, elapsed_ms } = {}) => {
@@ -539,7 +539,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           const citationCatalog = isFinalAnswerRole(stage.role) ? getWorkspaceCitationCatalog(roleState.history) : [];
           if (citationCatalog.length) input = addWorkspaceCitationCatalog(input, citationCatalog);
           const validateExecutorOutput = stage.role === 'executor'
-            ? async (candidate) => dependencies.validateStageResult({ projectName, sessionId,
+            ? async (candidate) => dependencies.validateStageResult({ projectName, sessionId, workflowRunId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(candidate),
               state: structuredClone(currentState) })
             : undefined;
@@ -552,7 +552,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             });
             if (candidate.evidence?.some((entry) => typeof entry === 'string' && entry.includes('[[artifact-quote]]'))
                 && typeof dependencies.validateVerifierResult === 'function') {
-              await dependencies.validateVerifierResult({ projectName, sessionId, task: structuredClone(currentTask),
+              await dependencies.validateVerifierResult({ projectName, sessionId, workflowRunId, task: structuredClone(currentTask),
                 stage: structuredClone(stage), state: structuredClone(currentState), input: structuredClone(input),
                 result: structuredClone(candidate), language: resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') });
             }
@@ -674,7 +674,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           }
           if (stage.role === 'verifier' && typeof dependencies.validateVerifierResult === 'function') {
             const originallyVerified = result?.verified === true;
-            result = await measure('validation', () => dependencies.validateVerifierResult({ projectName, sessionId,
+            result = await measure('validation', () => dependencies.validateVerifierResult({ projectName, sessionId, workflowRunId,
               task: structuredClone(currentTask), stage: structuredClone(stage), state: structuredClone(currentState),
               input: structuredClone(input), result: structuredClone(result),
               language: resolveReporterLanguage(currentTask, config.user_output_language ?? 'Japanese') }));
@@ -717,7 +717,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           if (stage.role === 'executor') {
             // 結果が指定した遷移先を変更確定より先に検査する。
             resolveWorkflowTransition(currentTask.workflow, stage, result);
-            const validation = await measure('validation', () => dependencies.validateStageResult({ projectName, sessionId,
+            const validation = await measure('validation', () => dependencies.validateStageResult({ projectName, sessionId, workflowRunId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(result),
               state: structuredClone(currentState) }));
             signal?.throwIfAborted();
