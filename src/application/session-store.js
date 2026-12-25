@@ -794,6 +794,23 @@ export function createSessionStore({
     return structuredClone(metadata.structured_state ?? null);
   }
 
+  async function getSessionGoal(projectName, sessionId) {
+    const { metadata } = await resolveSessionMetadata(projectName, sessionId);
+    return structuredClone(metadata.session_goal ?? null);
+  }
+
+  function mutateSessionGoal(projectName, sessionId, mutate, { workflow = false } = {}) {
+    if (typeof mutate !== 'function') throw new TypeError('Session goal mutation must be a function.');
+    const operation = async () => {
+      const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
+      const result = mutate(structuredClone(metadata.session_goal ?? null));
+      if (!result?.state || typeof result.state !== 'object') throw new TypeError('Invalid session goal mutation.');
+      await fileSystem.writeJsonAtomically(metadataPath, { ...metadata, session_goal: structuredClone(result.state) });
+      return structuredClone(result.state);
+    };
+    return workflow ? enqueueMetadataMutation(operation) : enqueueIdleSessionMutation(projectName, sessionId, operation);
+  }
+
   function mutateSessionStructuredState(projectName, sessionId, mutate, { workflow = false } = {}) {
     if (typeof mutate !== 'function') throw new TypeError('Structured state mutation must be a function.');
     const operation = async () => {
@@ -937,6 +954,7 @@ export function createSessionStore({
     getPromptComponents: getSessionPromptComponents, setPromptComponents: setSessionPromptComponents,
     getPromptComponentRoleIds, getAgentProfileSelection, setAgentProfileSelection, getSessionRagSettings, setSessionRagSettings,
     getSessionRoleplaySelection, setSessionRoleplaySelection, getSessionStructuredState, mutateSessionStructuredState,
+    getSessionGoal, mutateSessionGoal,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
     getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
     setSessionPinned, setSessionArchived, setSessionUnread,
