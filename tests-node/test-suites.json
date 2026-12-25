@@ -611,10 +611,6 @@
           ]
         },
         {
-          "path": "src/application/agent-mcp-operation-application.js",
-          "tests": ["application/agent-external-operation-application.test.js"]
-        },
-        {
           "path": "locales/configuration-setting-reference.json",
           "tests": [
             "application/configuration-setting-reference.test.js"
