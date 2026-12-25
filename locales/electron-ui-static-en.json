@@ -1311,5 +1311,15 @@
   "権限の承認が必要": "Permission required",
   "目標達成": "Goal completed",
   "実行失敗": "Execution failed",
-  "実行可能な作業": "Available work"
+  "実行可能な作業": "Available work",
+  "達成根拠の対応付け": "Completion evidence bindings",
+  "利用者が確認した成果物と達成条件を対応付けます。SHA-256 が一致した場合だけ根拠として使用します。": "Associate reviewed artifacts with completion criteria. Evidence is used only when its SHA-256 matches.",
+  "成果物の対応を追加": "Add artifact binding",
+  "達成根拠の対応を保存": "Save evidence bindings",
+  "達成条件": "Completion criterion",
+  "ワークスペース相対パス": "Workspace relative path",
+  "SHA-256": "SHA-256",
+  "対応を削除": "Remove binding",
+  "達成根拠の対応を保存しました。": "Evidence bindings saved.",
+  "対応を保存できませんでした。パス、SHA-256、重複と目標の変更を確認してください。": "Could not save bindings. Check paths, SHA-256 values, duplicates and goal changes."
 }

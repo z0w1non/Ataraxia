@@ -12,7 +12,7 @@ function fixture({ stale = false, denied = false, abortDuringRun = false } = {})
     instructions: [], evidence: completed ? [{ id: 'e', criterion_id: 'goal:original', kind: 'verification', outcome: 'passed', revision: 1 }] : [],
     work: completed ? [] : [{ id: 'w', criterion_id: 'goal:original', available: true }], blockers: [] });
   const app = createSessionGoalContinuationApplication({
-    getGoal: async () => goal,
+    getGoal: async () => goal, closeRequest: async input => { calls.push(['close', input]); },
     loadEvidence, refreshEvidence: async () => {}, verifyEvidence: async () => true,
     getHead: async () => stale && heads++ ? 'changed' : 'head',
     recordAssessment: async ({ proposal }) => evaluateSessionGoal({ ...await loadEvidence(), goalState: goal }, proposal),
@@ -42,6 +42,7 @@ test('continues once with a marked request and stops when independently verified
   assert.equal(requests[0][1].goalRevision, 1);
   assert.match(requests[0][1].request, /Finish/u);
   assert.doesNotMatch(requests[0][1].request, /unrelated permissions/u);
+  assert.equal(calls.filter(([kind]) => kind === 'close').length, 2);
 });
 
 test('new user input or denied permission prevents automatic dispatch', async () => {
