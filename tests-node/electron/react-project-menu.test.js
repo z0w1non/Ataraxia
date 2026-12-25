@@ -9,10 +9,10 @@ test('プロジェクト操作は分類順と既存の操作識別子を維持�
   const html = renderToStaticMarkup(createElement(ProjectMenuItems, { groups }));
   assert.deepEqual(groups.map((group) => group.map((action) => action.id)), [
     ['rename', 'create'], ['archived', 'import'], ['common', 'edit-prompt', 'import-prompt', 'versions'],
-    ['profile', 'rag', 'msty', 'knowledge', 'import-knowledge', 'quick', 'refinement'], ['delete'],
+    ['permissions', 'profile', 'rag', 'msty', 'knowledge', 'import-knowledge', 'quick', 'refinement'], ['delete'],
   ]);
   for (const attribute of ['data-rename-project', 'data-create-session', 'data-edit-common-prompt',
-    'data-project-agent-profile', 'data-project-rag-settings', 'data-delete-project']) {
+    'data-project-agent-permissions', 'data-project-agent-profile', 'data-project-rag-settings', 'data-delete-project']) {
     assert.ok(html.includes(attribute), attribute);
   }
   assert.equal((html.match(/role="group"/gu) ?? []).length, 5);
