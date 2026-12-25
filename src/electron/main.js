@@ -5,7 +5,7 @@ import { inspectGuiSupplementalOperations, inspectPromptInspectionToggle, inspec
 import { createKoboldSmokeMessages, inspectKoboldCppProcessLifecycle, inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
-import { inspectWorkspacePanels } from './gui-smoke-workspace-panels.js';
+import { inspectWorkspacePanels, inspectScopedModelSettings } from './gui-smoke-workspace-panels.js';
 import { inspectGuiBackground } from './gui-smoke-background.js';
 import { assessGuiPanelFramePairs, measureGuiPanelFrames } from './gui-panel-frame-measurement.js';
 import { inspectGuiTargetView, assessGuiTargetAudit } from './gui-smoke-target-audit.js';
@@ -66,6 +66,12 @@ import { createConfigurationSettings } from '../application/configuration-settin
 import { createConfigurationSettingReferenceApplication } from '../application/configuration-setting-reference.js';
 import { createConfigurationChangeApplication } from '../application/configuration-change-application.js';
 import { createAuthorizedConfigurationChange } from '../application/authorized-configuration-change.js';
+import { createModelSettingDiagnostics } from '../application/model-setting-diagnostics.js';
+import { createLibraryJsonExport } from '../application/library-json-export.js';
+import { registerLibraryJsonExportIpc } from './library-json-export-ipc.js';
+import { createModelSettingTrial } from '../application/model-setting-trial.js';
+import { observeLocalMemory } from '../platform/node-memory-observation.js';
+import { createElectronMediaGpuInventory } from '../platform/electron-media-gpu-inventory.js';
 import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
 import { getRoleContracts } from '../composition/role-contract-loader.js';
 import { createProjectStore } from '../application/project-store.js';
@@ -85,7 +91,7 @@ import { createSessionGoalInstructionsApplication } from '../application/session
 import { registerSessionGoalInstructionsIpc } from './session-goal-instructions-ipc.js';
 import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
 import { registerSessionGoalEvidenceBindingsIpc } from './session-goal-evidence-bindings-ipc.js';
-import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
+import { createScopedModelParameters } from '../application/scoped-model-parameters.js';
 import { createSessionGoalIntentAuthority, registerSessionGoalIpc } from './session-goal-ipc.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
@@ -1208,7 +1214,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const panel = document.querySelector('#settings-panel');
       const details = [...(panel?.querySelectorAll('details') ?? [])];
       const scrollport = document.scrollingElement;
-      if (!panel || panel.hidden || !scrollport || details.length !== 16) return { available: false,
+      if (!panel || panel.hidden || !scrollport || details.length !== 17) return { available: false,
         panelPresent: Boolean(panel), panelHidden: panel?.hidden ?? null, scrollportPresent: Boolean(scrollport), detailCount: details.length };
       const selectedTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
       const selectedPage = selectedTab?.dataset.settingsPage ?? 'display';
@@ -1297,7 +1303,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const viewRestored = panel.hidden === false && initialOpenStates.every(({ detail, open }) => detail.open === open)
         && document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]')?.dataset.settingsPage === selectedPage;
       const scrollRestored = Math.abs(scrollport.scrollTop - initialScrollTop) <= tolerance;
-      const valid = details.length === 16 && sections.length === details.length && sections.every((section) => (section.targetCount > 0
+      const valid = details.length === 17 && sections.length === details.length && sections.every((section) => (section.targetCount > 0
         || section.hasNestedDetails)
         && section.targetCount === section.reachableCount);
       return { available: true, valid, viewRestored, scrollRestored, viewport, sections };
@@ -4587,6 +4593,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     })()`, true);
     if (!conversationResult.saved) throw new Error('Conversation smoke could not prepare the composer: ' + JSON.stringify(conversationResult));
     conversationResult.workspaceMediaReachedRole = guiSmokeWorkspaceMediaObserved;
+    if (!await mainWindow.webContents.executeJavaScript(`(${inspectScopedModelSettings.toString()})()`, true)) {
+      throw new Error('Scoped model settings smoke failed.');
+    }
     // 保存済みタイムラインを実キーで操作し、元のセッションとフォーカスへ戻す。
     const workflowTimelineKeyboardReady = await mainWindow.webContents.executeJavaScript(`(async () => {
       const selected = document.querySelector('#project-list [data-session-select][aria-pressed="true"]');
@@ -5563,6 +5572,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       }
       return result;
     })()`);
+    mainWindow.focus();
+    mainWindow.webContents.focus();
     await mainWindow.webContents.executeJavaScript(`(() => {
       const keyboardEvents = [];
       const focusHistory = [];
@@ -5594,6 +5605,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       window.__ataraxiaSmokeKeyboardCapture = { previousFocus, keyboardEvents, focusHistory,
         captureKeyboardEvent, captureFocus, snapshotFocus };
     })()`);
+    await mainWindow.webContents.executeJavaScript(
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
     guiSmokeWindowController?.prepareForInput();
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB' });
@@ -5603,8 +5616,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB', modifiers: ['shift'] });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB', modifiers: ['shift'] });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'SHIFT' });
-    const nativeFocusSequence = await mainWindow.webContents.executeJavaScript(`(() => {
+    const nativeFocusSequence = await mainWindow.webContents.executeJavaScript(`(async () => {
       const capture = window.__ataraxiaSmokeKeyboardCapture;
+      const deadline = Date.now() + 1500;
+      while (Date.now() < deadline && (capture?.focusHistory.length ?? 0) < 3) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       const events = [...(capture?.keyboardEvents ?? [])];
       const focusHistory = [...(capture?.focusHistory ?? [])];
       const focused = capture?.snapshotFocus(document.activeElement);
@@ -5843,10 +5860,30 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       await mainWindow.webContents.executeJavaScript('window.scrollTo(0, 0); new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
       const bounds = mainWindow.getBounds();
       const actualZoomFactor = mainWindow.webContents.getZoomFactor();
-      const snapshot = await readLayoutSnapshot(name, actualZoomFactor);
+      const overlayOpened = await mainWindow.webContents.executeJavaScript(`(() => {
+        const toggle = document.querySelector('#workspace-sidebar-toggle');
+        const sidebar = document.querySelector('#project-sidebar');
+        if (!matchMedia('(max-width: 54.99rem)').matches || !document.querySelector('#settings-panel').hidden
+            || toggle.getAttribute('aria-expanded') === 'true') return false;
+        toggle.click(); return true;
+      })()`, true);
+      let snapshot;
+      try { snapshot = await readLayoutSnapshot(name, actualZoomFactor); }
+      finally {
+        if (overlayOpened) await mainWindow.webContents.executeJavaScript(
+          "document.querySelector('#workspace-sidebar-toggle').click()", true);
+      }
+      snapshot.sidebarPresentation = await mainWindow.webContents.executeJavaScript(
+        `matchMedia('(max-width: 54.99rem)').matches ? 'overlay' : 'inline'`, true);
       if (['minimum', 'zoom-main', 'zoom-main-max-conversation-text'].includes(name)) {
         snapshot.workspaceTextLayout = await mainWindow.webContents.executeJavaScript(
-          `(${inspectWorkspaceTextLayout.toString()})(${settingsRectanglesOverlap.toString()})`, true);
+          `(() => {
+            const toggle = document.querySelector('#workspace-sidebar-toggle');
+            const wasOpen = toggle.getAttribute('aria-expanded') === 'true';
+            if (!wasOpen) toggle.click();
+            try { return (${inspectWorkspaceTextLayout.toString()})(${settingsRectanglesOverlap.toString()}); }
+            finally { if (!wasOpen) toggle.click(); }
+          })()`, true);
       }
       if (snapshot.projectSearchSpacing && (snapshot.projectSearchSpacing.gap < -1
           || snapshot.projectSearchSpacing.gap > 4 || snapshot.projectSearchSpacing.emptyStatusDisplay !== 'none')) {
@@ -6147,6 +6184,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         checkboxLabelTargetAudit: { mainView: mainViewCheckboxLabelTargets, settingsView: settingsViewCheckboxLabelTargets },
         formControlTargetAudit: { mainView: mainViewFormControlTargets, settingsView: settingsViewFormControlTargets } };
     })()`, true);
+    if (accessibleNameAudit.buttonTargetAudit.mainView.undersizedCount
+        || accessibleNameAudit.buttonTargetAudit.mainView.undersizedWidthCount
+        || accessibleNameAudit.buttonTargetAudit.settingsView.undersizedCount
+        || accessibleNameAudit.buttonTargetAudit.settingsView.undersizedWidthCount) {
+      console.error('GUI button target diagnostic: ' + JSON.stringify(Object.fromEntries(
+        Object.entries(accessibleNameAudit.buttonTargetAudit).map(([name, audit]) => [name,
+          audit.undersizedTargets.map(({ id, className, width, height }) => ({ id, className, width, height }))]))));
+    }
     const captureChromiumAccessibilityTree = () => captureGuiAccessibilityAudit(mainWindow.webContents);
     const chromiumAccessibilityAudit = { mainView: await captureChromiumAccessibilityTree() };
     await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -7002,7 +7047,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const cancel = document.querySelector('#project-delete-cancel');
       cancel?.click();
       const deadline = Date.now() + 3000;
-      await (${waitForGuiDomState.toString()})(() => !(dialog?.open), {
+      await (${waitForGuiDomState.toString()})(() => !(dialog?.open) && document.activeElement === focusTarget(), {
         timeoutMs: Math.max(1, deadline - Date.now()), events: ['focusin', 'input', 'change', 'toggle'],
       });
       const focusDeadline = Date.now() + 1000;
@@ -7556,9 +7601,45 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     }
     const contextMenuLayouts = await collectContextMenuLayoutSamples(mainWindow);
     if (!assessContextMenuLayoutSamples(contextMenuLayouts)) throw new Error('Context menu layout diagnostic: ' + JSON.stringify(contextMenuLayouts));
-    await mainWindow.webContents.executeJavaScript(`(() => {
+    const settingsWereOpen = await mainWindow.webContents.executeJavaScript(`(() => {
+      const open = !document.querySelector('#settings-panel').hidden;
+      if (open) document.querySelector('#settings-close').click();
+      return open;
+    })()`, true);
+    const openedProjectNavigation = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const toggle = document.querySelector('#workspace-sidebar-toggle');
+      const initiallyOpen = toggle.getAttribute('aria-expanded') === 'true';
+      const sidebar = document.querySelector('#project-sidebar');
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (toggle.getAttribute('aria-expanded') === 'true' && sidebar.checkVisibility()) return !initiallyOpen;
+      }
+      throw new Error('Project navigation could not be revealed.');
+    })()`, true);
+    let projectLabelLayout;
+    try {
+    await mainWindow.webContents.executeJavaScript(`(async () => {
+      const recent = await window.ataraxia.sessions.recent();
+      const details = document.querySelector('#recent-sessions-details');
+      const waitFor = ${guiObservedWaitExpression};
+      if (!recent.length) {
+        await waitFor(() => details.hidden && !document.querySelector('#recent-session-list [data-recent-session-select]'),
+          { message: 'Empty recent sessions should be hidden.' });
+        return true;
+      }
+      try {
+        await waitFor(() => details.querySelector('summary')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+          { message: 'Recent sessions disclosure should be visible when entries exist.' });
+      } catch (error) {
+        const ancestors = [];
+        for (let item = details; item; item = item.parentElement) {
+          if (item.hidden || getComputedStyle(item).display === 'none') ancestors.push(item.id || item.tagName);
+        }
+        throw new Error(error.message + ' ' + JSON.stringify({ recentCount: recent.length,
+          renderedCount: details.querySelectorAll('[data-recent-session-select]').length, ancestors }));
+      }
       const summary = document.querySelector('#recent-sessions-details > summary');
-      const details = summary?.parentElement;
       if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
         throw new Error('Recent sessions disclosure is not visible for the operation check.');
       }
@@ -7570,15 +7651,46 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       return true;
     })()`, true);
     await mainWindow.webContents.executeJavaScript(`(${inspectProjectAccordion.toString()})()`, true);
-    const projectLabelLayout = await mainWindow.webContents.executeJavaScript(`(${inspectProjectLabelLayout.toString()})()`, true);
+    projectLabelLayout = await mainWindow.webContents.executeJavaScript(`(${inspectProjectLabelLayout.toString()})()`, true);
     if (!assessProjectLabelLayout(projectLabelLayout)) throw new Error('Project label layout failed: ' + JSON.stringify(projectLabelLayout));
     await mainWindow.webContents.executeJavaScript(`(${inspectSidebarRowStyles.toString()})()`, true);
     await mainWindow.webContents.executeJavaScript(
       `(${inspectRecreatedProjectControls.toString()})(${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)},
         (${inspectSessionArchiveRoundTrip.toString()}), (${inspectSessionArchiveVisibility.toString()}), ${guiObservedWaitExpression})`, true);
+    // 言語切替後の画面でも操作監査に実操作を記録する。
+    await mainWindow.webContents.executeJavaScript(`(() => {
+      const find = id => document.getElementById(id);
+      const command = find('workspace-command-open'), dialog = find('workspace-command-palette');
+      command.click();
+      if (!dialog.open) throw new Error('Workspace command search did not open.');
+      find('workspace-command-close').click();
+      const search = find('conversation-find-toggle'), searchPanel = find('conversation-find');
+      const searchWasHidden = searchPanel.hidden;
+      search.click();
+      if (searchPanel.hidden === searchWasHidden) throw new Error('Conversation search did not toggle.');
+      search.click();
+      const details = find('workspace-details-toggle'), expanded = details.getAttribute('aria-expanded');
+      details.click();
+      if (details.getAttribute('aria-expanded') === expanded) throw new Error('Workspace details did not toggle.');
+      details.click();
+    })()`, true);
+    } finally {
+      if (openedProjectNavigation) await mainWindow.webContents.executeJavaScript("document.querySelector('#workspace-sidebar-toggle').click()", true);
+      if (settingsWereOpen) await mainWindow.webContents.executeJavaScript("document.querySelector('#settings-view-toggle').click()", true);
+    }
     // 全ダイアログの開閉は描画証拠の記録枠を消費するため、ほかの操作と配置測定の後で行う。
     guiSmokeWindowController?.prepareForInput();
-    const sharedHoverLayouts = await inspectSharedHoverLayouts(mainWindow.webContents);
+    const hoverNavigationOpened = await mainWindow.webContents.executeJavaScript(`(() => {
+      const toggle = document.querySelector('#workspace-sidebar-toggle');
+      if (toggle.getAttribute('aria-expanded') === 'true') return false;
+      toggle.click(); return true;
+    })()`, true);
+    let sharedHoverLayouts;
+    try { sharedHoverLayouts = await inspectSharedHoverLayouts(mainWindow.webContents); }
+    finally {
+      if (hoverNavigationOpened) await mainWindow.webContents.executeJavaScript(
+        "document.querySelector('#workspace-sidebar-toggle').click()", true);
+    }
     checks.sharedHoverLayouts = assessSharedHoverLayouts(sharedHoverLayouts);
     if (!checks.sharedHoverLayouts) throw new Error('Shared hover layout failed: ' + JSON.stringify(sharedHoverLayouts));
     const inputUsageOperated = await mainWindow.webContents.executeJavaScript(`(() => {
@@ -9650,6 +9762,12 @@ async function runGuiLocaleSmoke() {
           || !localeMediaTools.microphoneTranscriptShown) throw new Error('English reference or media controls failed: '
             + JSON.stringify({ webOpened: localeWebOpened, memoryOpened: localeMemoryOpened, media: localeMediaTools }));
       const localeComposer = document.querySelector('#conversation-request');
+      const localeWorkspaceNavigation = document.querySelector('#workspace-sidebar-toggle');
+      const localeNavigationExpanded = localeWorkspaceNavigation?.getAttribute('aria-expanded');
+      localeWorkspaceNavigation?.click();
+      await waitFor(() => localeWorkspaceNavigation?.getAttribute('aria-expanded') !== localeNavigationExpanded);
+      localeWorkspaceNavigation?.click();
+      await waitFor(() => localeWorkspaceNavigation?.getAttribute('aria-expanded') === localeNavigationExpanded);
       const localeRequestCount = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
       const localeAnswerCount = document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]').length;
       const localeEmojiPicker = (${inspectEmojiPickerOperations.toString()})('Faces and emotion|Hands and actions|Symbols and status|Nature|Food and drink|Tools and work');
@@ -9668,6 +9786,10 @@ async function runGuiLocaleSmoke() {
       const localeTextComparisonButton = document.querySelector('#compare-text-revision');
       const localeTextComparisonDialog = document.querySelector('#text-comparison-dialog');
       const localeTextComparisonProposal = document.querySelector('#text-comparison-proposal');
+      const localeComposerTools = document.querySelector('#composer-assistance-tools');
+      const localeComposerToolsWasOpen = localeComposerTools?.open === true;
+      if (!localeComposerToolsWasOpen) localeComposerTools?.querySelector('summary')?.click();
+      localeTextComparisonButton?.focus();
       localeTextComparisonButton?.click();
       const localeTextComparisonOpened = await waitFor(() => localeTextComparisonDialog?.open
         && document.activeElement === localeTextComparisonProposal);
@@ -9676,7 +9798,11 @@ async function runGuiLocaleSmoke() {
       const localeTextComparisonPreview = document.querySelector('#text-comparison-status')?.textContent === expectedUiText['gui_compare_text_ready']
         && [...document.querySelectorAll('#text-comparison-original-result li')].some((row) => row.dataset.kind === 'removed')
         && [...document.querySelectorAll('#text-comparison-proposed-result li')].some((row) => row.dataset.kind === 'added');
+      let localeTextComparisonCloseEvents = 0;
+      const recordLocaleTextComparisonClose = () => { localeTextComparisonCloseEvents += 1; };
+      localeTextComparisonDialog?.addEventListener('close', recordLocaleTextComparisonClose);
       document.querySelector('#text-comparison-apply')?.click();
+      await waitFor(() => localeTextComparisonCloseEvents === 1);
       const localeTextComparisonClosed = await waitFor(() => !localeTextComparisonDialog?.open);
       await waitFor(() => document.activeElement === localeComposer);
       const localeTextComparisonActiveElement = document.activeElement;
@@ -9690,11 +9816,14 @@ async function runGuiLocaleSmoke() {
         valueApplied: localeComposer.value === 'Locale comparison revised' };
       const localeTextComparisonApplied = localeTextComparisonClosed && localeTextComparisonFocusDiagnostics.returned
         && localeTextComparisonFocusDiagnostics.valueApplied;
+      localeTextComparisonButton?.focus();
       localeTextComparisonButton?.click();
       const localeTextComparisonCancelOpened = await waitFor(() => localeTextComparisonDialog?.open);
       window.__ataraxiaGuiSmokeSetValue(localeTextComparisonProposal, 'Locale cancelled revision');
       document.querySelector('#text-comparison-run')?.click();
       document.querySelector('#text-comparison-close')?.click();
+      await waitFor(() => localeTextComparisonCloseEvents === 2);
+      localeTextComparisonDialog?.removeEventListener('close', recordLocaleTextComparisonClose);
       const localeTextComparisonCancelClosed = await waitFor(() => !localeTextComparisonDialog?.open);
       await waitFor(() => document.activeElement === localeTextComparisonButton);
       const localeTextComparisonCancelActiveElement = document.activeElement;
@@ -9709,6 +9838,7 @@ async function runGuiLocaleSmoke() {
         && localeTextComparisonCancelFocusDiagnostics.returned && localeTextComparisonCancelFocusDiagnostics.composerValuePreserved;
       const localeTextComparisonOperation = localeTextComparisonOpened && localeTextComparisonPreview
         && localeTextComparisonApplied && localeTextComparisonCancelOpened && localeTextComparisonCancelled;
+      if (!localeComposerToolsWasOpen) localeComposerTools?.querySelector('summary')?.click();
       window.__ataraxiaGuiSmokeSetValue(localeComposer, '');
       reportLocaleSmokeStage('workspace and emoji interactions completed');
       const emptyConversationAllowed = localeComposer.checkValidity()
@@ -10911,6 +11041,10 @@ async function start() {
       return destination;
     } : undefined,
   });
+  const disposeLibraryExport = registerLibraryJsonExportIpc({ ipcMain, getMainWindow: () => mainWindow,
+    exportLibrary: createLibraryJsonExport({ selectDestination: input => conversationExportFileAdapter.selectDestination(input),
+      write: (path, json) => conversationExportFileAdapter.write(path, json) }) });
+  app.once('will-quit', disposeLibraryExport);
   conversationImportApplication = createConversationImportApplication({
     now: () => new Date(),
     createImportedSession: (...args) => sessionApplication.createImportedSession(...args),
@@ -11206,6 +11340,12 @@ async function start() {
   if (koboldConfigMigration.legacyModelParameterPresetData !== null) await persistKoboldConfigMigration();
   const sessionModelParameterPresetApplication = createSessionModelParameterPresetApplication({
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
+  });
+  const scopedModelParameters = createScopedModelParameters({
+    readProject: project => projectStore.getPromptVersionMetadata(project),
+    readSession: (project, session) => sessionStore.getPromptVersionMetadata(project, session),
+    mutateProject: (project, mutate) => projectStore.mutatePromptVersionMetadata(project, mutate),
+    mutateSession: (project, session, mutate) => sessionStore.mutatePromptVersionMetadata(project, session, mutate),
   });
   const externalModelParameterPresetImportFileAdapter = createExternalModelParameterPresetImportFileAdapter({
     dialog, fileSystem, getMainWindow: () => mainWindow, paths,
@@ -11660,7 +11800,7 @@ async function start() {
     onPending: context => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:agent-permissions:pending', context); },
   });
   const authorizedConfigurationChange = createAuthorizedConfigurationChange({
-    permissions: agentPermissions, changes: configurationChangeApplication, hashText: hashUtf8Sha256,
+    permissions: agentPermissions, changes: configurationChangeApplication, references: configurationSettingReferenceApplication, hashText: hashUtf8Sha256,
     createId: randomUUID, now: () => Date.now(),
     async verifyContext(context) {
       if (!context || typeof context.project !== 'string' || !context.project || typeof context.session !== 'string' || !context.session) return false;
@@ -11745,8 +11885,9 @@ async function start() {
       const config = { ...modelSettingsApplication.getCompletionConfig(), core_workflow_enabled: appConfig.core_workflow_enabled !== false };
       const selection = await sessionModelParameterPresetApplication.getSnapshot(project, session);
       signal?.throwIfAborted();
-      return selection ? { ...config, ...applySessionModelParameterPreset(config, selection,
-        { validateParameters: validateModelRequestParameters }) } : config;
+      const resolved = await scopedModelParameters.resolve({ project, session, config, sessionPreset: selection });
+      signal?.throwIfAborted();
+      return resolved.config;
     },
     monotonicNow, hashText: hashUtf8Sha256,
   });
@@ -11826,14 +11967,17 @@ async function start() {
     authorizeGoalDispatch: ({ projectName: project, sessionId: session, requestId, goalRevision, controlRevision, signal }) =>
       sessionGoalControl.authorizeDispatch({ project, session, requestId, goalRevision, controlRevision, signal }),
     takeGoalBudget: goalModelRoute.takeWorkflowBudgetUsage,
-    executeWorkflow: (input, lockHeld, handoff) => {
+    executeWorkflow: async (input, lockHeld, handoff) => {
       if (isGuiSmokeMode()) guiSmokeWorkflowExecutionCount += 1;
       if (handoff) {
         if (!lockHeld) throw new Error('Goal workflow requires the session execution lock.');
         return runSessionWorkflow.withGoalBudgetWithExecutionLockHeld({ ...input, config: handoff.config }, handoff);
       }
+      const sessionPreset = await sessionModelParameterPresetApplication.getSnapshot(input.projectName, input.sessionId);
+      const { config } = await scopedModelParameters.resolve({ project: input.projectName, session: input.sessionId,
+        config: modelSettingsApplication.getCompletionConfig(), sessionPreset, request: input.requestParameters });
       return (lockHeld ? runSessionWorkflow.withExecutionLockHeld : runSessionWorkflow)({
-        ...input, config: { ...modelSettingsApplication.getCompletionConfig(),
+        ...input, config: { ...config,
           core_workflow_enabled: input.answerOnly ? false : appConfig.core_workflow_enabled !== false },
       });
     },
@@ -12126,6 +12270,55 @@ async function start() {
     },
   });
   registerGuiBackgroundIpc({ ipcMain, getMainWindow: () => mainWindow, application: guiBackgroundApplication });
+  const diagnoseModelSettings = createModelSettingDiagnostics({
+    getSettings: () => modelSettingsApplication.getSettings(), observe: observeLocalMemory,
+    observeGpu: createElectronMediaGpuInventory({ getGPUInfo: type => app.getGPUInfo(type) }),
+  });
+  ipcMain.handle('ataraxia:models:diagnose-settings', async (event, objective, options) => {
+    if (!mainWindow || event?.sender?.id !== mainWindow.webContents.id || event?.senderFrame?.parent !== null
+        || event.senderFrame.url !== mainWindow.webContents.getURL()) throw new Error('Untrusted diagnostic sender.');
+    return diagnoseModelSettings(objective, options);
+  });
+  function assertModelSettingsSender(event) {
+    if (!mainWindow || event?.sender?.id !== mainWindow.webContents.id || event?.senderFrame?.parent !== null
+        || event.senderFrame.url !== mainWindow.webContents.getURL()) throw new Error('Untrusted settings sender.');
+  }
+  let settingsTrialController;
+  const runSettingsTrial = createModelSettingTrial({ kind: 'local_model',
+    getConfig: () => modelSettingsApplication.getCompletionConfig(), observe: observeLocalMemory, now: () => performance.now(),
+    complete: createCompletionHttpAdapter({ timeoutMs: 60_000 }),
+    authorize: async description => {
+      const result = await dialog.showMessageBox(mainWindow, { type: 'warning', buttons: ['中止', '比較を許可'],
+        defaultId: 0, cancelId: 0, title: 'モデル設定の実測比較',
+        message: `${description.model} (${description.endpoint}) に合成課題を2回送信します。`,
+        detail: '最大60秒、各依頼2048トークン以内です。実行中の接続先を使用します。設定の保存やプロセスの起動は行いません。' });
+      return result.response === 1;
+    },
+  });
+  ipcMain.handle('ataraxia:models:settings-trial', async (event, candidate) => {
+    assertModelSettingsSender(event);
+    if (settingsTrialController) throw new Error('A settings trial is already running.');
+    settingsTrialController = new AbortController();
+    try { return await runSettingsTrial(candidate, { signal: settingsTrialController.signal }); }
+    finally { settingsTrialController = undefined; }
+  });
+  ipcMain.handle('ataraxia:models:settings-trial-cancel', event => {
+    assertModelSettingsSender(event); settingsTrialController?.abort();
+  });
+  ipcMain.handle('ataraxia:models:scoped-read', async (event, context) => {
+    assertModelSettingsSender(event);
+    const { project, session, request } = context ?? {};
+    const sessionPreset = await sessionModelParameterPresetApplication.getSnapshot(project, session);
+    return scopedModelParameters.inspect({ project, session, request, sessionPreset, config: modelSettingsApplication.getCompletionConfig() });
+  });
+  ipcMain.handle('ataraxia:models:scoped-write', async (event, input) => {
+    assertModelSettingsSender(event);
+    return scopedModelParameters.set(input);
+  });
+  app.once('will-quit', () => {
+    settingsTrialController?.abort();
+    for (const channel of ['diagnose-settings', 'scoped-read', 'scoped-write', 'settings-trial', 'settings-trial-cancel']) ipcMain.removeHandler('ataraxia:models:' + channel);
+  });
   const disposeMediaCapacityDiagnostics = registerMediaCapacityDiagnosticsIpc({
     ipcMain, getMainWindow: () => mainWindow,
     observe: createMediaCapacityObservation({ getGPUInfo: (kind) => app.getGPUInfo(kind) }),
@@ -12157,7 +12350,8 @@ async function start() {
     configurationSettings,
     configurationSettingReferenceApplication,
     configurationChangeApplication: { ...configurationChangeApplication,
-      apply: authorizedConfigurationChange.applyReviewed, restore: authorizedConfigurationChange.restoreReviewed },
+      apply: authorizedConfigurationChange.applyReviewed, restore: authorizedConfigurationChange.restoreReviewed,
+      explicit: authorizedConfigurationChange.applyExplicit },
     coreWorkflowPreference: {
       get: () => appConfig.core_workflow_enabled !== false,
       set: async (enabled) => {
@@ -13129,6 +13323,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           ['sessionManagement-63', () => !result.sessionManagement.pinnedSaved],
           ['sessionManagement-64', () => !result.sessionManagement.unreadSaved],
           ['sessionManagement-65', () => !result.sessionManagement.classificationRestored],
+          ['sessionManagement-tags-undo', () => !result.sessionManagement.tagsUndone],
           ['sessionSummary-66', () => !result.sessionSummary],
           ['sessionSummary-67', () => !result.sessionSummary.cancelPreserved],
           ['sessionSummary-68', () => !result.sessionSummary.generatedUnsaved],

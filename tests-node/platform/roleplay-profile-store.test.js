@@ -30,6 +30,14 @@ test('ペルソナとキャラクターをPNGに保存し更新・削除でき�
   assert.equal((await store.list()).length, 1);
   assert.match(await store.iconSource('character', profile.id), /^data:image\/png;base64,/u);
   assert.match(await store.icon('character', profile.id), /^data:image\/png;base64,/u);
+  const duplicate = await store.save({ copyFromId: profile.id, kind: 'character', name: '花子の複製', description: '編集した説明' });
+  assert.notEqual(duplicate.id, profile.id);
+  assert.equal(duplicate.has_icon, true);
+  assert.match(await store.iconSource('character', duplicate.id), /^data:image\/png;base64,/u);
+  assert.equal((await store.list()).find(item => item.id === profile.id).name, '花子');
+  await assert.rejects(store.save({ id: profile.id, copyFromId: profile.id, kind: 'character', name: '不正', description: '' }));
+  await assert.rejects(store.save({ copyFromId: profile.id, kind: 'persona', name: '不正', description: '' }));
+  await store.remove('character', duplicate.id);
   const readFile = fs.readFile;
   fs.readFile = async () => { throw Object.assign(new Error('busy'), { code: 'EPERM' }); };
   assert.deepEqual(await store.list(), []);

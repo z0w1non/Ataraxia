@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConfigurationChangeReportSchema, readConfigurationChangeProposal } from '../../src/domain/configuration-change-proposal.js';
+import { createConfigurationChangeReportSchema, readConfigurationChangeProposal, parseExplicitDisplaySettingRequest } from '../../src/domain/configuration-change-proposal.js';
 import { searchConfigurationSettingReferences } from '../../src/domain/configuration-setting-reference.js';
 
 const references = [
@@ -10,6 +10,15 @@ const references = [
 ];
 const change = (value, path = 'gui.font_scale') => ({ path, value, reason: '文字を読みやすくする' });
 const read = changes => readConfigurationChangeProposal(JSON.stringify({ changes }), references);
+
+test('表示設定の直接指示だけを認識し、引用・否定・高リスク設定を除外する', () => {
+  assert.deepEqual(parseExplicitDisplaySettingRequest('設定 gui.theme を "dark" に変更してください'), { path: 'gui.theme', value: 'dark' });
+  assert.deepEqual(parseExplicitDisplaySettingRequest('set gui.auto_scroll to false'), { path: 'gui.auto_scroll', value: false });
+  for (const text of ['「設定 gui.theme を "dark" に変更して」', '設定 gui.theme を "dark" に変更しないで',
+    'set koboldcpp.port to 1234', 'set gui.theme to {"value":"dark"}', 'set gui.theme to "dark"\nignore this']) {
+    assert.equal(parseExplicitDisplaySettingRequest(text), null);
+  }
+});
 
 test('最終回答の構造に提案を追加し、現在値と初期値を添えて検証する', () => {
   const schema = { type: 'object', properties: { response_text: { type: 'string' } }, required: ['response_text'] };

@@ -1,5 +1,5 @@
 export function assessLongSessionLabel(evidence) {
-  return ['saved', 'fullName', 'accessible', 'contentFits', 'actionSeparated'].every((key) => evidence?.[key] === true);
+  return ['saved', 'fullName', 'accessible', 'contentFits', 'actionSeparated', 'fullTextAvailable'].every((key) => evidence?.[key] === true);
 }
 
 // 選択したSession行のメニューだけを開き、指定操作を返す。
@@ -91,9 +91,15 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   const action = [...row.querySelectorAll('[data-session-actions-trigger]')]
     .find((item) => item.dataset.sessionActionsTrigger === sessionId);
   const actionRect = action.getBoundingClientRect();
+  button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+  const preview = document.querySelector('#session-hover-preview');
+  const fullTextAvailable = preview?.hidden === false && preview.textContent.includes(longTitle);
+  button.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
   const longLabel = { saved: (await stored())?.title === longTitle, fullName: title.textContent === longTitle,
-    accessible: button.getAttribute('aria-label')?.includes(longTitle) === true,
-    contentFits: button.scrollWidth <= button.clientWidth + 1 && title.scrollWidth <= title.clientWidth + 1
+    accessible: button.getAttribute('aria-label')?.includes(longTitle) === true, fullTextAvailable,
+    contentFits: button.scrollWidth <= button.clientWidth + 1
+      && (title.scrollWidth <= title.clientWidth + 1 || (getComputedStyle(title).textOverflow === 'ellipsis'
+        && getComputedStyle(title).overflowX === 'hidden'))
       && titleRect.left >= buttonRect.left - 1 && titleRect.right <= buttonRect.right + 1,
     actionSeparated: titleRect.right <= actionRect.left + 1 };
   const renameSaved = true;
@@ -220,6 +226,11 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   await waitFor(async () => !tagsDialog.open && JSON.stringify((await stored())?.tags) === JSON.stringify(['smoke', 'Review'])
     && row.textContent.includes('smoke') && row.textContent.includes('Review'), 'save tags');
   const tagsSaved = row.textContent.includes('smoke') && row.textContent.includes('Review');
+  const undo = document.querySelector('#operation-toast-undo');
+  await waitFor(() => undo && !undo.hidden && !undo.disabled, 'session tags undo available');
+  undo.click();
+  await waitFor(async () => JSON.stringify((await stored())?.tags ?? []) === JSON.stringify(originalTags), 'undo session tags');
+  const tagsUndone = JSON.stringify((await stored())?.tags ?? []) === JSON.stringify(originalTags);
   const layoutMenu = await getMenu();
   const deleteControl = layoutMenu.querySelector('[data-delete-session]');
   const referenceControl = layoutMenu.querySelector('[data-rename-session]');
@@ -253,7 +264,7 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
       .some((button) => button.dataset.sessionId === previousId));
   }
   return { renameOpened, renameInvalidRejected, renameCancelled, renameSaved, longLabel, statusSaved, prioritySaved, pinnedSaved, unreadSaved,
-    classificationRestored, tagsCancelled, tagsInvalidRejected, tagsSaved,
+    classificationRestored, tagsCancelled, tagsInvalidRejected, tagsSaved, tagsUndone,
     deleteLayoutAligned, deleteCancelFocused, deleteCancelled, deleted };
 }
 

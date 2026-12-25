@@ -28,6 +28,41 @@ import { resolveWorkspaceCitations } from '../../src/domain/workspace-reference-
 
 const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 
+test('最終回答の共通要件を両ロールへ渡しストリームと提案の契約を維持する', async () => {
+  for (const id of ['reporter', 'charactor']) for (const core of [true, false]) {
+    let request;
+    const stop = new Error('synthetic transport stop');
+    const execute = createRoleExecutionApplication(dependencies(async (_config, value) => { request = value; throw stop; }));
+    const definition = role({ id, output_schema: structuredClone(roleContracts.schemas.agent_reporter_output) });
+    await assert.rejects(execute({ role: definition, input: { goal: '合成質問', constraints: [], phase: '回答',
+      latest_stage: '確認', results: {} }, config: { core_workflow_enabled: core, streaming_enabled: true,
+      roleplay: { character: '合成人物' }, structured_state: { definitions: [{ id: 'progress' }], values: {} } } }),
+    (error) => error === stop);
+    const prompt = request.messages[0].content;
+    for (const rule of [/Answer the user’s actual request directly/u, /Distinguish completed work from proposals/u,
+      /Do not change facts, permissions, saved state, or verification results/u, /configured output language/u,
+      /structured_state_changes/u, /response_text first/u]) assert.match(prompt, rule);
+    assert.equal(request.response_format.json_schema.schema.required[0], 'response_text');
+  }
+});
+
+test('通常とキャラクターの回答は質問・作業・未検証・安全性・創作で同じ確定経路を使う', async () => {
+  const cases = [
+    ['質問', '合計は4です。'], ['作業報告', '変更したファイルは a.js です。'],
+    ['未検証', '動作は未検証です。'], ['安全性レビュー', '入力の検証範囲は未確認です。'],
+    ['創作', '雨の降る町で、旅人は目を覚ましました。'],
+  ];
+  for (const id of ['reporter', 'charactor']) for (const core of [true, false]) for (const [goal, response_text] of cases) {
+    const execute = createRoleExecutionApplication(dependencies(async () => ({ choices: [{ message: {
+      content: JSON.stringify({ result: '回答', role_text: '報告', response_text }),
+    } }] })));
+    const result = await execute({ role: role({ id, output_schema: structuredClone(roleContracts.schemas.agent_reporter_output) }),
+      input: { goal, user_output_language: 'Japanese', internal_language: 'Japanese' },
+      config: { core_workflow_enabled: core, user_output_language: 'Japanese' } });
+    assert.equal(result.response_text, response_text);
+  }
+});
+
 test('Reporterへ圧縮要約と実行側の出典分類を渡す', async () => {
   const summary = { compressed_context: '合成要約', evidence_provenance: [{ kind: 'external_reference', source: 'a'.repeat(64) }] };
   let request;

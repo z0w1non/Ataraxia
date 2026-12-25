@@ -7,13 +7,15 @@ import { RoleplayProfilePanel, RoleplaySelectionOptions, RoleplayEditorFields, R
 test('ロールプレイ一覧は種別ごとの追加・編集・削除を表示する', () => {
   const calls = [];
   const props = { profiles: [{ id: 'p1', kind: 'persona', name: '名前' }], translate: String,
-    onAdd: (...args) => calls.push(args), onEdit: (...args) => calls.push(args), onRemove: (...args) => calls.push(args) };
+    onAdd: (...args) => calls.push(args), onEdit: (...args) => calls.push(args), onRemove: (...args) => calls.push(args),
+    onDuplicate: (...args) => calls.push(args) };
   const sections = RoleplayProfilePanel(props);
   assert.equal(sections.length, 2);
   const html = renderToStaticMarkup(createElement(RoleplayProfilePanel, props));
   assert.match(html, /data-roleplay-kind="persona"/);
   assert.match(html, /data-roleplay-id="p1"/);
   assert.match(html, /data-icon="add"/);
+  assert.match(html, /data-roleplay-duplicate=""/);
 });
 
 test('選択肢は未選択を含み変更された識別子を通知する', () => {

@@ -648,6 +648,17 @@ test('サイドバー内でscrollできるProject一覧は文書高さを越え�
   assert.equal(result.valid, true, result.failures.join('\n'));
 });
 
+test('狭幅の一覧オーバーレイは会話領域の幅を維持し、画面内に収まる', () => {
+  const samples = completeSnapshots();
+  const zoom = samples.find((sample) => sample.name === 'zoom-main');
+  zoom.sidebarPresentation = 'overlay';
+  zoom.elements.primaryView.top = zoom.elements.main.top;
+  const initial = assessLayoutSamples(samples).failures.join('\n');
+  assert.doesNotMatch(initial, /zoom-main layout (?:overlay sidebar|stacked workspace regions|stacked layout)/u);
+  zoom.elements.projectSidebar.right = zoom.viewport.width + 20;
+  assert.match(assessLayoutSamples(samples).failures.join('\n'), /zoom-main layout overlay sidebar/u);
+});
+
 test('stacked配置ではProject欄の高さをviewport内に制限し、内部scrollを計測できることを要求する', () => {
   const samples = completeSnapshots();
   const minimum = snapshot('minimum-collapsed', 1024, 720, 860, 538);

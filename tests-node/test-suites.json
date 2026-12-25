@@ -839,6 +839,26 @@
           ]
         },
         {
+          "path": "src/application/model-setting-diagnostics.js",
+          "tests": ["application/model-setting-diagnostics.test.js"]
+        },
+        {
+          "path": "src/application/library-json-export.js",
+          "tests": ["application/library-json-export.test.js"]
+        },
+        {
+          "path": "src/application/model-setting-trial.js",
+          "tests": ["application/model-setting-trial.test.js"]
+        },
+        {
+          "path": "src/application/scoped-model-parameters.js",
+          "tests": ["application/scoped-model-parameters.test.js"]
+        },
+        {
+          "path": "src/platform/node-memory-observation.js",
+          "tests": ["application/model-setting-diagnostics.test.js"]
+        },
+        {
           "path": "src/domain/configuration-change-proposal.js",
           "tests": [
             "application/configuration-change-application.test.js"
@@ -2499,6 +2519,14 @@
           ]
         },
         {
+          "path": "src/electron/library-entry-navigation.js",
+          "tests": ["electron/workspace-text-layout.test.js"]
+        },
+        {
+          "path": "src/electron/library-json-export-ipc.js",
+          "tests": ["electron/workspace-text-layout.test.js"]
+        },
+        {
           "path": "src/electron/gui-smoke-workspace-text-layout.js",
           "tests": [
             "electron/workspace-text-layout.test.js"
@@ -3409,6 +3437,12 @@
           ]
         },
         {
+          "path": "src/electron/streaming-text-queue.js",
+          "tests": [
+            "electron/markdown-renderer.test.js"
+          ]
+        },
+        {
           "path": "src/electron/react-list.js",
           "tests": [
             "electron/react-list.test.js"
@@ -4007,6 +4041,18 @@
           "tests": [
             "electron/gui-smoke-evidence-contract.test.js"
           ]
+        },
+        {
+          "path": "src/electron/gui-smoke-workspace-panels.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
+          "path": "src/electron/workspace-command-palette.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
+          "path": "src/electron/workspace-panels.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-interaction-measurements.js",

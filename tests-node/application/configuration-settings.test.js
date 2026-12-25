@@ -15,6 +15,20 @@ test('既定プロジェクト参照の改名は最新設定を保ち、無関�
 });
 import { createConfigurationSettings, mergeApplicationConfig } from '../../src/application/configuration-settings.js';
 
+test('生成表示の設定は範囲と刻みを検証して保存する', async () => {
+  const defaults = { gui: { stream_fade_enabled: true, stream_interval_ms: 20, stream_fade_ms: 120 } };
+  const saves = [];
+  const settings = createConfigurationSettings({ initial: defaults, defaults, save: async (value) => saves.push(value) });
+  await settings.set('gui.stream_interval_ms', 25);
+  await settings.set('gui.stream_fade_ms', 150);
+  await assert.rejects(settings.set('gui.stream_interval_ms', 11));
+  await assert.rejects(settings.set('gui.stream_fade_ms', 501));
+  assert.equal(saves.length, 2);
+  const reloaded = createConfigurationSettings({ initial: structuredClone(saves.at(-1)), defaults,
+    save: async () => { throw new Error('Unexpected write on reload.'); } });
+  assert.deepEqual(reloaded.get().gui, { stream_fade_enabled: true, stream_interval_ms: 25, stream_fade_ms: 150 });
+});
+
 test('公開範囲を広げるKoboldCpp起動引数は保存しない', async () => {
   const initial = { koboldcpp: { startup_parameters: [] } };
   let saves = 0;

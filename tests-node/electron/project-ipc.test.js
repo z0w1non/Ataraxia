@@ -196,6 +196,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   const promptVersionApplication = {
     async list(input) { promptVersionCalls.push(['list', input]); return []; },
     async save(input) { promptVersionCalls.push(['save', input]); return { name: input.name }; },
+    async importVersion(input) { promptVersionCalls.push(['import', input]); return { name: input.name }; },
     async restore(input) { promptVersionCalls.push(['restore', input]); return { name: input.name }; },
   };
   const promptPresetImportFileAdapter = { async selectAndRead() { return { content: '{"prompts":[]}' }; } };
@@ -1358,14 +1359,16 @@ test('知識メモの編集・取込IPCは信頼済みRendererに限定される
   assert.deepEqual(knowledgeNoteCalls, [['edit', { projectName: 'Research' }], ['preview', { projectName: 'Research' }], ['save', input]]);
 });
 
-test('prompt version IPC is scoped to the trusted renderer and exposes list/save/restore operations', async () => {
+test('prompt version IPC is scoped to the trusted renderer and exposes history operations', async () => {
   const { handlers, event, promptVersionCalls } = setup();
   const input = { scope: 'session', projectName: 'Research', sessionId: 'session-a', name: 'Before' };
   assert.deepEqual(await handlers.get('ataraxia:prompt-versions:list')(event(), input), []);
   assert.deepEqual(await handlers.get('ataraxia:prompt-versions:save')(event(), input), { name: 'Before' });
+  assert.deepEqual(await handlers.get('ataraxia:prompt-versions:import')(event(), input), { name: 'Before' });
   assert.deepEqual(await handlers.get('ataraxia:prompt-versions:restore')(event(), input), { name: 'Before' });
   await assert.rejects(handlers.get('ataraxia:prompt-versions:save')(event('https://evil.test'), input), { code: 'IPC_UNTRUSTED_SENDER' });
-  assert.deepEqual(promptVersionCalls, [['list', input], ['save', input], ['restore', input]]);
+  await assert.rejects(handlers.get('ataraxia:prompt-versions:import')(event('https://evil.test'), input), { code: 'IPC_UNTRUSTED_SENDER' });
+  assert.deepEqual(promptVersionCalls, [['list', input], ['save', input], ['import', input], ['restore', input]]);
 });
 
 test('個人メモリIPCは信頼済みRendererにだけ検索・保存・挿入書式を公開する', async () => {

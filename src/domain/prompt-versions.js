@@ -103,3 +103,13 @@ export function restorePromptVersion({ metadata, versions, scope, name } = {}) {
   return { ...structuredClone(metadata), common_prompt: version.common_prompt,
     prompt_components: structuredClone(version.prompt_components) };
 }
+
+// 取込は履歴だけに追加し、現在のプロンプトを変更しない。
+export function importPromptVersion({ versions, scope, version, name } = {}) {
+  const current = validatePromptVersions(versions === undefined ? [] : versions, scope);
+  if (current.length >= promptVersionLimit || !version || typeof name !== 'string') throw invalid('Prompt version import is invalid.');
+  const { created_at, common_prompt, prompt_components, scope: sourceScope } = version;
+  const [imported] = validatePromptVersions([{ name, scope: sourceScope, created_at, common_prompt, prompt_components }], scope);
+  const updated = validatePromptVersions([...current, imported], scope);
+  return { version: imported, versions: updated };
+}

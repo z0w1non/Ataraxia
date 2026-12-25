@@ -4278,7 +4278,7 @@
         },
         {
           "path": "tests-node/application/response-candidate-selection-application.test.js",
-          "title": "selects an imported historical report without restoring task state"
+          "title": "selects only the latest imported report without restoring task state"
         },
         {
           "path": "tests-node/electron/conversation-rendering.test.js",

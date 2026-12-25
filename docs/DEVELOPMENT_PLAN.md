@@ -101,75 +101,71 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-151": {"priority":90,"requires":[{"id":"DEV-148","complete":true},{"id":"DEV-149","complete":true},{"id":"DEV-150","complete":true}],"parallel":true,"resources":["モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。","scope":"既定変更の判断資料"},
   "DEV-233": {"priority":90,"requires":[{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-229","evidence":"逐次合成評価を追加"}],"parallel":true,"resources":["モデル評価"],"remaining":"実行基盤の並列評価は他のテスト改善・機能追加を優先するため後回し。","environment":"Windows・許可済み評価環境","resume":"優先作業後、資源上限と並列評価の許可範囲を確認して再開する。","scope":"並列化の評価"},
   "DEV-234": {"priority":90,"requires":[{"id":"DEV-222","evidence":"実測入出力トークンを追加"}],"parallel":false,"resources":["モデル評価"],"remaining":"成功する複数ケースでDEV-222の生成予算とロール別モデル選択を比較する","environment":"Windows・許可済み評価環境","resume":"他の承認済みテスト改善・機能開発が完了し、ロール別モデル比較の許可証拠と実測条件が揃った後に再開する。","scope":"延期中のモデル・ロール実測比較"},
-  "DEV-284": {"priority":4,"requires":[{"id":"DEV-281","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"テーマと表示倍率を変えても操作位置と可読性を保つ","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"共通デザインと表示密度"},
-  "DEV-285": {"priority":4,"requires":[{"id":"DEV-282","complete":true},{"id":"DEV-284","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"会話を中心に移動・詳細表示・入力を再配置する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"メイン画面と左右パネル"},
-  "DEV-286": {"priority":4,"requires":[{"id":"DEV-285","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"入力、送信、停止、履歴確認を会話から完結させる","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"会話履歴と入力欄の整理"},
-  "DEV-287": {"priority":4,"requires":[{"id":"DEV-282","complete":true},{"id":"DEV-284","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"設定を検索し、適用範囲と継承元を確認できるようにする","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"設定画面と適用範囲の整理"},
-  "DEV-288": {"priority":4,"requires":[{"id":"DEV-282","complete":true},{"id":"DEV-284","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"分散した管理操作を対象別に集約する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"ライブラリの統合"},
-  "DEV-289": {"priority":4,"requires":[{"id":"DEV-282","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"コマンドパレットと入力欄から既存操作を安全に呼び出す","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"操作検索とショートカット"},
   "DEV-290": {"priority":4,"requires":[{"id":"DEV-282","complete":true},{"id":"DEV-284","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"通知の種類と復旧操作を統一する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"通知・ダイアログと操作取消"},
   "DEV-291": {"priority":4,"requires":[{"id":"DEV-283","complete":true},{"id":"DEV-286","complete":true},{"id":"DEV-287","complete":true},{"id":"DEV-288","complete":true},{"id":"DEV-289","complete":true},{"id":"DEV-290","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"移設前後の操作・表示・性能とWindows配布版を照合する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"全面再設計の総合検証"},
-  "DEV-269": {"priority":9,"requires":[],"parallel":false,"resources":["測定"],"remaining":"JSON修復とコマンド拒否の性質を合成入力で検証し、失敗の再現性を比較する","environment":"Windows","resume":"試験導入の実施承認後に着手","scope":"fast-checkの試験導入"},
-  "DEV-270": {"priority":9,"requires":[],"parallel":false,"resources":["測定"],"remaining":"禁止依存と循環依存の検出範囲を既存検査と比較する","environment":"Windows","resume":"試験導入の実施承認後に着手","scope":"dependency-cruiserの試験導入"},
-  "DEV-271": {"priority":9,"requires":[],"parallel":false,"resources":["測定","Windows GUI"],"remaining":"Electronの設定画面とダイアログで追加検出と誤検出を確認する","environment":"Windows・GUI","resume":"試験導入の実施承認後に着手","scope":"axe-coreの試験導入"},
 
-  "DEV-321": {"priority":8,"requires":[{"id":"DEV-320","complete":true},{"id":"DEV-276","complete":true},{"id":"DEV-277","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"操作別の権限、専用確認、事前許可の失効と自己昇格の防止を検証する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"設定操作の権限と自動適用"},
-  "DEV-322": {"priority":8,"requires":[{"id":"DEV-321","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"依頼・セッション・プロジェクト・全体の実効値と解除を検証する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"設定の適用範囲と一時変更"},
-  "DEV-323": {"priority":8,"requires":[{"id":"DEV-321","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"PC仕様とモデルの制約を診断し、生成設定の改善案とプリセットの適用・復元を検証する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"設定診断と生成設定プリセット"},
-  "DEV-324": {"priority":8,"requires":[{"id":"DEV-322","complete":true},{"id":"DEV-323","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"同一条件で変更前後を比較し、一時調整の解除と失敗時の復旧を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"実測に基づく設定の自動調整"},
-  "DEV-278": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"既存14ロールの改善と汎用8候補の比較"},
-  "DEV-275": {"priority":8,"requires":[{"id":"DEV-276","complete":true},{"id":"DEV-265","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-224","evidence":"固定した合成採点票"}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"実DOM・配布と許可済み実モデルの複数依頼、停止・再開を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"Electron起動可能なWindows環境と許可済みモデルで残条件を確認する","scope":"セッション目標と目標達成モード"},
-  "DEV-279": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"品質・判断・文脈管理の5候補の比較"},
-  "DEV-280": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"残る12候補の独立化の要否判定"},
-  "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"既存リスナーのPID一致と実バックエンド応答を検証する","environment":"Windows","resume":"許可済みの管理対象バックエンドと実環境で残条件を確認する","scope":"汎用バックエンド管理"},
-  "DEV-293": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"許可済みGPU照会と媒体の取得・展開・生成直前の容量再測定を検証する","environment":"Windows","resume":"承認済みの観測経路と媒体実行サービスが揃ったら残条件を確認する","scope":"ハードウェアと容量の判定"},
-  "DEV-294": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true},{"id":"DEV-276","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"取得許可から検証済み環境への切替と復旧を確認する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"自動取得・導入・修復"},
-  "DEV-295": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"適合モデルと取得対象を選び、共有・再利用を検証する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"モデルカタログと自動選択"},
-  "DEV-296": {"priority":8,"requires":[{"id":"DEV-294","complete":true},{"id":"DEV-295","complete":true},{"id":"DEV-265","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"未導入から試験生成と再利用まで確認する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"ComfyUIとFFmpegの自動準備"},
-  "DEV-297": {"priority":8,"requires":[{"id":"DEV-296","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"自然言語の依頼から画像の保存と再編集まで検証する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"画像生成と編集"},
-  "DEV-298": {"priority":8,"requires":[{"id":"DEV-297","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"生成物の表示・保存・再生成と設定変更を確認する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"会話内プレビューと成果物管理"},
-  "DEV-299": {"priority":8,"requires":[{"id":"DEV-296","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"会話と並行した生成、取消、再起動時の復旧を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"GPU資源と生成ジョブ管理"},
-  "DEV-300": {"priority":8,"requires":[{"id":"DEV-297","complete":true},{"id":"DEV-299","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"動画の生成・加工と再生可能性を照合する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"動画生成と編集"},
-  "DEV-301": {"priority":8,"requires":[{"id":"DEV-296","complete":true},{"id":"DEV-299","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"日本語朗読から複数話者の結合まで確認する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"音声合成と複数話者"},
-  "DEV-302": {"priority":8,"requires":[{"id":"DEV-296","complete":true},{"id":"DEV-299","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"用途別の音素材の生成・分離・合成を確認する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"音楽・効果音生成"},
+  "DEV-323": {"priority":8,"requires":[{"id":"DEV-321","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"モデル対応能力の根拠、許可されたGPU観測の経路、プリセットの適用・復元を照合する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"設定診断と生成設定プリセット"},
+  "DEV-324": {"priority":8,"requires":[{"id":"DEV-322","complete":true},{"id":"DEV-323","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"許可済み実モデルの変更前後比較と復旧","environment":"Windows・GUI・許可済み評価環境","resume":"実モデル比較のモデル・接続先・資源・時間枠の明示許可で再開。合成比較と取消は検証済み。","scope":"実測に基づく設定の自動調整"},
+  "DEV-278": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"候補契約の比較と既存ロール品質評価","environment":"Windows・許可済み評価環境","resume":"同条件の実モデル比較に必要なモデル・資源・測定予算の明示許可で再開。候補は既定無効。","scope":"既存14ロールの改善と汎用8候補の比較"},
+  "DEV-275": {"priority":8,"requires":[{"id":"DEV-276","complete":true},{"id":"DEV-265","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-224","evidence":"固定した合成採点票"}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"実モデル複数依頼と停止・再開の実測","environment":"Windows・GUI・許可済み評価環境","resume":"新しい時間・回数枠とローカルモデル起動の許可で再開。前回の2回は SESSION_GOAL_EVALUATION_STALE。","scope":"セッション目標と目標達成モード"},
+  "DEV-279": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"品質・誤検出・文脈削減の比較","environment":"Windows・許可済み評価環境","resume":"同条件の実モデル比較に必要なモデル・資源・測定予算の明示許可で再開。候補は既定無効。","scope":"品質・判断・文脈管理の5候補の比較"},
+  "DEV-280": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"高度ロールの独立化要否と品質比較","environment":"Windows・許可済み評価環境","resume":"同条件の実モデル比較に必要なモデル・資源・測定予算の明示許可で再開。候補は既定無効。","scope":"残る12候補の独立化の要否判定"},
+  "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"実バックエンド応答と所有PID一致","environment":"Windows","resume":"管理対象バックエンドの起動・ループバック接続・測定枠の新たな許可で再開。前回は実応答の証拠なし。","scope":"汎用バックエンド管理"},
+  "DEV-293": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"GPU照会と媒体実行直前の容量再測定","environment":"Windows","resume":"GPU照会の明示許可と媒体実行サービスの準備後に再開。","scope":"ハードウェアと容量の判定"},
+  "DEV-294": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true},{"id":"DEV-276","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"取得許可から検証済み環境への切替と復旧を確認する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"自動取得・導入・修復"},
+  "DEV-295": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"適合モデルと取得対象を選び、共有・再利用を検証する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"モデルカタログと自動選択"},
+  "DEV-296": {"priority":8,"requires":[{"id":"DEV-294","complete":true},{"id":"DEV-295","complete":true},{"id":"DEV-265","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"未導入から試験生成と再利用まで確認する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"ComfyUIとFFmpegの自動準備"},
+  "DEV-297": {"priority":8,"requires":[{"id":"DEV-296","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"自然言語の依頼から画像の保存と再編集まで検証する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"画像生成と編集"},
+  "DEV-298": {"priority":8,"requires":[{"id":"DEV-297","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"生成物の表示・保存・再生成と設定変更を確認する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"会話内プレビューと成果物管理"},
+  "DEV-299": {"priority":8,"requires":[{"id":"DEV-296","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"会話と並行した生成、取消、再起動時の復旧を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"GPU資源と生成ジョブ管理"},
+  "DEV-300": {"priority":8,"requires":[{"id":"DEV-297","complete":true},{"id":"DEV-299","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"動画の生成・加工と再生可能性を照合する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"動画生成と編集"},
+  "DEV-301": {"priority":8,"requires":[{"id":"DEV-296","complete":true},{"id":"DEV-299","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"日本語朗読から複数話者の結合まで確認する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"音声合成と複数話者"},
+  "DEV-302": {"priority":8,"requires":[{"id":"DEV-296","complete":true},{"id":"DEV-299","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"用途別の音素材の生成・分離・合成を確認する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"音楽・効果音生成"},
   "DEV-303": {"priority":90,"requires":[{"id":"DEV-207","complete":true},{"id":"DEV-292","complete":true},{"id":"DEV-295","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"媒体生成用ロールと依頼の振り分け"},
-  "DEV-304": {"priority":8,"requires":[{"id":"DEV-297","complete":true},{"id":"DEV-299","complete":true},{"id":"DEV-303","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"技術検査と意味評価を分け、上限内で改善する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"品質評価と自動再生成"},
-  "DEV-305": {"priority":8,"requires":[{"id":"DEV-298","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"検索、派生元の追跡、条件を変えた再生成を確認する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"メディアギャラリー"},
-  "DEV-306": {"priority":8,"requires":[{"id":"DEV-296","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"独自工程の登録・検査と自動選択を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"カスタムワークフロー"},
-  "DEV-307": {"priority":8,"requires":[{"id":"DEV-300","complete":true},{"id":"DEV-301","complete":true},{"id":"DEV-302","complete":true},{"id":"DEV-303","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"脚本から字幕・音声付き動画の完成まで検証する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"複数媒体の自動合成"},
-  "DEV-308": {"priority":8,"requires":[{"id":"DEV-275","complete":true},{"id":"DEV-304","complete":true},{"id":"DEV-307","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"複数依頼で素材一覧と実成果を照合し、停止・再開を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"目標達成モードと媒体生成"},
-  "DEV-309": {"priority":8,"requires":[{"id":"DEV-299","complete":true},{"id":"DEV-276","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"端末別の割当と外部送信境界を確認する","environment":"Windows・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"複数GPUとリモート実行"},
-  "DEV-310": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-295","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"共通基盤を変更せず追加できる範囲を評価する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"3Dとその他媒体の拡張"},
-  "DEV-311": {"priority":9,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤","測定","Windows GUI"],"remaining":"両環境で準備から清掃までの時間と未計測分を特定する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"実表示・配布版GUIの工程別計測"},
-  "DEV-312": {"priority":9,"requires":[{"id":"DEV-200","complete":true}],"parallel":false,"resources":["テスト基盤","測定"],"remaining":"変更リスクから必要な検証と実行理由を提示する","environment":"Windows","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"段階別テスト実行と共通入口"},
-  "DEV-313": {"priority":9,"requires":[{"id":"DEV-311","complete":true}],"parallel":false,"resources":["テスト基盤","測定","Windows GUI"],"remaining":"独立起動との比較で再利用できる範囲を確定する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"Electronの起動・初期化費用の削減"},
-  "DEV-314": {"priority":9,"requires":[{"id":"DEV-195","complete":true},{"id":"DEV-204","complete":true}],"parallel":false,"resources":["テスト基盤","測定"],"remaining":"静的解析の共有と純粋な検査結果の再利用を検証する","environment":"Windows","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"入力指紋と検証証拠の再利用"},
-  "DEV-315": {"priority":9,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤","測定"],"remaining":"最初の失敗通知までの時間と全体の完了時間を比較する","environment":"Windows","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"履歴を使った実行順と負荷分散"},
-  "DEV-316": {"priority":9,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤","測定","Windows GUI"],"remaining":"差分生成とクリーン生成の配布内容・起動結果を照合する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"配布ビルドと検証資産の差分再利用"},
-  "DEV-317": {"priority":9,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤","測定"],"remaining":"既存レポートに性能劣化と検出能力の比較を追加する","environment":"Windows","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"テスト性能の継続監視"},
-  "DEV-318": {"priority":9,"requires":[{"id":"DEV-200","complete":true}],"parallel":false,"resources":["テスト基盤","測定"],"remaining":"合成検証と専用統合検証の分担を機能別に確認する","environment":"Windows","resume":"実施承認と先行条件の充足後、効率化作業の終了条件に従う","scope":"新機能のテスト負荷抑制"},
-  "DEV-328": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"現行CSSとの比較、CSPと配布、操作・性能の基準を確認する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"設定画面の試験導入と採否判断"},
-  "DEV-329": {"priority":4,"requires":[{"id":"DEV-328","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"デザイントークンと共通部品の契約を検証する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"テーマと共通React部品"},
-  "DEV-330": {"priority":4,"requires":[{"id":"DEV-329","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"画面ごとの操作・表示を移行前と照合する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"入力・操作部品と画面への展開"},
-  "DEV-331": {"priority":4,"requires":[{"id":"DEV-330","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"未使用CSSを撤去し、GUIと配布の受け入れを確認する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"旧CSS撤去と最終検証"},
-  "DEV-332": {"priority":10,"requires":[],"parallel":true,"resources":["開発検証","測定"],"remaining":"試験移行の型安全性、ビルド時間、実行・配布への影響を比較し採否を判断する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。採用不可なら後続を再評価する。","scope":"試験移行と採否判断"},
-  "DEV-333": {"priority":10,"requires":[{"id":"DEV-332","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"コンパイルとテストの基盤"},
-  "DEV-334": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Domainの型と処理"},
-  "DEV-335": {"priority":10,"requires":[{"id":"DEV-334","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"入出力と失敗時の契約、実行時の入力検証を維持する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Applicationとポート"},
-  "DEV-336": {"priority":10,"requires":[{"id":"DEV-335","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI"],"remaining":"IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"ElectronとReactの型"},
-  "DEV-337": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"テストと開発ツール"},
-  "DEV-338": {"priority":10,"requires":[{"id":"DEV-336","complete":true},{"id":"DEV-337","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI","測定"],"remaining":"クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"配布と最終検証"},
-  "DEV-345": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"ReporterとCharactorの回答要件を共通化し、表現と検証の境界を整理する","environment":"Windows","resume":"実施承認後に着手。ロール契約、プロンプト解決、回答検証と既存IDの利用先を照合する。","scope":"最終回答ロール・プロンプト・出力検証"},
-  "DEV-344": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","測定"],"verificationResources":["Windows GUI"],"remaining":"Core専用生成設定を再調整し、比較結果を確認して実行構成へ接続する","environment":"Windows","resume":"実施承認後に着手。DEV-050の完走低下と現行の未接続箇所を確認する。実モデル測定は許可された環境で行う。","scope":"Core実効パラメータ・ElectronとNode実行構成・回帰検証"},
-  "DEV-343": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"類似機能の目的・保存先・権限・副作用を比較し、統合と仕様変更の候補を評価する","environment":"Windows・GUI","resume":"実施承認後に着手。DEV-281〜283、DEV-341・342と重複する範囲を照合する。","scope":"GUI操作の統合と仕様変更の評価"},
-  "DEV-342": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"外部の設計指針を既存方針と照合し、画面の状況に応じた適用と例外を評価する","environment":"Windows・GUI","resume":"実施承認後に着手。DEV-281〜283の棚卸しとメニュー再編に適用可能な範囲を確認する。","scope":"GUI設計指針の評価と適用候補"},
-  "DEV-341": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"最新回答の候補切替と状態復元を維持し、過去回答は会話分岐へ整理する","environment":"Windows・GUI","resume":"実施承認後に着手。既存候補とスナップショットの利用経路を確認する。","scope":"回答候補・再生成・改訂・会話分岐の操作と保存"},
-  "DEV-340": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"回答領域を維持し、フェードイン設定、書記素単位の表示、部分描画、スクロール追従を検証する","environment":"Windows・GUI","resume":"実施承認後に着手。既存の会話描画と生成状態の接続を確認する。","scope":"会話回答の生成表示・Markdown・スクロール"},
-  "DEV-339": {"priority":8,"requires":[],"parallel":true,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"共通スタイルの適用状況を調べ、トークン・共通部品・画面別表示を段階的に統一する","environment":"Windows・GUI","resume":"実施承認後に着手。DEV-284の密度設計とDEV-328〜331のMantine候補を照合する。","scope":"共有CSS・React部品と各画面の外観・状態表示"}
+  "DEV-304": {"priority":8,"requires":[{"id":"DEV-297","complete":true},{"id":"DEV-299","complete":true},{"id":"DEV-303","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"技術検査と意味評価を分け、上限内で改善する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"品質評価と自動再生成"},
+  "DEV-305": {"priority":8,"requires":[{"id":"DEV-298","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"検索、派生元の追跡、条件を変えた再生成を確認する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"メディアギャラリー"},
+  "DEV-306": {"priority":8,"requires":[{"id":"DEV-296","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"独自工程の登録・検査と自動選択を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"カスタムワークフロー"},
+  "DEV-307": {"priority":8,"requires":[{"id":"DEV-300","complete":true},{"id":"DEV-301","complete":true},{"id":"DEV-302","complete":true},{"id":"DEV-303","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"脚本から字幕・音声付き動画の完成まで検証する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"複数媒体の自動合成"},
+  "DEV-308": {"priority":8,"requires":[{"id":"DEV-275","complete":true},{"id":"DEV-304","complete":true},{"id":"DEV-307","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"複数依頼で素材一覧と実成果を照合し、停止・再開を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"目標達成モードと媒体生成"},
+  "DEV-309": {"priority":8,"requires":[{"id":"DEV-299","complete":true},{"id":"DEV-276","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"端末別の割当と外部送信境界を確認する","environment":"Windows・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"複数GPUとリモート実行"},
+  "DEV-310": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-295","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"共通基盤を変更せず追加できる範囲を評価する","environment":"Windows・GUI・許可済み評価環境","resume":"承認済みの範囲で先行条件の充足後に着手","scope":"3Dとその他媒体の拡張"},
+  "DEV-328": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"Mantineの現行CSSとの実比較","environment":"Windows・GUI","resume":"ローカルのMantine依存が利用可能になったら再開。外部取得は別許可。","scope":"設定画面の試験導入と採否判断"},
+  "DEV-329": {"priority":4,"requires":[{"id":"DEV-328","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"デザイントークンと共通部品の契約を検証する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"テーマと共通React部品"},
+  "DEV-330": {"priority":4,"requires":[{"id":"DEV-329","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"画面ごとの操作・表示を移行前と照合する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"入力・操作部品と画面への展開"},
+  "DEV-331": {"priority":4,"requires":[{"id":"DEV-330","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"未使用CSSを撤去し、GUIと配布の受け入れを確認する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手。採否が否定の場合は後続を再評価する","scope":"旧CSS撤去と最終検証"},
+  "DEV-332": {"priority":10,"requires":[],"parallel":true,"resources":["開発検証","測定"],"remaining":"TypeScript試験移行と実比較","environment":"Windows","resume":"ローカルのTypeScriptコンパイラが利用可能になったら再開。外部取得は別許可。","scope":"試験移行と採否判断"},
+  "DEV-333": {"priority":10,"requires":[{"id":"DEV-332","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"コンパイルとテストの基盤"},
+  "DEV-334": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Domainの型と処理"},
+  "DEV-335": {"priority":10,"requires":[{"id":"DEV-334","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"入出力と失敗時の契約、実行時の入力検証を維持する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Applicationとポート"},
+  "DEV-336": {"priority":10,"requires":[{"id":"DEV-335","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI"],"remaining":"IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"ElectronとReactの型"},
+  "DEV-337": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"テストと開発ツール"},
+  "DEV-338": {"priority":10,"requires":[{"id":"DEV-336","complete":true},{"id":"DEV-337","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI","測定"],"remaining":"クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"配布と最終検証"},
+  "DEV-344": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","測定"],"verificationResources":["Windows GUI"],"remaining":"Core生成設定の同条件比較と接続","environment":"Windows","resume":"Core設定比較の実モデル・資源・測定予算の明示許可で再開。品質と完走の証拠が得られるまで既定を維持。","scope":"Core実効パラメータ・ElectronとNode実行構成・回帰検証"},
+  "DEV-352": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"内部データ形式を意識せず操作できるフォームと取込手順を整備・検証する","environment":"Windows・GUI","resume":"候補の実施承認後に着手する。DEV-287・288・321・322の既存成果と共有画面の競合を確認する。","scope":"設定・外部連携・ライブラリ・構造化状態の入力と保存"},
+  "DEV-351": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"背景画像・動画の表示、位置調整と階層別設定を実装・検証する","environment":"Windows・GUI","resume":"候補の実施承認後に着手する。既存の背景ストアとGUI設定、共有画面の競合を確認する。","scope":"背景メディアの選択・再生・位置調整・全体とプロジェクトとセッションの設定"},
+  "DEV-350": {"priority":9,"requires":[],"parallel":false,"resources":["開発検証","テスト基盤"],"verificationResources":["Windows GUI"],"remaining":"独立した単体テストの失敗後の継続と状態分離を検証する","environment":"Windows","resume":"候補の実施承認後に着手する。既存の効率化終了条件と実行器の停止理由を確認し、製品開発を優先する。","scope":"Node単体テスト実行器・結果集計・分離の回帰テスト"},
+  "DEV-349": {"priority":9,"requires":[],"parallel":false,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"単体テストの共通準備と重複候補を整理し検出能力を比較する","environment":"Windows","resume":"候補の実施承認後に着手する。DEV-177・201の分類と既存の効率化終了条件を確認し、製品開発を優先する。","scope":"ロール実行・ワークフロー・GUI証拠・ダイアログの単体テスト"},
+  "DEV-348": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"関連パスの表示元を棚卸しし、既存操作を再利用して不足箇所を実装・検証する","environment":"Windows・GUI","resume":"候補の実施承認後に着手する。共有GUIの変更と検証は競合する作業と直列化する。","scope":"設定のパス欄・探索ディレクトリ・プロジェクトとセッションの既存操作メニュー"},
+  "DEV-339": {"priority":8,"requires":[],"parallel":true,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"共通スタイルの適用状況を調べ、トークン・共通部品・画面別表示を段階的に統一する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件を確認して着手。DEV-284の密度設計とDEV-328〜331のMantine候補を照合する。","scope":"共有CSS・React部品と各画面の外観・状態表示"}
 }
 ```
 
 ## 効率化作業の終了条件
+
+<a id="efficiency-candidate-review"></a>
+### DEV-269〜271・311〜318 の必要性評価
+
+必要性評価の承認に基づき、現行の検査と直近の実行記録を照合した。外部依存の取得や追加の負荷試験は実施していない。新しい支障が確認された場合に再評価する。
+
+| 項目 | 判断と再評価条件 |
+|---|---|
+| DEV-269 | JSON修復とコマンド拒否は既存の合成回帰で検証する。生成入力の縮小や再現性の不足が具体化した場合に試験導入を再評価する。fast-checkとの差分は未測定。 |
+| DEV-270 | 禁止依存と循環の検査は既存の依存選択・境界検査を維持する。検出漏れが判明した場合に dependency-cruiser との比較を再評価する。追加検出は未測定。 |
+| DEV-271 | 名前・フォーカス・コントラストは Chromium の実画面検査を維持する。未検出の問題が判明した場合に axe-core の追加検出と誤検出を比較する。実比較は未実施。 |
+| DEV-311・313 | GUI の工程別記録と既存の独立起動を維持する。状態混入のリスクがあるため、短縮効果を裏付ける工程別の支障が観測された場合に再利用を比較する。追加計測は未実施。 |
+| DEV-312・318 | 変更選択と通常・リンク・GUI専用検証の分離を維持する。必要な検証の欠落や重複が観測された場合に入口と分担を再評価する。 |
+| DEV-314・316 | 指紋による検証再利用と安全な差分生成の既存経路を維持する。依存漏れやクリーン生成との差異が生じた場合に対象を再評価する。追加の高速化効果は未測定。 |
+| DEV-315・317 | 既存の実行時間・結果記録を維持する。失敗通知の遅延や同条件での継続的な劣化が確認された場合に順序・監視を再評価する。追加投資の回収は未確認。 |
 
 段階1の棚卸しが必要になったときに限り、対象版・範囲・総数を固定し、既存の証拠を差し引く。棚卸しは判定済み件数が総数と一致し、未判定が0件で終了する。同じ根拠で判定できる群は対象を追跡できる形で一括分類する。追加調査は変更・欠測・失敗の影響範囲に絞る。新しい任意候補は分母に足さない。必須範囲の漏れは理由を残して補正する。
 
@@ -227,6 +223,10 @@ REQ-012・013・015に沿い、既存14ロールの改善と新規29候補を次
 
 ### ロール拡張の共通検証
 
+比較候補25件の目的を `role_contracts.candidate_roles` に定義した。既定では無効とし、明示選択された候補だけを新規タスクに加える。既存タスク、権限、Executorの実行条件は維持する。候補のプロンプトは既存の上書き経路を利用できる。
+
+`session-task-template.test.js` で25件の目的・入力と出力の参照・必須結果契約、既定無効、重複・未知・既存IDの拒否を確認した。これは契約の合成検証である。候補ごとの達成率、誤実行、根拠の欠落、文脈削減、呼出し数と時間の比較には同条件の実モデル評価を要する。測定枠の許可を待ち、採用は保留する。
+
 - Windowsで調査・創作・開発の合成課題を用い、実際に解決されるプロンプト、スキーマ、Coreの選択候補、実行順、空でない要約、最終回答を照合する。制御用ロールを作業候補から除き、報告者またはキャラクターの回答を各依頼の末尾に保つ。
 - ロールに必要な操作を限定し、依頼範囲・固定制約を守る。DEV-276で三階層の実効権限とロールの許可範囲の両方を満たす場合だけ実行する。拒否時の副作用、権限の引継ぎ漏れや拡大を先行テストで検出する。
 - DEV-211・234の比較方法を使い、同一課題・モデル・予算で達成率、誤実行、実行漏れ、時間、呼出し数、トークンを測る。単純な依頼で不要な呼出しを増やさず、必要なプロンプトだけを渡す。許可済み実モデルでの結果と合成結果を分け、未測定の効果を断定しない。
@@ -281,6 +281,7 @@ Windowsで操作権限と停止時の副作用を先行テストする。合成�
 2. 両経路で対象セッション、選択状態、項目、型、制約、更新元の版を検証する。複数変更の一部が不正な場合、生成の失敗・取消、明示編集との競合では提案を部分適用しない。回答の再生成・候補切替で同じ変更を重複適用しない。
 3. Windowsでロールプレイと作業進捗の合成例を使い、設定タブでの定義管理、未選択・単一・複数選択、解除、明示編集、LLM更新、次の実行への反映を確認する。同一プロジェクトの別セッションと別プロジェクトで同じ定義を使い、切替・再起動後も選択と値が混在せず、拒否時に保存値が変わらないことを検証する。
 
+<a id="dev-345"></a>
 ## DEV-345 ReporterとCharactorの最終回答設計の整理
 
 通常回答とキャラクター回答は最終回答ロールを一つだけ実行する現行方針を維持する。共通の回答要件とキャラクターの表現を分離し、両経路の品質と保守性を揃える。
@@ -291,6 +292,12 @@ Windowsで操作権限と停止時の副作用を先行テストする。合成�
 4. 合成ケースで通常・キャラクター、Core有効・無効、直接質問・作業報告・未検証・安全性レビュー・創作を検査する。要求への回答、根拠、言語、ストリームと確定結果を照合し、実モデル品質比較は許可された環境で別途行う。
 5. `charactor` の綴り変更は独立して影響を評価する。既存ロールID・保存データ・ユーザーのプロンプト上書きへの影響を確認し、必要性が明確な場合だけ移行を計画する。
 
+### 実装と照合結果
+
+`role-execution-application.js` は両ロールへ共通の直接回答・根拠・未確認事項・提案と実行の区別を指示する。`charactor` の役柄は同じ事実と権限の範囲で表現に適用する。`agent_reporter_output`、`response_text` のストリーム優先順、設定変更と構造化状態の提案、`assertReporterEvidence` と再試行の経路を共有する。
+
+合成の質問・作業報告・未検証・安全性レビュー・創作について、Core有効・無効と両ロールの確定結果を `role-execution-application.test.js` で照合する。生成内容の意味的品質は実モデル比較の別途許可を待つ。`charactor` は設定のロールID、保存済み履歴、プロンプト上書きの参照先に使われるため、綴り変更の利益が明確になるまで維持する。
+
 ## DEV-344 Core専用パラメータの再調整と実行構成への接続
 
 DEV-050の候補は完走数が低下したため製品採用を保留した。現行のcoreGenerationConfigは存在するが、Electronの通常実行構成には接続されていない。過去の候補値をそのまま既定化せず、調整結果を確認して接続する。
@@ -300,6 +307,7 @@ DEV-050の候補は完走数が低下したため製品採用を保留した。�
 3. 受け入れ条件を満たした設定解決をElectronの通常実行構成とNode実行構成へ明示的に接続する。Core有効時だけ適用し、通常ロールとCore無効時の経路、モデル・接続先、保存値を維持する。実効値と適用理由を機密本文なしで診断できるようにする。
 4. Fake Adapterで実要求までの値を検証し、関連テストとWindows GUI経路を確認する。実モデル評価が未実施または結果が不十分なら採用を保留し、未確認条件を記録する。配布対象の変更は必須検証後に配布検証する。
 
+<a id="dev-343"></a>
 ## DEV-343 類似機能の統合と仕様変更の評価
 
 操作の重複を減らし、目的の操作へ到達しやすくする。DEV-281〜283の棚卸しとメニュー再編、DEV-341の回答候補整理、DEV-342の設計指針評価を利用する。画面や用途に応じて統合・現状維持・見送りを判断する。
@@ -316,6 +324,31 @@ DEV-050の候補は完走数が低下したため製品採用を保留した。�
 
 同じ目的でも保存先、権限、副作用、取消・復元の違いを確認する。頻繁な操作は直接到達できるようにし、統合で手数や誤操作が増える場合は個別入口を残す。代表操作の発見しやすさ、手数、キーボード操作、保存・取消の結果を比較し、採否の理由を記録する。要求・設計方針の変更や既存データの削除は別途判断する。
 
+### 操作の照合結果
+
+| 対象 | 判断と理由 |
+|---|---|
+| 再生成・改訂・比較 | 最新回答の候補切替を共有する。比較の採用は明示操作とし、状態を伴わない結果を自動適用しない。 |
+| 復元・復帰点・分岐 | セッションメニューの会話群から到達する。復元は既存状態に作用し、分岐は独立セッションを作るため確認と操作を分ける。 |
+| 共通プロンプト・定型依頼・改訂 | 管理入口をプロンプトライブラリへ集約する。適用範囲と保存先が異なる編集処理は維持する。 |
+| 会話検索・関連検索 | 文字検索は会話内から直接利用できる。関連検索は接続先と意味検索の条件を持つため、セッション操作から区別して開く。 |
+| プロフィール・モデルプリセット | 設定への入口をまとめ、権限と生成値の保存範囲を独立して表示する。 |
+| コピー・書き出し | 単純コピーの直接操作を維持する。形式や保存先を選ぶ書き出しは共有操作にまとめる。 |
+| 通知・進捗・エラー | 一時通知は共通表示を使い、対応が必要なエラーと実行状態は対象画面に残す。 |
+
+判断対象は `conversation-action-model.js`、`react-session-menu.js`、`react-project-menu.js`、`workspace-command-palette.js` の操作定義と既存の画面検証。実利用者による発見時間の比較は未実施。既存データの削除と権限統合は対象外とする。
+
+代表経路の操作数は実装上の入口から次のように見積もる。画面状態で変わる操作は分けて数える。
+
+| 経路 | 操作数と判断 |
+|---|---|
+| 最新回答の再生成 | 回答上の再生成ボタン1回。直接入口を維持する。 |
+| 操作検索からライブラリ | 操作検索を開き、検索語を入力し、結果を選択する。キーボードでは割当キー、入力、Enterで到達する。 |
+| 会話内検索 | ヘッダーの検索ボタン1回で入力欄へ移動し、Escapeで閉じる。意味検索は接続条件が異なるため別入口を維持する。 |
+
+操作数は画面定義に基づく見積もりで、利用者の所要時間を測定した結果ではない。操作検索と会話内検索の表示・フォーカス・取消は `gui-smoke-workspace-panels.js` で確認する。
+
+<a id="dev-342"></a>
 ## DEV-342 GUI設計指針の適用評価
 
 Microsoft Fluent 2のメニュー指針、Nielsenのユーザビリティ原則、WCAG 2.2、WAI-ARIA Authoring Practicesのメニューパターンを参考に、Ataraxiaの既存設計方針との適合を評価する。画面の目的、操作頻度、利用可能幅、入力方法、既存の操作習慣に応じて選択する。
@@ -325,6 +358,18 @@ Microsoft Fluent 2のメニュー指針、Nielsenのユーザビリティ原則�
 - WCAG 2.2 AAは評価目標候補とし、適用範囲と未達を明示する。既存のアクセシビリティ、安全性、要求・設計方針を維持する。外部指針の採用や全面移行は評価結果と利用者の判断に基づく。
 - 代表画面で操作手数、発見しやすさ、キーボード操作、コントラスト、狭幅・表示倍率を確認する。採用・調整・見送りの理由を記録し、必要な変更を既存のGUI計画へ反映する。
 
+### 指針の照合結果
+
+| 指針 | 適用と例外 |
+|---|---|
+| Windows メニュー指針 | 一覧の「…」と右クリックは同じ対象操作を開く。作成など頻繁な操作は直接入口を残す。削除は区切り、専用確認を使う。`react-project-menu.js` と `react-session-menu.js` を照合対象とする。 |
+| Nielsenの原則 | 実行中・保存結果・取消を表示し、一覧の項目名と操作名から目的を認識できる構成を採用する。階層数の固定上限は設けず、頻度と誤操作の影響で判断する。 |
+| WCAG 2.2 | キーボード操作、フォーカス可視性、名前、コントラスト、狭幅を既存の表示検査で確認する。デスクトップ全画面のAA適合宣言には、支援技術と全操作の追加評価が必要となる。 |
+| WAI-ARIA メニュー | 矢印・Escape・復帰を実メニューの操作契約として確認する。通常のボタン群には不要なmenuロールを付けず、ネイティブのTab操作を維持する。 |
+
+対象の実装と表示検査は `gui-smoke-target-audit.js`、`gui-smoke-workspace-text-layout.js`、`gui-smoke-zoom-layout.js` と各メニュー操作のGUIスモークを参照する。発見しやすさの実利用者評価は未実施で、代表操作の手数と操作経路の確認を評価範囲とする。
+
+<a id="dev-341"></a>
 ## DEV-341 回答候補と会話分岐の簡素化
 
 最新回答の候補選択を維持し、過去の展開は会話分岐で扱う。REQ-012〜014・016、POL-012〜014・018〜021に従い、保存済みの回答と作業状態を保護する。DEV-340の回答領域と操作配置を照合する。
@@ -335,6 +380,11 @@ Microsoft Fluent 2のメニュー指針、Nielsenのユーザビリティ原則�
 4. 通常の回答操作を再生成・改訂・分岐に整理する。候補比較画面とモデル比較の採用経路を棚卸しし、重複操作を縮小する。比較結果の採用は利用者の明示操作とし、作業状態を伴わない結果を通常回答へ無条件に適用しない。
 5. Windowsの関連DOM・GUI検証で最新候補の往復、単一候補、過去回答の分岐、再生成・改訂の成功と取消、復元失敗、セッション切替、既存データの読取・書出しを確認する。後続履歴と作業状態の不整合、重複適用、意図しない削除がないことを検証する。
 
+### 検証結果
+
+最新候補のスナップショット復元と、過去回答・実行中の切替拒否を `response-candidate-selection-application.test.js` と関連テストで確認した。Windowsの合成GUIで再生成、改訂、取消、分岐と保存済み候補の表示を確認した。通常・リンク専用・GUI・表示あり・配布版の検証が成功した。実モデルの回答品質は評価対象外とした。
+
+<a id="dev-340"></a>
 ## DEV-340 回答生成中の画面変動の抑制
 
 送信から確定まで回答が同じ場所に追加される体験を目指す。REQ-012〜014・016、POL-012〜014・018〜021に従い、会話の操作と保存契約を維持する。文字追加や画面幅変更に伴う自然な折り返しと高さの増加は許容する。
@@ -346,6 +396,10 @@ Microsoft Fluent 2のメニュー指針、Nielsenのユーザビリティ原則�
 5. 自動スクロール有効時は末尾を閲覧している場合だけ追従する。上方を閲覧中は位置を保持し、最新へ戻る操作を利用できるようにする。動きを減らす設定を尊重する。
 6. 再生成、停止、失敗、セッション切替では旧回答の復元と生成状態の破棄を確認する。確定後の操作、引用、時刻、候補切替を維持する。
 7. Windowsの関連DOM・GUI検証で開始・途中・完了・停止・再生成を確認する。本文の左端・幅・開始位置、選択、スクロール位置、Markdownの最終一致を検査する。合成の分割受信で逐次追加と新規文字のみのフェード、結合文字、大量受信時の追いつき、動きを減らす設定、停止後の更新停止を確認する。設定画面からの変更、範囲外入力の検証、保存・再起動・初期化、動きを減らす設定の優先を確認する。狭幅・表示倍率・日英で回帰を確認する。
+
+### 検証結果
+
+書記素キュー、部分Markdown描画、動きを減らす設定とスクロールの回帰を `markdown-renderer.test.js` と関連テストで確認した。Windowsの合成GUIで回答領域、表示設定の変更・保存・復元、初期化、日英と拡大表示を確認した。通常・リンク専用・GUI・表示あり・配布版の検証が成功した。実モデルの生成速度は測定していない。
 
 ## DEV-339 全般的なスタイル統一
 
@@ -360,10 +414,22 @@ Microsoft Fluent 2のメニュー指針、Nielsenのユーザビリティ原則�
 | 5 状態表示 | ホバー、フォーカス、選択、無効、エラー、生成中の表示を照合する。色以外の状態識別とキーボード操作を維持する。 |
 | 6 検証と整理 | Windowsの関連GUIスモーク、日英・明暗テーマ・表示倍率を確認する。複合入力やネイティブ操作の例外を記録し、参照のないCSSを撤去する。 |
 
+### 現時点の照合
+
+`styles.css` の共通入力・ボタン・選択と `--control-radius`、`--panel-radius`、密度別の高さ・余白を共有する。会話内の透過アイコン、サイドバーの行選択、ダイアログの重なり順は用途別の例外として維持する。共有ホバーとフォーカス、日英・拡大のWindows GUI検査と配布版が成功した。画面別の上書き全件の分類と、未参照CSSの利用経路確認は残る。
+
+2026年12月25日に行頭の単一行セレクターを照合した。770種類のうち同一表記の反復は32種類だった。入力・選択・ダイアログの共通規則と後段の密度調整、サイドバーの行選択と操作状態、会話詳細の透過とアイコン表示はカスケード順に依存する。背景画像一覧と一時チャットは個別画面の規則として確認対象に残す。複数行・複合条件・入れ子の規則はこの件数に含まれず、静的な表記一致だけで削除可能とは判断しない。
+
+追加照合では、テキスト欄の共通境界線・文字指定の重複を撤去した。選択欄の内部配置、背景画像一覧の高さ制限、MCP結果のスクロール、接続操作の枠、会話メニューの配置は固有規則として維持する。サイドバーのアイコン寸法と余白は後段の変数指定を保持する。危険操作のホバー色、範囲入力のトラック、生成待ち表示は状態別の上書きを保持する。画面別規則の全件照合は継続する。
+
 DEV-328〜331のMantine導入候補と共通箇所を照合する。採否を待たず既存CSSで進められる範囲を優先し、採用時はテーマと部品の契約へ対応付ける。同種の操作の外観と状態が一致し、配置・フォーカス・アクセシビリティに回帰がないことを受け入れ条件とする。
+
+ダイアログ、通知、ツールチップ、メニュー、候補一覧の影を共通トークンへ移した。メニューとツールチップ等の影の強さを共通値に揃え、トークン参照を単体検査した。Windowsの通常・リンク・GUI・実表示・配布版の検証が成功した。画面固有の上書き全件の分類は継続する。
 
 
 ## DEV-332〜DEV-338 TypeScript段階移行の候補
+
+現行の依存一覧とローカルのコンパイラを確認した。TypeScriptコンパイラは利用できず、型検査・ビルド時間・配布サイズの比較は未実施である。取得許可または利用可能なローカル依存を待ち、採用決定まで後続の移行は開始しない。
 
 既存JavaScriptの保守性と変更時の検出能力を評価する。全面移行は未承認とし、試験結果に基づいて採否と範囲を決める。各段階でWindowsの起動・テストを維持する。製品仕様の変更は含めない。
 
@@ -386,6 +452,8 @@ ES Modulesの実行時拡張子と出力先、HTMLのモジュール参照、san
 
 
 ## DEV-328〜DEV-331 Mantineによる汎用表示の委譲
+
+現行のローカル依存にMantineはなく、設定画面の実比較は未実施である。現行CSSとCSPを基準とし、ボタン・入力・チェックの操作、フォーカス、テーマ、配布サイズ、起動と描画時間を同条件で比較する。動的スタイルとPortalが現行CSPを満たす証拠が得られるまで採用しない。
 
 React移行後の共有部品を対象に、標準的な外観と操作状態の保守負荷を減らす。会話・ストリーミング・ワークフロー階層・画面分割・アイコン体系は独自設計を維持する。REQ-008、REQ-009、REQ-014、REQ-018、REQ-019とPOL-006、POL-007、POL-012〜014、POL-018〜021に従う。依存取得と本採用は承認後に行う。
 
@@ -567,6 +635,58 @@ Windows x64で通常3,591件成功・5件スキップ、リンク専用5件成�
 
 開発ではElectron、JavaScript、Pythonを中心にOS依存を最小化し、固有処理を境界へ局所化する。当面の検証対象と進捗判定はWindows x64のみとする。macOS/Linuxの実機検証、CI実行、配布を完了条件に含めない。将来の対象拡大はユーザーの指示に従う。
 
+<a id="dev-352"></a>
+## DEV-352 内部データ構造を意識しない設定と編集
+
+利用者がJSONの構文や内部キーを知らずに主要な設定・編集・取込を完了できるようにする。REQ-016・013、POL-013・014・021に沿い、DEV-287・288・321・322の設定分類、ライブラリ、権限と適用範囲の成果を再利用する。実施は候補の承認後とする。
+
+1. JSONの直接入力を求める画面を、設定、外部連携、ライブラリ、構造化状態に分類する。既存フォームで完了できる操作と不足する操作を照合し、対象別に移行順と検証条件を定める。
+2. 数値、文字列、真偽値、選択肢、配列、入れ子項目を既存の共通部品で編集する。モデル設定の階層別の適用範囲と継承元を表示する。起動引数は一行ずつ、コマンド許可規則は実行ファイル・引数・期限・範囲を個別入力し、既存の許可規則検証を維持する。
+3. MCP・OpenAPIは取得済みのスキーマに基づいて引数欄と検証を表示する。未対応の形式は理由と詳細編集への経路を示す。外部呼び出し・権限変更の確認と秘密情報の保護を維持する。
+4. プロンプト・プロフィール・構造化状態は名前、本文、適用範囲、項目の型・初期値・制約を画面で編集する。取込・書き出しはファイル選択と内容プレビューを用い、対象・保存範囲・競合を確認できるようにする。必要な詳細編集と既存形式の書き出しは利用可能にする。
+5. 入力エラーを該当欄に表示し、取消・検証失敗では保存値を変更しない。未編集項目や未知の項目を保持し、保持できない形式は明示して保存を止める。Windowsで日英表示、キーボード操作、保存・再読込、範囲切替、権限確認と拒否を検証し、必須検証後に配布版を更新する。
+
+<a id="dev-351"></a>
+## DEV-351 背景メディアの動画対応と階層別位置調整
+
+背景画像に動画を加え、作業対象に応じた背景と表示位置を選べるようにする。REQ-014・019、POL-012〜014・018〜021に沿う。[Hitohiraの背景メディア操作](https://github.com/z0w1non/Hitohira/blob/master/docs/SPECIFICATION.md#背景メディアの操作)と[実装](https://github.com/z0w1non/Hitohira/blob/master/hitohira.html)を操作の参考にする。実施は候補の承認後とする。
+
+1. 既存の背景ストア・ギャラリーを拡張し、画像とMP4・WebM動画を同じ一覧で選択する。対応形式・容量・デコード可否を検証し、登録済み探索先と利用者データ領域に読み取りを限定する。元ファイルを保持し、既存画像の選択と設定を維持する。
+2. 動画は無音・ループを基本に再生・一時停止を操作可能にする。非対応・読み込み失敗時は理由を表示する。非表示時の資源利用を抑え、再表示時の再生方針を定める。移動や位置リセットで再生時刻・状態・読み込み元を変更しない。
+3. 明示的な位置調整モードでドラッグまたはキーボードによる移動を可能にし、ダブルクリックと操作ボタンで中央へ戻す。画像と動画で表示範囲の計算を共有し、動画はメタデータの寸法を使う。背景のない領域が露出しないよう制限し、操作中は縮小図と表示範囲を示す。終了・中断時に縮小図を閉じ、画面サイズ変更時は範囲を再計算する。
+4. メディアファイルと探索ディレクトリは全体で管理する。選択、位置、拡大率、動画の再生設定は全体・プロジェクト・セッションに保存し、セッション、プロジェクト、全体の順で継承する。明示的な背景なしと継承解除を区別し、設定元を表示する。再生時刻は実行時のみとし、同一メディアを複製しない。パネルの透明度・ぼかしは全体設定を基本とする。
+5. 会話の選択・スクロール・パネル操作と競合しないこと、階層切替・再起動・設定初期化・読み込み失敗時の状態、狭幅・拡大時の範囲と可読性をWindowsの合成テストとGUIで確認する。必須検証後に配布版を更新する。
+
+<a id="dev-350"></a>
+## DEV-350 単体テストの独立実行と失敗後の継続保証
+
+独立した単体テストの不具合を一度の実行で把握できるようにする。REQ-009・010と効率化作業の終了条件に従う。DEV-349は個別テストの共通化を扱い、本項目は実行器と状態分離を扱う。実施は候補の承認後とする。
+
+1. `run-test-and-prune.js` のケース・ファイル・バッチの停止条件を確認し、独立した単体テストと前段の成功が必要な検証を分類する。先頭・途中・末尾の意図的な失敗で現行動作を検証する。
+2. 通常のケース失敗後も独立したバッチを実行し、全失敗を集約して終了コードを失敗にする。GUI・配布・外部プロセス等の依存検証は既存の停止条件を維持する。取消、実行器の期限切れ、プロセス終了未確認、安全境界の異常では後続を開始しない。
+3. 環境変数、モック、タイマー、合成ファイルの復元を代表ケースで検査する。必要な範囲で実行順を固定したまま入れ替え、順序依存があれば再現手順を残す。共有資源を使用するケースの無条件な並列化は行わない。
+4. `tap-failure-summary.js` 等で成功・失敗・スキップ・取消・未実行と停止理由を区別する。変更選択と成功結果の再利用を維持し、Windowsの通常・リンク専用検証で失敗集約と既存の検出能力を確認する。GUI等の必須検証は対象に応じて実施する。
+
+<a id="dev-349"></a>
+## DEV-349 単体テストの共通化と冗長な検査の再設計
+
+検査能力と失敗時の診断性を維持し、重複する準備と検査の保守負荷を減らす。REQ-009・010、POL-013・014と効率化作業の終了条件に従う。DEV-177・201の分類と証拠を再利用し、全面的な再棚卸しや削除件数の目標は設けない。実施は候補の承認後とする。
+
+1. `role-execution-application.test.js` のExecutor節補完・再試行と、`workflow-execution-application.test.js` の予算・取消・再開を対象に、合成入力と準備を整理する。同じ条件だけを表形式にまとめ、呼出し回数と副作用をケースごとに検査する。
+2. `gui-smoke-evidence-contract.test.js` の証拠形式・配置・操作・復元を責務別に整理する。`confirmation-dialog-accessibility.test.js` のHTML読取りとARIA参照検査の共通化を検討し、固有の説明・参照・操作検査を保持する。
+3. GUIの文字列検査は既存分類から候補を選び、実DOMで同じ失敗を検出できる場合だけ置き換える。構造・安全境界の検査と各環境固有の操作を保持する。共通fixtureはケースごとに新規生成し、状態を共有しない。
+4. 変更前後で重要な失敗条件と変異の検出漏れが0件であること、失敗ケースを特定できること、拒否・取消・失敗時の副作用がないことを確認する。Windowsで関連テストと必要なGUI検証を実施し、同条件の時間中央値と保守上の効果を比較する。回収根拠が不足する任意の高速化は見送る。
+
+<a id="dev-348"></a>
+## DEV-348 関連パスを保存先の近くから開く
+
+設定や一覧で確認した保存先を、その表示場所からエクスプローラーなどのOS標準ファイル管理画面で開けるようにする。REQ-014・019、POL-012〜014・018〜021に沿って既存の操作を優先する。
+
+1. 利用者データとログの既存操作を確認し、リソースのルート、モデル・背景画像の探索ディレクトリ、KoboldCppのインストール先ではパス欄の隣または一覧の各行に開く操作を置く。プロジェクトとセッションは既存の操作メニューに追加する。成果物の既存の選択表示を再利用する。
+2. 会話画面の常設要素や各メッセージのボタンを増やさない。会話内から必要な場合は既存の操作メニューを利用し、十分な入口がなければ設定やプロジェクトパネルからの到達を優先する。
+3. Electron Mainで対象と操作範囲を検証し、既存の `shell.openPath` と `shell.showItemInFolder` を再利用する。存在しないパスやアクセス失敗を表示し、開く操作でフォルダ作成や設定変更を行わない。編集中のパスと保存済みのパスのどちらを開くかを画面で明確にする。
+4. Windowsで各入口から正しい対象を開くこと、失敗時の表示、設定とファイルの不変、IPCの不正入力拒否を合成データで検証する。日本語・英語、キーボード操作、狭幅での配置と会話画面の要素数が増えないことを確認し、GUI変更の必須検証と配布を行う。
+
 ### DEV-325 回答生成の進捗と再生成
 
 REQ-012〜014。生成中に親見出しと各工程を字下げで区別し、展開せずに実行中と完了を読めるようにする。復元可能な候補の再生成に現在のCore設定と保存した添付を使い、失敗時の復元と候補切替を保つ。従来の検査は工程名と候補数を確認していたが、再生成中のCore開始と閉じた工程の状態を確認していなかった。
@@ -575,86 +695,109 @@ REQ-012〜014。生成中に親見出しと各工程を字下げで区別し、�
 
 REQ-004・013・014。再生成中は旧回答を隠して途中出力を表示し、候補切替を保つ。詳細見出しを本文に揃え、工程の高さを縮める。検証済みの変更一覧から現行ファイルを選択表示し、対応形式を既定のアプリで開けるようにする。従来の検査はCoreの開始を確認していたが、途中出力と旧回答の同時表示を検出していなかった。
 
+<a id="dev-347"></a>
+## DEV-347 描画領域に応じた文字列の省略表示
+
+REQ-013・014、POL-013・014・021を踏まえ、長い文字列による行や操作の圧迫を抑える。既存のプロジェクト名や背景画像名の省略処理を起点に、対象と例外を整理する。
+
+1. プロジェクト名・セッション名は末尾を `…` で省略する。ファイル名・パスは拡張子や識別に必要な末尾を残す方法を検討する。一覧の説明文は用途に応じて2行程度で省略する。
+2. 省略した名前やパスはホバーとキーボード操作で全文を確認できるようにする。会話本文・設定値・エラー詳細は折り返しやスクロールで全文を読める状態を保つ。
+3. 省略は表示に限定し、保存・検索・コピーには元の文字列を使う。日本語・英語、長い連続文字、狭い画面幅と拡大時に、操作の配置、全文確認、元の値の保持を検証する。
+
+### 検証結果
+
+`workspace-text-layout.test.js` と `session-hover-preview.test.js` で省略表示と全文確認を検査した。Windowsの合成GUIで長い名前、ホバー・フォーカス、狭幅と拡大時の配置を確認した。保存・検索には元の値を使用する。通常・リンク専用・GUI・表示あり・配布版の検証が成功した。
+
+<a id="dev-346"></a>
+## DEV-346 未使用ファイルの削除可否の検討
+
+製品コードからの直接参照が見つからなかった8件を初期候補とする。対象は以下のファイルと対応するテスト・資料の参照に限る。現行の変更を反映して利用実態を再確認する。
+
+- `src/application/agent-mcp-operation-application.js`
+- `src/application/agent-resource-operations.js`
+- `src/composition/koboldcpp-configured-backend-runtime.js`
+- `src/composition/koboldcpp-external-backend-runtime.js`
+- `src/domain/model-parameter-recommendation.js`
+- `src/domain/project-session-filter.js`
+- `src/domain/session-goal-control-comparison.js`
+- `src/electron/gui-smoke-viewport.js`
+
+実施時は静的・動的参照、テストや明示実行の検証経路、進行中の計画と要求への対応を照合する。各件を維持、統合、削除候補、未確定に分類し、根拠と影響するテスト・資料を記録する。未確定の依存や必要な機能があれば削除候補としない。削除・統合の実施は結果を踏まえた別途の判断を要する。棚卸しの受け入れ条件は8件すべての判定と根拠の記録である。
+
+2026-12-25 の静的参照と明示検証経路の照合結果を以下に記す。削除と統合は実施していない。
+
+| 対象 | 判定 | 根拠と影響する検証 |
+|---|---|---|
+| `agent-mcp-operation-application` | 未確定 | 製品側の直接利用は未確認。`agent-external-operation-application` のMCP専用境界を `agent-external-operation-application.test.js` が検証する。権限経路の統合判断が必要。 |
+| `agent-resource-operations` | 未確定 | `agent-resource-operations.test.js` が許可済み操作の対象制限を検証する。製品の資源操作への接続要否を判断するまで保持する。 |
+| `koboldcpp-configured-backend-runtime` | 未確定 | `koboldcpp-configured-backend-runtime.test.js` が指定済み環境を検証する。製品側の直接構成との統合判断が必要。 |
+| `koboldcpp-external-backend-runtime` | 維持 | `koboldcpp-readonly-acceptance.test.js` と `run-koboldcpp-port-ownership-readonly.js` の外部接続検証が利用する。 |
+| `model-parameter-recommendation` | 維持 | `model-setting-diagnostics.js` が設定診断で利用する。`model-parameter-recommendation.test.js` が規則を検証する。 |
+| `project-session-filter` | 削除候補 | 直接利用は `project-session-filter.test.js` のみ。現行のセッション検索経路との対応を確認してから削除を別途判断する。 |
+| `session-goal-control-comparison` | 維持 | `session-goal-control-comparison.test.js` が記録済み候補の比較を検証する。DEV-275 の比較証拠に関わるため保持する。 |
+| `gui-smoke-viewport` | 未確定 | `gui-smoke-viewport.test.js` が寸法校正を検証する。現行のGUI寸法検証への統合要否が残る。 |
+
 ### 現在の進捗
 
 | 優先項目 | 状態 | 根拠 |
 |---|---|---|
-| DEV-345 ReporterとCharactorの最終回答設計の整理 | 候補 | 共通回答要件とキャラクター表現を分離し、両経路の検証を揃える。 |
-| DEV-344 Core専用パラメータの再調整と実行構成への接続 | 候補 | DEV-050の結果を踏まえ再調整し、品質を確認して実行構成へ接続する。 |
-| DEV-343 類似機能の統合と仕様変更の評価 | 候補 | 操作の目的と影響を比較し、統合・維持・見送りを判断する。 |
-| DEV-342 GUI設計指針の適用評価 | 候補 | 共通指針を既存方針と照合し、画面ごとの適用と例外を評価する。 |
-| DEV-341 回答候補と会話分岐の簡素化 | 候補 | 最新回答のみ候補切替を維持し、過去回答は会話分岐へ整理する。 |
-| DEV-340 回答生成中の画面変動の抑制 | 候補 | 同一回答領域の維持、書記素単位のフェードインと設定画面での調整、Markdown部分更新、閲覧位置の保持を検証する。 |
-| DEV-339 全般的なスタイル統一 | 候補 | 共通トークン、部品、画面と状態表示を段階的に統一する。 |
-| DEV-332 TypeScript試験移行と採否評価 | 候補 | 試験移行の型安全性、ビルド時間、実行・配布への影響を比較し採否を判断する。 |
-| DEV-333 TypeScriptビルドと検証基盤 | 候補 | 型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる。 |
-| DEV-334 Domainの段階移行 | 候補 | 公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す。 |
-| DEV-335 Applicationの段階移行 | 候補 | 入出力と失敗時の契約、実行時の入力検証を維持する。 |
-| DEV-336 Electronと画面の段階移行 | 候補 | IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する。 |
-| DEV-337 テストと開発スクリプトの整理 | 候補 | JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する。 |
-| DEV-338 TypeScript移行の配布検証 | 候補 | クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する。 |
-| DEV-328 Mantineの導入評価 | 候補 | 設定画面の試験導入で操作・性能・配布を比較し採否を判断する。 |
-| DEV-329 Mantine共通部品とテーマの整備 | 候補 | テーマと共通部品の契約を整理する。 |
-| DEV-330 汎用コントロールの段階移行 | 候補 | 採用判断後に汎用コントロールを画面単位で移行する。 |
-| DEV-331 独自CSSの整理と配布検証 | 候補 | 利用先のない旧CSSを撤去し配布を検証する。 |
+| DEV-352 内部データ構造を意識しない設定と編集 | 候補 | [対象と受け入れ条件](#dev-352)。主要操作をフォームと取込画面で完了できるようにする。実施は候補の承認後。 |
+| DEV-351 背景メディアの動画対応と階層別位置調整 | 候補 | [対象と受け入れ条件](#dev-351)。画像・動画の選択、位置調整、階層別継承を扱う。実施は候補の承認後。 |
+| DEV-350 単体テストの独立実行と失敗後の継続保証 | 候補 | [対象と受け入れ条件](#dev-350)。独立バッチの失敗集約、状態分離、安全な停止条件を検証する。実施は候補の承認後。 |
+| DEV-349 単体テストの共通化と冗長な検査の再設計 | 候補 | [対象と受け入れ条件](#dev-349)。検出能力を維持して共通準備と重複候補を整理する。実施は候補の承認後。 |
+| DEV-348 関連パスを保存先の近くから開く | 候補 | [表示場所と受け入れ条件](#dev-348)。会話画面の常設要素を増やさず、既存操作を優先する。実施は候補の承認後。 |
+| DEV-344 Core専用パラメータの再調整と実行構成への接続 | 保留 | Core生成設定の同条件比較と接続。Core設定比較の実モデル・資源・測定予算の明示許可で再開。品質と完走の証拠が得られるまで既定を維持。 |
+| DEV-339 全般的なスタイル統一 | 実施中 | 共通入力・操作・密度のトークンを適用。静的参照のない旧セレクターを整理し、Markdownの動的クラスは保持。画面別上書きの全件照合が残る。 |
+| DEV-332 TypeScript試験移行と採否評価 | 保留 | TypeScript試験移行と実比較。ローカルのTypeScriptコンパイラが利用可能になったら再開。外部取得は別許可。 |
+| DEV-333 TypeScriptビルドと検証基盤 | 承認済み | 型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-334 Domainの段階移行 | 承認済み | 公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-335 Applicationの段階移行 | 承認済み | 入出力と失敗時の契約、実行時の入力検証を維持する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-336 Electronと画面の段階移行 | 承認済み | IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-337 テストと開発スクリプトの整理 | 承認済み | JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-338 TypeScript移行の配布検証 | 承認済み | クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-328 Mantineの導入評価 | 保留 | Mantineの現行CSSとの実比較。ローカルのMantine依存が利用可能になったら再開。外部取得は別許可。 |
+| DEV-329 Mantine共通部品とテーマの整備 | 承認済み | テーマと共通部品の契約を整理する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-330 汎用コントロールの段階移行 | 承認済み | 採用判断後に汎用コントロールを画面単位で移行する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-331 独自CSSの整理と配布検証 | 承認済み | 利用先のない旧CSSを撤去し配布を検証する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
 | DEV-145 バックエンド比較条件 | 保留 | 比較手順と判定基準を定義。合成記録の照合器と標準入力CLIを追加し、3反復の順序・非重複・モデルと設定の一致・外部負荷・品質・資源上限・10%悪化・失敗分類を検査した。実行物・GGUF・環境の指紋照合とGGUFとWindows実行物の逐次指紋取得、形式・読取中の変更検査、比較記録の指紋照合を追加した。合成ファイルとCLIで検証済み。Windows通常3,856成功・7スキップ、リンク7成功、GUI非表示成功。実ファイルの指紋取得と実測は未実施。 運用7経路と画像・音声・埋め込みの証拠を実行物・モデル指紋に結び付け、欠測と代替機能不足を検出した。 Windows通常3,717成功・5スキップ、変更選択10成功。実測は未実施。 Windows実環境でGemma-4 E4B Q4_K_MとKoboldCpp 1.125.1のSHA-256を取得し、実モデル測定記録と一致した。モデル dff0ffba4c90b4082d70214d53ce9504a28d4d8d998276dcb3b8881a656c742a、実行物 7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9。CPU i9-9900K 16論理、RAM 68635049984 bytes、GPU RTX 4070 12282 MiB、ドライバー610.88。基準測定はseed 123、文脈8192、生成上限1024、温度0、非ストリーム。llama-serverはPATHで検出できず、実行物の所在と版・指紋は未確認。比較実測と採否は保留し、既定を維持する。 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 2026年12月24日、後回し中に差分検証でWindowsのパス側デバイス番号欠落による合成指紋試験の誤拒否を発見し、識別子・サイズ・更新時刻の照合を保持して修正した。実モデル評価は再開していない。 |
 | DEV-146 Windows起動と運用 | 保留 | llama.cppの起動・停止・復旧と運用負荷を確認する 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 |
 | DEV-147 API接続契約 | 保留 | 生成・トークン計数・テンプレートの実接続を照合する 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 |
 | DEV-107 実支援技術と強制色 | 保留 | DEV-265完了に加え従来の再開条件を維持。Windows対話環境での実支援技術・強制色の実施と証拠取得で再開。実利用者レビューは指示により廃止 2026-12-24 WindowsのElectron検証ウィンドウ内だけで強制色を再現し、メイン画面と設定の可視性・自動色調整を確認。失敗時の解除も単体検査した。非表示記録8eb4276b-1565-41fe-9e13-cfcdf0d0a44f、通常4167成功・7スキップ（45c31a1d-c64c-4d81-b723-be506becb186）、リンク7成功、GUI1403成功、表示あり・配布版422項目とWindows x64配布ビルド成功。実際のWindows支援技術とOSの強制色設定での確認は未実施。 Windows SystemParameters.HighContrast は false、Narratorプロセスは未起動と確認。OS設定変更や支援技術の起動は実施していない。再開には実支援技術とOS強制色を確認できる対話環境が必要。 2026-12-24 Windows UI Automation実APIで所有する非表示ウィンドウを照会。メイン画面61操作、設定20操作から設定ボタン・依頼欄・設定検索の名前と種類の一致を確認。GUI記録1cb472fe-0a90-4258-96ff-39680f9d9ddf、通常4170成功・7スキップ（fa8d9ba3-9c35-4226-9510-593984f1b13b）、リンク7成功、GUI1406成功、表示あり・配布版422項目、Windows x64配布ビルド成功。実スクリーンリーダー操作とOS強制色の対話確認は未実施。 |
 | DEV-108 UI/UX総合受け入れ | 保留 | DEV-265完了に加え従来の再開条件を維持。Windows x64配布ビルド、非表示GUI、日英表示・配布スモークが成功。DEV-104、105、107等の残条件を確認して再開する |
-| DEV-284 共通デザインと表示密度 | 承認済み | テーマと表示倍率を変えても操作位置と可読性を保つ。未実施。 |
-| DEV-285 メイン画面と左右パネル | 承認済み | 会話を中心に移動・詳細表示・入力を再配置する。未実施。 |
-| DEV-286 会話履歴と入力欄の整理 | 承認済み | 入力、送信、停止、履歴確認を会話から完結させる。未実施。 |
-| DEV-287 設定画面と適用範囲の整理 | 承認済み | 設定を検索し、適用範囲と継承元を確認できるようにする。未実施。 |
-| DEV-288 ライブラリの統合 | 承認済み | 分散した管理操作を対象別に集約する。未実施。 |
-| DEV-289 操作検索とショートカット | 承認済み | コマンドパレットと入力欄から既存操作を安全に呼び出す。未実施。 |
-| DEV-290 通知・ダイアログと操作取消 | 承認済み | 通知の種類と復旧操作を統一する。未実施。 |
-| DEV-291 全面再設計の総合検証 | 承認済み | 移設前後の操作・表示・性能とWindows配布版を照合する。未実施。 |
+| DEV-290 通知・ダイアログと操作取消 | 実施中 | ワークフローと媒体の実行中・確認待ち・失敗を操作箇所に保持し、短い成功通知と区別する。状態遷移を単体検証した。Windows GUIでは個人メモリ挿入後のフォーカス確認が失敗し、以後のSandbox最小化確認では候補を一意に識別できず停止した。GUI再検証と全操作の通知・取消照合が残る。 |
+| DEV-291 全面再設計の総合検証 | 実施中 | Windows通常・リンク・GUI・表示あり・配布版が成功。操作棚卸しと移設前後の同条件の性能比較が残る。 |
 | DEV-148 ワークフロー品質比較 | 保留 | 同一モデルで構造化出力と全工程完走を比較する 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 |
 | DEV-149 性能と資源比較 | 保留 | 速度、起動時間、RAM・VRAMを比較する 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 |
 | DEV-150 付随機能の比較 | 保留 | 画像・音声・埋め込みの利用経路と代替構成を確認する 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 |
 | DEV-151 既定変更の判断資料 | 保留 | 比較証拠とリスクから採否の推奨をまとめる 2026年12月24日の指示により後回し。比較用の別バックエンドと実測の許可・環境が揃い、優先作業後に再開する。 |
-| DEV-321 設定操作の権限と自動適用 | 承認済み | DEV-320・DEV-276・DEV-277完了後、操作別の権限、専用確認、事前許可の失効と自己昇格の防止を検証する。未実施。 |
-| DEV-322 設定の適用範囲と一時変更 | 承認済み | DEV-321完了後、依頼・セッション・プロジェクト・全体の実効値と解除を検証する。未実施。 |
-| DEV-323 設定診断と生成設定プリセット | 承認済み | DEV-321完了後、PC仕様に基づく変更案、対応能力と不足情報の表示、確認・適用・復元を検証する。未実施。 |
-| DEV-324 実測に基づく設定の自動調整 | 承認済み | DEV-322・DEV-323完了後、同一条件で変更前後を比較し、一時調整の解除と失敗時の復旧を検証する。未実施。 |
-| DEV-278 汎用作業ロールと既存ロールの拡張 | 候補 | 既存14ロールの改善と汎用8候補の比較を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-275 セッション目標と目標達成モード | 実施中 | 目標管理、停止・再開、自動依頼、追加指示の保存と取消・再表示を実装。Windows実DOMと配布版GUIを確認。許可済み実モデルの複数依頼検証は未確認。 |
-| DEV-279 品質と判断を支援するロール | 候補 | 品質・判断・文脈管理の5候補の比較を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-280 高度な自律実行を支援するロール | 候補 | 残る12候補の独立化の要否判定を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-292 汎用バックエンド管理 | 実施中 | 管理契約、指定済み環境、外部・リモート接続と所有者照合を実装。所有接続の同時生成数と停止・異常終了後の解放を追跡。導入中の取得・検証・台帳保存状態を公開し、実行物チェックサム不一致時の自動起動を拒否。Windows読取専用netstatと配布版GUIを確認。既存リスナーのPID一致と実バックエンド応答の実測は未確認。 |
-| DEV-293 ハードウェアと容量の判定 | 実施中 | 容量評価、GPU観測、再測定ガードとセッション指定IPCを統合。Windows実値でRAMと保存先を観測。実GPU照会と実媒体サービスでの接続は未確認。 |
-| DEV-294 自動取得・導入・修復 | 候補 | 取得許可から検証済み環境への切替と復旧を確認する。未実施。 |
-| DEV-295 モデルカタログと自動選択 | 候補 | 適合モデルと取得対象を選び、共有・再利用を検証する。未実施。 |
-| DEV-296 ComfyUIとFFmpegの自動準備 | 候補 | 未導入から試験生成と再利用まで確認する。未実施。 |
-| DEV-297 画像生成と編集 | 候補 | 自然言語の依頼から画像の保存と再編集まで検証する。未実施。 |
-| DEV-298 会話内プレビューと成果物管理 | 候補 | 生成物の表示・保存・再生成と設定変更を確認する。未実施。 |
-| DEV-299 GPU資源と生成ジョブ管理 | 候補 | 会話と並行した生成、取消、再起動時の復旧を検証する。未実施。 |
-| DEV-300 動画生成と編集 | 候補 | 動画の生成・加工と再生可能性を照合する。未実施。 |
-| DEV-301 音声合成と複数話者 | 候補 | 日本語朗読から複数話者の結合まで確認する。未実施。 |
-| DEV-302 音楽・効果音生成 | 候補 | 用途別の音素材の生成・分離・合成を確認する。未実施。 |
-| DEV-303 媒体生成用ロールと依頼の振り分け | 候補 | 必要な工程だけを選び、生成条件と実行権限を分離する。未実施。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-304 品質評価と自動再生成 | 候補 | 技術検査と意味評価を分け、上限内で改善する。未実施。 |
-| DEV-305 メディアギャラリー | 候補 | 検索、派生元の追跡、条件を変えた再生成を確認する。未実施。 |
-| DEV-306 カスタムワークフロー | 候補 | 独自工程の登録・検査と自動選択を検証する。未実施。 |
-| DEV-307 複数媒体の自動合成 | 候補 | 脚本から字幕・音声付き動画の完成まで検証する。未実施。 |
-| DEV-308 目標達成モードと媒体生成 | 候補 | 複数依頼で素材一覧と実成果を照合し、停止・再開を検証する。未実施。 |
-| DEV-309 複数GPUとリモート実行 | 候補 | 端末別の割当と外部送信境界を確認する。未実施。 |
-| DEV-310 3Dとその他媒体の拡張 | 候補 | 共通基盤を変更せず追加できる範囲を評価する。未実施。 |
-| DEV-311 実表示・配布版GUIの工程別計測 | 候補 | 両環境で準備から清掃までの時間と未計測分を特定する。未実施。 |
-| DEV-312 段階別テスト実行と共通入口 | 候補 | 変更リスクから必要な検証と実行理由を提示する。未実施。 |
-| DEV-313 Electronの起動・初期化費用の削減 | 候補 | 独立起動との比較で再利用できる範囲を確定する。未実施。 |
-| DEV-314 入力指紋と検証証拠の再利用 | 候補 | 静的解析の共有と純粋な検査結果の再利用を検証する。未実施。 |
-| DEV-315 履歴を使った実行順と負荷分散 | 候補 | 最初の失敗通知までの時間と全体の完了時間を比較する。未実施。 |
-| DEV-316 配布ビルドと検証資産の差分再利用 | 候補 | 差分生成とクリーン生成の配布内容・起動結果を照合する。未実施。 |
-| DEV-317 テスト性能の継続監視 | 候補 | 既存レポートに性能劣化と検出能力の比較を追加する。未実施。 |
-| DEV-318 新機能のテスト負荷抑制 | 候補 | 合成検証と専用統合検証の分担を機能別に確認する。未実施。 |
+| DEV-323 設定診断と生成設定プリセット | 実施中 | 接続契約の対応項目と未確認のモデル固有上限を区別して表示。生成本文に送らない文脈長を診断候補から除外。診断の無書込み、セッション適用・競合拒否・復元を合成検証した。実GPU・モデル固有上限は未確認。プリセットと画面の総合検証が残る。 |
+| DEV-324 実測に基づく設定の自動調整 | 保留 | ループバック比較と取消・欠測時の不採用を合成検証。実モデル比較の明示許可で再開する。 |
+| DEV-278 汎用作業ロールと既存ロールの拡張 | 保留 | 候補契約の比較と既存ロール品質評価。同条件の実モデル比較に必要なモデル・資源・測定予算の明示許可で再開。候補は既定無効。 |
+| DEV-275 セッション目標と目標達成モード | 保留 | 実モデル複数依頼と停止・再開の実測。新しい時間・回数枠とローカルモデル起動の許可で再開。前回の2回は SESSION_GOAL_EVALUATION_STALE。 |
+| DEV-279 品質と判断を支援するロール | 保留 | 品質・誤検出・文脈削減の比較。同条件の実モデル比較に必要なモデル・資源・測定予算の明示許可で再開。候補は既定無効。 |
+| DEV-280 高度な自律実行を支援するロール | 保留 | 高度ロールの独立化要否と品質比較。同条件の実モデル比較に必要なモデル・資源・測定予算の明示許可で再開。候補は既定無効。 |
+| DEV-292 汎用バックエンド管理 | 保留 | 実バックエンド応答と所有PID一致。管理対象バックエンドの起動・ループバック接続・測定枠の新たな許可で再開。前回は実応答の証拠なし。 |
+| DEV-293 ハードウェアと容量の判定 | 保留 | GPU照会と媒体実行直前の容量再測定。GPU照会の明示許可と媒体実行サービスの準備後に再開。 |
+| DEV-294 自動取得・導入・修復 | 承認済み | 取得許可から検証済み環境への切替と復旧を確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-295 モデルカタログと自動選択 | 承認済み | 適合モデルと取得対象を選び、共有・再利用を検証する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-296 ComfyUIとFFmpegの自動準備 | 承認済み | 未導入から試験生成と再利用まで確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-297 画像生成と編集 | 承認済み | 自然言語の依頼から画像の保存と再編集まで検証する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-298 会話内プレビューと成果物管理 | 承認済み | 生成物の表示・保存・再生成と設定変更を確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-299 GPU資源と生成ジョブ管理 | 承認済み | 会話と並行した生成、取消、再起動時の復旧を検証する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-300 動画生成と編集 | 承認済み | 動画の生成・加工と再生可能性を照合する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-301 音声合成と複数話者 | 承認済み | 日本語朗読から複数話者の結合まで確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-302 音楽・効果音生成 | 承認済み | 用途別の音素材の生成・分離・合成を確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-303 媒体生成用ロールと依頼の振り分け | 承認済み | 必要な工程だけを選び、生成条件と実行権限を分離する。未実施。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-304 品質評価と自動再生成 | 承認済み | 技術検査と意味評価を分け、上限内で改善する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-305 メディアギャラリー | 承認済み | 検索、派生元の追跡、条件を変えた再生成を確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-306 カスタムワークフロー | 承認済み | 独自工程の登録・検査と自動選択を検証する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-307 複数媒体の自動合成 | 承認済み | 脚本から字幕・音声付き動画の完成まで検証する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-308 目標達成モードと媒体生成 | 承認済み | 複数依頼で素材一覧と実成果を照合し、停止・再開を検証する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-309 複数GPUとリモート実行 | 承認済み | 端末別の割当と外部送信境界を確認する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
+| DEV-310 3Dとその他媒体の拡張 | 承認済み | 共通基盤を変更せず追加できる範囲を評価する。未実施。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |
 | DEV-233 並列化の評価 | 保留 |  資源負荷と重複を含めて段階評価する。 2026年12月24日、実行基盤の並列評価は他のテスト改善・機能追加を優先するため後回し。優先作業後、資源上限と並列評価の許可範囲を確認して再開する。 |
 | DEV-234 モデル・ロール評価の残件 | 保留 | 許可モデルの指紋、ロール・入力・設定・機器・seedを照合する標準入力CLIを追加。3反復の品質・安全性・形式、切替時間、RAM・VRAM・トークン・再試行を比較し、外部負荷・試行の重複・欠測で保留する。複数ケースの中央値とCLIの失敗終了も検証した。入力例は `tests-node/domain/role-model-selection-evaluation.test.js`、実行は `node scripts/compare-role-model-selections.js` へのJSON標準入力を使う。合成5件とWindows通常3,862成功・7スキップ、リンク7成功。実モデルの測定と許可証拠の照合は未実施。DEV-222で残した成功する複数ケースのロール別生成予算再評価もここへ分離し、実モデル評価・ロール改善の残作業を集約する。2026年12月24日の指示により後回し。ロール別モデル比較の許可証拠と実測条件が揃い、優先作業後に再開する。 |
 | DEV-134 モデルと推論設定の評価 | 保留 | 現在の会話からモデル・推論設定を切り替えて同条件で測定する機構が利用できない。利用可能な設定と合成課題の比較環境が提供された時点で再開する。利用者設定は変更しない。 |
-| DEV-269 fast-checkの試験導入 | 候補 | JSON修復とコマンド拒否の性質を合成入力で検証し、失敗の再現性を比較する。未実測。 |
-| DEV-270 dependency-cruiserの試験導入 | 候補 | 禁止依存と循環依存の検出範囲を既存検査と比較する。未実測。 |
-| DEV-271 axe-coreの試験導入 | 候補 | Electronの設定画面とダイアログで追加検出と誤検出を確認する。未実測。 |
 
 完了・対象外の記録は [実施履歴](DEVELOPMENT_EXECUTION_HISTORY.md#開発計画の完了対象外記録) に保管する。
 
@@ -1341,6 +1484,25 @@ DEV-312で既存の `test:ui:changed` を活用し、下記の入口を比較す
 | DEV-289 操作検索とショートカット | 日本語の操作検索、最近の操作、キー割当の確認・変更と競合検出を提供する。入力欄のスラッシュ候補から目標・モデル・権限・検索・メモリ・要約・書き出し等の利用可能な操作を選べる。通常の文章、IME変換中、取消時に誤送信せず、確認や権限検査を省略しない。 |
 | DEV-290 通知・ダイアログと操作取消 | 成功は短い通知、対応が必要な失敗や承認待ちは該当箇所に残し、継続状態はステータスバーに示す。複雑な編集を専用画面に移し、ダイアログの多重表示を減らす。復元可能な操作だけに「元に戻す」を設け、対象変更後に別のデータを上書きしない。 |
 | DEV-291 全面再設計の総合検証 | 棚卸しした操作を再照合し、既存機能の消失、キーボードで到達不能な主要操作、権限確認の迂回、表示倍率による操作不能が各0件であることを確認する。表示時間・操作数・資源消費の差と例外理由を記録し、回帰を解消してから配布版で再確認する。 |
+
+### 完了した画面改善の検証
+
+<a id="dev-284"></a>
+**DEV-284** 共通表示と3段階の密度を実装した。`gui-smoke-display-settings.js` で密度の保存・反映・復元を確認し、日英表示、拡大、ホバー、キーボードのGUI検査が成功した。
+
+<a id="dev-285"></a>
+**DEV-285** `workspace-panels.js` と `gui-smoke-workspace-panels.js` で左右パネル、詳細タブ、会話内検索を実装・検証した。狭幅の一覧オーバーレイと拡大表示の配置をWindows GUIで確認した。
+
+<a id="dev-286"></a>
+**DEV-286** 会話入力と補助操作、入力源、送信・停止、履歴と最終回答の操作を関連テストとWindows合成GUIで確認した。比較ダイアログの適用・取消と下書きのフォーカス復元も確認した。
+
+<a id="dev-287"></a>
+**DEV-287** 設定検索・分類と適用範囲を実装した。`scoped-model-parameters.test.js` と `gui-smoke-workspace-panels.js` で範囲別の保存・復元を照合した。
+
+<a id="dev-289"></a>
+**DEV-289** 操作検索、キー割当、入力候補を既存の権限確認経路へ接続した。`gui-smoke-workspace-panels.js`、`gui-smoke-keyboard-shortcuts.js` と入力ガードの関連テストで検索・取消・IME保護を確認した。
+
+Windows x64で通常4,549成功・7スキップ、リンク7成功、GUI通常1,484成功、表示あり・配布版スモーク、配布ビルドが成功した。配布版のGUI証拠は422項目。実モデルや利用者による操作評価は含まない。
 
 ### メニューの移設と既存計画の接続
 

@@ -150,7 +150,7 @@ test('設定タブの待機期限超過と例外でも表示設定へ戻す', as
 
 test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナビを持つ', () => {
   assert.match(ui, /projectSidebar\.hidden\s*=\s*settingsVisible/u);
-  assert.match(html, /<nav id="settings-navigation" aria-label="設定項目">\s*<div id="settings-tab-list" role="tablist"[^>]*aria-orientation="vertical">/u,
+  assert.match(html, /<nav id="settings-navigation" aria-label="設定項目">(?:(?!<\/nav>)[\s\S])*?<div id="settings-tab-list" role="tablist"[^>]*aria-orientation="vertical">/u,
     '設定drawerはnavigation landmarkの中にtablistを置き、二つの意味を保ってください');
   for (const id of ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']) {
     assert.match(html, new RegExp(`data-settings-page="${id}"`, 'u'));

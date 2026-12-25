@@ -28,6 +28,10 @@ export function createResponseCandidateSelectionApplication({ getConversation, r
       const latestIndex = conversation?.entries?.findLastIndex((entry) => entry?.kind === 'user_query') ?? -1;
       const source = conversation?.entries?.[entryIndex];
       if (source?.kind === 'assistant_report' && source.imported === true && source.entry_id === requestId) {
+        const lastMessage = conversation.entries.findLastIndex((entry) => ['user_query', 'assistant_report'].includes(entry?.kind));
+        if (entryIndex !== lastMessage) {
+          throw Object.assign(new Error('The response candidate request is no longer current.'), { code: 'RESPONSE_CANDIDATE_STALE' });
+        }
         const matches = source.response_candidates?.filter((candidate) => candidate.id === candidateId) ?? [];
         if (matches.length !== 1 || typeof matches[0].response_text !== 'string' || !matches[0].response_text.trim()) {
           throw Object.assign(new RangeError('The imported response candidate does not exist.'), { code: 'RESPONSE_CANDIDATE_NOT_FOUND' });

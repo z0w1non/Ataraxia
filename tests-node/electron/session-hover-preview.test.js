@@ -29,6 +29,16 @@ function fixture(loadConversation) {
   return { root, tooltip, controller };
 }
 
+test('ホバーとフォーカスのプレビューに省略前のセッション名を表示する', async () => {
+  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
+  const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project',
+    sessionTitle: '長い名前'.repeat(30) } });
+  root.dispatch('focusin', { target: button });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(tooltip.textContent, button.dataset.sessionTitle + '\nNo conversation');
+  controller.dispose();
+});
+
 test('tooltipを表示してから会話を遅延読込し、応答本文を安全なtextとして描画する', async () => {
   let calls = 0;
   const { root, tooltip, controller } = fixture(async () => { calls += 1; return { artifact_type: 'conversation', entries: [

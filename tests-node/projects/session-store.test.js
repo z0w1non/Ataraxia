@@ -6,6 +6,25 @@ import { createSessionStore } from '../../src/application/session-store.js';
 
 const nodePaths = createNodePathAdapter();
 
+test('分類の取消は競合時に保存せず、実行中の変更を拒否する', async () => {
+  const dependencies = createSessionDependencies();
+  const activeSessionRegistry = new Set();
+  const store = createTestStore(dependencies, { activeSessionRegistry });
+  const session = await store.createSession('Alpha');
+  await store.setSessionTags('Alpha', session.id, ['new']);
+  await store.setSessionStatus('Alpha', session.id, 'done');
+  const change = { field: 'tags', previous: ['old'], expected: ['new'] };
+  const restored = await store.restoreSessionClassification('Alpha', session.id, change);
+  assert.deepEqual(restored.tags, ['old']);
+  assert.equal(restored.status, 'done');
+  const writes = dependencies.calls.length;
+  await assert.rejects(store.restoreSessionClassification('Alpha', session.id, change), { code: 'SESSION_CLASSIFICATION_STALE' });
+  activeSessionRegistry.add(`alpha\0${session.id}`);
+  await assert.rejects(store.restoreSessionClassification('Alpha', session.id,
+    { field: 'status', previous: '', expected: 'done' }), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  assert.equal(dependencies.calls.length, writes);
+});
+
 function createSessionDependencies() {
   const directories = new Map([
     ['/data/projects', [{ name: 'Alpha', isDirectory: true, isSymbolicLink: false }]],

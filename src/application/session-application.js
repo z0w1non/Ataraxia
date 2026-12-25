@@ -85,6 +85,10 @@ export function createSessionApplication(sessionStore, { createBranchId } = {}) 
       if (typeof sessionStore.setSessionUnread !== 'function') throw new TypeError('Session store does not support unread updates.');
       return toSessionView(await sessionStore.setSessionUnread(projectName, sessionId, normalizeSessionFlag('unread', value)));
     },
+    async restoreClassification(projectName, sessionId, change) {
+      if (typeof sessionStore.restoreSessionClassification !== 'function') throw new TypeError('Session store does not support classification restoration.');
+      return toSessionView(await sessionStore.restoreSessionClassification(projectName, sessionId, change));
+    },
     getAgentProfileSelection: (...args) => sessionStore.getAgentProfileSelection(...args),
     setAgentProfileSelection: (...args) => sessionStore.setAgentProfileSelection(...args),
     getSummary: (...args) => sessionStore.getSessionSummary(...args),

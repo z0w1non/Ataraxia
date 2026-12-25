@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { createSessionHistoryLoader } from '../../src/electron/session-history-loader.js';
+import { setPersistentOperationFeedback } from '../../src/electron/operation-toast.js';
 
 const rendererUrl = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -56,6 +57,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   };
   const sideChatOpen = control();
   const sandbox = {
+    setPersistentOperationFeedback,
     sessionSelectionRevision: 0,
     commandApprovalRefreshRevision: 0,
     commandApprovalTarget: undefined,

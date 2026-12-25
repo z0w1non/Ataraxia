@@ -26,7 +26,7 @@ npm run smoke:packaged-electron
 
 通常のnpm検証とGUI計測はホストで実行します。WSBの利用可否判定や起動は行いません。
 
-性能調査用に保存したWSB資産を明示的に試す場合だけ、`node scripts/run-gui-sandbox.js test:ui` を実行します。通常全件とリンク専用の指定はそれぞれ `test:all:wsb` と `test:all:links:wsb` です。CLIが利用できない場合は失敗します。WSBでは既存セッションへの接続を拒否し、自身の結果を回収して自身のSandboxだけを停止します。可視スモークでは接続画面を最小化します。WSBの資源計測値は仮想環境の値として扱います。
+性能調査用に保存したWSB資産を明示的に試す場合だけ、`node scripts/run-gui-sandbox.js test:ui` を実行します。通常全件とリンク専用の指定はそれぞれ `test:all:wsb` と `test:all:links:wsb` です。CLIが利用できない場合は失敗します。WSBでは既存セッションへの接続を拒否し、自身の結果を回収して自身のSandboxだけを停止します。全実行方式で接続画面を分離デスクトップに起動し、非アクティブのまま最小化を確認してからテストを開始します。WSBの資源計測値は仮想環境の値として扱います。
 
 GUIの局所変更では `npm run test:ui -- --changed-path src/electron/gui-smoke-media.js` で対象を明示できます。複数のパスは `--changed-path` を繰り返します。監査済みの変更は逆依存テストと対応する非表示GUIを実行し、共有・未知・削除された変更は全GUIへ広げます。`npm run test:ui:changed` は作業ツリーの変更を使います。
 

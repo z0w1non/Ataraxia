@@ -31,6 +31,15 @@ function fixture() {
 const change = (path, current, value) => ({ path, current, value, reason: 'Requested by user' });
 const font = () => change('gui.font_scale', 100, 110);
 
+test('専用画面の設定は参照カタログが編集可能でも会話から変更しない', async () => {
+  const f = fixture();
+  for (const path of ['integrations.web_search.enabled', 'agent_harness.enabled', 'koboldcpp.startup_parameters',
+    'koboldcpp.server.api_key', 'role_contracts.reporter']) {
+    await assert.rejects(f.app.apply([change(path, false, true)]), { code: 'CONFIGURATION_CHANGE_INVALID' });
+  }
+  assert.equal(f.saves.length, 0);
+});
+
 test('明示確定した変更だけを一括保存し履歴から復元する', async () => {
   const f = fixture();
   assert.equal(f.settings.get().gui.font_scale, 100);

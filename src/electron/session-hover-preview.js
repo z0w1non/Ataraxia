@@ -40,10 +40,11 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
     previousDescription = target.getAttribute?.('aria-describedby') ?? '';
     target.setAttribute?.('aria-describedby', [previousDescription, tooltip.id || 'session-hover-preview'].filter(Boolean).join(' '));
     const currentRevision = ++revision;
+    const describe = (text) => target.dataset.sessionTitle ? `${target.dataset.sessionTitle}\n${text}` : text;
     if (timer !== undefined) clearTimer(timer);
     tooltip.hidden = false;
     tooltip.dataset.state = 'loading';
-    tooltip.textContent = stateLabels.loading;
+    tooltip.textContent = describe(stateLabels.loading);
     position(target);
     timer = setTimer(async () => {
       timer = undefined;
@@ -53,7 +54,7 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
       } catch {
         if (currentRevision !== revision) return;
         tooltip.dataset.state = 'unavailable';
-        tooltip.textContent = stateLabels.unavailable;
+        tooltip.textContent = describe(stateLabels.unavailable);
         position(target);
         return;
       }
@@ -61,19 +62,19 @@ export function connectSessionHoverPreview({ root, tooltip, loadConversation, la
       let preview;
       try { preview = getSessionPreview(conversation); } catch {
         tooltip.dataset.state = 'unavailable';
-        tooltip.textContent = stateLabels.unavailable;
+        tooltip.textContent = describe(stateLabels.unavailable);
         position(target);
         return;
       }
       if (preview.items.length === 0) {
         tooltip.dataset.state = 'empty';
-        tooltip.textContent = stateLabels.empty;
+        tooltip.textContent = describe(stateLabels.empty);
         position(target);
         return;
       }
       tooltip.dataset.state = 'ready';
-      tooltip.textContent = preview.items.map(({ kind, text }) =>
-        `${kind === 'user' ? stateLabels.request : stateLabels.response}: ${text}`).join('\n');
+      tooltip.textContent = describe(preview.items.map(({ kind, text }) =>
+        `${kind === 'user' ? stateLabels.request : stateLabels.response}: ${text}`).join('\n'));
       position(target);
     }, 0);
   }

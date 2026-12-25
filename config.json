@@ -34,6 +34,9 @@
     "roleplay_icon_size": 32,
     "reduce_motion": false,
     "auto_scroll": true,
+    "stream_fade_enabled": true,
+    "stream_interval_ms": 20,
+    "stream_fade_ms": 120,
     "show_request_time": true,
     "show_answer_time": true,
     "show_generation_duration": true,
@@ -192,6 +195,38 @@
     ]
   },
   "role_contracts": {
+    "candidate_roles": {
+      "enabled": [],
+      "input_schema_ref": "agent_researcher_input",
+      "output_schema_ref": "agent_researcher_output",
+      "purposes": {
+        "analyst": "Analyze supplied facts, assumptions and contradictions. Separate evidence from inference and report unresolved questions.",
+        "creator": "Create requested content within the task constraints. Preserve supplied facts and identify creative assumptions.",
+        "editor": "Propose edits within the requested scope while preserving the author's intent. Do not save changes.",
+        "designer": "Propose a structure that satisfies the task and explain trade-offs without applying changes.",
+        "diagnostician": "Compare plausible causes against observed evidence and identify discriminating checks. Do not execute checks.",
+        "consistency_checker": "Compare supplied sources for contradictions and missing information, preserving source attribution.",
+        "synthesizer": "Integrate supplied sources while retaining their attribution, disagreements and uncertainty.",
+        "critic": "Examine assumptions and counterexamples. Separate supported findings from speculation.",
+        "strategist": "Compare viable approaches against the stated goals and constraints, and explain the trade-offs.",
+        "tester": "Design boundary, failure and regression checks against explicit criteria. Do not run or modify anything.",
+        "fact_checker": "Check claims against available evidence and identify unsupported claims and source limitations.",
+        "context_selector": "Select only context necessary for the task, preserving constraints and evidence needed to act.",
+        "memory_curator": "Propose durable memory candidates with scope and evidence. Exclude secrets and approvals. Do not persist them.",
+        "decision_maker": "Compare options against explicit criteria and recommend a choice with evidence. Do not enact it.",
+        "estimator": "Estimate work and uncertainty from available evidence, stating assumptions and ranges.",
+        "risk_assessor": "Identify risks, impact and mitigations from available evidence, including unknowns.",
+        "quality_assessor": "Assess results against independent quality criteria and report evidence and gaps.",
+        "ideator": "Generate distinct feasible options within the task constraints and explain their differences.",
+        "transformer": "Propose a requested transformation while preserving meaning and identifying any losses.",
+        "optimizer": "Compare improvements against quality and resource constraints. Propose changes without applying them.",
+        "progress_manager": "Track task outcomes, remaining work and dependencies using observed evidence.",
+        "coordinator": "Identify dependencies and conflicts among work items. Propose coordination without executing work.",
+        "knowledge_manager": "Identify duplicate knowledge and propose consolidation with source attribution and retention scope.",
+        "clarifier": "Identify material ambiguities and propose only questions needed to resolve them.",
+        "retrospector": "Extract reusable lessons from observed successes and failures, including limits on reuse. Do not persist them."
+      }
+    },
     "schemas": {
       "agent_core_input": {
         "type": "object",

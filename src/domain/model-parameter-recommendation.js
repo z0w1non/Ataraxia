@@ -1,5 +1,11 @@
 import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from './model-request-parameters.js';
 
+// 入力全体が診断依頼の場合だけ、設定診断の画面へ案内する。
+export function isExplicitModelDiagnosticRequest(input) {
+  return typeof input === 'string' && input.length <= 128
+    && /^PCのスペックに合わせてモデルのパラメータを調整して(?:ください)?[。！!]?$/iu.test(input.trim());
+}
+
 // 観測値がない場合は容量を推測せず、接続先が宣言した変更可能な項目だけを提案する。
 export function recommendModelParameters({ current, capabilities, observation, objective }) {
   const parameters = validateModelRequestParameters(current);
@@ -33,6 +39,11 @@ export function recommendModelParameters({ current, capabilities, observation, o
     propose('context_size', Math.min((parameters.context_size ?? 1024) * 2, capabilities.max_context),
       '対応する文脈長を増やして参照範囲を広げます。', 'メモリ使用量と処理時間が増える場合があります。');
   }
-  return { objective, observation: { ram: memoryKnown ? 'observed' : 'unknown', gpu: gpuKnown ? 'observed' : 'unknown' },
+  if (objective === 'quality' && parameters.temperature > 0.5) {
+    propose('temperature', 0.5, '温度を下げて回答のばらつきを抑えます。', '表現の多様性が減る場合があります。品質の実測は行っていません。');
+  }
+  return { objective, observation: { ram: memoryKnown ? 'observed' : 'unknown', gpu: gpuKnown ? 'observed' : 'unknown',
+    free_bytes: memoryKnown ? observation.ram.free_bytes : null,
+    available_threads: Number.isSafeInteger(observation?.cpu?.available_threads) ? observation.cpu.available_threads : null },
     changes, measured: false };
 }

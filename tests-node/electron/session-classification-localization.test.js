@@ -15,7 +15,7 @@ test('Session分類の成功・拒否statusは選択中localeへ翻訳される'
   ]);
   const handler = renderer.slice(renderer.indexOf('async function saveSessionClassification'),
     renderer.indexOf('function openSessionTags'));
-  assert.match(handler, /projectStatus\.textContent\s*=\s*translate\(success\)/u);
+  assert.match(handler, /offerSessionClassificationUndo\(\{[^}]*message:\s*translate\(success\)/u);
   assert.match(handler, /translate\('このセッションは実行中のため変更できません。'\)/u);
   assert.match(handler, /translate\('セッション状態を保存できませんでした。'\)/u);
   for (const key of ['gui_session_state_saved', 'gui_session_priority_saved_text']) {

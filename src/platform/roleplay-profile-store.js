@@ -39,13 +39,16 @@ export function createRoleplayProfileStore({ directory, fileSystem, writeBytesAt
   }
   return Object.freeze({
     list,
-    async save({ id, kind, name, description, iconPng, sourcePng } = {}) {
+    async save({ id, copyFromId, kind, name, description, iconPng, sourcePng } = {}) {
+      if (id !== undefined && copyFromId !== undefined) throw new TypeError('Cannot edit and duplicate simultaneously.');
       if (iconPng && (iconPng.length < 24 || iconPng.readUInt32BE(16) !== iconPng.readUInt32BE(20)
           || iconPng.readUInt32BE(16) > 512 || iconPng.readUInt32BE(16) < 1)) throw new TypeError('Icon must be square.');
       const existing = id ? await read(kind, id) : null;
+      const copied = copyFromId === undefined ? null : await read(kind, copyFromId);
       const profile = validateRoleplayProfile({ id: id || createId(), kind, name, description,
-        has_icon: iconPng === null ? false : iconPng !== undefined ? true : existing?.profile.has_icon ?? false });
-      const image = iconPng === null ? emptyPng : iconPng ?? existing?.bytes ?? emptyPng;
+        has_icon: iconPng === null ? false : iconPng !== undefined ? true : existing?.profile.has_icon ?? copied?.profile.has_icon ?? false });
+      if (copyFromId !== undefined && profile.id === copyFromId) throw new Error('Duplicate profile identity collision.');
+      const image = iconPng === null ? emptyPng : iconPng ?? existing?.bytes ?? copied?.bytes ?? emptyPng;
       const bytes = writePngMetadata(image, profile, kind === 'character' ? {
         characterCard: { name: profile.name, description: profile.description, spec: 'chara_card_v2', spec_version: '2.0',
           data: { name: profile.name, description: profile.description } },
@@ -53,15 +56,29 @@ export function createRoleplayProfileStore({ directory, fileSystem, writeBytesAt
       await fileSystem.mkdir(folder(kind), { recursive: true });
       const target = filename(kind, profile.id);
       const source = target + '.source.png';
-      if (sourcePng) {
-        const validated = writePngMetadata(sourcePng, profile);
-        await writeBytesAtomically(source, validated);
+      let sourceImage = sourcePng;
+      if (!sourceImage && iconPng === undefined && copied?.profile.has_icon) {
+        const original = filename(kind, copyFromId) + '.source.png';
+        try {
+          const stat = await fileSystem.lstat(original);
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 64 * 1024 * 1024) throw new TypeError('Invalid icon source.');
+          sourceImage = await fileSystem.readFile(original);
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
-      if (!existing) await fileSystem.writeFile(target, bytes, { flag: 'wx' });
-      else {
+      const validatedSource = sourceImage ? writePngMetadata(sourceImage, profile) : null;
+      if (!existing) {
+        await fileSystem.writeFile(target, bytes, { flag: 'wx' });
+        try {
+          if (validatedSource) await fileSystem.writeFile(source, validatedSource, { flag: 'wx' });
+        } catch (error) {
+          await fileSystem.unlink(target);
+          throw error;
+        }
+      } else {
+        if (validatedSource) await writeBytesAtomically(source, validatedSource);
         await writeBytesAtomically(target, bytes);
       }
-      if (iconPng !== undefined && !sourcePng) await fileSystem.unlink(source).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      if (existing && iconPng !== undefined && !sourcePng) await fileSystem.unlink(source).catch((error) => { if (error.code !== 'ENOENT') throw error; });
       return profile;
     },
     async remove(kind, id) {

@@ -87,7 +87,7 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
       .some((prefix) => leaf.startsWith(prefix))) continue;
     assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
   }
-  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'panel_opacity', 'panel_blur', 'panel_blur_disabled', 'conversation_width', 'font_scale', 'roleplay_icon_size', 'recent_sessions_max', 'reduce_motion', 'theme', 'density', 'sidebar_open', 'details_open', 'sidebar_width', 'details_width', 'palette_shortcut', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection'].sort());
+  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'panel_opacity', 'panel_blur', 'panel_blur_disabled', 'conversation_width', 'font_scale', 'roleplay_icon_size', 'recent_sessions_max', 'reduce_motion', 'theme', 'density', 'sidebar_open', 'details_open', 'sidebar_width', 'details_width', 'palette_shortcut', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection', 'stream_fade_enabled', 'stream_interval_ms', 'stream_fade_ms'].sort());
   for (const id of ['gui-density', 'workspace-sidebar-toggle', 'workspace-details-toggle', 'workspace-sidebar-width', 'workspace-details-width']) assert.ok(html.includes(`id="${id}"`));
   assert.match(html, /id="gui-roleplay-icon-size"[^>]*min="24"[^>]*max="128"[^>]*step="8"/u);
   assert.match(projectUi, /roleplayIconSize: Number\(guiRoleplayIconSize\.value\)/u);

@@ -13,8 +13,9 @@ function settingsHarness({ corruptReset = false } = {}) {
     ['workflow-budget-time', 5], ['context-enabled', true], ['context-trigger', 6], ['context-target', 7],
     ['context-role', 'role'], ['llm-input-format', 'json'], ['json-pretty', true], ['json-indent', 2],
     ['workflow-max-roles', 3],
+    ['stream-fade', true], ['stream-interval', 20], ['stream-fade-duration', 120],
   ];
-  const state = { api_type: 'openai', koboldcpp: { startup_parameters: [] } };
+  const state = { api_type: 'openai', koboldcpp: { startup_parameters: [] }, gui: {} };
   const nodes = new Map(), events = [], submissions = [];
   let reads = 0;
   const document = { activeElement: null, getElementById: (id) => nodes.get(id),
@@ -27,10 +28,16 @@ function settingsHarness({ corruptReset = false } = {}) {
     return node;
   };
   for (const [suffix, value] of fields) {
-    const id = 'config-' + suffix, path = suffix.replaceAll('-', '_');
-    state[path] = value;
+    const id = 'config-' + suffix;
+    const path = ({ 'stream-fade': 'gui.stream_fade_enabled', 'stream-interval': 'gui.stream_interval_ms',
+      'stream-fade-duration': 'gui.stream_fade_ms' })[suffix] ?? suffix.replaceAll('-', '_');
+    const target = path.startsWith('gui.') ? state.gui : state;
+    const key = path.startsWith('gui.') ? path.slice(4) : path;
+    target[key] = value;
     const node = add(id, { dataset: { configPath: path }, type: typeof value === 'boolean' ? 'checkbox'
       : typeof value === 'number' ? 'number' : 'text', value: String(value), checked: value === true });
+    if (suffix === 'stream-interval') { node.step = '5'; node.max = '100'; }
+    if (suffix === 'stream-fade-duration') { node.step = '10'; node.max = '500'; }
     node.options = ['Japanese', 'English'].map((language) => ({ value: language, textContent: language }));
     node.dispatchEvent = (event) => {
       if (event.type !== 'change') return;
@@ -42,11 +49,13 @@ function settingsHarness({ corruptReset = false } = {}) {
         return;
       }
       const value = node.type === 'checkbox' ? node.checked : node.type === 'number' ? Number(node.value) : node.value;
-      if (value === '../synthetic' || id === 'config-json-indent' && value === 9) {
-        node.value = String(state[path]);
+      if (value === '../synthetic' || id === 'config-json-indent' && value === 9
+          || id === 'config-stream-interval' && value === 11
+          || id === 'config-stream-fade-duration' && value === 51) {
+        node.value = String(target[key]);
         return;
       }
-      state[path] = value;
+      target[key] = value;
     };
     if (suffix.endsWith('language')) {
       const search = add(id + '-search');
@@ -100,14 +109,14 @@ test('設定スモークは保存と復元、初期化取消、不正入力の�
   assert.equal(result.passed, true, JSON.stringify(result));
   assert.equal(result.resetCancelledUnchanged, true);
   assert.equal(result.apiTypeRejected, true);
-  assert.equal(result.fields.length, 19);
+  assert.equal(result.fields.length, 22);
   for (const id of ['config-context-role', 'config-workflow-max-roles']) {
     assert.ok(result.fields.some((field) => field.id === id && field.saved && field.restored));
   }
   assert.equal(result.fields.find((field) => field.id === 'config-project-name').rejected, true);
   assert.equal(result.fields.find((field) => field.id === 'koboldcpp-startup-parameters').rejected, true);
   assert.deepEqual(harness.state, before);
-  assert.ok(harness.reads() <= 51, '保存成功時の不要な再読取を増やさない');
+  assert.ok(harness.reads() <= 63, '保存成功時の不要な再読取を増やさない');
   assert.equal(harness.events.filter((id) => id === 'koboldcpp-startup-parameters').length, 2);
   for (const id of ['config-project-name', 'config-resources-user']) {
     assert.ok(harness.submissions.some((entry) => entry.id === id && entry.value === '../synthetic'));

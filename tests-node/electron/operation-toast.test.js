@@ -1,7 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeOperationToast } from '../../src/electron/operation-toast.js';
+import { initializeOperationToast, setPersistentOperationFeedback } from '../../src/electron/operation-toast.js';
 import { readFile } from 'node:fs/promises';
+
+test('対応が必要な状態は操作箇所に残り、次の成功通知はToastへ移る', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let notify;
+  class Observer { constructor(callback) { notify = callback; } observe() {} disconnect() {} }
+  const document = { body: {}, querySelectorAll: () => [] };
+  const toastElement = { textContent: '', hidden: true, contains: () => false, ownerDocument: document };
+  const attributes = new Map();
+  const status = { textContent: '', hidden: true, dataset: {}, nodeType: 1,
+    closest(selector) { return selector === 'dialog' ? null : this; },
+    removeAttribute: name => attributes.delete(name), setAttribute: (name, value) => attributes.set(name, value) };
+  const toast = initializeOperationToast(toastElement, { MutationObserver: Observer, setTimeout, clearTimeout }, { document });
+  setPersistentOperationFeedback(status, '確認待ち');
+  notify([{ target: status, addedNodes: [] }]);
+  t.mock.timers.tick(5000);
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, '確認待ち');
+  assert.equal(toastElement.hidden, true);
+  status.textContent = '完了';
+  notify([{ target: status, addedNodes: [] }]);
+  assert.equal(status.hidden, true);
+  assert.equal(toastElement.textContent, '完了');
+  t.mock.timers.tick(3000);
+  assert.equal(toastElement.hidden, true);
+  setPersistentOperationFeedback(status, '再確認');
+  notify([{ target: status, addedNodes: [] }]);
+  status.textContent = '完了';
+  notify([{ target: status, addedNodes: [] }]);
+  assert.equal(toastElement.textContent, '完了');
+  toast.dispose();
+});
 
 test('会話の実行とメディアの通知は永続表示せず共通Toastへ送る', async () => {
   const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');

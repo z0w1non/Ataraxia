@@ -1,4 +1,4 @@
-import { isConfigurationChangeValueAllowed } from '../domain/configuration-change-proposal.js';
+import { isConfigurationChangeValueAllowed, isConversationConfigurationPath } from '../domain/configuration-change-proposal.js';
 
 const invalid = () => Object.assign(new TypeError('Invalid configuration change.'), { code: 'CONFIGURATION_CHANGE_INVALID' });
 const stale = () => Object.assign(new Error('Configuration changed during review.'), { code: 'CONFIGURATION_CHANGE_STALE' });
@@ -39,7 +39,7 @@ export function createConfigurationChangeApplication({ settings, references, loa
     if (!Array.isArray(changes) || !changes.length || changes.length > 8) throw invalid();
     const seen = new Set(), result = [];
     for (const change of changes) {
-      if (!change || typeof change.path !== 'string' || seen.has(change.path)
+      if (!change || !isConversationConfigurationPath(change.path) || seen.has(change.path)
           || typeof change.reason !== 'string' || !change.reason.trim() || change.reason.length > 512) throw invalid();
       seen.add(change.path);
       const ref = (await references.search(change.path, 20)).find(entry => entry.path === change.path && entry.editable);

@@ -47,6 +47,33 @@ export function createModelParameterPresetApplication({ settings, builtIns, user
   }
   function prepareImport(source) {
     const converted = convertExternalModelParameterPresets(source, { validateParameters, hashText });
+    return prepareConvertedImport(converted);
+  }
+
+  function prepareLibraryImport(entries) {
+    if (!Array.isArray(entries) || entries.length > 512) throw new TypeError('Invalid library model presets.');
+    const presets = [];
+    let builtInCount = 0;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !['user', 'builtin'].includes(entry.origin)) {
+        throw new TypeError('Invalid library model preset origin.');
+      }
+      if (entry.origin === 'builtin') { builtInCount++; continue; }
+      if (typeof entry.id !== 'string' || !entry.id.trim() || entry.id.length > 128 || /^builtin:/iu.test(entry.id)
+          || /[\u0000-\u001f\u007f]/u.test(entry.id) || typeof entry.name !== 'string' || !entry.name.trim()
+          || entry.name.length > 64 || /[\u0000-\u001f\u007f]/u.test(entry.name)
+          || !entry.request_parameters || typeof entry.request_parameters !== 'object' || Array.isArray(entry.request_parameters)) {
+        throw new TypeError('Invalid library model preset.');
+      }
+      const parameters = validateParameters(entry.request_parameters);
+      if (!Object.keys(parameters).length) throw new TypeError('Library model preset has no parameters.');
+      presets.push({ id: entry.id, name: entry.name.trim(), request_parameters: parameters });
+    }
+    const result = prepareConvertedImport({ presets, ignored_fields: [] });
+    return { ...result, builtin_skipped_count: builtInCount };
+  }
+
+  function prepareConvertedImport(converted) {
     const ids = new Set(state.presets.map((preset) => preset.id.toLocaleLowerCase('en-US')));
     const names = new Set(state.presets.map((preset) => preset.name.toLocaleLowerCase('en-US')));
     let skippedCount = 0;
@@ -109,7 +136,7 @@ export function createModelParameterPresetApplication({ settings, builtIns, user
     saveValues: (id, values) => commit({ type: 'save-values', id, values }),
     rename: (id, name) => commit({ type: 'rename', id, name }),
     delete: (id) => commit({ type: 'delete', id }),
-    prepareImport,
+    prepareImport, prepareLibraryImport,
     saveReviewedImport,
     cancelImport: (reviewId) => ({ status: pendingImports.delete(reviewId) ? 'cancelled' : 'expired' }),
   });

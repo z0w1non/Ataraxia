@@ -5,6 +5,9 @@ export async function inspectApplicationConfiguration(waitForState) {
     ['application', 'config-resources-user', 'SyntheticSettingsUser'],
     ['application', 'config-interface-language', 'toggle-language'],
     ['application', 'config-user-output-language', 'toggle-language'],
+    ['display', 'config-stream-fade', 'toggle'],
+    ['display', 'config-stream-interval', 'step'],
+    ['display', 'config-stream-fade-duration', 'step'],
     ['generation', 'config-json-retry-limit', 'increment'],
     ['generation', 'config-workflow-budget-enabled', 'toggle'],
     ['generation', 'config-workflow-budget-calls', 'increment'],
@@ -104,6 +107,8 @@ export async function inspectApplicationConfiguration(waitForState) {
         : change === 'toggle-format' ? (original === 'json' ? 'markdown' : 'json')
         : change === 'toggle-indent' ? (original === 8 ? 7 : original + 1)
         : change === 'increment' ? original + 1
+        : change === 'step' ? original + Number(control.step) <= Number(control.max)
+          ? original + Number(control.step) : original - Number(control.step)
         : change === 'append-synthetic' ? String(original) + '.synthetic-smoke'
         : original === change ? change + '2' : change;
       let saved = false;
@@ -134,11 +139,11 @@ export async function inspectApplicationConfiguration(waitForState) {
         const invalidIdentifierRejected = equal(await window.ataraxia.configuration.get(), beforeInvalid);
         rejected = invalidIdentifierRejected;
       }
-      if (id === 'config-json-indent') {
+      if (id === 'config-json-indent' || id === 'config-stream-interval' || id === 'config-stream-fade-duration') {
         waitPhase = 'invalid-indent';
         const beforeInvalid = await window.ataraxia.configuration.get();
         try {
-          writeControl(control, 9);
+          writeControl(control, id === 'config-json-indent' ? 9 : id === 'config-stream-interval' ? 11 : 51);
           await waitFor(() => !control.disabled && controlValue(control) === original
             && Boolean(document.querySelector('#project-status')?.textContent.trim()));
           const afterInvalid = await window.ataraxia.configuration.get();

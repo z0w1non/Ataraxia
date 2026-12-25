@@ -38,7 +38,7 @@ test('Session一覧の各表示経路が遅延会話読込のread-only GUI受入
   assert.match(row, /'data-session-preview': 'true'/u);
   assert.match(ui, /window\.ataraxia\.conversation\.get\(projectName, sessionId\)/u);
   assert.match(adapter, /getSessionPreview\(conversation\)/u);
-  assert.match(adapter, /tooltip\.textContent = preview\.items/u);
+  assert.match(adapter, /tooltip\.textContent = describe\(preview\.items/u);
   assert.match(adapter, /root\.addEventListener\('pointerover'/u);
   assert.match(adapter, /root\.addEventListener\('focusin'/u);
   assert.ok(main.includes('sessionHoverPreviewResult') && main.includes('conversationUnchanged')

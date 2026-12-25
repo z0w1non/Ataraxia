@@ -119,6 +119,8 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
           || (path === 'gui.density' && !['compact', 'standard', 'comfortable'].includes(value))
           || (path === 'gui.palette_shortcut' && !WORKSPACE_COMMAND_SHORTCUTS.includes(value))
           || (['gui.sidebar_width', 'gui.details_width'].includes(path) && (value < 240 || value > 480))
+          || (path === 'gui.stream_interval_ms' && (value < 10 || value > 100 || value % 5 !== 0))
+          || (path === 'gui.stream_fade_ms' && (value < 50 || value > 500 || value % 10 !== 0))
           || (path === 'koboldcpp.server.host' && value !== '127.0.0.1')
           || (path === 'llm_input_format' && !['json', 'markdown'].includes(value))
           || (path === 'interface_language' && !['Japanese', 'English'].includes(value))

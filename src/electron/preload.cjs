@@ -105,6 +105,9 @@ contextBridge.exposeInMainWorld(
       setUnread: (projectName, sessionId, value) => ipcRenderer.invoke(
         'ataraxia:sessions:set-unread', projectName, sessionId, value,
       ),
+      restoreClassification: (projectName, sessionId, change) => ipcRenderer.invoke(
+        'ataraxia:sessions:restore-classification', projectName, sessionId, change,
+      ),
       listCheckpoints: (projectName, sessionId) => ipcRenderer.invoke(
         'ataraxia:sessions:checkpoints:list', projectName, sessionId,
       ),
@@ -199,7 +202,10 @@ contextBridge.exposeInMainWorld(
         'ataraxia:conversation:cancel-translation', operationId,
       ),
       runWorkflow: (projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes,
-        continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest) => retryRequest !== undefined
+        continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, requestParameters) => requestParameters !== undefined
+        ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate, operationId, retryRequest, undefined, requestParameters)
+        : retryRequest !== undefined
         ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
           referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate, operationId, retryRequest)
         : operationId !== undefined
@@ -243,6 +249,13 @@ contextBridge.exposeInMainWorld(
       updatePolicy: (rules) => ipcRenderer.invoke('ataraxia:commands:update-policy', rules),
     }),
     models: Object.freeze({
+      diagnoseSettings: (objective, options) => options === undefined
+        ? ipcRenderer.invoke('ataraxia:models:diagnose-settings', objective)
+        : ipcRenderer.invoke('ataraxia:models:diagnose-settings', objective, options),
+      runSettingsTrial: candidate => ipcRenderer.invoke('ataraxia:models:settings-trial', candidate),
+      cancelSettingsTrial: () => ipcRenderer.invoke('ataraxia:models:settings-trial-cancel'),
+      getScopedParameters: context => ipcRenderer.invoke('ataraxia:models:scoped-read', context),
+      setScopedParameters: input => ipcRenderer.invoke('ataraxia:models:scoped-write', input),
       selectKoboldCppBuild: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-build', requestedBuild),
       installKoboldCpp: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:install-koboldcpp', requestedBuild),
       startKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:start-koboldcpp'),
@@ -273,6 +286,7 @@ contextBridge.exposeInMainWorld(
       renameParameterPreset: (presetId, name) => ipcRenderer.invoke('ataraxia:models:rename-parameter-preset', presetId, name),
       deleteParameterPreset: (presetId) => ipcRenderer.invoke('ataraxia:models:delete-parameter-preset', presetId),
       previewParameterPresetImport: () => ipcRenderer.invoke('ataraxia:models:preview-parameter-preset-import'),
+      previewLibraryPresetImport: (entries) => ipcRenderer.invoke('ataraxia:models:preview-library-preset-import', entries),
       saveParameterPresetImport: (reviewId, presets) => ipcRenderer.invoke('ataraxia:models:save-parameter-preset-import', reviewId, presets),
       cancelParameterPresetImport: (reviewId) => ipcRenderer.invoke('ataraxia:models:cancel-parameter-preset-import', reviewId),
     }),
@@ -354,6 +368,7 @@ contextBridge.exposeInMainWorld(
       getDefault: (path) => ipcRenderer.invoke('ataraxia:application-config:get-default', path),
       searchReferences: (query, limit) => ipcRenderer.invoke('ataraxia:application-config:search-references', query, limit),
       applyChanges: (changes, context) => ipcRenderer.invoke('ataraxia:configuration-change:apply', changes, context),
+      applyExplicit: (instruction, context) => ipcRenderer.invoke('ataraxia:configuration-change:explicit', instruction, context),
       changeHistory: () => ipcRenderer.invoke('ataraxia:configuration-change:list'),
       restoreChanges: (id, context) => ipcRenderer.invoke('ataraxia:configuration-change:restore', id, context),
       set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
@@ -363,6 +378,7 @@ contextBridge.exposeInMainWorld(
     ui: Object.freeze({
       getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale'),
       copyStatus: (text) => ipcRenderer.invoke('ataraxia:ui:copy-status', text),
+      exportLibraryJson: input => ipcRenderer.invoke('ataraxia:library:export-json', input),
       getCoreWorkflowEnabled: () => ipcRenderer.invoke('ataraxia:ui:core-workflow:get'),
       setCoreWorkflowEnabled: (enabled) => ipcRenderer.invoke('ataraxia:ui:core-workflow:set', enabled),
       onMenuKeyboardShortcuts: (callback) => {
@@ -408,6 +424,7 @@ contextBridge.exposeInMainWorld(
       setCommon: (input) => ipcRenderer.invoke('ataraxia:common-prompt:set', input),
       list: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:list', input),
       save: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:save', input),
+      importVersion: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:import', input),
       restore: (input) => ipcRenderer.invoke('ataraxia:prompt-versions:restore', input),
     }),
     mstyPrompts: Object.freeze({

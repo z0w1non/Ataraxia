@@ -73,7 +73,8 @@ test('プロンプト履歴の保存中は閉鎖を待ち失敗後に再操作�
   const body = source.slice(source.indexOf('async function openPromptVersionManager('), source.indexOf('async function loadGuiTheme('));
   const names = ['promptVersionTarget', 'promptVersionStatus', 'promptVersionSelect', 'promptVersionName',
     'promptVersionConfirmOverwrite', 'promptVersionRestore', 'promptVersionDialog', 'promptVersionSave',
-    'promptVersionClose', 'promptVersionForm', 'projectStatus'];
+    'promptVersionClose', 'promptVersionForm', 'promptVersionImport', 'promptVersionImportSelect',
+    'promptVersionImportPreview', 'promptVersionImportSave', 'projectStatus'];
   const controls = Object.fromEntries(names.map((name) => [name, new Control()]));
   let rejectSave, resolveRestore;
   const context = { ...controls, translate: (value) => value, formatUiTranslation, localeData, formatUi: (parts, ...values) => String.raw({ raw: parts }, ...values),

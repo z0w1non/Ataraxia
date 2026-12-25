@@ -26,6 +26,14 @@ const current = { gui: { font_scale: 120 }, koboldcpp: { server: { api_key: 'syn
 const defaults = { gui: { font_scale: 100 }, koboldcpp: { server: { api_key: 'default-secret' }, request_parameters: { max_tokens: 2048 } },
   integrations: { web_search: { api_token: 'default-token' } }, context_compression: { trigger_tokens: 5000 } };
 
+test('外部接続と起動設定は会話の参照結果でも編集不可にする', () => {
+  for (const path of ['integrations.web_search.enabled', 'koboldcpp.server.startup_parameters', 'agent_harness.enabled']) {
+    const entry = { ...catalog[0], path };
+    const [result] = searchConfigurationSettingReferences({ catalog: [entry], query: path, current, defaults });
+    assert.ok(!result || result.editable === false);
+  }
+});
+
 test('許可済み設定だけを名前・目的・語句から検索し、現在値と初期値を返す', () => {
   for (const query of ['文字', '拡大', 'readability', 'gui.font_scale']) {
     const result = searchConfigurationSettingReferences({ catalog, query, current, defaults });

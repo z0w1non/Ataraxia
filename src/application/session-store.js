@@ -1,4 +1,4 @@
-import { createSessionTaskTemplate } from './session-task-template.js';
+import { createSessionTaskTemplate, resolveConfiguredTaskRoles } from './session-task-template.js';
 import { utf8ByteLength } from '../domain/utf8-byte-length.js';
 import { validateSessionGoalState } from '../domain/session-goal.js';
 import { createConversationBranch, validateConversation } from '../domain/conversation-model.js';
@@ -8,6 +8,7 @@ import { readSessionModelParameterPreset, setSessionModelParameterPreset } from 
 import { normalizeSessionTags } from '../domain/session-tags.js';
 import { normalizeSessionPriority, normalizeSessionStatus } from '../domain/session-classification.js';
 import { normalizeSessionFlag } from '../domain/session-flags.js';
+import { restoreSessionClassification as restoreClassification } from '../domain/session-classification-undo.js';
 import { createEmptySessionSummary, restorePreviousSessionSummary as restorePreviousSummaryState, saveSessionSummary,
   validateSessionSummary } from '../domain/session-summary.js';
 
@@ -770,6 +771,13 @@ export function createSessionStore({
     return setSessionFlag(projectName, sessionId, 'unread', value);
   }
 
+  function restoreSessionClassification(projectName, sessionId, change) {
+    return mutatePromptVersionMetadata(projectName, sessionId, metadata => {
+      const restored = restoreClassification(metadata, change);
+      return change.field === 'tags' ? { ...restored, updated_at: now().toISOString() } : restored;
+    });
+  }
+
   async function getAgentProfileSelection(projectName, sessionId) {
     const { metadata } = await resolveSessionMetadata(projectName, sessionId);
     return {
@@ -906,7 +914,7 @@ export function createSessionStore({
             && !systemManaged.has(id.toLowerCase())) roleIds.set(id.toLowerCase(), id);
       }
     };
-    addRoles(roleContracts.generic_agent?.roles);
+    if (Array.isArray(roleContracts.generic_agent?.roles)) addRoles(resolveConfiguredTaskRoles(roleContracts));
 
     const project = await resolveExistingProject(projectName);
     const sessionsRoot = paths.resolveSessionRoot(project.path);
@@ -980,6 +988,6 @@ export function createSessionStore({
     getSessionGoalControl, mutateSessionGoalControl,
     getSessionSummary, setSessionSummary, restorePreviousSessionSummary,
     getPromptVersionMetadata, mutatePromptVersionMetadata, setKnowledgeEvidence, setSessionTags, setSessionStatus, setSessionPriority,
-    setSessionPinned, setSessionArchived, setSessionUnread,
+    setSessionPinned, setSessionArchived, setSessionUnread, restoreSessionClassification,
     getModelParameterPresetSelection, setModelParameterPresetSelection });
 }

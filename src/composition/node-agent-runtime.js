@@ -36,7 +36,7 @@ import { createSessionGoalContinuationApplication } from '../application/session
 import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
 import { createSessionGoalInstructionsApplication } from '../application/session-goal-instructions-application.js';
 import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
-import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
+import { createScopedModelParameters } from '../application/scoped-model-parameters.js';
 import { validateWorkflowBudgetSettings } from '../domain/workflow-request-budget.js';
 import { createStructuredStateStore } from '../application/structured-state-store.js';
 import { createAgentPermissionApplication } from '../application/agent-permission-application.js';
@@ -225,6 +225,12 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const sessionModelParameterPresetApplication = createSessionModelParameterPresetApplication({
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
   });
+  const scopedModelParameters = createScopedModelParameters({
+    readProject: project => projectStore.getPromptVersionMetadata(project),
+    readSession: (project, session) => sessionStore.getPromptVersionMetadata(project, session),
+    mutateProject: (project, mutate) => projectStore.mutatePromptVersionMetadata(project, mutate),
+    mutateSession: (project, session, mutate) => sessionStore.mutatePromptVersionMetadata(project, session, mutate),
+  });
   const profileStore = createAgentProfileStore({ filePath: pathApi.join(userDataRoot, 'agent-profiles.json'), fileSystem });
   const structuredStore = createStructuredStateStore({ filePath: pathApi.join(userDataRoot, 'structured-states.json'), fileSystem });
   const structuredStateApplication = createStructuredStateApplication({
@@ -325,7 +331,9 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
         core_workflow_enabled: applicationConfig.core_workflow_enabled !== false };
       const selection = await sessionModelParameterPresetApplication.getSnapshot(project, session);
       signal?.throwIfAborted();
-      return applySessionModelParameterPreset(config, selection, { validateParameters: validateModelRequestParameters });
+      const resolved = await scopedModelParameters.resolve({ project, session, config, sessionPreset: selection });
+      signal?.throwIfAborted();
+      return resolved.config;
     },
   });
   const sessionGoalControlApplication = createSessionGoalControlApplication({
@@ -452,13 +460,16 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     authorizeGoalDispatch: ({ projectName: project, sessionId: session, requestId, goalRevision, controlRevision, signal }) =>
       sessionGoalControlApplication.authorizeDispatch({ project, session, requestId, goalRevision, controlRevision, signal }),
     acquireSessionExecutionLock,
-    executeWorkflow: (input, lockHeld, handoff) => {
+    executeWorkflow: async (input, lockHeld, handoff) => {
       if (handoff) {
         if (!lockHeld) throw new Error('Goal workflow requires the session execution lock.');
         return workflowApplication.withGoalBudgetWithExecutionLockHeld({ ...input, config: handoff.config }, handoff);
       }
+      const sessionPreset = await sessionModelParameterPresetApplication.getSnapshot(input.projectName, input.sessionId);
+      const { config } = await scopedModelParameters.resolve({ project: input.projectName, session: input.sessionId,
+        config: getCompletionConfig(), sessionPreset, request: input.requestParameters });
       return (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({
-        ...input, config: { ...getCompletionConfig(),
+        ...input, config: { ...config,
           core_workflow_enabled: input.answerOnly ? false : applicationConfig.core_workflow_enabled !== false },
       });
     },

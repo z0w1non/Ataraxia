@@ -1,5 +1,6 @@
 import { squareCropRect, moveSquareCrop, resizeSquareCrop } from './roleplay-crop.js';
 import { createReactList } from './react-list.js';
+import { findRoleplayProfile, prepareRoleplayLibraryImport } from '../domain/roleplay.js';
 
 export function connectRoleplayUi({ document, api, translate, reactRuntime, onSelectionChanged = () => {}, onProfilesChanged = () => {} }) {
   const make = (tag, text, className = '') => {
@@ -129,8 +130,8 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
       image.src = source; modal.showModal();
     });
   }
-  function edit(kind, profile, refresh) {
-    const modal = dialog(kind === 'persona' ? 'ペルソナを編集' : 'キャラクターを編集');
+  function edit(kind, profile, refresh, { duplicate = false, newDraft = false, onSaved = () => {} } = {}) {
+    const modal = dialog(newDraft ? 'プロフィールを追加' : duplicate ? 'プロフィールを複製' : kind === 'persona' ? 'ペルソナを編集' : 'キャラクターを編集');
     const form = make('form');
     let icon;
     let iconSource;
@@ -141,7 +142,7 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     };
     const view = createReactList(form, reactRuntime);
     view.updateElements([reactRuntime.createElement(reactRuntime.RoleplayEditorFields, {
-      profile, translate,
+      profile: duplicate ? { ...profile, name: profile.name.slice(0, 196) + ' (2)' } : profile, translate,
       onChoose: async () => { try { await applyCrop(await api.chooseIcon()); } catch { failed(status); } },
       onCrop: async () => {
         try { if (!preview.hidden) await applyCrop(iconSource ?? (profile ? await api.iconSource(kind, profile.id) : preview.src)); }
@@ -163,9 +164,9 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
       if (!form.reportValidity()) return;
       save.disabled = true;
       try {
-        await api.save({ ...(profile ? { id: profile.id } : {}), kind, name: name.value.trim(),
+        await api.save({ ...(duplicate ? { copyFromId: profile.id } : profile && !newDraft ? { id: profile.id } : {}), kind, name: name.value.trim(),
           description: description.value, ...(icon === undefined ? {} : { icon }), ...(iconSource ? { source: iconSource } : {}) });
-        modal.close('saved'); await refresh(); onProfilesChanged();
+        modal.close('saved'); onSaved(); await refresh(); onProfilesChanged();
       } catch { failed(status); } finally { save.disabled = false; }
     });
     modal.showModal(); name.focus();
@@ -192,6 +193,7 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     panelView.updateElements([reactRuntime.createElement(reactRuntime.RoleplayProfilePanel, {
       profiles, translate, loadIcon, onAdd: (kind) => edit(kind, null, refresh),
       onEdit: (profile) => edit(profile.kind, profile, refresh), onRemove: (profile) => remove(profile, refresh),
+      onDuplicate: (profile) => edit(profile.kind, profile, refresh, { duplicate: true }),
     })]);
   }
   async function select(project, session) {
@@ -234,5 +236,44 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     return Object.fromEntries(await Promise.all(['persona', 'character'].map(async (kind) => [kind,
       profiles[kind]?.has_icon ? await api.icon(kind, profiles[kind].id) : ''])));
   }
-  return { select, conversationIcons, dispose: () => panelView?.dispose() };
+  async function openProfile(kind, id, options) {
+    const profile = findRoleplayProfile(await api.list(), kind, id);
+    if (!profile) return false;
+    edit(profile.kind, profile, refresh, options);
+    return true;
+  }
+  function importLibrary(entries) {
+    const drafts = prepareRoleplayLibraryImport(entries);
+    const modal = dialog('プロフィールを追加');
+    modal.append(make('p', '書き出しには画像が含まれません。項目ごとに新規作成します。'));
+    const label = make('label', 'プロフィールを選択', 'ui-field');
+    const select = make('select', '', 'ui-select');
+    select.dataset.roleplayImportSelect = '';
+    const addOption = (draft, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = translate(draft.kind === 'persona' ? 'ペルソナ' : 'キャラクター') + ' · ' + draft.name;
+      select.append(option);
+    };
+    drafts.forEach(addOption);
+    label.append(select); modal.append(label);
+    const actions = make('div', '', 'dialog-actions');
+    const button = (text, action) => {
+      const control = make('button', text, 'ui-button');
+      control.type = 'button'; control.addEventListener('click', action); actions.append(control);
+      return control;
+    };
+    button('キャンセル', () => modal.close('cancel'));
+    button('編集', () => {
+      const index = Number(select.value), draft = drafts[index];
+      if (!draft) return;
+      edit(draft.kind, draft, refresh, { newDraft: true, onSaved: () => {
+        drafts[index] = null;
+        select.querySelector('option[value="' + index + '"]')?.remove();
+        if (!select.options.length) modal.close('saved');
+      } });
+    }).dataset.roleplayImportEdit = '';
+    modal.append(actions); modal.showModal(); select.focus();
+  }
+  return { select, openProfile, importLibrary, conversationIcons, dispose: () => panelView?.dispose() };
 }

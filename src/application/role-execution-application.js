@@ -29,6 +29,14 @@ const diagnosticValidationCodes = new Set(['VERIFIER_CRITERION_EVIDENCE_MISSING'
   'SECURITY_REVIEW_MITIGATION_REQUIRED', 'SECURITY_REVIEW_ACTION_TYPE', 'SECURITY_REVIEW_PREIMPLEMENTATION',
   'REPORTER_SECURITY_LABEL', 'REPORTER_SECURITY_RISK', 'REPORTER_SECURITY_FINDING', 'REPORTER_SECURITY_LIKELIHOOD']);
 const guiResultInstruction = '# GUI role result\nInclude a non-empty, user-readable `role_text` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.';
+const finalAnswerInstruction = '# Final answer requirements\n'
+  + 'Answer the user’s actual request directly in the configured output language and requested format. '
+  + 'Use supplied evidence for factual claims. State missing evidence and uncertainty. '
+  + 'Distinguish completed work from proposals and describe the scope of verification. '
+  + 'For security reviews, preserve the supported risk level, findings and conditional assumptions. '
+  + 'Use valid Markdown and follow the structured response schema. '
+  + 'Do not change facts, permissions, saved state, or verification results to fit a character voice. '
+  + 'Character expression may adjust vocabulary and manner. Distinguish fictional narration from reports of actual work.';
 
 
 function roleInput(role, input, config) {
@@ -682,6 +690,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       systemPrompt += '\nFor evidence_quote, copy an exact source excerpt or use the corresponding ID from available_evidence_quotes. IDs are resolved to the supplied source text. Select only evidence supporting the finding.';
     }
     if (role.id === 'reporter' || role.id === 'charactor') {
+      systemPrompt += `\n\n${finalAnswerInstruction}`;
       if (config.streaming_enabled) systemPrompt += '\nWrite response_text first in the JSON object. Use standard JSON string escaping for quotes, backslashes and newlines.';
       systemPrompt += '\nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow.';
     }

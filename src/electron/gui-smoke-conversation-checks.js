@@ -350,13 +350,18 @@ export async function inspectTextComparison() {
   };
   const countRequests = () => document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
   const requestCount = countRequests();
-  const waitForClose = async () => {
+  let closeEvents = 0;
+  const recordClose = () => { closeEvents += 1; };
+  dialog.addEventListener('close', recordClose);
+  const waitForClose = async (target) => {
     const deadline = Date.now() + 1500;
-    while (Date.now() < deadline && (dialog.open || document.activeElement !== button)) {
+    const expectedCloseEvents = target === input ? 1 : 2;
+    while (Date.now() < deadline && (dialog.open || closeEvents < expectedCloseEvents || document.activeElement !== target)) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
   setDraft(draft);
+  button.focus();
   button.click();
   const comparisonOpened = dialog.open && document.activeElement === proposal;
   proposal.value = 'Synthetic GUI revised request';
@@ -368,7 +373,7 @@ export async function inspectTextComparison() {
     && [...document.querySelectorAll('#text-comparison-proposed-result li')].some((row) => row.dataset.kind === 'added');
   const comparisonDidNotSubmit = input.value === draft && countRequests() === requestCount;
   document.querySelector('#text-comparison-apply').click();
-  await waitForClose();
+  await waitForClose(input);
   const comparisonDraftApplied = input.value === 'Synthetic GUI revised request';
   const comparisonDialogClosed = !dialog.open;
   const comparisonFocusReturnedToDraft = document.activeElement === input;
@@ -376,15 +381,17 @@ export async function inspectTextComparison() {
   const comparisonApplied = comparisonDraftApplied && comparisonDialogClosed
     && comparisonFocusReturnedToDraft && comparisonRequestCountPreserved;
   setDraft(draft);
+  button.focus();
   button.click();
   const comparisonCancelOpened = dialog.open;
   proposal.value = 'Cancelled GUI revision';
   proposal.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#text-comparison-run').click();
   document.querySelector('#text-comparison-close').click();
-  await waitForClose();
+  await waitForClose(button);
   const comparisonCancelled = !dialog.open && input.value === draft
     && document.activeElement === button && countRequests() === requestCount;
+  dialog.removeEventListener('close', recordClose);
   setDraft(originalDraft);
   if (!groupWasOpen) group.querySelector('summary').click();
   return { comparisonOpened, comparisonPreviewShown, comparisonStatus, comparisonDidNotSubmit, comparisonDraftApplied,
@@ -566,12 +573,12 @@ export async function inspectModelComparison(projectName, sessionId, messages, w
   const comparisonSelectedTwo = comparisonProfiles.filter((checkbox) => checkbox.checked).length === 2
     && !document.querySelector('#model-comparison-run').disabled;
   document.querySelector('#model-comparison-cancel').click();
-  await waitForDom(() => !comparisonDialog.open && document.activeElement === compareModelsButton,
+  await waitForDom(() => !comparisonDialog.open && document.activeElement === comparisonButton(),
     { timeoutMs: 3000, characterData: false, events: ['focusin'] });
   const conversationAfterComparisonCancel = await window.ataraxia.conversation.get(projectName, sessionId);
   const comparisonCancelChecks = {
     dialogClosed: !comparisonDialog.open,
-    focusReturned: document.activeElement === compareModelsButton,
+    focusReturned: document.activeElement === comparisonButton(),
     noCandidates: !conversationAfterComparisonCancel.entries.some((entry) => entry.response_candidates
       ?.some((item) => item.generation_metadata?.operation === 'model_comparison')),
     originalRetained: [...conversationAfterComparisonCancel.entries].reverse()

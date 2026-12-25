@@ -51,6 +51,17 @@ test('共通コントロール層は名前付き寸法トークンと要素・�
   }
 });
 
+test('浮動面の影は共通トークンを参照し、非表示状態だけ影を解除する', () => {
+  const root = css.slice(0, css.indexOf('}'));
+  const tokens = ['dialog', 'popover', 'notification', 'tooltip', 'subtle'];
+  for (const token of tokens) assert.match(root, new RegExp(`--shadow-${token}\\s*:`, 'u'));
+  const shadows = [...css.matchAll(/\bbox-shadow\s*:\s*([^;]+);/gu)].map(match => match[1].trim());
+  assert.ok(shadows.length >= tokens.length);
+  for (const value of shadows) {
+    assert.ok(/^none(?:\s*!important)?$/u.test(value) || tokens.some(token => value === `var(--shadow-${token})`), value);
+  }
+});
+
 test('共通コントロールの余白は少し詰めつつ操作領域の高さを保つ', () => {
   const expectedTokens = new Map([
     ['--control-padding-inline', '1.125rem'],

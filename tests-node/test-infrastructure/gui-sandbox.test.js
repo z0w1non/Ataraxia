@@ -20,12 +20,22 @@ test('可視実行器は登録済みの入口だけを検証先へ渡す', () =>
   assert.throws(() => resolveGuiSandboxCommand('integration:native-picker', ['--unexpected']));
 });
 
-test('可視Sandbox接続は表示された所有ウィンドウの最小化を確認する', () => {
+test('全Sandbox実行は分離デスクトップで接続し最小化を確認してから開始する', () => {
   const connector = readFileSync(new URL('../../scripts/connect-gui-sandbox-minimized.ps1', import.meta.url), 'utf8');
+  const native = readFileSync(new URL('../../scripts/gui-sandbox-window.cs', import.meta.url), 'utf8');
   const runner = readFileSync(new URL('../../scripts/run-gui-sandbox.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(connector, /!\[AtaraxiaSandboxWindow\]::IsWindowVisible\(\$handle\)\)\s*\{\s*exit 0/u);
-  assert.match(connector, /ShowWindowAsync\(\$handle, 7\)/u);
-  assert.match(connector, /IsIconic\(\$handle\)/u);
+  assert.match(connector, /AtaraxiaSandboxWindow\]::ConnectMinimized/u);
+  assert.match(native, /CreateDesktopW/u);
+  assert.match(native, /EnumDesktopWindows/u);
+  assert.match(native, /startup\.lpDesktop = desktopName/u);
+  assert.match(native, /startup\.wShowWindow = 7/u);
+  assert.match(native, /SetThreadDesktop\(original\)/u);
+  assert.match(native, /ShowWindowAsync\(viewer, 7\)/u);
+  assert.match(native, /IsIconic\(viewer\)/u);
+  assert.doesNotMatch(native, /SwitchDesktop|SetForegroundWindow/u);
+  assert.doesNotMatch(runner, /if \(mode === 'minimized'\)\s*\{\s*\/\/ 接続先/u);
+  assert.ok(runner.indexOf('connect-gui-sandbox-minimized.ps1') < runner.indexOf('const execute ='));
+  assert.equal((runner.match(/connect-gui-sandbox-minimized\.ps1/gu) ?? []).length, 1);
   assert.match(runner, /openSync\(diagnosticPath, 'wx'\)/u);
   assert.match(runner, /stdio: \['ignore', 'ignore', diagnostic\]/u);
   assert.match(runner, /finally \{ closeSync\(diagnostic\); \}/u);
@@ -115,7 +125,7 @@ test('非表示実行は専用SandboxのSystem経由で開始する', () => {
   assert.throws(() => buildSandboxExecArguments('other'));
 });
 
-test('実画面が必要な明示検証だけ最小化接続を使う', () => {
+test('実画面が必要な明示検証は対話ログオンで実行する', () => {
   for (const name of ['smoke:electron', 'smoke:electron-runtime', 'smoke:packaged-electron',
     'integration:native-picker', 'integration:native-confirmation']) {
     assert.equal(sandboxExecutionMode(name), 'minimized');
@@ -128,10 +138,10 @@ test('実画面が必要な明示検証だけ最小化接続を使う', () => {
   assert.throws(() => buildSandboxExecArguments(id, 'unknown'));
 });
 
-test('Sandboxには通知本文と資料が参照する空ディレクトリを含める', () => {
+test('Sandboxには通知本文を含め廃止したランチャーと利用者データを含めない', () => {
   assert.ok(sandboxSourcePaths.includes('licenses'));
-  assert.ok(sandboxSourcePaths.includes('launcher'));
-  assert.ok(sandboxRequiredDirectories.includes('launcher'));
+  assert.ok(!sandboxSourcePaths.includes('launcher'));
+  assert.ok(!sandboxRequiredDirectories.includes('launcher'));
   assert.ok(!sandboxSourcePaths.includes('projects'));
 });
 

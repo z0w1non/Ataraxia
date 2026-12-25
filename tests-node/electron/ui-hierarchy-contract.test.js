@@ -67,7 +67,7 @@ test('送信buttonを依頼入力欄と同じComposer領域に置き、補助UI�
 test('現在のProject/Session名は設定ボタンと同じ二列headerに太字表示する', () => {
   const header = html.match(/<header>\s*<div id="conversation-header-row">[\s\S]*?<\/div>\s*<\/header>/u)?.[0] ?? '';
   assert.match(header, /id="selected-session"[\s\S]*?id="settings-view-toggle"/u);
-  assert.match(styles, /#conversation-header-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/su);
+  assert.match(styles, /#conversation-header-row\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;/su);
   assert.match(styles, /#selected-session\s*\{[^}]*font-weight:\s*700;/su);
 });
 

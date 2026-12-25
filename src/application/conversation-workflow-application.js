@@ -1,5 +1,6 @@
 import { validateWorkflowRecoveryEvidence } from '../domain/workflow-recovery-evidence.js';
 import { validateGoalRequestIdentity, assertNotGoalReplay, isGoalRequest } from '../domain/goal-conversation-contract.js';
+import { validateScopedModelParameters } from './scoped-model-parameters.js';
 
 function classifyRecoveryReason(error, { stopped, executionFailed, terminationUnconfirmed }) {
   if (terminationUnconfirmed) return 'termination';
@@ -60,13 +61,19 @@ export function createConversationWorkflowApplication({ conversationApplication,
   const projectsBeingMutated = new Set();
   const runInternal = async function runInternal({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
     referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
-    clarification, clarificationResponse, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, goal = null) {
+    clarification, clarificationResponse, requestParameters, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, goal = null) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string') {
       throw new TypeError('Conversation workflow requires a project, session, and request.');
     }
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    if (requestParameters !== undefined) {
+      if (goal || resume || continueReporter || regenerate !== undefined || retryRequest !== undefined) {
+        throw new TypeError('Scoped parameters require a new user request.');
+      }
+      requestParameters = validateScopedModelParameters(requestParameters);
+    }
     if (mediaAttachments !== undefined && (!Array.isArray(mediaAttachments) || mediaAttachments.length > 16
         || mediaAttachments.some((path) => typeof path !== 'string' || !path.trim()))) {
       throw Object.assign(new TypeError('Conversation media attachment paths are invalid.'), { code: 'WORKSPACE_MEDIA_PATHS_INVALID' });
@@ -343,6 +350,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         }
         signal?.throwIfAborted();
         result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
+          ...(requestParameters === undefined ? {} : { requestParameters }),
           ...(answerOnly ? { answerOnly: true } : {}),
           ...(signal ? { signal } : {}),
           ...(mediaAttachments === undefined ? {} : { mediaAttachments: structuredClone(mediaAttachments) }),

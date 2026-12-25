@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createTemporaryMessageRows, createRelatedResultRows, createArtifactRows } from '../../src/electron/react-conversation-results.js';
+import { FilePathLabel } from '../../src/electron/react-ui-components.js';
+
+test('パス表示は日本語・英語の元の値と拡張子を保持する', () => {
+  for (const path of ['長い資料/報告書.md', 'folder\\very-long-name.txt', '.gitignore', 'README']) {
+    const label = FilePathLabel({ path });
+    const parts = label.props.children.map((child) => child.props.children);
+    assert.equal(parts.join(''), path);
+    assert.equal(label.props['data-tooltip'], path);
+    assert.equal(label.props.tabIndex, 0);
+  }
+});
 
 const markup = (rows) => renderToStaticMarkup(createElement('ul', null, rows));
 test('一時会話と検索結果は本文をエスケープし、役割と出典を表示する', () => {

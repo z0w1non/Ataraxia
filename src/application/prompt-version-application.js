@@ -1,4 +1,4 @@
-import { restorePromptVersion, savePromptVersion, validateCommonPrompt, validatePromptVersions } from '../domain/prompt-versions.js';
+import { importPromptVersion, restorePromptVersion, savePromptVersion, validateCommonPrompt, validatePromptVersions } from '../domain/prompt-versions.js';
 
 function validateTarget(input) {
   if (!input || !['project', 'session'].includes(input.scope)
@@ -69,6 +69,19 @@ export function createPromptVersionApplication({ loadTarget, mutateTarget, now }
         return restored;
       });
       return result;
+    },
+    async importVersion(input) {
+      const target = validateTarget(input);
+      if (target.scope !== 'project') throw new TypeError('Library history import requires a project.');
+      let version;
+      await mutateTarget(target.scope, target.projectName, target.sessionId, (metadata) => {
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw new TypeError('Invalid prompt metadata.');
+        const imported = importPromptVersion({ scope: target.scope, versions: Object.hasOwn(metadata, 'prompt_versions') ? metadata.prompt_versions : [],
+          version: input.version, name: input.name });
+        version = imported.version;
+        return { ...metadata, prompt_versions: imported.versions };
+      });
+      return structuredClone(version);
     },
   });
 }

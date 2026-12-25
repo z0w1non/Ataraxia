@@ -31,6 +31,8 @@ Windowsのユーザーデータは `%AppData%\Ataraxia` を使用する。既存
 
 ## 目次
 
+- [会話からの表示設定の直接変更](#会話からの表示設定の直接変更)
+
 - [配布先のデータとロールプレイ](#配布先のデータとロールプレイ)
 
 - [会話操作と設定画面の表示](#会話操作と設定画面の表示)
@@ -195,6 +197,8 @@ Session作成の保存結果と選択・一覧表示の結果を区別する。S
 
 セッション行は選択buttonを一覧上の主操作として表示する。状態、優先度、固定、未読、アーカイブ、タグ、prompt importと履歴、個人メモリ、作業profile、parameter preset、会話exportなどは「…」から開く同じPopoverへまとめる。セッション行の右クリックも同じPopoverを開く。メニュー内の階層はhover/focusで開くサブメニューとして表示し、通常の行レイアウトを変えない。検索・再描画後も各操作の対象Sessionを維持する。
 
+状態、優先度、固定、未読、アーカイブ、タグの変更後は通知から直前の変更を元に戻せる。復元時は保存済みの対象項目が操作直後の値と一致することを確認し、他の項目を保持する。競合や実行中のセッションでは復元を拒否し、通知で失敗を示す。
+
 プロジェクト一覧の後に「最近のセッション」を配置する。会話履歴では送信済みユーザークエリのパネルを右側、エージェント回答のパネルを左側へ配置する。回答本文はパネル内で左揃えにする。依頼と回答の可視ラベルは省き、アクセシブルな名前は保持する。依頼入力欄は空欄時に「入力してください」と案内する。会話パネルの常用操作は共通アイコンボタンを優先し、ローカライズされた即時ツールチップとアクセシブル名で目的を示す。確認ダイアログの確定操作は文字ラベルを表示する。セッションの「会話を書き出す」サブメニューtriggerは、同じコンテキストメニュー内のbuttonと共通の前景色・背景色状態を使う。
 
 Sessionを連続して選択した場合、最後に選択したSessionの会話とコマンド許可だけを表示する。遅れて完了した古いSessionの読み込み結果で、会話や操作状態を上書きしない。
@@ -306,6 +310,8 @@ Security Reviewerの各所見は `status`（`observed` / `conditional`）、`sta
 構造化応答が `finish_reason=length` で終了し、パースまたは契約検証にも失敗した場合、次の再試行だけ生成トークン上限を段階的に倍増する。上限は1要求4096トークンであり、Security Reviewerには適用しない。再試行前の文脈適合検査は増量後の応答枠を含めて行い、入力と出力の合計がモデルの設定コンテキストを超える場合は圧縮を試み、枠内に収められなければ副作用の前に失敗させる。トークン上限到達以外のスキーマ・ロール検査拒否では上限を増やさず、ユーザー設定の生成上限を通常時の資源枠として保つ。
 
 ### 組込みロールの機能
+
+`role_contracts.candidate_roles` は比較用ロールの目的と共通スキーマ参照を持つ。`enabled` に識別子を明示した候補だけを新規タスクのロール一覧に加える。既存タスクのロール定義と既定の実行順は変えない。候補のプロンプトは同名の上書きがなければ目的文を使用する。候補は提案と評価を行い、保存やコマンド実行には既存の許可済みExecutor経路が必要になる。
 
 以下は `config.json` の `role_contracts` に定義される組込みロールの機能である。各ロールの責務の詳細は対応する `data/default-user/sysprompt/<system_prompt>.json` に置く。すべてのロール出力は共通の `result` と `role_text` を持ち、表の「固有出力」はロール固有スキーマで必須となる項目を示す。
 
@@ -422,24 +428,23 @@ Electron GUIは主画面の準備中に同梱画像のスプラッシュを表�
 | `npm run cli -- run <session-id> <request> [--steps <1..9999>] [--continue-reporter] [--capture-prompt-inspection] [--project <name>] [--config <path>]` | Node Workflowを新しい依頼で実行する。`--steps`を指定するとWorkflow Applicationの設定上限内で実行段階数を制限し、task/stateを保存する。`--continue-reporter`は完了済み最終Reporterだけを再実行し、保存済み依頼と先行結果を維持する。`--capture-prompt-inspection`はサイズ・秘密情報検査付きイベントをJSON結果へ追加する。 |
 | `npm run cli -- resume <session-id> [--steps <1..9999>] [--capture-prompt-inspection] [--project <name>] [--config <path>]` | 保存済み依頼と非完了Workflow stateから再開する。 |
 | `npm run cli -- step <session-id> [--capture-prompt-inspection] [--project <name>] [--config <path>]` | Workflowを1段階だけ開始または再開する。 |
-
-CLIの `run` は `--clarification <JSON>` で明示的な事前確認を指定できる。JSONには `request_id` と、`id`・`question` を持つ `questions` を指定する。質問は実行前に保存され、結果の `clarification` に返る。回答は `resume --clarification-response <JSON>` で同じ `request_id` と `id`・`value` を持つ `answers` を渡す。取消は `cancelled: true` を指定する。部分回答では待機を続け、再開時には全回答を渡す。回答は操作許可を付与しない。CLI引数はOSから参照可能なため秘密情報を含めない。
-
-Coreが必須情報の不足を判断した場合も、最大8件の確認質問を保存して待機する。GUIは質問ごとの入力と取消を表示し、回答後にCoreから計画を再開する。CLIでは待機結果のIDを使って再開できる。回答の対応が古い場合や不正な場合は実行を拒否する。
 | `npm ci` | Electron依存関係を配置し、WindowsではElectron runtimeの`dist`へ`S-1-15-2-1`と`S-1-15-2-2`の読み取り・実行権を継承付きで設定する。 |
 | `npm run smoke:electron-runtime` / `npm run smoke:electron` | 最小Windowと製品GUIの可視smoke。Windowsではsmokeが所有する一時領域にAppContainer ACLを設定し、Chromium sandboxを有効にして起動する。 |
 | `npm run package:desktop` | 現段階で利用者へ提供するWindows x64 Electron bundleを`dist/electron-windows-x64/`へ生成する。bundle内に`Ataraxia.exe`を含み、Windowsではsandbox用AppContainerグループに読み取り・実行権を設定する。標準出力の更新が使用中のため`EBUSY`で失敗した場合は、フォルダ名の末尾に`yyyyMMddhh_mmss`を付けた未使用の出力先へ再試行する。ほかのOS・architectureは拒否する。 |
 | `npm run smoke:packaged-electron` | GUID付き所有マーカーを持つ一時bundleを生成して実際に起動し、Electron GUI smokeを通した後に安全条件を確認して削除する。CIでは全対象OSで一時bundleを検証するが、Windows以外のbundleは利用者向け成果物にしない。 |
 | `Ataraxia.exe` | Electron/ChromiumのWindows x64 GUI bundleに含まれる利用者向け起動実行ファイル。 |
-
-
-ソースcheckoutのElectron開発起動とstandalone Node.js CLIにはNode.js 22以降が必要である。継続CIではNode.js 22.xと24.xをWindows/macOS/Linux上で検証する。利用者向けElectron bundleはNode.js runtimeを同梱するため、別途Node.jsを必要としない。
 | `scripts/diagnose-workflow.js` | 最新のElectronまたは旧形式Workflowログを要約 |
 | `scripts/collect-diagnostics.js` | Node.jsの起動ログと対象範囲内の旧GUIログを、SHA-256一覧付き診断ZIPへまとめる |
 | `src/domain/workflow-diagnosis.js` | 最新のNodeまたは旧形式Workflow runから、依頼本文なしでRoleと失敗コードを要約 |
 | `scripts/diagnose-workflow.js` | Electron診断ログまたは指定された旧ログをNode.jsで診断する |
 | `src/electron/bootstrap.js` | Electron Mainの依存評価より先に起動ログとプロセス異常記録を準備し、Main読み込み失敗を記録する |
 | `npm start` | Electron開発起動入口。Project/Session、設定したローカルCompletion APIでのCore・作業ロール・Reporter実行、ロール結果・Reporter回答の保存と表示を行う。Node側workspaceの検証・差分適用・journal回復と、承認済みコマンドの実行も接続済み。未移行機能とOS別の受け入れ状況は移行台帳を参照する。 |
+
+CLIの `run` は `--clarification <JSON>` で明示的な事前確認を指定できる。JSONには `request_id` と、`id`・`question` を持つ `questions` を指定する。質問は実行前に保存され、結果の `clarification` に返る。回答は `resume --clarification-response <JSON>` で同じ `request_id` と `id`・`value` を持つ `answers` を渡す。取消は `cancelled: true` を指定する。部分回答では待機を続け、再開時には全回答を渡す。回答は操作許可を付与しない。CLI引数はOSから参照可能なため秘密情報を含めない。
+
+Coreが必須情報の不足を判断した場合も、最大8件の確認質問を保存して待機する。GUIは質問ごとの入力と取消を表示し、回答後にCoreから計画を再開する。CLIでは待機結果のIDを使って再開できる。回答の対応が古い場合や不正な場合は実行を拒否する。
+
+ソースcheckoutのElectron開発起動とstandalone Node.js CLIにはNode.js 22以降が必要である。継続CIではNode.js 22.xと24.xをWindows/macOS/Linux上で検証する。利用者向けElectron bundleはNode.js runtimeを同梱するため、別途Node.jsを必要としない。
 
 Electron側が新規作成するSession taskの`working_directory`は、task fileの場所を基準とする`workspace`相対パスで保存する。OSごとの絶対パスは永続データへ書き込まず、実行時にNode.js Path Adapterで解決する。Session metadataの`task_file`は選択中のpath APIの`basename`で単一ファイル名か検証してから利用する。旧形式の絶対workspace pathを現在のSession workspaceへ移す判定も同Adapterで行い、Windows drive/UNC、POSIX rootの文法はNode標準path APIで解釈する。テスト証拠保持のDomain分類も実行側が注入するNode path APIの`basename`を使い、DomainはOS path grammarを選ばない。OS依存の区切り文字・正規化・包含判定を機能ごとに独自実装せず、Node.js標準`node:path`が提供する`win32`または`posix` APIを対象platformに応じて選択する。選択したpath APIはComposition rootから必要なApplication/Adapterへ注入し、同じpath grammarで解決と境界判定を行う。保存形式とDomain規則はOS固有の絶対パスに依存させない。
 
@@ -568,7 +573,6 @@ Electron配布物は`package-lock.json`で固定された本番npm依存のラ�
 | ファイル・場所 | ルート型 | 用途・対応する構造 |
 |---|---|---|
 | `config.json` | object | 実行設定。下記「実行設定」 |
-
 | `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` | object | 利用者が作成・変更するプリセットと選択状態。Git管理外 |
 | `projects/<project>/project.json` | object | プロジェクト共通プロンプト、Core役割連鎖の有効状態、任意の再利用プロンプト部品、既定エージェントプロファイル |
 | `projects/<project>/sessions/<session-id>/session.json` | object | セッション名、作成・更新時刻、任意のタグ・状態・優先度、親セッション・分岐情報、セッション共通プロンプト、再利用プロンプト部品、任意のセッション別生成パラメータプリセットsnapshot。下記「セッション分岐」「モデルパラメータプリセット」 |
@@ -733,8 +737,6 @@ GUIは`gui.theme`に`system`、`light`、`dark`を保存できる。`system`で�
 | `project_name` | string | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` に一致するプロジェクト名 |
 | `resources_root` | string | 追加リソースのルート。空文字列を許可 |
 | `resources_user` | string | システムプロンプト等のリソースユーザー名 |
-
-ロールのシステムプロンプトは、各ロールの解決時点の `resources_user` と `resources_root` を参照する。利用者領域の `data/<resources_user>/sysprompt` を優先し、未登録の場合は指定ルートの `sysprompt`、またはリポジトリの `data/<resources_user>/sysprompt` を使用する。
 | `json_retry_limit` | integer? | JSON解析または出力Schema不一致時の再試行回数。`-1` は無制限、それ以外は0以上 |
 | `context_compression` | object? | `enabled:boolean`、`trigger_tokens:integer`、`target_tokens:integer`、`role:string`。`enabled=true` の場合、後三項目を必須としトークン値は正数 |
 | `llm_input_format` | string | `json` または `markdown` |
@@ -747,6 +749,8 @@ GUIは`gui.theme`に`system`、`light`、`dark`を保存できる。`system`で�
 | `integrations.mcp_servers` | array | MCP接続先の許可リスト。最大32件。共通項目は`id`、`name`、`enabled`、`transport`、`oauth_client_id`。stdioは`command_id`、`arguments`、`environment_variable_names`を使い、HTTP endpointを持たない。Streamable HTTPは`endpoint`を使い、process launch/environment項目を持たない。未知field、transport間のfield混在、ID重複を拒否する。HTTP endpointはloopback HTTPまたはHTTPSに限定し、query、fragment、userinfoを拒否する。既定は空配列 |
 | `integrations.openapi_servers` | array | OpenAPI Tool接続先。最大32件。各要素は`id`、`name`、`spec_url`、`enabled`を持ち、ID重複・未知フィールド・無効なURLを拒否する。HTTPはloopback限定、その他はHTTPSとし、userinfo・query・fragmentを拒否する。既定は空配列 |
 | `user_output_language` | string | ユーザー向け出力言語 |
+
+ロールのシステムプロンプトは、各ロールの解決時点の `resources_user` と `resources_root` を参照する。利用者領域の `data/<resources_user>/sysprompt` を優先し、未登録の場合は指定ルートの `sysprompt`、またはリポジトリの `data/<resources_user>/sysprompt` を使用する。
 
 設定画面の「ツール」タブからMCPサーバーを登録し、利用者が明示してツール一覧を取得する。Streamable HTTPとstdioのJSON-RPC 2.0（protocol version `2026-07-28`）を使い、ツール一覧のページングと入力JSON Schema検証を行う。stdioはHarness許可コマンドIDと正規表現に適合する引数配列でのみ起動する。子プロセスへは起動に必要なOS別の固定allowlistだけを渡し、親プロセスの残りの環境変数は継承しない。WindowsではPATH、PATHEXT、システム・一時・利用者ディレクトリ関連の変数を使い、POSIXではPATH、HOME、TMPDIR、LANG、LC_ALL、LC_CTYPEを使う。サーバー設定には環境変数の名前だけを最大16個まで登録できる。値はAtaraxia起動時の環境から読み、設定されたstdioサーバーの子プロセスだけへ渡す。
 
@@ -1702,7 +1706,7 @@ Executorの評価具体性不足を記録するときは、要求された評価
 
 会話入力の＋ボタンから文書・画像・音声を複数選択できる。作業対象外の選択ファイルは検証後に作業対象内の専用添付フォルダーへコピーする。文書は参考文書として、画像・音声は対応するモデル入力として分類する。選択中のモデルが直接入力できない媒体は画像説明または音声文字起こしを試み、成功時は編集可能な依頼文へ反映する。失敗時は添付を保持し、対応モデルの選択または削除を案内して送信を防ぐ。添付の削除は選択解除を意味し、コピー済みファイルは削除しない。文書と媒体はそれぞれのサイズ・形式制限を適用する。
 
-添付解除にはゴミ箱アイコンを使い、対象名を含むツールチップとアクセシブルな名前を付ける。依頼からの分岐には枝分かれを示すアイコンを使う。ワークフローとメディア処理を含む操作通知は画面上部中央の共通トースターへ集約する。選択中セッション名、接続状態、取込内容のプレビューなど、継続して参照する画面情報はその場に表示する。モーダルダイアログ内の通知も同じトースターで表示し、コピー操作を利用できるようにする。
+添付解除にはゴミ箱アイコンを使い、対象名を含むツールチップとアクセシブルな名前を付ける。依頼からの分岐には枝分かれを示すアイコンを使う。短い操作結果は画面上部中央の共通トースターへ集約する。ワークフローとメディア処理の実行中・確認待ち・対応が必要な失敗は操作箇所に保持する。選択中セッション名、接続状態、取込内容のプレビューなど、継続して参照する画面情報はその場に表示する。モーダルダイアログ内の通知も同じトースターで表示し、コピー操作を利用できるようにする。
 
 文脈への包含操作は包含中に目、除外中に斜線付きの目を表示し、状態と操作名を支援技術へ伝える。参考情報とメディア処理の操作領域、サイドチャットは通常表示する。
 
@@ -1713,6 +1717,20 @@ Executorの評価具体性不足を記録するときは、要求された評価
 
 既定の主モデルは [Gemma 4 E4B QAT](https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF)（Apache-2.0、約4.22 GB）、音声認識は [Whisper base](https://huggingface.co/ggerganov/whisper.cpp)（MIT、約148 MB）、埋め込みは [BGE-M3](https://huggingface.co/gpustack/bge-m3-GGUF)（MIT、約635 MB）を使用する。モデル重みは配布物に含めない。
 ## 会話操作と設定画面の表示
+
+会話画面では左右のパネルを開閉でき、幅と表示状態を保存する。狭い画面では左パネルを重ねて表示する。表示密度はコンパクト・標準・ゆったりから選ぶ。操作検索はキー割当を変更でき、入力欄のスラッシュ候補は選択時だけ操作を実行する。通常の文章と IME 変換中の入力は送信操作として扱わない。ライブラリは保存先ごとの管理画面へ移動できる。一覧には対象の保存範囲と利用できる操作を表示する。変更は各管理画面で確認して保存する。 プロジェクトの項目は対象プロジェクトを選んで検索する。セッション未選択時も対象を切り替えられる。
+
+ライブラリの書き出し操作は選択した対象の一覧をJSONファイルに保存する。形式は `ataraxia-library` の版1で、`category`、保存範囲の `scope`、項目の `entries` を含む。プロジェクトの項目にはプロジェクト名を含む。保存先は利用者が選択し、取消時には書き込まない。出力は2 MiB以内に制限し、書き出しは元のカタログを変更しない。
+
+プロンプト部品、クイックリクエスト、改訂テンプレート、知識メモ、個人メモリ、作業プロフィールは、ライブラリから新しいIDを持つ複製を既存の管理画面に開ける。元の項目と保存範囲を維持し、編集画面で保存するまで複製を永続化しない。クイックリクエストの管理画面は開くたびに保存値を読み直し、先に完了した別の保存結果を古い読込結果で上書きしない。
+
+ロールプレイの書き出しは名前・説明・種類を含み、画像は含まない。取込時は全項目を検証してから選択画面を開く。各項目を編集して保存すると新しいUUIDを発行し、既存項目を保持する。画像は編集画面で追加できる。
+
+JSONの読み込みは共通プロンプト、プロンプト部品、プロンプト履歴、クイックリクエスト、改訂テンプレート、知識メモ、個人メモリ、作業プロフィール、ロールプレイ、生成プリセットに対応する。形式と保存範囲を検査し、読み込み元と適用先を確認してから既存の管理画面に候補を表示する。プロジェクトの項目は選択中のプロジェクトに適用する。編集画面で保存するまで現在の内容は変わらない。履歴は版を選択して名前を指定し、現在のプロンプトを変更せず履歴に追加する。同名の版は上書きしない。生成プリセットは個人分を追加候補とし、内蔵と重複IDは除外する。取り込みは選択中の生成設定を変更しない。読み込みは2 MiB、4,096項目以内とする。
+
+生成設定では全体の値に加えて、選択中のプロジェクト・セッション・次の依頼の上書きを確認できる。優先順位は次の依頼、セッション、セッションプリセット、プロジェクト、全体の順とする。次の依頼の値は一度の送信に限り、セッション切替先や永続設定には保存しない。対応しない階層へ値を移さない。
+
+設定診断は CPU と空き RAM の観測値、接続方式の対応項目、現在値から変更案を示す。GPU 容量とモデルの文脈長上限を確認できない場合は推定しない。診断結果を編集欄に移しても保存操作は別に必要となる。実測比較は実行中のループバック接続に限り、本人の確認後に固定の合成課題を変更前後で各1回送信する。最大60秒、各2048トークンを上限とし、経過時間、固定課題の正答、システムの空き RAM を比較する。空き RAM はシステム全体の観測であり、モデル単体の使用量を表さない。欠測・中止・品質低下時は候補を採用せず、比較は永続設定を変更しない。恒久化には通常の設定保存が必要となる。
 
 会話では無効なボタンを隠し、状態によって無効になりうる操作を末尾側にまとめる。依頼と回答には編集と削除を表示し、削除を最後に置く。最新の依頼または回答は直ちに削除できる。後続の会話を削除する場合は確認する。分岐起点以前の削除は分岐情報を壊すため拒否する。編集は既存の後続履歴を再生成しない。
 
@@ -1725,7 +1743,7 @@ Executorの評価具体性不足を記録するときは、要求された評価
 
 配布版は利用者データ領域の `config.json` を参照し、`projects/` にプロジェクトとセッションを保存する。背景画像とロールプレイの画像は同じ領域の `data/` で管理する。Windowsでは `%APPDATA%\Ataraxia`、macOSでは Application Support、Linuxでは XDG_CONFIG_HOME または .config 配下を使う。旧保存先は既存ファイルを上書きせず一度だけコピーし、原本を保持する。設定画面の「データと設定」から保存先を開き、設定を初期化できる。既定のロール契約とプロンプトは配布物に含める。モデル重みは設定した探索ディレクトリから参照する。
 
-設定のロールプレイ画面では、ペルソナとキャラクターを追加、編集、削除できる。それぞれ UUID、名前、説明、任意のアイコンを持つ。プロフィールは PNG のメタ情報に保存する。キャラクターには SillyTavern 形式の情報も付ける。
+設定のロールプレイ画面では、ペルソナとキャラクターを追加、編集、複製、削除できる。それぞれ UUID、名前、説明、任意のアイコンを持つ。ライブラリの複製操作は元の内容を新規編集画面に開き、保存時に新しいUUIDを発行する。アイコンと元画像も複製し、取消時は保存しない。プロフィールは PNG のメタ情報に保存する。キャラクターには SillyTavern 形式の情報も付ける。
 
 セッションのコンテキストメニューからペルソナとキャラクターを独立して選択できる。説明中の `{{user}}` と `{{char}}` は選択した名前へ展開する。未選択のタグは保持する。キャラクター選択時は `charactor` が最終回答を生成し、ペルソナとキャラクターの情報を受け取る。未選択時は `reporter` が回答する。削除済みプロフィールは未選択として扱う。
 
@@ -1742,3 +1760,13 @@ Executorの評価具体性不足を記録するときは、要求された評価
 ツールチップとセッションの会話プレビューは表示所有権を共有し、新しい表示の前に以前の表示を閉じる。対象の離脱、削除、画面のフォーカス喪失、Escapeで表示を閉じ、古い非同期応答で再表示しない。回答候補の操作は候補ごとに配置し、選択中の回答と同じ内容のコピー操作を重複表示しない。画面要素の呼称は [画面要素の用語集](DESIGN_PRINCIPLES.md#gui-terminology) に従う。
 
 対応する最小ウィンドウは 1024 × 720 DIP とする。画面の作業領域がこれより小さい場合は収まる寸法を使う。GUI の標準配置検証は最小寸法で行い、高倍率での可読性確認は同じ寸法で行う。
+
+### 会話からの表示設定の直接変更
+
+依頼欄に `設定 gui.theme を "dark" に変更して` のように設定名と JSON 値を明示できる。対象はテーマ、表示密度、文字倍率、自動スクロール、動きの軽減に限る。設定変更の実効権限が事前に許可されている場合だけ即時適用する。確認が必要な場合は変更案を表示し、拒否された場合は変更しない。値の制約とセッションの有効性を適用時に検査する。モデルが生成した変更案は従来どおり本人の確認を経て保存する。
+
+依頼欄に「PCのスペックに合わせてモデルのパラメータを調整して」と入力すると生成設定の診断を開く。診断結果は推定として表示し、設定値は変更しない。目的を選び直して再診断できる。提案を編集欄へ反映した後、既存の保存操作で確定する。外部接続・起動設定・権限・秘密情報は会話の汎用変更対象に含めない。
+
+GPU情報の照会は診断画面の専用操作で明示的に実行する。通常の診断では照会しない。照会した機器数を表示できるが、空きVRAMが取得できない場合は未検出として扱う。外部コマンドは起動しない。
+
+会話から保存した設定の通知にある「元に戻す」は、保存時のセッションが選択されている場合に復元確認を開く。復元時にも現在値と権限を照合し、変更済みの値を上書きしない。

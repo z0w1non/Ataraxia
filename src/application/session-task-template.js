@@ -8,6 +8,31 @@ function resolveSchema(roleContracts, reference) {
   return structuredClone(schema);
 }
 
+// 候補は明示的に有効化した新規タスクだけに追加する。既存タスクの契約は変更しない。
+export function resolveConfiguredTaskRoles(roleContracts) {
+  const roles = roleContracts.generic_agent.roles;
+  const candidates = roleContracts.candidate_roles;
+  if (candidates === undefined) return roles;
+  if (!candidates || !Array.isArray(candidates.enabled) || !candidates.purposes
+      || typeof candidates.purposes !== 'object' || Array.isArray(candidates.purposes)
+      || typeof candidates.input_schema_ref !== 'string' || typeof candidates.output_schema_ref !== 'string') {
+    throw new TypeError('Candidate role contracts are invalid.');
+  }
+  const ids = new Set(roles.map(role => role?.id));
+  const selected = candidates.enabled.map(id => {
+    if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(id)
+        || ids.has(id) || !Object.hasOwn(candidates.purposes, id)
+        || typeof candidates.purposes[id] !== 'string' || !candidates.purposes[id].trim()) {
+      throw new TypeError('Candidate role selection is invalid.');
+    }
+    ids.add(id);
+    return { id, system_prompt: `agent_${id}`, purpose: candidates.purposes[id],
+      input_schema_ref: candidates.input_schema_ref, output_schema_ref: candidates.output_schema_ref,
+      message_structure: { roles: ['system', 'user'] } };
+  });
+  return [...roles, ...selected];
+}
+
 export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
   if (roleContracts === null || typeof roleContracts !== 'object'
       || roleContracts.schemas === null || typeof roleContracts.schemas !== 'object'
@@ -17,7 +42,7 @@ export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
   }
 
   const seenRoleIds = new Set();
-  const roles = roleContracts.generic_agent.roles.map((role) => {
+  const roles = resolveConfiguredTaskRoles(roleContracts).map((role) => {
     if (role === null || typeof role !== 'object' || Array.isArray(role)
         || typeof role.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(role.id)
         || seenRoleIds.has(role.id)

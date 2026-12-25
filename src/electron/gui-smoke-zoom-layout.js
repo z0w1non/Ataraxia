@@ -217,7 +217,7 @@ export async function inspectZoomLayout(mainWindow) {
         scrollWidth: document.documentElement.scrollWidth, clientHeight: document.documentElement.clientHeight,
         scrollHeight: document.documentElement.scrollHeight };
       return { viewport: { width: innerWidth, height: innerHeight }, layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked',
-        sidebarOverlay: getComputedStyle(document.querySelector('#project-sidebar')).position === 'absolute',
+        sidebarOverlay: ['fixed', 'absolute'].includes(getComputedStyle(document.querySelector('#project-sidebar')).position),
         sidebar, projectList, projectRow, projectButtonBorderless, projectButtonFocusBorderless, exportMenu, sessionRow, primary, request, submit, composerControlsOverlap,
         zoomTarget, sessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]').length,
         selectedSessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select][aria-pressed="true"]').length,
@@ -229,7 +229,9 @@ export async function inspectZoomLayout(mainWindow) {
           exportMenuOpen: targetSessionRow?.querySelector('.session-export-menu')?.matches(':popover-open') ?? false },
         projectSessionInventory, document: documentBounds };
       } finally {
-        if (!sidebarInitiallyOpen && sidebarToggle?.getAttribute('aria-expanded') === 'true') sidebarToggle.click();
+        if (!sidebarInitiallyOpen && sidebarToggle?.getAttribute('aria-expanded') === 'true') {
+          document.querySelector('#workspace-sidebar-close')?.click();
+        }
       }
     })()`, true);
     if (!zoomEvaluation.projectButtonBorderless || !zoomEvaluation.projectButtonFocusBorderless || !(zoomEvaluation.layoutMode === 'stacked') || !zoomEvaluation.sidebar?.visible || !zoomEvaluation.primary?.visible

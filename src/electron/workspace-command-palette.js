@@ -1,4 +1,5 @@
 import { findWorkspaceCommands, parseComposerCommand, resolveCommandShortcut, WORKSPACE_COMMAND_SHORTCUTS } from '../domain/workspace-command-search.js';
+import { createUiButton } from './ui-control-catalog.js';
 
 export function connectWorkspaceCommandPalette({ document, commands, shortcut, saveShortcut }) {
   const find = id => document.getElementById(id);
@@ -32,8 +33,8 @@ export function connectWorkspaceCommandPalette({ document, commands, shortcut, s
     selected = Math.min(selected, Math.max(0, matches.length - 1));
     container.replaceChildren();
     matches.forEach((command, index) => {
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'ui-button';
-      button.textContent = command.label; button.setAttribute('aria-current', String(index === selected));
+      const button = createUiButton(document, command.label);
+      button.setAttribute('aria-current', String(index === selected));
       button.addEventListener('click', () => choose(command, fromComposer)); container.append(button);
     });
     container.hidden = fromComposer && matches.length === 0;
@@ -70,4 +71,7 @@ export function connectWorkspaceCommandPalette({ document, commands, shortcut, s
       event.preventDefault(); event.stopImmediatePropagation(); open(document.activeElement);
     }
   }, true);
+  return { synchronize(value) { if (WORKSPACE_COMMAND_SHORTCUTS.includes(value)) {
+    currentShortcut = value; shortcutSelect.value = value;
+  } } };
 }

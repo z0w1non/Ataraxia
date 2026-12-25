@@ -1,5 +1,5 @@
 const settingsGroups = [
-  { id: 'general', terms: ['Character and persona icon size', 'キャラクターとペルソナのアイコンサイズ', 'request time', 'response time', 'response generation time', 'times on conversation item hover', 'workflow details', 'inspect prompts after this run', '依頼時刻', '回答時刻', '回答生成時間', '時刻と生成時間', 'ワークフローの詳細', '実行後にプロンプトを確認する', '一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
+  { id: 'general', terms: ['Fade in generated text', 'Character display interval (ms)', 'Fade duration (ms)', '回答をフェードイン', '文字の表示間隔（ms）', 'フェード時間（ms）', 'Character and persona icon size', 'キャラクターとペルソナのアイコンサイズ', 'request time', 'response time', 'response generation time', 'times on conversation item hover', 'workflow details', 'inspect prompts after this run', '依頼時刻', '回答時刻', '回答生成時間', '時刻と生成時間', 'ワークフローの詳細', '実行後にプロンプトを確認する', '一般', 'general', '実行設定', 'appearance', 'theme', 'テーマ', 'display', '表示', 'conversation text size',
     'conversation width', 'text size', 'recent sessions to show', 'recent sessions', '最近のセッション表示数', '会話', '文字', 'font', '幅', 'motion', '動き', '自動追従', '追従', 'auto-scroll', 'auto scroll', 'scroll', 'follow', 'panel background opacity', 'panel background blur', 'disable blur', 'reset panel background settings', 'パネル背景の不透明度', 'パネル背景のぼかし', 'ぼかしを無効化', '背景面の設定を初期化'], fallbackTerms: ['設定', 'settings', 'config'] },
   { id: 'background', terms: ['background image', 'background images', '背景画像', '背景画像フォルダ'] },
   { id: 'application', terms: ['application and resources', 'application', 'resources', 'resource root path', 'resource user id', 'interface language',
@@ -9,7 +9,7 @@ const settingsGroups = [
     'embedding model id', 'embedding API path', 'connection test', 'test connection', 'tokenizer API path', 'tokenizer API', 'tokenizer path',
     'tokenizer', 'loopback host', 'port', 'protocol', '表示名', 'Model ID', 'Completion API path', 'Embedding Model ID', 'Embedding API path',
     '接続をテスト', '画像', 'image', '音声', 'audio', '接続profile', '接続プロファイル', 'profile manager', 'profile管理', 'プロファイル管理', 'profile', 'プロファイル'] },
-  { id: 'generation', terms: ['generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens', 'maximum model output tokens', 'model max tokens', 'モデルの最大生成トークン数',
+  { id: 'generation', terms: ['diagnostic objective', '設定診断の目的', 'overrides for this scope (json)', 'この範囲の上書き値（json）', 'generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens', 'maximum model output tokens', 'model max tokens', 'モデルの最大生成トークン数',
     'temperature', 'top_p', 'top_k', 'presence penalty', 'frequency penalty', 'repetition penalty', 'stop sequence', 'stop strings',
     'thinking mode', 'thinking', 'workflow', 'ワークフロー', '生成設定', '生成パラメータ', 'パラメータ', '温度', '思考モード', '思考', '停止文字列', '停止語'] },
   { id: 'model', terms: ['connection type', 'model api type', 'model settings file', 'local connection profiles', 'installation directory', 'executable path',
@@ -26,6 +26,7 @@ const settingsGroups = [
 export function resolveSettingsSearchGroups(query) {
   const text = String(query ?? '').trim().toLocaleLowerCase();
   if (!text) return [];
+  if (['scope', '適用範囲'].includes(text)) return ['generation'];
   const candidates = settingsGroups.map((group, index) => {
     const matchedTerms = group.terms.filter((term) => text.includes(term.toLocaleLowerCase()));
     const mostSpecificMatches = matchedTerms.filter((term) =>
@@ -260,18 +261,19 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
     if (navigationTarget) {
       const targetId = resolveSettingsSearchTarget(query);
       const target = targetId ? targets[targetId] : null;
-      const scroll = () => {
+      const destination = target ?? groups[navigationTarget];
+      const scroll = (immediate = false) => {
         if (revision !== searchRevision) return;
         refreshScrollInset();
-        (target ?? groups[navigationTarget])?.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'instant' : 'smooth' });
+        destination?.scrollIntoView({ block: 'start', behavior: immediate || reduceMotion() ? 'instant' : 'smooth' });
       };
       // 参照結果の非同期描画で移動先が押し下げられた場合だけ位置を補正する。
       realignAfterReferences = () => requestFrame(() => {
         if (revision !== searchRevision || !scrollContainer?.clientHeight) return;
-        const rect = (target ?? groups[navigationTarget])?.getBoundingClientRect?.();
-        if (rect && (rect.top < 0 || rect.top + Math.min(rect.height, 44) > scrollContainer.clientHeight)) scroll();
+        const rect = destination?.getBoundingClientRect?.();
+        if (rect && (rect.top < 0 || rect.top + Math.min(rect.height, 44) > scrollContainer.clientHeight)) scroll(true);
       });
-      if (target) requestFrame(scroll);
+      if (target) requestFrame(() => scroll());
       else scroll();
     }
   });

@@ -342,6 +342,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
       failures.push(`${prefix} has horizontal overflow (${sample.document.scrollWidth}px > ${sample.document.clientWidth}px).`);
     }
     const expectedLayoutMode = sample.viewport.width >= splitBreakpointWidth ? 'split' : 'stacked';
+    const overlaySidebar = expectedLayoutMode === 'stacked' && sample.sidebarPresentation === 'overlay';
     if (!isSettings && sample.layoutMode !== expectedLayoutMode) {
       failures.push(`${prefix} viewport requires ${expectedLayoutMode} layout mode; got ${sample.layoutMode ?? 'missing'}.`);
     }
@@ -379,6 +380,14 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
           || Math.abs(rowGap - workspaceGeometry.workspaceGapRem * workspaceGeometry.rootRemPx) > 1
           || primaryTrack < minimumPrimaryTrackWidth - 1) {
         failures.push(`${prefix} split workspace regions do not satisfy the measured width and gap relationships.`);
+      }
+    } else if (!isSettings && overlaySidebar) {
+      if (![mainBounds?.left, mainBounds?.right, mainBounds?.width, primaryBounds?.left, primaryBounds?.right,
+        primaryBounds?.width, projectBounds?.left, projectBounds?.right, projectBounds?.top, projectBounds?.bottom].every(Number.isFinite)
+          || Math.abs(primaryBounds.left - mainBounds.left) > 1 || Math.abs(primaryBounds.right - mainBounds.right) > 1
+          || projectBounds.left < -1 || projectBounds.right > sample.viewport.width + 1
+          || projectBounds.top < -1 || projectBounds.bottom > sample.viewport.height + 1) {
+        failures.push(`${prefix} overlay sidebar and primary region must fit the viewport.`);
       }
     } else if (!isSettings && expectedLayoutMode === 'stacked' && workspaceTrackValues.length === 1
         && [mainBounds?.width, projectBounds?.width, primaryBounds?.width, columnGap, rowGap].every(Number.isFinite)) {
@@ -605,7 +614,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
           failures.push(`${prefix} clipped projectList has no measurable project-sidebar scroll path.`);
         }
       }
-    } else if (!isSettings && sample.layoutMode === 'stacked') {
+    } else if (!isSettings && sample.layoutMode === 'stacked' && !overlaySidebar) {
       const projects = sample.elements?.projectSidebar;
       const work = sample.elements?.primaryView;
       if (!projects || !work || !Number.isFinite(projects.bottom) || !Number.isFinite(work.top)

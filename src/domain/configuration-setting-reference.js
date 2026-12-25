@@ -1,3 +1,5 @@
+import { isConversationConfigurationPath } from './configuration-change-proposal.js';
+
 const PATH_SEGMENT = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
 const SCOPES = new Set(['global', 'project', 'session']);
 const APPLY_TIMINGS = new Set(['immediate', 'next_request', 'when_idle', 'restart', 'unknown']);
@@ -62,7 +64,6 @@ function validateCatalog(rawCatalog) {
       referenceable: raw.referenceable });
   });
 }
-
 function valueAtPath(source, path) {
   let current = source;
   for (const segment of path.split('.')) {
@@ -126,7 +127,7 @@ export function searchConfigurationSettingReferences({ catalog, query, current, 
   return matches.map(({ entry }) => {
     const result = { path: entry.path, label: entry.label, purpose: entry.purpose,
       constraints: structuredClone(entry.constraints), dependsOn: [...entry.dependsOn], scope: [...entry.scope],
-      appliesAt: entry.appliesAt, editable: entry.editable };
+      appliesAt: entry.appliesAt, editable: entry.editable && isConversationConfigurationPath(entry.path) };
     const currentValue = valueAtPath(current, entry.path);
     const defaultValue = valueAtPath(defaults, entry.path);
     if (currentValue !== undefined) result.current = currentValue;

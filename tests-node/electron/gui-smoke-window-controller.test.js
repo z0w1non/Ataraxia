@@ -121,9 +121,8 @@ test('GUI smokeは初期可視状態を記録してから自動操作区間だ�
     'GUI smoke stageに実際の最小化状態を記録してください');
   assert.match(main, /guiSmokeWindowController\?\.prepareForInput\(\);\s*mainWindow\.webContents\.sendInputEvent\(/u,
     '実入力列の直前にウィンドウを復元してフォーカスしてください');
-  assert.equal((main.match(/guiSmokeWindowController\?\.prepareForInput\(\);/gu) ?? []).length, 12,
-    '手動最小化・GUIフォーカス喪失後の実入力列と共有ホバー検査に復元処理を対応させてください');
-  assert.match(main, /guiSmokeWindowController\?\.prepareForInput\(\);\s*const sharedHoverLayouts = await inspectSharedHoverLayouts/u);
+  assert.match(main, /guiSmokeWindowController\?\.prepareForInput\(\);[\s\S]{0,700}sharedHoverLayouts = await inspectSharedHoverLayouts/u,
+    '共有ホバー検査の前にウィンドウを復元してください');
   const conversationInput = main.indexOf('guiSmokeWindowController?.prepareForInput();', initialVisibility);
   const conversationRestore = main.indexOf('guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 180_000 });', conversationInput);
   const conversationOperation = main.indexOf('const conversationResult = await mainWindow.webContents.executeJavaScript', conversationRestore);

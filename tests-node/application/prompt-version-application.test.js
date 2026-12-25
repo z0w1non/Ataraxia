@@ -35,3 +35,28 @@ test('restores only the selected prompt snapshot and leaves storage unchanged on
   await assert.rejects(application.restore({ scope: 'session', projectName: 'Demo', sessionId: 'session-1', name: 'missing' }), { code: 'PROMPT_VERSIONS_INVALID' });
   assert.equal(writes, 1);
 });
+
+test('履歴取込は現在の内容を保持し、重複名と別の保存範囲を拒否する', async () => {
+  let value = structuredClone(metadata);
+  let writes = 0;
+  const application = createPromptVersionApplication({
+    async loadTarget() { return structuredClone(value); },
+    async mutateTarget(scope, target, sessionId, mutate) { const next = await mutate(structuredClone(value)); writes++; value = next; },
+  });
+  const target = { scope: 'project', projectName: 'Demo' };
+  const version = { name: 'Original', scope: 'project', created_at: '2026-02-03T04:05:06.000Z',
+    common_prompt: 'Imported', prompt_components: [], extra: 'discarded' };
+  const saved = await application.importVersion({ ...target, name: 'Imported', version });
+  assert.equal(saved.name, 'Imported');
+  assert.equal(saved.extra, undefined);
+  assert.equal(value.common_prompt, 'Current');
+  assert.equal(value.marker, 'kept');
+  await assert.rejects(application.importVersion({ ...target, name: 'imported', version }), { code: 'PROMPT_VERSIONS_INVALID' });
+  await assert.rejects(application.importVersion({ ...target, name: 'Other', version: { ...version, scope: 'session' } }));
+  await assert.rejects(application.importVersion({ scope: 'session', projectName: 'Demo', sessionId: 's', name: 'Other', version }));
+  assert.equal(writes, 1);
+  value.prompt_versions = null;
+  await assert.rejects(application.importVersion({ ...target, name: 'Other', version }), { code: 'PROMPT_VERSIONS_INVALID' });
+  assert.equal(value.prompt_versions, null);
+  assert.equal(writes, 1);
+});

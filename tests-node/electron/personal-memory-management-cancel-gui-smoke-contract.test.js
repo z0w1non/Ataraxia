@@ -28,8 +28,9 @@ test('個人メモリ管理の取消は実button click後にcatalog・dialog・f
     '取消結果をGUI smoke合否へ接続してください');
   assert.match(runner, /personalMemoryManagementCancelPreserved:\s*result\.personalMemoryManagementCancelPreserved/u,
     '取消結果をsmoke summaryへ出力してください');
-  const start = projectUi.indexOf('async function openPersonalMemoryManagement(trigger, returnFocus = trigger)');
-  const end = projectUi.indexOf('\nasync function openAgentProfileManagement()', start);
+  const start = projectUi.indexOf('async function openPersonalMemoryManagement(');
+  const end = projectUi.indexOf('\nasync function openAgentProfileManagement(', start);
+  assert.ok(start >= 0 && end > start);
   const implementation = projectUi.slice(start, end);
   assert.match(projectUi, /\(button, trigger\) => openPersonalMemoryManagement\(button, trigger\)/u,
     '閉じるSession操作Popover内の項目ではなく、常時表示されるmenu起点をfocus復帰先にしてください');

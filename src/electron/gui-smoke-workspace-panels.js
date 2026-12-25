@@ -1,4 +1,36 @@
 export async function inspectWorkspacePanels() {
+  const { renderMarkdown, renderStreamingMarkdown } = await import('./markdown-renderer.js');
+  const { createStreamingTextQueue } = await import('./streaming-text-queue.js');
+  const stream = document.createElement('div'), final = document.createElement('div');
+  const renders = [];
+  let observed;
+  const waitForRender = (predicate) => new Promise((resolve, reject) => {
+    const deadline = AbortSignal.timeout(5000);
+    const timeout = () => reject(new Error('Streaming render was not observed.'));
+    deadline.addEventListener('abort', timeout, { once: true });
+    observed = (text) => {
+      if (!predicate(text)) return;
+      deadline.removeEventListener('abort', timeout); observed = undefined; resolve();
+    };
+  });
+  const queue = createStreamingTextQueue({ intervalMs: 10, render: (text, animate) => {
+    renders.push(text); renderStreamingMarkdown(document, stream, text, animate ? 120 : 0); observed?.(text);
+  } });
+  try {
+    const firstRendered = waitForRender(text => text.includes('先頭'));
+    queue.update('先頭\n\n');
+    await firstRendered;
+    const first = stream.firstChild;
+    const secondRendered = waitForRender(text => text.includes('👩‍💻'));
+    queue.update('先頭\n\n👩‍💻 と e\u0301\n\n```js\nconst x = 1;\n```');
+    await secondRendered;
+    const animated = Boolean(stream.querySelector('.streaming-new-text'));
+    queue.finish();
+    renderMarkdown(document, final, '先頭\n\n👩‍💻 と e\u0301\n\n```js\nconst x = 1;\n```');
+    if (!first || stream.firstChild !== first || !animated || !renders.length || stream.innerHTML !== final.innerHTML) {
+      throw new Error('Streaming Markdown rendering did not preserve blocks or match final output.');
+    }
+  } finally { queue.dispose(); }
   const find = id => document.getElementById(id);
   const api = window.ataraxia.configuration;
   const original = (await api.get()).gui;
@@ -35,8 +67,120 @@ export async function inspectWorkspacePanels() {
     if (!palette.open || document.activeElement !== commandSearch) throw new Error('Action search did not open.');
     commandSearch.value = 'settings'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
     if (!find('workspace-command-list').querySelector('button')) throw new Error('Action search did not find settings.');
+    commandSearch.value = 'library'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
+    find('workspace-command-list').querySelector('button')?.click();
+    if (!find('workspace-library').open) throw new Error('Library did not open.');
+    find('workspace-library-search').value = 'preset';
+    find('workspace-library-search').dispatchEvent(new Event('input', { bubbles: true }));
+    if (!find('workspace-library-list').querySelector('button')) throw new Error('Library search did not find presets.');
+    const presetDeadline = Date.now() + 8000;
+    let presetEntry;
+    while (!(presetEntry = find('workspace-library-list').querySelector('[data-library-entry-category="preset"]'))
+        && Date.now() < presetDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+    if (!presetEntry) throw new Error('Library preset entry did not load.');
+    if (!presetEntry.querySelector('.library-operation-guidance')?.textContent) throw new Error('Library operation guidance is missing.');
+    const presetId = presetEntry.dataset.libraryEntryIdentity;
+    presetEntry.click();
+    const presetSelect = find('model-parameter-preset-select');
+    while ((presetSelect.value !== presetId || document.activeElement !== presetSelect)
+        && Date.now() < presetDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+    if (presetSelect.value !== presetId || document.activeElement !== presetSelect) throw new Error('Library preset did not navigate to its entry.');
+    const activePreset = await window.ataraxia.models.getParameterPresets();
+    presetSelect.value = activePreset.active_preset_id;
+    presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    find('settings-close').click();
+    const roleplay = window.ataraxia.roleplay;
+    const profileName = 'Synthetic library ' + crypto.randomUUID();
+    let originalProfile, copiedProfile, importedProfile;
+    try {
+      originalProfile = await roleplay.save({ kind: 'persona', name: profileName, description: 'Synthetic description' });
+      find('workspace-command-open').click();
+      commandSearch.value = 'library'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
+      find('workspace-command-list').querySelector('button')?.click();
+      find('workspace-library-search').value = profileName;
+      find('workspace-library-search').dispatchEvent(new Event('input', { bubbles: true }));
+      const deadline = Date.now() + 8000;
+      let duplicateButton;
+      while (!(duplicateButton = find('workspace-library-list').querySelector('[data-library-duplicate="' + originalProfile.id + '"]'))
+          && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+      if (!duplicateButton) throw new Error('Library duplicate action did not load.');
+      duplicateButton.click();
+      const editorDeadline = Date.now() + 8000;
+      let editor;
+      while (!(editor = document.querySelector('dialog.roleplay-dialog[open]')) && Date.now() < editorDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      if (!editor || editor.querySelector('[data-roleplay-description]').value !== 'Synthetic description') {
+        throw new Error('Library duplicate did not open the selected profile.');
+      }
+      editor.querySelector('[data-roleplay-name]').value = profileName + ' copy';
+      editor.querySelector('[data-roleplay-save]').click();
+      const savedDeadline = Date.now() + 8000;
+      while (!(copiedProfile = (await roleplay.list()).find(profile => profile.name === profileName + ' copy'))
+          && Date.now() < savedDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+      if (!copiedProfile || copiedProfile.id === originalProfile.id) throw new Error('Library duplicate was not saved separately.');
+      find('workspace-command-open').click();
+      commandSearch.value = 'library'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
+      find('workspace-command-list').querySelector('button')?.click();
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([JSON.stringify({ format: 'ataraxia-library', version: 1, category: 'roleplay',
+        scope: { kind: 'global' }, entries: [originalProfile] })], 'synthetic-roleplay.json', { type: 'application/json' }));
+      const file = find('workspace-library-import-file');
+      file.files = transfer.files; file.dispatchEvent(new Event('change', { bubbles: true }));
+      const importDeadline = Date.now() + 8000;
+      while (find('workspace-library-import-preview').hidden && Date.now() < importDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+      if (find('workspace-library-import-preview').hidden) throw new Error('Roleplay import preview did not open.');
+      find('workspace-library-import-review').click();
+      let importEdit;
+      while (!(importEdit = document.querySelector('[data-roleplay-import-edit]')) && Date.now() < importDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      if (!importEdit) throw new Error('Roleplay import selection did not open.');
+      importEdit.click();
+      let importForm;
+      while (!(importForm = document.querySelector('dialog.roleplay-dialog[open] [data-roleplay-save]')?.closest('form'))
+          && Date.now() < importDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+      if (!importForm || importForm.querySelector('[data-roleplay-description]').value !== 'Synthetic description') {
+        throw new Error('Roleplay import did not stage the selected profile.');
+      }
+      importForm.querySelector('[data-roleplay-name]').value = profileName + ' imported';
+      importForm.querySelector('[data-roleplay-save]').click();
+      while (!(importedProfile = (await roleplay.list()).find(profile => profile.name === profileName + ' imported'))
+          && Date.now() < importDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+      if (!importedProfile || importedProfile.id === originalProfile.id || importedProfile.has_icon) {
+        throw new Error('Roleplay import did not create an independent profile.');
+      }
+    } finally {
+      if (importedProfile) await roleplay.remove(importedProfile.kind, importedProfile.id);
+      if (copiedProfile) await roleplay.remove(copiedProfile.kind, copiedProfile.id);
+      if (originalProfile) await roleplay.remove(originalProfile.kind, originalProfile.id);
+    }
+    find('workspace-command-open').click();
     find('workspace-command-close').click();
     if (palette.open) throw new Error('Action search did not close.');
+    find('composer-model-settings').click();
+    if (find('settings-panel').hidden || find('settings-tab-model-connection').getAttribute('aria-selected') !== 'true') {
+      throw new Error('Model settings did not open.');
+    }
+    const category = find('settings-category');
+    category.value = 'advanced'; category.dispatchEvent(new Event('change', { bubbles: true }));
+    if (find('settings-tab-generation').getAttribute('aria-selected') !== 'true'
+        || document.activeElement !== find('config-json-indent')) throw new Error('Settings category did not navigate.');
+    find('model-diagnostic-run').click();
+    const diagnosticDeadline = Date.now() + 8000;
+    while (!find('model-diagnostic-status').textContent && Date.now() < diagnosticDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    if (!find('model-diagnostic-status').textContent || find('model-diagnostic-run').disabled) {
+      throw new Error('Model diagnostic did not finish.');
+    }
+    const fields = [...find('model-parameter-grid').querySelectorAll('input')];
+    const values = fields.map(field => field.value);
+    if (!find('model-diagnostic-draft').disabled) {
+      find('model-diagnostic-draft').click();
+      fields.forEach((field, index) => { field.value = values[index]; field.dispatchEvent(new Event('input', { bubbles: true })); });
+    }
+    find('settings-close').click();
     passed = true;
   } finally {
     if ((toggle.getAttribute('aria-expanded') === 'true') !== original.details_open) {
@@ -48,4 +192,251 @@ export async function inspectWorkspacePanels() {
     if (settingsWasOpen) find('settings-view-toggle').click();
   }
   return { passed };
+}
+
+// 合成セッションを選択した後にのみ実行する。
+export async function inspectScopedModelSettings() {
+  const find = id => document.getElementById(id);
+  const wait = async (predicate, scope, step) => {
+    const deadline = Date.now() + 8000;
+    while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    if (!predicate()) throw new Error(`Scoped settings failed: ${scope}/${step}: ${find('model-scoped-status').textContent}; `
+      + `dialogs=${[...document.querySelectorAll('dialog[open]')].map(dialog => dialog.id).join(',')}; `
+      + `history=${find('settings-change-history-status').textContent}; toastUndoHidden=${find('operation-toast-undo').hidden}`);
+  };
+  const waitForLibrary = async (predicate, manager) => {
+    const deadline = Date.now() + 8000;
+    while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    if (!predicate()) throw new Error(`Library manager did not open or close: ${manager}`);
+  };
+  find('workspace-command-open').click();
+  const commandSearch = find('workspace-command-search');
+  commandSearch.value = 'library'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
+  find('workspace-command-list').querySelector('button')?.click();
+  const libraryProject = find('workspace-library-project');
+  const projectScope = libraryProject.value || [...libraryProject.options].find(option => option.value)?.value;
+  if (!find('workspace-library').open || !projectScope) throw new Error('Library did not list the synthetic project.');
+  libraryProject.value = ''; libraryProject.dispatchEvent(new Event('change', { bubbles: true }));
+  find('workspace-library-search').value = 'quick';
+  find('workspace-library-search').dispatchEvent(new Event('input', { bubbles: true }));
+  if (find('workspace-library-list').querySelector('button')) throw new Error('Project entries leaked into the global library.');
+  const reopenLibrary = () => {
+    if (!find('workspace-library').open) {
+      find('workspace-command-open').click();
+      commandSearch.value = 'library'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
+      find('workspace-command-list').querySelector('button')?.click();
+    }
+    libraryProject.value = projectScope; libraryProject.dispatchEvent(new Event('change', { bubbles: true }));
+    find('workspace-library-search').value = '';
+    find('workspace-library-search').dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  reopenLibrary();
+  const exportQuick = find('workspace-library-list').querySelector('[data-library-export="quick"]');
+  if (!exportQuick) throw new Error('Library export action is missing.');
+  exportQuick.click();
+  await waitForLibrary(() => Boolean(find('workspace-library-status').textContent), 'export');
+  if (!/書き出しました|exported/iu.test(find('workspace-library-status').textContent)) throw new Error('Library export failed.');
+  const beforeImport = JSON.stringify(await window.ataraxia.quickRequests.get(projectScope));
+  const snapshot = { format: 'ataraxia-library', version: 1, category: 'quick',
+    scope: { kind: 'project', name: projectScope }, entries: [{ id: 'synthetic-import', name: 'Synthetic', prompt: 'Synthetic draft' }] };
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([JSON.stringify(snapshot)], 'synthetic-library.json', { type: 'application/json' }));
+  const importFile = find('workspace-library-import-file');
+  importFile.files = transfer.files; importFile.dispatchEvent(new Event('change', { bubbles: true }));
+  await waitForLibrary(() => !find('workspace-library-import-preview').hidden, 'import preview');
+  find('workspace-library-import-review').click();
+  const quickDialog = () => document.getElementById(`quick-request-manager-${projectScope}`);
+  await waitForLibrary(() => quickDialog()?.open && quickDialog().querySelector('[data-quick-request-catalog]')?.value.includes('synthetic-import'),
+    'quick import draft');
+  quickDialog().querySelector('[data-quick-request-action="close"]').click();
+  if (JSON.stringify(await window.ataraxia.quickRequests.get(projectScope)) !== beforeImport) throw new Error('Cancelled import changed the catalog.');
+  const originalQuick = await window.ataraxia.quickRequests.get(projectScope);
+  const syntheticQuick = { id: 'synthetic-' + crypto.randomUUID(), name: 'Synthetic duplicate source', request: 'Synthetic request' };
+  try {
+    await window.ataraxia.quickRequests.set(projectScope, [...originalQuick, syntheticQuick]);
+    reopenLibrary();
+    await waitForLibrary(() => find('workspace-library-list').querySelector('[data-library-duplicate="' + syntheticQuick.id + '"]'),
+      'quick duplicate entry');
+    find('workspace-library-list').querySelector('[data-library-duplicate="' + syntheticQuick.id + '"]').click();
+    await waitForLibrary(() => quickDialog()?.open && quickDialog().querySelector('[data-quick-request-catalog]')?.value.includes(syntheticQuick.id + '-copy'),
+      'quick duplicate draft');
+    if ((await window.ataraxia.quickRequests.get(projectScope)).length !== originalQuick.length + 1) {
+      throw new Error('Quick duplicate was saved before confirmation.');
+    }
+    quickDialog().querySelector('form [type="submit"]').click();
+    const saveDeadline = Date.now() + 8000;
+    let savedQuick;
+    do {
+      savedQuick = await window.ataraxia.quickRequests.get(projectScope);
+      if (savedQuick.some(item => item.id === syntheticQuick.id + '-copy')) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < saveDeadline);
+    if (!savedQuick.some(item => item.id === syntheticQuick.id + '-copy' && item.request === syntheticQuick.request)
+        || !savedQuick.some(item => item.id === syntheticQuick.id && item.request === syntheticQuick.request)) {
+      throw new Error('Quick duplicate did not preserve the source.');
+    }
+  } finally {
+    if (quickDialog()?.open) quickDialog().querySelector('[data-quick-request-action="close"]').click();
+    await window.ataraxia.quickRequests.set(projectScope, originalQuick);
+  }
+  const importManagers = [
+    ['common', 'project', '#common-prompt-dialog[open]', '#common-prompt-text', '#common-prompt-cancel'],
+    ['edit-prompt', 'project', '#prompt-component-import-dialog[open]', '#prompt-component-import-json', '#prompt-component-import-cancel'],
+    ['refinement', 'project', '#response-refinement-manager[open]', '#response-refinement-catalog', '#response-refinement-manager-close'],
+    ['knowledge', 'project', '#knowledge-note-import-dialog[open]', '#knowledge-note-import-json', '#knowledge-note-import-cancel'],
+    ['memory', 'personal', '#personal-memory-manage-dialog[open]', '#personal-memory-catalog-json', '#personal-memory-manage-cancel'],
+    ['profile', 'global', '#agent-profile-manage-dialog[open]', '#agent-profile-catalog-json', '#agent-profile-manage-cancel'],
+  ];
+  for (const [category, kind, dialog, editor, cancel] of importManagers) {
+    reopenLibrary();
+    const marker = `synthetic-import-${category}`;
+    const entries = category === 'common' ? [marker] : [{ id: marker, name: marker }];
+    const scope = kind === 'project' ? { kind, name: projectScope } : { kind };
+    const data = new DataTransfer();
+    data.items.add(new File([JSON.stringify({ format: 'ataraxia-library', version: 1, category, scope, entries })],
+      'synthetic-library.json', { type: 'application/json' }));
+    importFile.files = data.files; importFile.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitForLibrary(() => !find('workspace-library-import-preview').hidden, `${category} preview`);
+    find('workspace-library-import-review').click();
+    await waitForLibrary(() => document.querySelector(dialog) && document.querySelector(editor)?.value.includes(marker),
+      `${category} import draft`);
+    document.querySelector(cancel)?.click();
+    await waitForLibrary(() => !document.querySelector(dialog), `${category} import cancel`);
+  }
+  reopenLibrary();
+  const currentPrompt = await window.ataraxia.promptVersions.getCommon({ scope: 'project', projectName: projectScope });
+  const versionName = 'Synthetic history ' + crypto.randomUUID();
+  const historyData = new DataTransfer();
+  historyData.items.add(new File([JSON.stringify({ format: 'ataraxia-library', version: 1, category: 'versions',
+    scope: { kind: 'project', name: projectScope }, entries: [{ name: versionName, scope: 'project',
+      created_at: '2026-01-01T00:00:00.000Z', common_prompt: 'Synthetic historical prompt', prompt_components: [] }] })],
+  'synthetic-history.json', { type: 'application/json' }));
+  importFile.files = historyData.files; importFile.dispatchEvent(new Event('change', { bubbles: true }));
+  await waitForLibrary(() => !find('workspace-library-import-preview').hidden, 'history preview');
+  find('workspace-library-import-review').click();
+  await waitForLibrary(() => find('prompt-version-dialog').open && !find('prompt-version-import').hidden, 'history review');
+  if (!find('prompt-version-import-preview').textContent.includes('Synthetic historical prompt')) throw new Error('History preview is missing.');
+  find('prompt-version-import-save').click();
+  const historyDeadline = Date.now() + 8000;
+  let history;
+  do {
+    history = await window.ataraxia.promptVersions.list({ scope: 'project', projectName: projectScope });
+    if (history.some(version => version.name === versionName)) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  } while (Date.now() < historyDeadline);
+  if (!history.some(version => version.name === versionName)
+      || await window.ataraxia.promptVersions.getCommon({ scope: 'project', projectName: projectScope }) !== currentPrompt) {
+    throw new Error('History import changed the current prompt or failed to save.');
+  }
+  find('prompt-version-close').click();
+  await waitForLibrary(() => !find('prompt-version-dialog').open, 'history close');
+  const managers = [
+    ['edit-prompt', '#prompt-component-import-dialog[open]', '#prompt-component-import-cancel'],
+    ['versions', '#prompt-version-dialog[open]', '#prompt-version-close'],
+    ['quick', '.quick-request-manager[open]', '.quick-request-manager[open] [data-quick-request-action="close"]'],
+    ['refinement', '#response-refinement-manager[open]', '#response-refinement-manager-close'],
+    ['knowledge', '#knowledge-note-import-dialog[open]', '#knowledge-note-import-cancel'],
+    ['memory', '#personal-memory-manage-dialog[open]', '#personal-memory-manage-cancel'],
+    ['profile', '#agent-profile-manage-dialog[open]', '#agent-profile-manage-cancel'],
+  ];
+  for (const [manager, dialog, close] of managers) {
+    reopenLibrary();
+    const button = find('workspace-library-list').querySelector(`[data-library-manager="${manager}"]`);
+    if (!button) throw new Error(`Library manager is missing: ${manager}`);
+    button.click();
+    await waitForLibrary(() => document.querySelector(dialog), manager);
+    document.querySelector(close)?.click();
+    await waitForLibrary(() => !document.querySelector(dialog), manager);
+  }
+  reopenLibrary();
+  const presetBefore = JSON.stringify(await window.ataraxia.models.getParameterPresets());
+  const presetData = new DataTransfer();
+  presetData.items.add(new File([JSON.stringify({ format: 'ataraxia-library', version: 1, category: 'preset',
+    scope: { kind: 'global' }, entries: [{ id: 'synthetic-library-preset', name: 'Synthetic library preset',
+      origin: 'user', request_parameters: { temperature: 0.4 } }] })], 'synthetic-library.json', { type: 'application/json' }));
+  importFile.files = presetData.files; importFile.dispatchEvent(new Event('change', { bubbles: true }));
+  await waitForLibrary(() => !find('workspace-library-import-preview').hidden, 'preset preview');
+  find('workspace-library-import-review').click();
+  await waitForLibrary(() => find('model-parameter-preset-import-dialog').open, 'preset review');
+  if (!find('model-parameter-preset-import-review').value.includes('synthetic-library-preset')) throw new Error('Preset draft was not staged.');
+  find('model-parameter-preset-import-cancel').click();
+  await waitForLibrary(() => !find('model-parameter-preset-import-dialog').open, 'preset cancel');
+  if (JSON.stringify(await window.ataraxia.models.getParameterPresets()) !== presetBefore) throw new Error('Cancelled preset import changed the catalog.');
+  find('settings-view-toggle').click();
+  reopenLibrary();
+  find('workspace-library-close').click();
+  find('composer-model-settings').click();
+  find('settings-tab-generation').click();
+  const details = find('model-scoped-details');
+  if (!details.open) details.querySelector('summary').click();
+  const level = find('model-scoped-level'), json = find('model-scoped-json');
+  try {
+    for (const scope of ['request', 'project', 'session']) {
+      level.value = scope; level.dispatchEvent(new Event('change', { bubbles: true }));
+      find('model-scoped-load').click();
+      await wait(() => !json.disabled, scope, 'load');
+      const previous = json.value;
+      json.value = '{"max_tokens":1}'; find('model-scoped-save').click();
+      await wait(() => !find('model-scoped-save').disabled && json.value.includes('1'), scope, 'save');
+      json.value = previous; find('model-scoped-save').click();
+      await wait(() => !find('model-scoped-save').disabled && json.value === previous, scope, 'restore');
+      if (previous === '{}') {
+        find('model-scoped-clear').click();
+        await wait(() => !find('model-scoped-clear').disabled && json.value === '{}', scope, 'clear');
+      }
+    }
+  } finally {
+    if (details.open) details.querySelector('summary').click();
+    find('settings-close').click();
+  }
+  const composer = find('conversation-request'), originalDraft = composer.value;
+  const original = (await window.ataraxia.configuration.get()).gui.font_scale;
+  const next = original === 140 ? 130 : original + 10;
+  const review = find('settings-change-review');
+  const submitSetting = value => {
+    composer.value = `設定 gui.font_scale を ${value} に変更して`;
+    composer.dispatchEvent(new Event('input', { bubbles: true }));
+    find('conversation-submit').click();
+  };
+  try {
+    submitSetting(next);
+      await wait(() => composer.value === '', 'display', 'automatic application');
+      if (review.open) throw new Error('Preapproved display setting unexpectedly requested review.');
+    const deadline = Date.now() + 8000;
+    while ((await window.ataraxia.configuration.get()).gui.font_scale !== next && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    if ((await window.ataraxia.configuration.get()).gui.font_scale !== next) throw new Error('Reviewed display setting was not saved.');
+    await wait(() => composer.value === '', 'display', 'draft cleared');
+    const undo = find('operation-toast-undo');
+    await wait(() => !undo.hidden, 'display', 'undo available');
+    window.__ataraxiaGuiSmokeManualSettingsReview = true;
+    undo.click();
+    await wait(() => review.open, 'display', 'undo review');
+    review.querySelector('[data-settings-review="save"]').click();
+    const restoreDeadline = Date.now() + 8000;
+    while ((await window.ataraxia.configuration.get()).gui.font_scale !== original && Date.now() < restoreDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    if ((await window.ataraxia.configuration.get()).gui.font_scale !== original) throw new Error('Display setting was not restored.');
+  } finally {
+    window.__ataraxiaGuiSmokeManualSettingsReview = false;
+    if (review.open) review.querySelector('[data-settings-review="cancel"]').click();
+    if ((await window.ataraxia.configuration.get()).gui.font_scale !== original) await window.ataraxia.configuration.set('gui.font_scale', original);
+    composer.value = originalDraft;
+    composer.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  try {
+    find('model-diagnostic-status').textContent = '';
+    composer.value = 'PCのスペックに合わせてモデルのパラメータを調整して';
+    composer.dispatchEvent(new Event('input', { bubbles: true }));
+    find('conversation-submit').click();
+    await wait(() => Boolean(find('model-diagnostic-status').textContent) && !find('model-diagnostic-run').disabled
+      && document.activeElement === find('model-diagnostic-objective') && composer.value === '', 'diagnostic', 'conversation');
+  } finally {
+    find('settings-close').click();
+    composer.value = originalDraft;
+    composer.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return true;
 }

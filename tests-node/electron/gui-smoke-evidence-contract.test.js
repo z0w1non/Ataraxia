@@ -225,7 +225,7 @@ test('共有ツールチップは操作ポップアップ監査から除外し�
 test('共有ホバー監査は高拡大率のダイアログ証拠収集後に行う', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const zoom = main.indexOf('const originalDialogProbeBounds =');
-  const hover = main.indexOf('const sharedHoverLayouts = await inspectSharedHoverLayouts');
+  const hover = main.indexOf('sharedHoverLayouts = await inspectSharedHoverLayouts');
   assert.ok(zoom >= 0 && hover > zoom);
 });
 test('合成設定保存失敗は再表示と永続値の確認を再起動スモークで要求する', async () => {

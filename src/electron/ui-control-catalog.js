@@ -9,10 +9,15 @@ export function createUiDialog(documentRef) {
 }
 
 export function createUiMenuItem(documentRef, label) {
+  const button = createUiButton(documentRef, label);
+  button.setAttribute('role', 'menuitem');
+  return button;
+}
+
+export function createUiButton(documentRef, label) {
   const button = documentRef.createElement('button');
   button.type = 'button';
   button.className = 'ui-button';
-  button.setAttribute('role', 'menuitem');
   button.textContent = label;
   return button;
 }

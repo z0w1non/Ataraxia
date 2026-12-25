@@ -1,3 +1,13 @@
+const persistentFeedback = new WeakMap();
+
+// 対応が必要な状態は、その操作箇所で次の更新まで表示する。
+export function setPersistentOperationFeedback(status, message) {
+  persistentFeedback.set(status, String(message).trim());
+  status.hidden = false;
+  status.removeAttribute?.('aria-hidden');
+  status.textContent = message;
+}
+
 export function initializeOperationToast(element, window, { durationMs = 3000, setTimer = window.setTimeout,
   clearTimer = window.clearTimeout, document = element?.ownerDocument, container, copyButton,
   writeClipboard, undoButton = null, onCopyError = () => {}, onUndoError = () => {} } = {}) {
@@ -111,6 +121,16 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
       const dialog = status.closest('dialog');
       if (dialog && !dialog.open) continue;
       const message = status.textContent.trim();
+      if (message && persistentFeedback.get(status) === message) {
+        previousSourceText.delete(status);
+        const previousTimer = sourceTimers.get(status);
+        if (previousTimer !== undefined) clearTimer(previousTimer);
+        sourceTimers.delete(status);
+        status.hidden = false;
+        status.removeAttribute('aria-hidden');
+        continue;
+      }
+      persistentFeedback.delete(status);
       if (!message) {
         previousSourceText.delete(status);
         status.hidden = false;

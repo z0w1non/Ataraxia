@@ -7,10 +7,10 @@ export function isTransientSandboxReadError(error) {
 }
 
 export const sandboxSourcePaths = Object.freeze(['src', 'scripts', 'tests-node', 'tests', 'config.json', 'locales',
-  'assets', 'data/default-user', 'docs', 'licenses', 'launcher', '.agents', '.github', 'AGENTS.md',
+  'assets', 'data/default-user', 'docs', 'licenses', '.agents', '.github', 'AGENTS.md',
   'README.md', '.gitignore', 'package.json', 'package-lock.json']);
-// Gitが追跡しない空ディレクトリも資料のリンク検査に必要になる。
-export const sandboxRequiredDirectories = Object.freeze(['launcher']);
+// Gitが追跡しない空ディレクトリが必要な場合は、配置前に実在を検証する。
+export const sandboxRequiredDirectories = Object.freeze([]);
 
 export function resolveGuiSandboxCommand(name, args = []) {
   if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string')) throw new TypeError('GUI検証の引数が不正です。');

@@ -123,3 +123,29 @@ test('実際の全ロール契約から必須の結果スキーマを持つタ�
     assert.ok(role.output_schema.required.includes('result'), role.id);
   }
 });
+
+test('候補ロールは明示選択時だけ新規タスクに追加され、全候補が結果契約を満たす', async () => {
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
+  const candidates = contracts.candidate_roles;
+  const ids = Object.keys(candidates.purposes);
+  assert.equal(ids.length, 25);
+  const create = roleContracts => createSessionTaskTemplate({
+    sessionId: 'session-candidates', workspaceDirectory: 'workspace', roleContracts, locale: {},
+  });
+  const baseline = create(contracts);
+  assert.deepEqual(baseline.roles.map(role => role.id), contracts.generic_agent.roles.map(role => role.id));
+  candidates.enabled = ids;
+  const task = create(contracts);
+  for (const id of ids) {
+    const role = task.roles.find(item => item.id === id);
+    assert.equal(role.purpose, candidates.purposes[id]);
+    assert.equal(role.system_prompt, `agent_${id}`);
+    assert.equal(role.output_schema.properties.result.type, 'string');
+    assert.ok(role.output_schema.required.includes('result'));
+  }
+  assert.equal(baseline.roles.some(role => ids.includes(role.id)), false);
+  for (const enabled of [['unknown'], [ids[0], ids[0]], ['core'], ['../unsafe']]) {
+    candidates.enabled = enabled;
+    assert.throws(() => create(contracts), /candidate role selection/i);
+  }
+});

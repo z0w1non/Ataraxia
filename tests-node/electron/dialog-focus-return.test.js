@@ -128,7 +128,7 @@ test('dialog close restores its target when native focus restoration lands on an
   connectDialogFocusReturn(dialog, () => destination);
   document.activeElement = opener;
   for (const handler of focusHandlers) handler({ target: opener });
-  dialog.open = true;
+  dialog.open = false;
   document.activeElement = { insideDialog: true };
   dialog.dispatch('close');
   dialog.open = false;
@@ -181,7 +181,7 @@ test('後から閉じたdialogのfocus復帰が先行dialogの遅延再試行に
   connectDialogFocusReturn(secondDialog, () => secondTarget);
   firstDialog.dispatch('close');
   setTimeout(() => {
-    secondDialog.open = true;
+    secondDialog.open = false;
     secondDialog.dispatch('close');
     secondDialog.open = false;
     document.activeElement = firstTarget;
@@ -190,6 +190,19 @@ test('後から閉じたdialogのfocus復帰が先行dialogの遅延再試行に
   t.mock.timers.tick(330);
   assert.equal(document.activeElement, secondTarget,
     '新しいdialogの復帰先を、前のdialogに残ったtimerが取り戻してはいけません');
+});
+
+test('古いclose通知と再表示後のfocus再試行は開いているdialogを妨げない', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+  const dialog = control(); dialog.ownerDocument = document; dialog.open = false;
+  const opener = control(); opener.ownerDocument = document;
+  connectDialogFocusReturn(dialog, () => opener);
+  dialog.dispatch('close');
+  dialog.open = true;
+  dialog.dispatch('close');
+  t.mock.timers.tick(800);
+  assert.equal(document.activeElement, null);
 });
 
 test('dialog close ignores a trailing pointer event from the dialog control that just closed it', (t) => {

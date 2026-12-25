@@ -1,5 +1,5 @@
 import { createElement as element } from 'react';
-import { UiButton } from './react-ui-components.js';
+import { FilePathLabel, UiButton } from './react-ui-components.js';
 
 export function createTemporaryMessageRows(messages) {
   return messages.map((message, index) => element('li', { key: index,
@@ -14,7 +14,7 @@ export function createRelatedResultRows(results, describe) {
 
 export function createArtifactRows(items, { openLabel, unavailableLabel, revealLabel, launchLabel }) {
   return items.map((item) => element('li', { key: item.relative_path },
-    element('span', null, item.relative_path), item.previewable
+    element(FilePathLabel, { path: item.relative_path }), item.previewable
       ? element(UiButton, { 'data-read-workspace-artifact-path': item.relative_path }, openLabel)
       : element('span', null, unavailableLabel(item.unavailable_reason)),
     revealLabel ? element(UiButton, { 'data-workspace-action': 'reveal', 'data-file': item.relative_path }, revealLabel) : null,

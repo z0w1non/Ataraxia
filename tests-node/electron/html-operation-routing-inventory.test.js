@@ -295,6 +295,21 @@ function hasSharedInputAdapterBinding(controlId, sources) {
       && new RegExp(`${property}\\.addEventListener\\('click',\\s*${variable}\\)`, 'u').test(source));
     return binding && listener;
   }
+  if (controlId === 'model-scoped-json') {
+    return sources.some(({ name, source }) => name === 'project-ui.js'
+      && /scopedJson\.value/u.test(source) && /scopedSave\.addEventListener\('click'/u.test(source)
+      && /JSON\.parse\(scopedJson\.value\)/u.test(source));
+  }
+  if (controlId === 'workspace-sidebar-close') {
+    return sources.some(({ name, source }) => name === 'workspace-panels.js'
+      && /find\('workspace-sidebar-close'\)\.addEventListener\('click'/u.test(source));
+  }
+  if (controlId === 'operation-toast-undo') {
+    return sources.some(({ name, source }) => name === 'project-ui.js'
+      && /undoButton:\s*document\.querySelector\('#operation-toast-undo'\)/u.test(source)
+      && /operationToast\.offerUndo\(/u.test(source))
+      && sources.some(({ name, source }) => name === 'operation-toast.js' && /undoButton\?\.addEventListener\('click', undo\)/u.test(source));
+  }
   if (controlId === 'operation-toast-copy') {
     const caller = sources.some(({ name, source }) => name === 'project-ui.js'
       && /initializeOperationToast\(projectStatus,\s*window,\s*\{[\s\S]{0,300}copyButton:\s*document\.querySelector\('#operation-toast-copy'\)/u.test(source));

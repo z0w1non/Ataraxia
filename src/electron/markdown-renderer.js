@@ -217,3 +217,43 @@ export function renderMarkdown(document, container, source) {
   }
   container.replaceChildren(fragment);
 }
+
+// 確定済みの同一ブロックを残し、変更された末尾だけを置き換える。
+export function renderStreamingMarkdown(document, container, source, fadeMs = 0) {
+  const next = document.createElement('div');
+  renderMarkdown(document, next, source);
+  const simple = (node) => node?.nodeType === 1 && ['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(node.tagName)
+    && [...node.childNodes].every((child) => child.nodeType === 3
+      || (child.nodeType === 1 && child.className === 'streaming-new-text'));
+  const appendText = (node, text) => {
+    if (!text) return;
+    if (fadeMs > 0) {
+      const span = document.createElement('span');
+      span.className = 'streaming-new-text';
+      span.style.animationDuration = `${fadeMs}ms`;
+      span.textContent = text;
+      span.addEventListener('animationend', () => { if (span.parentNode) span.replaceWith(document.createTextNode(span.textContent)); }, { once: true });
+      node.append(span);
+    } else node.append(document.createTextNode(text));
+  };
+  const desired = [...next.childNodes];
+  for (let index = 0; index < desired.length; index++) {
+    const incoming = desired[index], current = container.childNodes[index];
+    if (current?.isEqualNode(incoming)) continue;
+    if (simple(current) && simple(incoming) && current.tagName === incoming.tagName
+        && current.className === incoming.className && incoming.textContent.startsWith(current.textContent)) {
+      const suffix = incoming.textContent.slice(current.textContent.length);
+      if (fadeMs === 0 && current.querySelector('.streaming-new-text')) current.textContent = current.textContent;
+      appendText(current, suffix);
+      continue;
+    }
+    if (simple(incoming) && fadeMs > 0) {
+      const text = incoming.textContent;
+      incoming.textContent = '';
+      appendText(incoming, text);
+    }
+    if (current) current.replaceWith(incoming);
+    else container.append(incoming);
+  }
+  while (container.childNodes.length > desired.length) container.lastChild.remove();
+}

@@ -14,7 +14,7 @@ function ProfileImage({ profile, loadIcon }) {
     ...(source ? { src: source } : {}) });
 }
 
-export function RoleplayProfilePanel({ profiles, translate, loadIcon, onAdd, onEdit, onRemove }) {
+export function RoleplayProfilePanel({ profiles, translate, loadIcon, onAdd, onEdit, onRemove, onDuplicate }) {
   const button = (text, icon, action, attributes = {}) => element(UiButton, {
     icon, className: 'ui-button button-with-icon', onClick: action, ...attributes,
   }, translate(text));
@@ -25,7 +25,8 @@ export function RoleplayProfilePanel({ profiles, translate, loadIcon, onAdd, onE
   profiles.filter((profile) => profile.kind === kind).map((profile) => element('div', {
     key: profile.id, className: 'roleplay-profile-row', 'data-roleplay-id': profile.id,
   }, element(ProfileImage, { profile, loadIcon }), element('span', null, profile.name),
-  button('編集', 'edit-last', () => onEdit(profile)), button('削除', 'trash', () => onRemove(profile))))));
+  button('編集', 'edit-last', () => onEdit(profile)), button('削除', 'trash', () => onRemove(profile)),
+  onDuplicate ? button('複製', 'copy', () => onDuplicate(profile), { 'data-roleplay-duplicate': '' }) : null))));
 }
 
 export function RoleplaySelectionOptions({ kind, profiles, selected, translate, loadIcon, onSelect }) {

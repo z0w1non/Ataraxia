@@ -16,6 +16,31 @@ function setup(update = {}) {
   return { app, calls, read: () => ({ settings, userData }) };
 }
 
+test('ライブラリの生成プリセットは個人分だけを確認後に追加し、選択中の設定を変えない', async () => {
+  const { app, calls, read } = setup();
+  const preset = { id: 'personal-1', name: 'Personal', origin: 'user', request_parameters: { temperature: 0.3 } };
+  const preview = app.prepareLibraryImport([ { ...builtIns[0], origin: 'builtin' }, preset, preset ]);
+  assert.equal(preview.status, 'review');
+  assert.equal(preview.builtin_skipped_count, 1);
+  assert.equal(preview.skipped_count, 1);
+  assert.deepEqual(calls, []);
+  const result = await app.saveReviewedImport(preview.review_id, preview.presets);
+  assert.equal(result.imported_count, 1);
+  assert.equal(result.catalog.active_preset_id, 'builtin:default');
+  assert.deepEqual(calls.map(([kind]) => kind), ['user']);
+  assert.equal(read().settings.request_parameters.temperature, 0.7);
+  assert.equal(app.prepareLibraryImport([preset]).status, 'empty');
+});
+
+test('不正なライブラリプリセットは確認や保存を開始しない', () => {
+  const { app, calls } = setup();
+  for (const entry of [null, { origin: 'unknown' }, { origin: 'user', id: 'builtin:bad', name: 'Bad', request_parameters: { temperature: 1 } },
+    { origin: 'user', id: 'x', name: 'Bad', request_parameters: { context_size: 1 } }]) {
+    assert.throws(() => app.prepareLibraryImport([entry]));
+  }
+  assert.deepEqual(calls, []);
+});
+
 test('requires the SHA-256 port when constructing the application', () => {
   assert.throws(() => setup({ hashText: undefined }), /SHA-256 port/i);
 });

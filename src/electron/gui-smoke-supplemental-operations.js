@@ -119,7 +119,7 @@ export async function inspectRoleplayProfiles() {
     }
     throw new Error('Roleplay UI state did not settle: ' + stage);
   };
-  let owned;
+  let owned, duplicate;
   try {
     const group = await wait(() => document.querySelector('[data-roleplay-kind="character"]'));
     group.querySelector('[data-roleplay-add]').click();
@@ -171,7 +171,24 @@ export async function inspectRoleplayProfiles() {
     stage = 'profile-update';
     await wait(async () => (await api.list()).find((profile) => profile.id === owned.id && profile.description === '{{char}}'));
     const updated = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
-    updated.querySelectorAll('button')[1].click();
+    stage = 'duplicate-cancel';
+    updated.querySelector('[data-roleplay-duplicate]').click();
+    modal = document.querySelector('dialog.roleplay-dialog[open]');
+    if (!modal || modal.querySelector('[data-roleplay-description]').value !== '{{char}}') throw new Error('Duplicate draft is missing.');
+    modal.querySelector('[data-icon="dialog-close"]').click();
+    await wait(() => !modal.isConnected);
+    if ((await api.list()).some(profile => profile.name === name + ' copy')) throw new Error('Cancelled duplicate was saved.');
+    updated.querySelector('[data-roleplay-duplicate]').click();
+    modal = document.querySelector('dialog.roleplay-dialog[open]');
+    modal.querySelector('[data-roleplay-name]').value = name + ' copy';
+    modal.querySelector('[data-roleplay-save]').click();
+    stage = 'duplicate-save';
+    duplicate = await wait(async () => (await api.list()).find(profile => profile.kind === 'character' && profile.name === name + ' copy'));
+    if (duplicate.id === owned.id || !duplicate.has_icon || duplicate.description !== '{{char}}'
+        || !(await api.iconSource('character', duplicate.id))) throw new Error('Duplicate did not preserve the profile.');
+    await api.remove('character', duplicate.id);
+    duplicate = null;
+    (await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'))).querySelectorAll('button')[1].click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
     modal.querySelector('.dialog-actions button:last-child').click();
     stage = 'profile-remove';
@@ -179,6 +196,7 @@ export async function inspectRoleplayProfiles() {
     owned = null;
     return true;
   } finally {
+    if (duplicate && (await api.list()).some(profile => profile.id === duplicate.id)) await api.remove(duplicate.kind, duplicate.id);
     if (owned && (await api.list()).some((profile) => profile.id === owned.id)) await api.remove(owned.kind, owned.id);
     document.querySelectorAll('dialog.roleplay-dialog[open]').forEach((modal) => modal.close());
   }

@@ -14,7 +14,8 @@ export function registerRoleplayIpc({ ipcMain, getMainWindow, application, choos
         iconPng = decodePng(value.icon);
       }
       const sourcePng = value.source === undefined ? undefined : decodePng(value.source);
-      return application.save({ id: value.id, kind: value.kind, name: value.name, description: value.description, iconPng, sourcePng });
+      return application.save({ id: value.id, copyFromId: value.copyFromId, kind: value.kind, name: value.name,
+        description: value.description, iconPng, sourcePng });
     },
     remove: (kind, id) => application.remove(kind, id),
     icon: (kind, id) => application.icon(kind, id),

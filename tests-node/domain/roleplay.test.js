@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expandRoleplayTags, validateRoleplayProfile, resolveRoleplaySelection } from '../../src/domain/roleplay.js';
+import { expandRoleplayTags, validateRoleplayProfile, resolveRoleplaySelection, findRoleplayProfile, prepareRoleplayLibraryImport } from '../../src/domain/roleplay.js';
 import { installDesignedWorkflow, nextWorkflowState, selectDirectReporterStage, isWorkflowWorkRoleId } from '../../src/domain/workflow-model.js';
 import { enterReporterContinuation } from '../../src/domain/reporter-continuation.js';
 
@@ -16,6 +16,27 @@ test('プロフィールと独立した選択を検証する', () => {
   assert.throws(() => validateRoleplayProfile({ ...persona, id: '../bad' }));
   assert.deepEqual(resolveRoleplaySelection({ persona: persona.id, character: '' }, [persona, character]), { persona, character: null });
   assert.throws(() => resolveRoleplaySelection({ persona: character.id }, [persona, character]));
+});
+
+test('ライブラリのプロフィールは識別子と種類の両方で特定する', () => {
+  const sameId = { ...character, id: persona.id };
+  assert.equal(findRoleplayProfile([persona, sameId], 'persona', persona.id), persona);
+  assert.equal(findRoleplayProfile([persona, sameId], 'character', persona.id), sameId);
+  assert.equal(findRoleplayProfile([persona, persona], 'persona', persona.id), undefined);
+  assert.equal(findRoleplayProfile([persona], 'character', persona.id), undefined);
+  assert.equal(findRoleplayProfile([persona], 'unknown', persona.id), undefined);
+});
+
+test('ロールプレイ取込は検証済みの新規候補だけを返し、元のIDと画像を引き継がない', () => {
+  const source = { ...persona, has_icon: true };
+  assert.deepEqual(prepareRoleplayLibraryImport([source, character]), [
+    { kind: 'persona', name: persona.name, description: persona.description, has_icon: false },
+    { kind: 'character', name: character.name, description: character.description, has_icon: false },
+  ]);
+  assert.equal(source.has_icon, true);
+  for (const entries of [[], [persona, persona], [persona, { ...character, kind: 'unknown' }], [{ ...persona, id: '../bad' }]]) {
+    assert.throws(() => prepareRoleplayLibraryImport(entries));
+  }
 });
 test('キャラクターは作業ロールに選ばれず最終回答と続きの生成に使われる', () => {
   const task = { roles: [{ id: 'core' }, { id: 'researcher' }, { id: 'reporter', display_name: '報告' },

@@ -117,6 +117,7 @@ const preparePromptComponentEditChannel = 'ataraxia:prompt-components:prepare-ed
 const savePromptPresetImportChannel = 'ataraxia:prompt-components:save-import';
 const listPromptVersionsChannel = 'ataraxia:prompt-versions:list';
 const savePromptVersionChannel = 'ataraxia:prompt-versions:save';
+const importPromptVersionChannel = 'ataraxia:prompt-versions:import';
 const restorePromptVersionChannel = 'ataraxia:prompt-versions:restore';
 const getCommonPromptChannel = 'ataraxia:common-prompt:get';
 const setCommonPromptChannel = 'ataraxia:common-prompt:set';
@@ -242,6 +243,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       || typeof promptComponentImportApplication?.saveReviewed !== 'function'
       || typeof promptVersionApplication?.list !== 'function'
       || typeof promptVersionApplication?.save !== 'function'
+      || typeof promptVersionApplication?.importVersion !== 'function'
       || typeof promptVersionApplication?.restore !== 'function'
       || typeof promptPresetImportFileAdapter?.selectAndRead !== 'function'
       || typeof clipboard?.writeText !== 'function'
@@ -732,6 +734,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return sessionApplication.setUnread(projectName, sessionId, value);
   });
+  ipcMain.handle('ataraxia:sessions:restore-classification', async (event, projectName, sessionId, change) => {
+    assertTrustedSender(event);
+    return sessionApplication.restoreClassification(projectName, sessionId, change);
+  });
   ipcMain.handle(getConversationChannel, async (event, projectName, sessionId) => {
     assertTrustedSender(event);
     return conversationApplication.getConversation(projectName, sessionId);
@@ -980,7 +986,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     return responseRefinementApplication.cancel(preview);
   });
   ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
-    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse) => {
+    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse, requestParameters) => {
     assertTrustedSender(event);
     if (typeof capturePromptInspection !== 'boolean') {
       throw Object.assign(new TypeError('Prompt Inspection flag must be boolean.'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
@@ -998,6 +1004,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       ...(controller ? { signal: controller.signal } : {}),
         ...(retryRequest === undefined ? {} : { retryRequest }),
       ...(clarificationResponse === undefined ? {} : { resume: true, clarificationResponse }),
+      ...(requestParameters === undefined ? {} : { requestParameters }),
       ...(referenceAttachments === undefined ? {} : { referenceAttachments }),
       ...(referenceAttachmentHashes === undefined ? {} : { referenceAttachmentHashes }),
       ...(mediaAttachments === undefined ? {} : { mediaAttachments }),
@@ -1133,6 +1140,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     const selection = await externalModelParameterPresetImportFileAdapter.selectAndRead();
     return selection ? modelParameterPresetApplication.prepareImport(selection.content) : null;
   });
+  ipcMain.handle('ataraxia:models:preview-library-preset-import', async (event, entries) => {
+    assertTrustedSender(event); return modelParameterPresetApplication.prepareLibraryImport(entries);
+  });
   ipcMain.handle(saveModelParameterPresetImportChannel, async (event, reviewId, reviewedPresets) => {
     assertTrustedSender(event); return modelParameterPresetApplication.saveReviewedImport(reviewId, reviewedPresets);
   });
@@ -1174,16 +1184,18 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     }
     if (configurationChangeApplication) {
       for (const [name, operation] of Object.entries({
-        apply: changes => configurationChangeApplication.apply(changes),
+        apply: (changes, context) => configurationChangeApplication.apply(changes, context),
+        explicit: (instruction, context) => configurationChangeApplication.explicit(instruction, context),
         list: () => configurationChangeApplication.list(),
-        restore: id => configurationChangeApplication.restore(id),
+        restore: (id, context) => configurationChangeApplication.restore(id, context),
       })) ipcMain.handle('ataraxia:configuration-change:' + name, async (event, ...args) => {
         assertTrustedSender(event);
           const result = await operation(...args);
-          if (name !== 'list' && result.changes.some(change => change.path.startsWith('gui.'))) {
+          const entry = name === 'explicit' ? result.entry : result;
+          if (entry?.changes?.some(change => change.path.startsWith('gui.'))) {
             guiThemeApplication.synchronizeConfiguration(configurationSettings.get().gui);
           }
-          if (name !== 'list' && result.changes.some(change => change.path.startsWith('koboldcpp.'))) {
+          if (entry?.changes?.some(change => change.path.startsWith('koboldcpp.'))) {
             setImmediate(restartApplication);
           }
           return result;
@@ -1262,6 +1274,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   ipcMain.handle(savePromptVersionChannel, async (event, input) => {
     assertTrustedSender(event);
     return promptVersionApplication.save(input);
+  });
+  ipcMain.handle(importPromptVersionChannel, async (event, input) => {
+    assertTrustedSender(event);
+    return promptVersionApplication.importVersion(input);
   });
   ipcMain.handle(restorePromptVersionChannel, async (event, input) => {
     assertTrustedSender(event);
@@ -1499,6 +1515,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(setSessionPinnedChannel);
     ipcMain.removeHandler(setSessionArchivedChannel);
     ipcMain.removeHandler(setSessionUnreadChannel);
+    ipcMain.removeHandler('ataraxia:sessions:restore-classification');
     ipcMain.removeHandler(getConversationChannel);
     ipcMain.removeHandler(countConversationBodyTokensChannel);
     ipcMain.removeHandler(canContinueReporterChannel);
@@ -1569,6 +1586,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(renameModelParameterPresetChannel);
     ipcMain.removeHandler(deleteModelParameterPresetChannel);
     ipcMain.removeHandler(previewModelParameterPresetImportChannel);
+    ipcMain.removeHandler('ataraxia:models:preview-library-preset-import');
     ipcMain.removeHandler(saveModelParameterPresetImportChannel);
     ipcMain.removeHandler(cancelModelParameterPresetImportChannel);
     ipcMain.removeHandler(getGuiThemeChannel);
@@ -1580,6 +1598,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(setCommonPromptChannel);
     ipcMain.removeHandler(listPromptVersionsChannel);
     ipcMain.removeHandler(savePromptVersionChannel);
+    ipcMain.removeHandler(importPromptVersionChannel);
     ipcMain.removeHandler(restorePromptVersionChannel);
     if (mstyPromptImportApplication && mstyPromptLibraryFileAdapter) {
       ipcMain.removeHandler(previewMstyImportChannel);
@@ -1629,7 +1648,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       ipcMain.removeHandler(getApplicationConfigChannel);
     ipcMain.removeHandler(getApplicationConfigDefaultChannel);
     if (configurationSettingReferenceApplication) ipcMain.removeHandler(searchApplicationConfigReferencesChannel);
-    if (configurationChangeApplication) for (const name of ['apply', 'list', 'restore']) {
+    if (configurationChangeApplication) for (const name of ['apply', 'explicit', 'list', 'restore']) {
       ipcMain.removeHandler('ataraxia:configuration-change:' + name);
     }
       ipcMain.removeHandler(setApplicationConfigChannel);

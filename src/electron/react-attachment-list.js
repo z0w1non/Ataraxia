@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { UiButton } from './react-ui-components.js';
+import { FilePathLabel, UiButton } from './react-ui-components.js';
 
 // 解除操作は一覧の既存イベント処理へ委譲する。
 export function createAttachmentListRows(attachments, { kind, formatLabel }) {
@@ -9,7 +9,7 @@ export function createAttachmentListRows(attachments, { kind, formatLabel }) {
   const attribute = kind === 'reference' ? 'data-remove-reference-path' : 'data-remove-workspace-media-path';
   return attachments.map(({ path }) => {
     const label = formatLabel(path);
-    return createElement('li', { key: path }, createElement('span', null, path),
+    return createElement('li', { key: path }, createElement(FilePathLabel, { path }),
       createElement(UiButton, { className: 'ui-button icon-button', icon: 'trash', label, tooltip: label, [attribute]: path }));
   });
 }

@@ -42,12 +42,13 @@ export function connectDialogFocusReturn(dialog, resolveTarget) {
   ownerDocument?.addEventListener?.('pointerdown', recordUserInput, true);
   ownerDocument?.addEventListener?.('mousedown', recordUserInput, true);
   const onClose = () => {
-    if (disposed) return;
+    if (disposed || dialog.open) return;
     cancelFocusRetries();
     const inputRevisionAtClose = userInputRevision;
     const closeRevision = (documentDialogCloseRevisions.get(revisionOwner) ?? 0) + 1;
     documentDialogCloseRevisions.set(revisionOwner, closeRevision);
     const restoreFocus = () => {
+      if (dialog.open) { report('suppressed-active-dialog'); return; }
       if (userInputRevision !== inputRevisionAtClose) { report('suppressed-user-input'); return; }
       if (documentDialogCloseRevisions.get(revisionOwner) !== closeRevision) { report('superseded-dialog-close'); return; }
       const anotherModalIsOpen = [...(ownerDocument?.querySelectorAll?.('dialog[open]') ?? [])]

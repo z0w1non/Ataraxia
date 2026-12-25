@@ -34,6 +34,10 @@ export function connectWorkspacePanels({ document, window, getSession, openSumma
     if (narrow.matches) mobileSidebar = !mobileSidebar;
     else { state.sidebar_open = !state.sidebar_open; persist('sidebar_open', state.sidebar_open); }
     render();
+    if (narrow.matches && mobileSidebar) find('workspace-sidebar-close').focus();
+  });
+  find('workspace-sidebar-close').addEventListener('click', () => {
+    mobileSidebar = false; render(); sidebar.focus();
   });
   details.addEventListener('click', () => setDetails(!state.details_open));
   document.getElementById('workspace-details-close').addEventListener('click', () => setDetails(false));
@@ -90,6 +94,7 @@ export function connectWorkspacePanels({ document, window, getSession, openSumma
   });
   document.getElementById('conversation-find-next').addEventListener('click', () => search(true));
   render(); refresh();
-  return { revealSidebar() { if (narrow.matches) mobileSidebar = true; else if (!state.sidebar_open) { state.sidebar_open = true; persist('sidebar_open', true); } render(); },
+  return { synchronize(gui) { for (const key of Object.keys(state)) if (gui[key] !== undefined) state[key] = gui[key]; render(); },
+    revealSidebar() { if (narrow.matches) mobileSidebar = true; else if (!state.sidebar_open) { state.sidebar_open = true; persist('sidebar_open', true); } render(); },
     dispose() { observer.disconnect(); } };
 }

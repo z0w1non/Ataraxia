@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const projectUi = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 
 for (const [name, startMarker, endMarker, trigger] of [
-  ['作業プロフィール管理', 'async function openAgentProfileManagement()', '\nasync function openAgentProfileImport(', 'agentProfileManageOpen'],
+  ['作業プロフィール管理', 'async function openAgentProfileManagement(', '\nasync function openAgentProfileImport(', 'agentProfileManageOpen'],
   ['作業プロフィール取込', 'async function openAgentProfileImport(', '\nagentProfileImportSillyTavernButton.addEventListener', 'trigger'],
 ]) {
   test(`${name} dialogは起動buttonを再有効化してからfocusを戻す`, () => {

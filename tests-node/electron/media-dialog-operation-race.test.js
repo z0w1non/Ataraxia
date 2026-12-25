@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { setPersistentOperationFeedback } from '../../src/electron/operation-toast.js';
 
 const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 function deferred() {
@@ -20,7 +21,7 @@ function harness() {
   const context = { sessionSelectionRevision: 0, selectedSession: { projectName: 'p', id: 's' },
     mediaCaptionRun: { disabled: false }, mediaTranscriptionRun: { disabled: false }, mediaCaptionPrompt: { value: 'x' },
     mediaTranscriptionLanguage: { value: 'ja' }, mediaToolResult: { value: '' }, mediaToolInsert: {}, mediaToolDiscard: {},
-    mediaToolStatus: {}, translate: (text) => text, formatUi: (strings) => strings.join(''),
+    mediaToolStatus: {}, setPersistentOperationFeedback, translate: (text) => text, formatUi: (strings) => strings.join(''),
     window: { ataraxia: { media: {
       pickWorkspaceFile() { const item = deferred(); picks.push(item); return item.promise; },
       captionImage() { const item = deferred(); captions.push(item); captionStarted[captions.length - 1]?.resolve(); return item.promise; },

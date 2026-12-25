@@ -9,6 +9,26 @@
   </head>
   <body>
     <main>
+      <dialog id="workspace-library" class="ui-dialog" aria-labelledby="workspace-library-title">
+        <h2 id="workspace-library-title" data-i18n="workspace_library">ライブラリ</h2>
+        <label for="workspace-library-project" class="ui-label" data-i18n="workspace_library_project">対象プロジェクト</label>
+        <select id="workspace-library-project" class="ui-select"></select>
+        <label for="workspace-library-search" data-i18n="workspace_library_search">ライブラリを検索</label>
+        <input id="workspace-library-search" type="search" class="ui-input" />
+        <div id="workspace-library-list" class="workspace-command-list"></div>
+        <button id="workspace-library-import" type="button" class="ui-button" aria-describedby="workspace-library-import-help" data-i18n="workspace_library_import">JSONを取り込む</button>
+        <p id="workspace-library-import-help" data-i18n="workspace_library_import_help">共通プロンプト、プロンプト部品、プロンプト履歴、クイックリクエスト、改訂テンプレート、知識メモ、個人メモリ、作業プロフィール、ロールプレイ、生成プリセットを取り込めます。</p>
+        <input id="workspace-library-import-file" class="ui-input" type="file" accept=".json,application/json" aria-labelledby="workspace-library-import" tabindex="-1" hidden />
+        <section id="workspace-library-import-preview" hidden>
+          <p id="workspace-library-import-summary"></p>
+          <div class="dialog-actions">
+            <button id="workspace-library-import-cancel" type="button" class="ui-button" data-i18n="workspace_library_import_cancel">取込を取り消す</button>
+            <button id="workspace-library-import-review" type="button" class="ui-button" data-i18n="workspace_library_import_review">管理画面で確認</button>
+          </div>
+        </section>
+        <p id="workspace-library-status" role="status" data-persistent-status="true"></p>
+        <div class="dialog-actions"><button id="workspace-library-close" type="button" class="ui-button" data-i18n="workspace_close">閉じる</button></div>
+      </dialog>
       <dialog id="workspace-command-palette" class="ui-dialog" aria-labelledby="workspace-command-title">
         <div class="ui-dialog-header"><h2 id="workspace-command-title" data-i18n="workspace_commands">操作検索</h2>
           <button id="workspace-command-close" type="button" class="ui-button" data-i18n="workspace_close">閉じる</button></div>
@@ -106,6 +126,7 @@
       <div id="primary-view" role="region" aria-label="主作業領域" tabindex="-1">
       <div id="secondary-view">
       <nav id="project-sidebar" aria-label="プロジェクトとセッション">
+      <button id="workspace-sidebar-close" type="button" class="ui-button" data-i18n="workspace_close">閉じる</button>
       <section aria-label="プロジェクト">
         <button id="project-create-open" class="icon-button project-create-icon ui-button" data-icon="new-project" type="button">新しいプロジェクト</button>
         <div class="project-search-results">
@@ -451,6 +472,13 @@
           </div>
           <form id="prompt-version-form">
             <p id="prompt-version-target" data-persistent-status="true" role="status"></p>
+            <section id="prompt-version-import" class="ui-group" hidden>
+              <label for="prompt-version-import-select" class="ui-label" data-i18n="workspace_library_history_select">取り込む版</label>
+              <select id="prompt-version-import-select" class="ui-select"></select>
+              <pre id="prompt-version-import-preview" class="ui-textarea" tabindex="0"></pre>
+              <p data-i18n="workspace_library_history_help">現在のプロンプトは変更せず、指定した名前で履歴に追加します。</p>
+              <button id="prompt-version-import-save" type="button" class="ui-button" data-i18n="workspace_library_history_save">選択した版を履歴に追加</button>
+            </section>
             <div class="ui-field">
             <label for="prompt-version-name" class="ui-label">新しい版名</label>
             <input id="prompt-version-name" maxlength="80" autocomplete="off" class="ui-input"></div>
@@ -718,6 +746,19 @@
           <button id="settings-close" class="icon-button ui-button" data-icon="dialog-close" type="button" aria-label="生成画面に戻る" data-tooltip="生成画面に戻る" hidden></button>
         </div>
         <nav id="settings-navigation" aria-label="設定項目">
+          <label for="settings-category" class="ui-label" data-i18n="workspace_settings_category">設定の分類</label>
+          <select id="settings-category" class="ui-select">
+            <option value="general" data-i18n="workspace_category_general">一般</option>
+            <option value="appearance" selected data-i18n="workspace_category_appearance">外観</option>
+            <option value="operation" data-i18n="workspace_category_operation">操作</option>
+            <option value="model" data-i18n="workspace_category_model">モデル</option>
+            <option value="agent" data-i18n="workspace_category_agent">エージェント</option>
+            <option value="conversation" data-i18n="workspace_category_conversation">会話</option>
+            <option value="data" data-i18n="workspace_category_data">データ</option>
+            <option value="integration" data-i18n="workspace_category_integration">外部連携</option>
+            <option value="security" data-i18n="workspace_category_security">セキュリティ</option>
+            <option value="advanced" data-i18n="workspace_category_advanced">詳細</option>
+          </select>
           <div id="settings-tab-list" role="tablist" aria-label="設定タブ" aria-orientation="vertical">
           <button id="settings-tab-display" data-i18n="gui_settings_tab_display" role="tab" aria-selected="true" aria-controls="settings-page-display" data-settings-page="display" data-icon="dialog-text" class="ui-button">表示設定</button>
           <button id="settings-tab-background" data-i18n="gui_settings_tab_background" role="tab" aria-selected="false" aria-controls="settings-page-background" data-settings-page="background" data-icon="landscape" tabindex="-1" class="ui-button">背景画像</button>
@@ -827,6 +868,9 @@
           </div>
           <label class="ui-label"><input id="gui-reduce-motion" type="checkbox"  class="ui-input"/> 動きを減らす</label>
           <label class="ui-label"><input id="gui-auto-scroll" type="checkbox"  class="ui-input"/> 新しい応答へ自動追従</label>
+            <label class="ui-label"><input id="config-stream-fade" type="checkbox" class="ui-input" data-config-path="gui.stream_fade_enabled"/> <span data-i18n="gui_stream_fade">回答をフェードイン</span></label>
+            <label class="ui-label"><span data-i18n="gui_stream_interval">文字の表示間隔（ms）</span> <input id="config-stream-interval" type="number" class="ui-input" min="10" max="100" step="5" data-config-path="gui.stream_interval_ms" /></label>
+            <label class="ui-label"><span data-i18n="gui_stream_fade_duration">フェード時間（ms）</span> <input id="config-stream-fade-duration" type="number" class="ui-input" min="50" max="500" step="10" data-config-path="gui.stream_fade_ms" /></label>
           <label class="ui-label"><input id="gui-show-request-time" data-config-path="gui.show_request_time" type="checkbox" class="ui-input"/> 依頼時刻を表示</label>
           <label class="ui-label"><input id="gui-show-answer-time" data-config-path="gui.show_answer_time" type="checkbox" class="ui-input"/> 回答時刻を表示</label>
           <label class="ui-label"><input id="gui-show-generation-duration" data-config-path="gui.show_generation_duration" type="checkbox" class="ui-input"/> 回答生成時間を表示</label>
@@ -1114,6 +1158,38 @@
         </details>
         <details id="model-generation-settings-details" open class="ui-disclosure">
           <summary class="ui-disclosure-trigger">生成設定</summary>
+          <div class="ui-field">
+            <label for="model-diagnostic-objective" class="ui-label" data-i18n="workspace_diagnostic_objective">設定診断の目的</label>
+            <select id="model-diagnostic-objective" class="ui-select">
+              <option value="speed" data-i18n="workspace_diagnostic_speed">速度優先</option>
+              <option value="quality" data-i18n="workspace_diagnostic_quality">品質優先</option>
+              <option value="memory" data-i18n="workspace_diagnostic_memory">省メモリ</option>
+            </select>
+            <button id="model-diagnostic-run" type="button" class="ui-button" data-i18n="workspace_diagnostic_run">設定を診断</button>
+            <button id="model-diagnostic-gpu" type="button" class="ui-button" data-i18n="workspace_diagnostic_gpu">GPU情報を照会して再診断</button>
+            <p id="model-diagnostic-status" role="status" data-persistent-status="true"></p>
+            <ul id="model-diagnostic-results"></ul>
+            <button id="model-diagnostic-draft" type="button" class="ui-button" data-i18n="workspace_diagnostic_draft" disabled>提案を編集欄へ反映</button>
+            <button id="model-trial-run" type="button" class="ui-button" data-i18n="workspace_trial_run" disabled>変更案を実測比較</button>
+            <button id="model-trial-cancel" type="button" class="ui-button" data-i18n="workspace_trial_cancel" disabled>比較を中止</button>
+            <pre id="model-trial-result" role="status" data-persistent-status="true"></pre>
+          </div>
+          <details id="model-scoped-details" class="ui-disclosure">
+            <summary class="ui-disclosure-trigger" data-i18n="workspace_scoped_title">プロジェクト・セッションの生成設定</summary>
+            <label for="model-scoped-level" class="ui-label" data-i18n="workspace_scoped_level">適用範囲</label>
+            <select id="model-scoped-level" class="ui-select">
+              <option value="request" data-i18n="workspace_scoped_request">次に送信する依頼</option>
+              <option value="project" data-i18n="workspace_scoped_project">プロジェクト</option>
+              <option value="session" data-i18n="workspace_scoped_session">セッション</option>
+            </select>
+            <button id="model-scoped-load" type="button" class="ui-button" data-i18n="workspace_scoped_load">適用値を確認</button>
+            <label for="model-scoped-json" class="ui-label" data-i18n="workspace_scoped_values">この範囲の上書き値（JSON）</label>
+            <textarea id="model-scoped-json" class="ui-textarea" rows="5" spellcheck="false" disabled></textarea>
+            <pre id="model-scoped-effective"></pre>
+            <button id="model-scoped-save" type="button" class="ui-button" data-i18n="workspace_scoped_save" disabled>この範囲に保存</button>
+            <button id="model-scoped-clear" type="button" class="ui-button" data-i18n="workspace_scoped_clear" disabled>上書きを解除</button>
+            <p id="model-scoped-status" role="status" data-persistent-status="true"></p>
+          </details>
           <label class="global-workflow-setting ui-label"><input id="core-workflow-enabled" type="checkbox" aria-label="Coreワークフローを有効にする"  class="ui-input"/> Coreワークフローを有効にする</label>
           <p id="core-workflow-status" role="status" aria-live="polite"></p>
           <label class="ui-label"><input id="model-thinking-enabled" form="model-settings-form" type="checkbox"  class="ui-input"/> 思考モードを有効にする</label>

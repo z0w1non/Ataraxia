@@ -23,14 +23,14 @@ export function createConversationExportFileAdapter({ dialog, fileSystem, getMai
   }
   const pathApi = paths.pathApi;
   return Object.freeze({
-    async selectDestination({ session, format, fileName }) {
+    async selectDestination({ session, format, fileName, title = '会話を書き出す' }) {
       let selectedPath;
       if (smokeDestination) selectedPath = smokeDestination(fileName, { session, format });
       else {
         const extension = extensionByFormat[format];
         if (!extension) throw Object.assign(new Error('Unsupported export format.'), { code: 'CONVERSATION_EXPORT_FORMAT_INVALID' });
         const result = await dialog.showSaveDialog(getMainWindow(), {
-          title: '会話を書き出す', defaultPath: fileName,
+          title, defaultPath: fileName,
           filters: [{ name: `${extension.toUpperCase()}形式`, extensions: [extension] }],
         });
         if (result.canceled || !result.filePath) return null;

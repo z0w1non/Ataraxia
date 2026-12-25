@@ -52,9 +52,9 @@ export function connectTextComparisonDialog({ document, draft, openButton, dialo
     if (!compared || !proposalEditor.value.trim()) return;
     draft.value = proposalEditor.value;
     draft.dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
+    dialog.close('applied');
     draft.focus();
     draft.setSelectionRange(draft.value.length, draft.value.length);
-    dialog.close('applied');
   });
   closeButton.addEventListener('click', () => dialog.close('cancelled'));
   dialog.addEventListener('close', () => {

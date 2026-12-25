@@ -13,7 +13,7 @@ export function SessionRow({ projectName, session, recent = false, selected, run
       event.preventDefault(); event.stopPropagation(); controller.current?.openAt(event.clientX, event.clientY);
     } },
     element(UiButton, { 'data-session-id': session.id, [recent ? 'data-recent-session-select' : 'data-session-select']: session.id,
-      'data-session-preview': 'true', 'data-project-name': projectName, 'aria-label': labels.accessible,
+      'data-session-preview': 'true', 'data-session-title': session.title, 'data-project-name': projectName, 'aria-label': labels.accessible,
       'aria-pressed': String(Boolean(selected)), 'aria-busy': String(Boolean(running)),
       'aria-describedby': running ? statusId : undefined, onClick: onSelect },
     session.pinned ? element('span', { className: 'session-pin-indicator', 'aria-hidden': 'true' }) : null,

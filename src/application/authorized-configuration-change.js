@@ -1,5 +1,7 @@
-// 設定提案の確認画面からのみ呼び出す。モデルには確認権限を公開しない。
-export function createAuthorizedConfigurationChange({ permissions, changes, hashText, createId, now, verifyContext }) {
+import { parseExplicitDisplaySettingRequest, readConfigurationChangeProposal } from '../domain/configuration-change-proposal.js';
+
+// モデルには確認権限を公開しない。明示指示の自動適用も実効権限を再照合する。
+export function createAuthorizedConfigurationChange({ permissions, changes, references, hashText, createId, now, verifyContext }) {
   if ([permissions?.inspect, permissions?.grant, permissions?.runAll, permissions?.revokeApproval,
     changes?.apply, hashText, createId, now, verifyContext].some(port => typeof port !== 'function')) {
     throw new TypeError('Configuration authorization ports are required.');
@@ -36,6 +38,29 @@ export function createAuthorizedConfigurationChange({ permissions, changes, hash
   }
   return Object.freeze({
     applyReviewed: (proposals, context) => authorize(proposals, context, snapshot => changes.apply(snapshot)),
+    async applyExplicit(instruction, context) {
+      const request = parseExplicitDisplaySettingRequest(instruction);
+      if (!request || typeof references?.search !== 'function' || !await verifyContext(context)) throw denied();
+      const catalog = await references.search(request.path, 20);
+      const reference = catalog.find(item => item.path === request.path && item.editable === true);
+      if (!reference || !Object.hasOwn(reference, 'current')) throw denied();
+      if (JSON.stringify(reference.current) === JSON.stringify(request.value)) return { status: 'unchanged' };
+      const proposal = readConfigurationChangeProposal(JSON.stringify({ changes: [{ ...request, reason: 'Explicit user request.' }] }), catalog);
+      if (!proposal) return { status: 'unchanged' };
+      const change = proposal.changes[0];
+      const permission = { project: context.project, session: context.session, requestId: createId(), operation: 'settings.change',
+        target: { id: change.path, payloadHash: hashText(JSON.stringify(change)) } };
+      const decision = await permissions.inspect(permission);
+      if (decision.decision === 'deny') throw denied();
+      if (decision.decision !== 'allow') return { status: 'review', proposal };
+      const entry = await permissions.runAll([permission], async signal => {
+        signal.throwIfAborted();
+        if (!await verifyContext(context)) throw denied();
+        signal.throwIfAborted();
+        return changes.apply([{ path: change.path, current: change.current, value: change.value, reason: change.reason }]);
+      });
+      return { status: 'applied', entry };
+    },
     async restoreReviewed(id, context) {
       const entry = (await changes.list()).find(item => item.id === id);
       if (!entry) throw denied();

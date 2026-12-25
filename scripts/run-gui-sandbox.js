@@ -118,15 +118,15 @@ async function runSandbox() {
     sandboxId = parseSandboxId(start.stdout);
     launchUncertain = false;
     const mode = sandboxExecutionMode(name);
-    if (mode === 'minimized') {
-      // 接続先の子プロセスがパイプを保持しても、同期実行の終了待ちを延長しない。
+    {
+      // 全実行方式で入力デスクトップと分離した接続を使い、最小化の確認後に進む。
       const diagnosticPath = path.join(directory, 'viewer-diagnostic.log');
       const diagnostic = openSync(diagnosticPath, 'wx');
       let connection;
       try {
         connection = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
           path.join(root, 'scripts', 'connect-gui-sandbox-minimized.ps1'), '-SandboxId', sandboxId],
-        { encoding: 'utf8', stdio: ['ignore', 'ignore', diagnostic], timeout: 30_000, windowsHide: true });
+        { encoding: 'utf8', stdio: ['ignore', 'ignore', diagnostic], timeout: 60_000, windowsHide: true });
       } finally { closeSync(diagnostic); }
       if (connection.error || connection.status !== 0) {
         const code = (await readFile(diagnosticPath, 'utf8')).match(/SANDBOX_VIEWER_[A-Z_]+/u)?.[0]

@@ -139,3 +139,31 @@ test('GUI translation smoke compares the untranslated dialog source with persist
   assert.match(smokeSource, /message-translation-source'\)\.textContent\s*===\s*entriesBeforeTranslation\.entries\[entryIndex\]\?\.body/u);
   assert.match(uiSource, /messageTranslationSource\.textContent\s*=\s*entry\.body/u);
 });
+import { createStreamingTextQueue } from '../../src/electron/streaming-text-queue.js';
+
+test('生成表示は書記素を分割せず、完了時に残りを表示し停止後は更新しない', () => {
+  const timers = new Map(), renders = [];
+  let id = 0;
+  const queue = createStreamingTextQueue({ render: (text, animated) => renders.push([text, animated]),
+    schedule: (callback) => { timers.set(++id, callback); return id; }, cancel: (key) => timers.delete(key) });
+  const tick = () => { const [key, callback] = timers.entries().next().value; timers.delete(key); callback(); };
+  queue.update('A👩‍'); tick();
+  assert.deepEqual(renders, [['A', true]]);
+  queue.update('A👩‍💻e\u0301!'); tick();
+  assert.deepEqual(renders.at(-1), ['A👩‍💻', true]);
+  queue.finish();
+  assert.deepEqual(renders.at(-1), ['A👩‍💻e\u0301!', false]);
+  assert.equal(timers.size, 0);
+  queue.update('A👩‍💻e\u0301!追加'); queue.dispose();
+  assert.equal(timers.size, 0);
+  queue.update('別の回答');
+  assert.equal(timers.size, 0);
+});
+
+test('動きを減らす場合は即時表示し再生成では前の本文を引き継がない', () => {
+  const renders = [];
+  const queue = createStreamingTextQueue({ enabled: () => false, render: (text, animated) => renders.push([text, animated]) });
+  queue.update('最初'); queue.update('再生成');
+  assert.deepEqual(renders, [['最初', false], ['再生成', false]]);
+  queue.dispose();
+});

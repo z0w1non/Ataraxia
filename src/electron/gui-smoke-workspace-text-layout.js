@@ -14,6 +14,20 @@ export function assessWorkspaceTextSamples(samples) {
 
 // Chromium内で実際の文字領域を測定する。
 export function inspectWorkspaceTextLayout(overlaps) {
+  const visibleTextRect = (rect, parent) => {
+    let { left, right, top, bottom } = rect;
+    for (let element = parent; element; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      const bounds = element.getBoundingClientRect();
+      if (['hidden', 'clip', 'auto', 'scroll'].includes(style.overflowX)) {
+        left = Math.max(left, bounds.left); right = Math.min(right, bounds.right);
+      }
+      if (['hidden', 'clip', 'auto', 'scroll'].includes(style.overflowY)) {
+        top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom);
+      }
+    }
+    return { left, right, top, bottom, width: right - left, height: bottom - top };
+  };
   const inspect = (selector) => {
     const root = document.querySelector(selector);
     const visible = Boolean(root && !root.hidden && root.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
@@ -29,7 +43,8 @@ export function inspectWorkspaceTextLayout(overlaps) {
       const range = document.createRange();
       range.setStart(node, value.length - value.trimStart().length);
       range.setEnd(node, value.trimEnd().length);
-      const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+      const rects = [...range.getClientRects()].map((rect) => visibleTextRect(rect, parent))
+        .filter((rect) => rect.width > 0 && rect.height > 0);
       if (rects.length) texts.push({ owner: parent.id || parent.tagName.toLowerCase(), parent, rects });
     }
     const intersections = [];

@@ -91,5 +91,6 @@ try {
   await backend.stop();
   result.stopped = backend.getStatus().state === 'stopped';
   result.requests = calls;
+  if (!result.stopped || result.roleResults.some(status => status !== 'validated')) process.exitCode = 1;
   console.log(JSON.stringify(result));
 }
