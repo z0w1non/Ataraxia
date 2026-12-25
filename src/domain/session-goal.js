@@ -40,7 +40,9 @@ export function applySessionGoalChange(previous, change, expectedRevision) {
     if (action === 'set' && state.goal !== null) throw fail('EXISTS', 'Session goal already exists.');
     if (action === 'edit' && state.goal === null) throw fail('REQUIRED', 'A session goal is required.');
     state.goal = validateSessionGoal(change.goal);
-    state.progress = null;
+    // Editing the original goal preserves explicitly saved additional instructions.
+    const instructions = action === 'edit' ? state.progress?.user_goal_instructions : undefined;
+    state.progress = instructions === undefined ? null : { user_goal_instructions: instructions };
     if (action === 'set-and-enable') state.mode_enabled = true;
   } else {
     if (Object.hasOwn(change, 'goal')) throw invalid();

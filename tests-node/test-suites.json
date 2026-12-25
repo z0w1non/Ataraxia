@@ -604,6 +604,14 @@
           "tests": ["application/session-goal-evidence-bindings.test.js"]
         },
         {
+          "path": "src/application/session-goal-instructions-application.js",
+          "tests": ["application/session-goal-instructions.test.js"]
+        },
+        {
+          "path": "src/domain/session-goal-instructions.js",
+          "tests": ["application/session-goal-instructions.test.js"]
+        },
+        {
           "path": "src/application/session-goal-default-plan.js",
           "tests": ["application/session-goal-evidence-bindings.test.js"]
         },

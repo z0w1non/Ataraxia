@@ -34,6 +34,7 @@ import { createSessionGoalEvaluationApplication } from '../application/session-g
 import { createSessionGoalControlExecutionApplication } from '../application/session-goal-control-execution-application.js';
 import { createSessionGoalContinuationApplication } from '../application/session-goal-continuation-application.js';
 import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
+import { createSessionGoalInstructionsApplication } from '../application/session-goal-instructions-application.js';
 import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
 import { validateWorkflowBudgetSettings } from '../domain/workflow-request-budget.js';
@@ -340,10 +341,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     agentPermissions, verifyUserIntent, hashText: hashUtf8Sha256,
     onGoalChanged: (...args) => sessionGoalControlApplication.cancel(...args),
   });
-  const goalEvidenceBindings = createSessionGoalEvidenceBindingsApplication({
-    getGoal: (...args) => sessionStore.getSessionGoal(...args),
-    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
-    async beforeChange(project, session) {
+  async function beforeGoalEvidenceChange(project, session) {
       if (restrictedLocalWeb) return unavailableGoalPort();
       await sessionGoalContinuation?.cancelAndWait(project, session);
       const current = await sessionGoalControlApplication.get(project, session);
@@ -351,7 +349,16 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
         await sessionGoalControlApplication.stop(project, session,
           { goalRevision: current.goal_revision, controlRevision: current.revision });
       }
-    },
+  }
+  const goalEvidenceBindings = createSessionGoalEvidenceBindingsApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
+    beforeChange: beforeGoalEvidenceChange,
+  });
+  const goalInstructions = createSessionGoalInstructionsApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
+    beforeChange: beforeGoalEvidenceChange,
   });
   const workspaceExecution = createWorkspaceExecutionApplication({
     agentPermissions,
@@ -550,7 +557,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   return Object.freeze({ projectStore, sessionStore, sessionApplication, conversationApplication, sessionExecutionStore,
     snapshotManagementApplication, sessionRecoveryApplication, workflowApplication, conversationWorkflowApplication,
     conversationReferenceBackground, workspaceIndexManagement, agentPermissions, agentPermissionStore, sessionGoalApplication,
-    sessionGoalControlApplication, goalEvidenceBindings, resumeGoal,
+    sessionGoalControlApplication, goalEvidenceBindings, goalInstructions, resumeGoal,
     getCompletionConfig, dispose: async () => {
       const goals = [...runningGoals.entries()];
       await Promise.all(goals.map(([location]) => sessionGoalContinuation.cancelAndWait(...JSON.parse(location))));

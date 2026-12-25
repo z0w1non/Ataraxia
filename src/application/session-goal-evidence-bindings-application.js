@@ -1,4 +1,5 @@
 import { validateSessionGoalState } from '../domain/session-goal.js';
+import { readGoalInstructions } from '../domain/session-goal-instructions.js';
 import { createSessionGoalDefaultPlan } from './session-goal-default-plan.js';
 
 const fail = code => Object.assign(new Error('Goal evidence bindings could not be updated.'), { code: 'GOAL_BINDINGS_' + code });
@@ -9,10 +10,10 @@ const path = value => typeof value === 'string' && value.length <= 512
     && !/[. ]$/u.test(part) && !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/iu.test(part))
   && /\.(?:md|markdown|txt|rst|csv|json|jsonl|xml|html|htm|yml|yaml|toml)$/iu.test(value);
 const bounded = value => typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(value);
-function validate(bindings, goal) {
+function validate(bindings, goal, instructions) {
   if (!Array.isArray(bindings) || bindings.length > 100) throw fail('INVALID');
   const criteria = new Set(['goal:original', ...goal.conditions.map((_, i) => 'condition:' + i),
-    ...goal.constraints.map((_, i) => 'constraint:' + i)]);
+    ...goal.constraints.map((_, i) => 'constraint:' + i), ...instructions.map(item => 'instruction:' + item.id)]);
   const ids = new Set(), covered = new Set();
   for (const item of bindings) {
     if (!item || !id(item.id) || ids.has(item.id) || !criteria.has(item.criterionId) || covered.has(item.criterionId)) throw fail('INVALID');
@@ -40,7 +41,7 @@ export function createSessionGoalEvidenceBindingsApplication({ getGoal, mutateSe
     const saved = state.progress?.user_goal_bindings;
     // Mode changes advance the goal revision without changing its content. Goal edits clear progress.
     if (saved && (!Number.isSafeInteger(saved.revision) || saved.revision > state.revision)) throw fail('STALE');
-    const bindings = validate(saved?.bindings ?? [], state.goal);
+    const bindings = validate(saved?.bindings ?? [], state.goal, readGoalInstructions(state));
     const version = hashText(JSON.stringify({ project, session, revision: state.revision, bindings }));
     if (!hash(version)) throw fail('INVALID');
     return { revision: state.revision, version, bindings };
@@ -53,7 +54,7 @@ export function createSessionGoalEvidenceBindingsApplication({ getGoal, mutateSe
       const previous = await get(project, session);
       const state = current(await getGoal(project, session));
       if (previous.revision !== input.revision || previous.version !== input.version || state.revision !== input.revision) throw fail('STALE');
-      const bindings = validate(input.bindings, state.goal);
+      const bindings = validate(input.bindings, state.goal, readGoalInstructions(state));
       await beforeChange(project, session);
       const updated = await mutateSessionGoal(project, session, raw => {
         const latest = current(raw);
@@ -69,7 +70,7 @@ export function createSessionGoalEvidenceBindingsApplication({ getGoal, mutateSe
       if (!state.mode_enabled || state.revision !== revision || JSON.stringify(state.goal) !== JSON.stringify(goal)) throw fail('STALE');
       const saved = entry(state, project, session);
       signal?.throwIfAborted();
-      return { ...createSessionGoalDefaultPlan({ project, session, revision, goal }), bindings: saved.bindings };
+      return { ...createSessionGoalDefaultPlan({ project, session, revision, goal, instructions: readGoalInstructions(state) }), bindings: saved.bindings };
     },
   });
 }
