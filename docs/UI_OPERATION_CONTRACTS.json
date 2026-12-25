@@ -79,7 +79,8 @@
     "expected": ["対象行に対応したメニューと復帰先を示す"],
     "effects": ["閉じるだけではデータを変更しない"],
     "tests": ["electron/conversation-presentation-contract.test.js"], "smoke": ["contextMenuLayouts"],
-    "smokeChecks": ["contextMenuLayouts"]
+    "smokeChecks": ["contextMenuLayouts"],
+    "interactionTimings": ["project-menu", "session-menu"]
   },
   {
     "id": "UIOP-011", "surface": "menus", "smokeMode": "hidden", "task": "セッション名を変更する",
@@ -435,5 +436,57 @@
     "effects": ["合成設定を初期化し、専用プロセスを再起動する"],
     "tests": ["electron/application-config-ui-coverage.test.js"],
     "smoke": ["configResetVerified"], "smokeChecks": ["configResetVerified"]
+  },
+  {
+    "id": "UIOP-043", "surface": "conversation", "smokeMode": "hidden",
+    "task": "セッション目標と追加指示を管理する",
+    "steps": ["目標を保存・編集し追加指示を確認する", "自動実行を切り替え停止・再開し、目標を解除する"],
+    "expected": ["保存値、追加指示の取消・未保存時の拒否・再表示、実行制御と解除を確認する"],
+    "effects": ["対象セッションの目標と実行制御だけを更新する"],
+    "tests": ["electron/session-goal-gui-smoke-contract.test.js","electron/session-goal-instructions-ui.test.js"],
+    "smoke": ["sessionGoal"],
+    "smokeChecks": ["sessionGoal.saved","sessionGoal.edited","sessionGoal.enabled","sessionGoal.cleared","sessionGoal.instructionDiscarded","sessionGoal.instructionDraftBlocked","sessionGoal.instructionSaved","sessionGoal.instructionRestored"],
+    "focusedSmoke": ["session-goal:session-goal"]
+  },
+  {
+    "id": "UIOP-044", "surface": "settings", "smokeMode": "hidden",
+    "task": "エージェント権限を確認して変更する",
+    "steps": ["アプリ・プロジェクト・セッションの権限を開く", "変更確認を取り消し、保存して継承へ戻す"],
+    "expected": ["各範囲を表示し、取消時は保持、保存と復元は読み戻す"],
+    "effects": ["対象セッションの権限設定を更新して元に戻す"],
+    "tests": ["electron/agent-permission-wiring.test.js"],
+    "smoke": [], "smokeChecks": [],
+    "focusedSmoke": ["permission-settings:agent-permission-settings"]
+  },
+  {
+    "id": "UIOP-045", "surface": "dialogs", "smokeMode": "hidden",
+    "task": "保留中のエージェント操作を承認する",
+    "steps": ["操作の確認を取り消す", "承認・拒否・取消を確認し、承認を撤回する"],
+    "expected": ["承認履歴と各操作の結果を確認する"],
+    "effects": ["合成操作の承認状態だけを変更する"],
+    "tests": ["electron/agent-permission-wiring.test.js"],
+    "smoke": [], "smokeChecks": [],
+    "focusedSmoke": ["permission-settings:agent-permission-settings"]
+  },
+  {
+    "id": "UIOP-046", "surface": "conversation", "smokeMode": "hidden",
+    "task": "会話からの設定変更を確認する",
+    "steps": ["変更候補を確認して取り消す", "再確認して保存し、履歴から復元する"],
+    "expected": ["自動保存されず、確認値・保存値・復元値を照合する"],
+    "effects": ["明示的に確認した設定だけを保存・復元する"],
+    "tests": ["electron/settings-change-review.test.js"],
+    "smoke": [], "smokeChecks": [],
+    "focusedSmoke": ["settings-change:conversation-settings-change"]
+  },
+  {
+    "id": "UIOP-047", "surface": "settings", "smokeMode": "hidden",
+    "task": "設定画面を開いてタブを移動する",
+    "steps": ["設定を開く", "背景と表示のタブへ移動する", "設定を閉じる"],
+    "expected": ["選択タブと画面の開閉を確認する"],
+    "effects": ["画面の移動だけでは設定値を変更しない"],
+    "tests": ["electron/settings-tab-layout.test.js"],
+    "smoke": ["settingsLayoutVariants"],
+    "smokeChecks": ["settingsLayoutVariants"],
+    "interactionTimings": ["settings-open", "settings-background", "settings-display", "settings-close"]
   }
 ]
