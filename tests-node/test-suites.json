@@ -584,6 +584,19 @@
           "tests": ["application/media-capacity-runtime.test.js"]
         },
         {
+          "path": "src/application/agent-mcp-operation-application.js",
+          "tests": [
+            "application/agent-external-operation-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/agent-permission-application.js",
+          "tests": [
+            "application/agent-permission-application.test.js",
+            "application/agent-external-operation-application.test.js"
+          ]
+        },
+        {
           "path": "src/application/agent-permission-settings-application.js",
           "tests": ["application/agent-permission-settings-application.test.js"]
         },
