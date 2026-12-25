@@ -72,7 +72,8 @@ test('会話見出しを外し、未選択時は選択後の操作と表示を�
     assert.ok(group.includes(`id="${id}"`), `${id}を同じグループへ入れてください`);
   }
   assert.ok(/selectedSession\s*=\s*undefined;[\s\S]{0,220}conversationSessionControls\.hidden\s*=\s*true/u.test(renderer));
-  assert.ok(/selectedSession\s*=\s*\{\s*projectName,[^\n]+\n[\s\S]{0,300}conversationSessionControls\.hidden\s*=\s*false/u.test(renderer));
+  const selectSession = renderer.match(/async function selectSession\(projectName, session\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
+  assert.match(selectSession, /selectedSession\s*=\s*\{\s*projectName,[\s\S]*?conversationSessionControls\.hidden\s*=\s*false/u);
 });
 
 test('HTML title属性を使わず、自前のツールチップを遅延なしで表示する', () => {

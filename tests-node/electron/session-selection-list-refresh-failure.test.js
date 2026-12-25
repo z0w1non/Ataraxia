@@ -26,8 +26,10 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   const pendingSessionRefreshes = [];
   const selectedSessionList = {};
   const sessionBranchMapOpen = { hidden: false };
+  const permissionButton = { disabled: true, dataset: {}, textContent: '' };
   const document = { body: {} };
-  document.querySelector = (selector) => selector === '#session-branch-map-open' ? sessionBranchMapOpen : null;
+  document.querySelector = (selector) => selector === '#session-branch-map-open' ? sessionBranchMapOpen
+    : selector === '#conversation-agent-permissions' ? permissionButton : null;
   const focusedControl = (selector, projectName, sessionId) => ({
     dataset: { projectName, sessionId, recentSessionSelect: selector === 'recent' ? sessionId : undefined },
     matches: (value) => value === (selector === 'recent' ? '[data-recent-session-select]' : '[data-session-select]'),

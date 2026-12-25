@@ -25,14 +25,6 @@
       ],
       "source_tests": [
         {
-          "path": "src/application/agent-permission-settings-application.js",
-          "tests": ["application/agent-permission-settings-application.test.js"]
-        },
-        {
-          "path": "src/application/agent-permission-audit-store.js",
-          "tests": ["application/agent-permission-settings-application.test.js"]
-        },
-        {
           "path": "scripts/compare-role-model-selections.js",
           "tests": [
             "domain/role-model-selection-evaluation.test.js"
@@ -588,6 +580,18 @@
       ],
       "source_tests": [
         {
+          "path": "src/composition/media-capacity-runtime.js",
+          "tests": ["application/media-capacity-runtime.test.js"]
+        },
+        {
+          "path": "src/application/agent-permission-settings-application.js",
+          "tests": ["application/agent-permission-settings-application.test.js"]
+        },
+        {
+          "path": "src/application/agent-permission-audit-store.js",
+          "tests": ["application/agent-permission-settings-application.test.js"]
+        },
+        {
           "path": "src/application/agent-permission-store.js",
           "tests": [
             "application/agent-permission-integration.test.js"
@@ -753,11 +757,7 @@
         },
         {
           "path": "src/domain/configuration-change-proposal.js",
-          "tests": ["domain/configuration-change-proposal.test.js", "application/configuration-change-application.test.js"]
-        },
-        {
-          "path": "src/electron/gui-smoke-conversation-settings.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js", "electron/settings-change-review.test.js"]
+          "tests": ["application/configuration-change-application.test.js"]
         },
         {
           "path": "src/application/project-store.js",
@@ -873,6 +873,14 @@
           "tests": [
             "platform/node-user-data-path.test.js"
           ]
+        },
+        {
+          "path": "src/platform/electron-media-gpu-inventory.js",
+          "tests": ["platform/media-capacity-adapter.test.js"]
+        },
+        {
+          "path": "src/platform/node-media-capacity-adapter.js",
+          "tests": ["platform/media-capacity-adapter.test.js"]
         },
         {
           "path": "src/platform/local-web-request-api.js",
@@ -1906,6 +1914,10 @@
           "tests": ["electron/settings-change-review.test.js"]
         },
         {
+          "path": "src/electron/gui-smoke-conversation-settings.js",
+          "tests": ["electron/settings-change-review.test.js"]
+        },
+        {
           "path": "src/electron/control-accessibility.js",
           "tests": [
             "electron/ui-polish-contract.test.js"
@@ -2008,10 +2020,6 @@
           "tests": [
             "electron/ui-control-catalog.test.js"
           ]
-        },
-        {
-          "path": "src/electron/conversation-menu-availability.js",
-          "tests": ["electron/conversation-menu-availability.test.js"]
         },
         {
           "path": "src/electron/project-ui.js",
@@ -2857,6 +2865,10 @@
           ]
         },
         {
+          "path": "src/electron/conversation-menu-availability.js",
+          "tests": ["electron/conversation-menu-availability.test.js"]
+        },
+        {
           "path": "src/electron/react-workflow-clarification.js",
           "tests": [
             "electron/workflow-clarification-dialog.test.js"
@@ -3250,6 +3262,10 @@
           "tests": [
             "electron/gui-smoke-evidence-contract.test.js"
           ]
+        },
+        {
+          "path": "src/electron/gui-smoke-conversation-settings.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
         },
         {
           "path": "src/web/local-web-entry.js",
