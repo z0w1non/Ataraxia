@@ -47,3 +47,21 @@ test('rejects invalid and duplicate observations and unsafe byte counts', () => 
   assert.throws(() => assessMediaCapacity(snapshot(), { ...requirements, ram_bytes: -1 }), TypeError);
   assert.throws(() => assessMediaCapacity(snapshot(), { ...requirements, storage_bytes: Number.MAX_SAFE_INTEGER }), TypeError);
 });
+
+test('distinguishes known contention, unknown capacity and provable hardware limits', () => {
+  const data = snapshot();
+  data.gpus = [{ id: 'a', name: 'A', total_bytes: null, free_bytes: 4 }];
+  assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'unknown');
+  assert.equal(assessMediaCapacity(data, requirements).status, 'unknown');
+  data.gpus[0].total_bytes = 6;
+  data.gpus[0].free_bytes = null;
+  assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'insufficient');
+  assert.equal(assessMediaCapacity(data, requirements).status, 'insufficient');
+  data.gpus.push({ id: 'b', name: 'B', total_bytes: 16, free_bytes: 4 });
+  data.gpus.push({ id: 'c', name: 'C', total_bytes: null, free_bytes: null });
+  const result = assessMediaCapacity(data, requirements);
+  assert.equal(result.gpu_state, 'contended');
+  assert.equal(result.status, 'unknown');
+  data.gpus[2].free_bytes = 9;
+  assert.equal(assessMediaCapacity(data, requirements).gpu_state, 'available');
+});

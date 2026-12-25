@@ -36,11 +36,16 @@ export function assessMediaCapacity(snapshot, requirements) {
   check('ram', snapshot.ram.free_bytes, requirements.ram_bytes);
   const eligible = requirements.vram_bytes === 0 ? []
     : snapshot.gpus.filter((gpu) => gpu.free_bytes !== null && gpu.free_bytes >= requirements.vram_bytes);
-  const gpuUnknown = snapshot.gpu_inventory === 'unknown' || snapshot.gpus.some((gpu) => gpu.free_bytes === null);
-  const gpuState = requirements.vram_bytes === 0 ? 'not_required' : eligible.length ? 'available' : gpuUnknown ? 'unknown'
-    : !snapshot.gpus.length ? 'cpu_only'
-    : snapshot.gpus.some((gpu) => gpu.total_bytes !== null && gpu.total_bytes >= requirements.vram_bytes)
-      ? 'contended' : 'insufficient';
+  const requiredVram = requirements.vram_bytes;
+  // A missing total or free value matters only when it could change the decision.
+  const gpuUnknown = snapshot.gpu_inventory === 'unknown' || snapshot.gpus.some((gpu) =>
+    (gpu.free_bytes === null || gpu.total_bytes === null)
+      && (gpu.total_bytes === null || gpu.total_bytes >= requiredVram)
+      && (gpu.free_bytes === null || gpu.free_bytes < requiredVram));
+  const contended = snapshot.gpus.some((gpu) => gpu.free_bytes !== null && gpu.free_bytes < requiredVram
+    && gpu.total_bytes !== null && gpu.total_bytes >= requiredVram);
+  const gpuState = requiredVram === 0 ? 'not_required' : eligible.length ? 'available' : contended ? 'contended'
+    : gpuUnknown ? 'unknown' : !snapshot.gpus.length ? 'cpu_only' : 'insufficient';
   checks.push({ kind: 'vram', status: requirements.vram_bytes === 0 || eligible.length ? 'available'
     : gpuUnknown ? 'unknown' : 'insufficient', required_bytes: requirements.vram_bytes,
     gpu_ids: eligible.map((gpu) => gpu.id) });
