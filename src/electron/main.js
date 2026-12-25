@@ -11327,6 +11327,10 @@ async function start() {
     signal?.throwIfAborted();
     if (isGuiSmokeMode()) return { condition: 'available', installation: { assetName: 'synthetic-koboldcpp.exe',
       executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') } };
+    const releaseState = koboldcppReleaseApplicationCore.getStatus().state;
+    if (['acquiring', 'verifying', 'installing'].includes(releaseState)) {
+      return { condition: releaseState, installation: null };
+    }
     const state = await inspectManagedKoboldCpp({ signal });
     if (state.condition !== 'uninstalled') return state;
     // 旧環境の実行物は既存の探索経路で扱い、管理台帳を勝手に作成しない。
@@ -11339,6 +11343,9 @@ async function start() {
   };
   const inspectKoboldCppInstallation = async () => {
     const state = await inspectKoboldCppInstallationState();
+    if (['acquiring', 'verifying', 'installing'].includes(state.condition)) {
+      throw Object.assign(new Error('KoboldCpp installation is in progress.'), { code: 'BACKEND_OPERATION_PENDING' });
+    }
     if (!['available', 'uninstalled'].includes(state.condition)) {
       throw Object.assign(new Error('KoboldCpp installation requires repair.'), { code: 'KOBOLDCPP_INSTALLATION_REPAIR_REQUIRED' });
     }

@@ -61,3 +61,13 @@ test('KoboldCpp起動は設定画面と同じ既定設定フォールバック�
   assert.match(main, /koboldcppProcessApplication = createKoboldCppBackendLifecycle\(\{[\s\S]{0,300}processApplication: koboldcppProcessService/u,
     '既存サービスはバックエンド管理契約を通じて接続してください');
 });
+
+test('管理台帳は導入中の状態を公開し、導入中の重複起動を拒否する', () => {
+  const start = main.indexOf('const inspectKoboldCppInstallationState = async');
+  const end = main.indexOf('const koboldcppProcessService =', start);
+  assert.ok(start >= 0 && end > start);
+  const inspection = main.slice(start, end);
+  assert.match(inspection, /koboldcppReleaseApplicationCore\.getStatus\(\)\.state/u);
+  assert.match(inspection, /\['acquiring', 'verifying', 'installing'\]\.includes\(releaseState\)[\s\S]{0,100}condition: releaseState/u);
+  assert.match(inspection, /code: 'BACKEND_OPERATION_PENDING'/u);
+});
