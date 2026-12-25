@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createNodeMediaCapacityAdapter } from '../../src/platform/node-media-capacity-adapter.js';
 import { createApprovedNvidiaCapacityQuery, createElectronMediaGpuInventory, parseNvidiaCapacityQuery,
   nvidiaCapacityQueryArguments } from '../../src/platform/electron-media-gpu-inventory.js';
@@ -63,4 +64,18 @@ test('observes parent volume for missing paths and preserves unknown on access f
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(observe({ destination, temporary }, { signal: controller.signal }), { name: 'AbortError' });
+});
+
+test('reads the host memory and existing volumes without modifying them', async () => {
+  const observe = createNodeMediaCapacityAdapter({
+    readGpuInventory: async () => ({ status: 'unknown', devices: [] })
+  });
+  const result = await observe({ destination: resolve('.'), temporary: resolve(tmpdir()) });
+  assert.equal(result.gpu_inventory, 'unknown');
+  assert.ok(Number.isSafeInteger(result.ram.free_bytes) && result.ram.free_bytes >= 0);
+  assert.ok(result.ram.total_bytes >= result.ram.free_bytes);
+  for (const volume of result.storage) {
+    assert.ok(Number.isSafeInteger(volume.free_bytes) && volume.free_bytes >= 0);
+    assert.ok(volume.volume_id === null || typeof volume.volume_id === 'string');
+  }
 });
