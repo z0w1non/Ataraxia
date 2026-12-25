@@ -134,6 +134,36 @@ test('制御IPCは信頼済み画面だけを許可し設定と停止を対象�
   assert.deepEqual(calls, [['configureUser', 'P', 'S', settings, expected], ['stop', 'P', 'S', expected]]);
 });
 
+test('目標有効化と再開の IPC だけが実行時起動に接続され、失敗時は起動しない', async () => {
+  const handlers = new Map(), calls = [];
+  let nextId = 0;
+  const authority = createSessionGoalIntentAuthority({ createId: () => 'intent-' + nextId++ });
+  let fail = false;
+  const application = {
+    async setMode(_project, _session, enabled) { if (fail) throw Error('denied'); return { mode_enabled: enabled }; },
+    async applyUserRequest() { if (fail) throw Error('denied'); return { mode_enabled: true }; },
+  };
+  registerSessionGoalIpc({ ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, application, authority,
+    control: {}, getMainWindow: () => ({ webContents: { id: 1, getURL: () => 'file://app' } }),
+    startEnabledGoal: async (...args) => { calls.push(['start', ...args]); },
+    resumeGoal: async (...args) => { calls.push(['resume', ...args]); return { status: 'ready' }; },
+  });
+  const event = { sender: { id: 1 }, senderFrame: { url: 'file://app', parent: null } };
+  const invoke = (name, ...args) => handlers.get('ataraxia:session-goal:' + name)(event, 'P', 'S', ...args);
+  assert.deepEqual(await invoke('mode', false, 1), { mode_enabled: false });
+  assert.deepEqual(calls, []);
+  await invoke('mode', true, 2);
+  await invoke('request', { action: 'enable', revision: 3, original: '目標達成モードを有効にして' });
+  assert.deepEqual(await invoke('control-resume', { goalRevision: 3, controlRevision: 4 }), { status: 'ready' });
+  assert.deepEqual(calls.slice(-3), [['start', 'P', 'S'], ['start', 'P', 'S'],
+    ['resume', 'P', 'S', { goalRevision: 3, controlRevision: 4 }]]);
+  const count = calls.length;
+  fail = true;
+  await assert.rejects(invoke('mode', true, 4), /denied/u);
+  await assert.rejects(invoke('request', { action: 'enable', revision: 4, original: '目標達成モードを有効にして' }), /denied/u);
+  assert.equal(calls.length, count);
+});
+
 test('確認待ちの同一依頼だけは承認再試行時に依頼IDを保持する', async () => {
   let count = 0, attempts = 0; const requests = [];
   const authority = createSessionGoalIntentAuthority({ createId: () => String(++count) });

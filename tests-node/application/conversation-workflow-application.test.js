@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { createConversationWorkflowApplication as createWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
 
 const createConversationWorkflowApplication = (options = {}) => createWorkflowApplication({ now: () => 0, ...options });
+const runGoal = (workflow, input) => workflow.runGoalRequest(input, {
+  config: { workflow_budget: { max_model_calls: 10 } }, initialBudgetUsage: {}, revision: 'a'.repeat(64),
+});
 
 test('目標依頼は内部入口で再確認し停止後に実行しない', async () => {
   const events = [];
@@ -24,7 +27,7 @@ test('目標依頼は内部入口で再確認し停止後に実行しない', as
   });
   const input = { projectName: 'P', sessionId: 'S', request: 'goal', requestId, goalRevision: 2, controlRevision: 3,
     expectedHead: 'a'.repeat(64), signal: controller.signal };
-  await assert.rejects(workflow.runGoalRequest(input), { name: 'AbortError' });
+  await assert.rejects(runGoal(workflow, input), { name: 'AbortError' });
   assert.deepEqual(events, ['before-save', 'save', 'before-save', 'status']);
   assert.equal(events.includes('execute'), false);
 });
@@ -40,7 +43,7 @@ test('目標依頼の認可失敗と通常入口の出所偽装では保存・�
   });
   const input = { projectName: 'P', sessionId: 'S', request: 'goal', requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     goalRevision: 2, controlRevision: 3, expectedHead: 'a'.repeat(64), signal: new AbortController().signal };
-  await assert.rejects(workflow.runGoalRequest(input), { code: 'GOAL_STOPPED' });
+  await assert.rejects(runGoal(workflow, input), { code: 'GOAL_STOPPED' });
   assert.equal(writes, 0);
   assert.equal(executions, 0);
 });
@@ -66,7 +69,7 @@ test('保存後の停止または版変更は実行直前に拒否し依頼を�
     },
     executeWorkflow: async () => { events.push('executed'); },
   });
-  await assert.rejects(workflow.runGoalRequest({ projectName: 'P', sessionId: 'S', request: 'goal', requestId,
+  await assert.rejects(runGoal(workflow, { projectName: 'P', sessionId: 'S', request: 'goal', requestId,
     goalRevision: 2, controlRevision: 3, expectedHead: 'a'.repeat(64), signal: new AbortController().signal }),
   { code: 'GOAL_STALE' });
   assert.deepEqual(events, ['before-save', 'before-save', 'saved', 'before-execute', 'failed']);
@@ -114,9 +117,9 @@ test('実行中の目標依頼と追加依頼は同一セッションで重複�
   });
   const input = { projectName: 'P', sessionId: 'S', request: 'goal', requestId, goalRevision: 2, controlRevision: 3,
     expectedHead: 'a'.repeat(64), signal: new AbortController().signal };
-  const running = workflow.runGoalRequest(input);
+  const running = runGoal(workflow, input);
   await started;
-  await assert.rejects(workflow.runGoalRequest(input), { code: 'WORKFLOW_ALREADY_RUNNING' });
+  await assert.rejects(runGoal(workflow, input), { code: 'WORKFLOW_ALREADY_RUNNING' });
   await assert.rejects(workflow({ projectName: 'P', sessionId: 'S', request: '追加指示' }), { code: 'WORKFLOW_ALREADY_RUNNING' });
   release();
   await running;
@@ -151,7 +154,7 @@ test('通常のユーザー依頼は目標を取消して終了を待ち、自�
       return { response_text: 'done' };
     },
   });
-  const running = workflow.runGoalRequest({ projectName: 'P', sessionId: 'S', request: 'goal', requestId,
+  const running = runGoal(workflow, { projectName: 'P', sessionId: 'S', request: 'goal', requestId,
     goalRevision: 2, controlRevision: 3, expectedHead: 'a'.repeat(64), signal: controller.signal });
   const stopped = assert.rejects(running, { name: 'AbortError' });
   await started;
@@ -178,7 +181,7 @@ test('ユーザー依頼の待機取消は目標終了を待ち続けない', as
     onUserRequest: async () => { userController.abort(); },
     executeWorkflow: async () => { entered(); await waiting; return { response_text: 'done' }; },
   });
-  const running = workflow.runGoalRequest({ projectName: 'P', sessionId: 'S', request: 'goal',
+  const running = runGoal(workflow, { projectName: 'P', sessionId: 'S', request: 'goal',
     requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', goalRevision: 2, controlRevision: 3,
     expectedHead: 'a'.repeat(64), signal: goalController.signal });
   await started;
@@ -205,7 +208,7 @@ test('自動依頼の設定・構造化状態提案を適用せず回答にも�
     executeWorkflow: async () => ({ response_text: 'done', structured_state_proposal: { update: true },
       configuration_change_proposal: { permission: 'change' } }),
   });
-  const result = await workflow.runGoalRequest({ projectName: 'P', sessionId: 'S', request: 'goal',
+  const result = await runGoal(workflow, { projectName: 'P', sessionId: 'S', request: 'goal',
     requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', goalRevision: 2, controlRevision: 3,
     expectedHead: 'a'.repeat(64), signal: new AbortController().signal });
   assert.equal(applied, 0);

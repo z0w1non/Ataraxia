@@ -347,7 +347,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
           ...(onWorkflowProgress ? { onWorkflowProgress } : {}),
           ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
             paths: structuredClone(referenceAttachments), expectedSourceHashes: structuredClone(referenceAttachmentHashes ?? {}),
-          } }) }, Boolean(releaseSessionExecutionLock));
+          } }) }, Boolean(releaseSessionExecutionLock), goal?.handoff);
         signal?.throwIfAborted();
       } catch (error) {
         workflowExecutionError = error;
@@ -460,19 +460,23 @@ export function createConversationWorkflowApplication({ conversationApplication,
     }
   };
   const runConversationWorkflow = async (input) => runInternal(input);
-  runConversationWorkflow.runGoalRequest = async (input) => {
+  runConversationWorkflow.runGoalRequest = async (input, handoff) => {
     const keys = ['projectName', 'sessionId', 'request', 'requestId', 'goalRevision', 'controlRevision', 'expectedHead', 'signal'];
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some((key) => !keys.includes(key))
         || !Number.isSafeInteger(input.controlRevision) || input.controlRevision < 0 || !(input.signal instanceof AbortSignal)) {
       throw Object.assign(new TypeError('Goal dispatch input is invalid.'), { code: 'GOAL_REQUEST_INVALID' });
     }
     const identity = validateGoalRequestIdentity(input);
+    if (!handoff || typeof handoff.config !== 'object' || !handoff.config?.workflow_budget
+        || !handoff.initialBudgetUsage || typeof handoff.revision !== 'string' || !/^[a-f0-9]{64}$/u.test(handoff.revision)) {
+      throw Object.assign(new TypeError('Goal dispatch requires a trusted budget handoff.'), { code: 'GOAL_BUDGET_REQUIRED' });
+    }
     if (typeof authorizeGoalDispatch !== 'function' || typeof acquireSessionExecutionLock !== 'function'
         || typeof conversationApplication.submitGoalRequest !== 'function') {
       throw Object.assign(new Error('Goal dispatch requires authorization, persistence and a session lock.'), { code: 'GOAL_DISPATCH_UNAVAILABLE' });
     }
     return runInternal({ projectName: input.projectName, sessionId: input.sessionId, request: input.request, signal: input.signal },
-      { ...identity, controlRevision: input.controlRevision });
+      { ...identity, controlRevision: input.controlRevision, handoff: structuredClone(handoff) });
   };
   if (typeof getCommandApprovals === 'function') runConversationWorkflow.getCommandApprovals = getCommandApprovals;
   if (typeof updateCommandApprovals === 'function') runConversationWorkflow.updateCommandApprovals = async (input = {}) => {
