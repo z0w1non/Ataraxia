@@ -173,7 +173,7 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-323": {"priority":8,"requires":[{"id":"DEV-321","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"設定の矛盾と資源制約を診断し、改善案とプリセットの適用・復元を検証する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"設定診断と生成設定プリセット"},
   "DEV-324": {"priority":8,"requires":[{"id":"DEV-322","complete":true},{"id":"DEV-323","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"同一条件で変更前後を比較し、一時調整の解除と失敗時の復旧を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"実測に基づく設定の自動調整"},
   "DEV-278": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"既存14ロールの改善と汎用8候補の比較"},
-  "DEV-275": {"priority":8,"requires":[{"id":"DEV-276","complete":true},{"id":"DEV-265","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-224","evidence":"固定した合成採点票"}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"達成判定、上限と停止制御、自動依頼と実DOMを順に検証する","environment":"Windows・GUI・許可済み評価環境","resume":"段階1・2の成果を基点に段階3を検証する","scope":"セッション目標と目標達成モード"},
+  "DEV-275": {"priority":8,"requires":[{"id":"DEV-276","complete":true},{"id":"DEV-265","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-224","evidence":"固定した合成採点票"}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"実DOM・配布と許可済み実モデルの複数依頼、停止・再開を検証する","environment":"Windows・GUI・許可済み評価環境","resume":"Electron起動可能なWindows環境と許可済みモデルで残条件を確認する","scope":"セッション目標と目標達成モード"},
   "DEV-279": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"品質・判断・文脈管理の5候補の比較"},
   "DEV-280": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"残る12候補の独立化の要否判定"},
   "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"実バックエンドの応答とWindowsの所有者照会を検証する","environment":"Windows","resume":"許可された実環境で残条件を確認する","scope":"汎用バックエンド管理"},
@@ -869,7 +869,7 @@ REQ-004・013・014。再生成中は旧回答を隠して途中出力を表示�
 | DEV-323 設定診断と生成設定プリセット | 候補 | DEV-321完了後、設定の矛盾と資源制約を診断し、改善案とプリセットの適用・復元を検証する。未実施。 |
 | DEV-324 実測に基づく設定の自動調整 | 候補 | DEV-322・DEV-323完了後、同一条件で変更前後を比較し、一時調整の解除と失敗時の復旧を検証する。未実施。 |
 | DEV-278 汎用作業ロールと既存ロールの拡張 | 候補 | 既存14ロールの改善と汎用8候補の比較を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-275 セッション目標と目標達成モード | 実施中 | 段階1・2の目標保存、編集・解除、明示依頼の権限判定を実装。達成判定、停止制御、自動依頼と実DOMの検証を継続する。 |
+| DEV-275 セッション目標と目標達成モード | 実施中 | 目標管理、評価、個別上限と停止・再開、自動依頼、利用者が明示した根拠対応を実行時に接続。Windows通常4,363成功・7スキップ、リンク7成功、GUI単体1,431成功。非表示Electronは起動時2147483651。実DOM・配布と許可済み実モデルの複数依頼検証は未確認。 |
 | DEV-279 品質と判断を支援するロール | 候補 | 品質・判断・文脈管理の5候補の比較を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
 | DEV-280 高度な自律実行を支援するロール | 候補 | 残る12候補の独立化の要否判定を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
 | DEV-292 汎用バックエンド管理 | 実施中 | 管理契約とKoboldCppの所有者確認を実装。固定ポート競合は他プロセスに触れず拒否し、Windows標準netstatの直接PID照合を合成検証。実OS照会・実バックエンド応答は未確認。 |
