@@ -110,6 +110,7 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 | `smoke:koboldcpp-process`、`integration:koboldcpp-local-model`、`integration:koboldcpp-workflow-e2e` | プロセス、loopback、実モデルを使う経路 | 合成実行と実モデル実行を区別する。実モデル・外部資源の許可と対象を確認し、所有プロセス・領域だけを清掃する。 |
 | `integration:native-picker`、`integration:native-confirmation` | ネイティブUI、子プロセス | 対話操作の許可を確認する。隔離環境を子へ渡し、終了時に所有領域を清掃する。 |
 | `integration:windows-hidden-console`、`integration:posix-background-terminal` | OSの端末・子プロセス | 対応OSで専用実行する。生成したプロセスの終了と所有領域の清掃を確認する。 |
+| `integration:backend-lifecycle-process` | 合成子プロセス、IPC | 固定の合成プロセスだけを起動し、準備と停止の期限および所有プロセスの終了を確認する。通信は行わない。 |
 | `integration:whisper-local` | OS音声合成、ローカル音声認識、プロセス | 合成音声を使い、実行対象と接続先を確認する。外部送信は別途許可を要する。 |
 | `integration:local-web` | Windows Edge・Electron、IPv4ループバック、合成ファイル | 所有マーカー付き領域だけを使用し、127.0.0.1限定の待受と認証拒否を確認する。ブラウザを順に実行し、終了確認後に所有領域を清掃する。 |
 
