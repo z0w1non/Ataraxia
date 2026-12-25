@@ -5,7 +5,8 @@ import { createAgentResourceOperations } from '../../src/application/agent-resou
 import { createAgentPermissionApplication } from '../../src/application/agent-permission-application.js';
 
 const context = { project: 'Current', session: 'session-current', requestId: 'request-1' };
-const action = (operation, id, tool) => ({ operation, target: { id, ...(tool ? { tool } : {}) } });
+const action = (operation, id, tool) => ({ operation, target: operation === 'session.create' ? { title: id }
+  : operation === 'project.create' ? { name: id } : { id, ...(tool ? { tool } : {}) } });
 function fixture(allowedActions, run = async (_request, execute) => execute(new AbortController().signal)) {
   const calls = [], requests = [];
   const service = name => (...args) => { calls.push([name, ...args]); return name; };
@@ -33,7 +34,24 @@ test('許可された固定対象だけを直前の権限判定経由で既存�
   ]);
   assert.deepEqual(requests, actions.map(proposal => ({ ...context, ...proposal,
     target: proposal.operation === 'tool.change' ? { ...proposal.target, server: proposal.target.id, owner: 'application' }
-      : proposal.operation === 'model.change' ? { ...proposal.target, owner: 'application' } : proposal.target })));
+      : proposal.operation === 'model.change' ? { ...proposal.target, owner: 'application' }
+      : proposal.operation === 'session.create' ? { id: proposal.target.title, owner: 'project' }
+      : proposal.operation === 'project.create' ? { id: proposal.target.name, owner: 'application' } : proposal.target })));
+});
+
+test('作成対象はセッションのタイトルとプロジェクト名として明示し生成IDと混同しない', async () => {
+  const createSession = action('session.create', 'Review title');
+  const createProject = action('project.create', 'NewProject');
+  const { adapter, calls, requests } = fixture([createSession, createProject]);
+  await assert.rejects(adapter.execute({ operation: 'session.create', target: { id: 'session-chosen' } }),
+    { code: 'AGENT_RESOURCE_DENIED' });
+  await assert.rejects(adapter.execute({ operation: 'project.create', target: { id: 'NewProject' } }),
+    { code: 'AGENT_RESOURCE_DENIED' });
+  await adapter.execute(createSession); await adapter.execute(createProject);
+  assert.deepEqual(calls, [['session.create', 'Current', 'Review title'], ['project.create', 'NewProject']]);
+  assert.deepEqual(requests.map(item => item.target), [
+    { id: 'Review title', owner: 'project' }, { id: 'NewProject', owner: 'application' },
+  ]);
 });
 
 test('拒否・対象差替え・自己昇格・未接続はサービスを呼ばない', async () => {
