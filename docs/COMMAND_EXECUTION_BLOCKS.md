@@ -156,12 +156,12 @@
 | コマンド | `npm run test:ui`、別担当は `npm run smoke:electron:hidden -- settings-change` |
 | 作業ディレクトリ・実行主体 | DEV-292・DEV-320専用worktree、Codex |
 | 目的・対象 | GUI回帰と設定変更の非表示DOM検証 |
-| 拒否・失敗結果 | 統合後のGUI単体1,432件成功。非表示Electronはstartupで2147483651、標準出力・標準エラーなし。以前の設定変更試行も同コード |
+| 拒否・失敗結果 | 統合後のGUI単体1,432件成功。非表示Electronはstartupで2147483651、標準出力・標準エラーなし。設定変更、目標追加指示、操作棚卸しの試行でも同コード |
 | 拒否理由と根拠 | Windows子プロセスの終了コードを観測。原因は未確定 |
 | 経緯 | 別担当の昇格再実行は開始後に指示で中断。成功証拠なし。以後の昇格再実行は行わない |
 | 既存の承認機構・適用範囲 | 昇格実行の許可詳細は未記録。GUIの昇格を一般化しない |
 | 再実行結果 | 未確認 |
-| 証拠 | runtime/goal-final-ui.log、runtime/goal275-ui-integrated.log、DEV-320のローカル証拠 e3f58e83-70a6-474f-86ad-280796eea9ae |
+| 証拠 | runtime/goal-final-ui.log、runtime/goal275-ui-integrated.log、runtime/goal-integration/goal-instructions-ui.log、runtime/goal-integration/dev281-ui.log、DEV-320のローカル証拠 e3f58e83-70a6-474f-86ad-280796eea9ae |
 
 ### CMD-BLOCK-0011: 統合済みworktreeの削除残り
 
