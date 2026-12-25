@@ -99,7 +99,6 @@
       <nav id="project-sidebar" aria-label="プロジェクトとセッション">
       <section aria-label="プロジェクト">
         <button id="project-create-open" class="icon-button project-create-icon ui-button" data-icon="new-project" type="button">新しいプロジェクト</button>
-        <button id="first-use-guide-open" class="button-with-icon ui-button" data-icon="dialog-text" type="button" data-i18n="gui_first_use_open">利用案内</button>
         <div class="project-search-results">
         <div class="search-input project-session-search-input">
           <span class="search-input-icon" aria-hidden="true"></span>
@@ -123,23 +122,6 @@
             <button id="settings-view-toggle" class="icon-button icon-button-standard-tone ui-button" data-icon="settings" type="button" aria-label="設定を開く" data-tooltip="設定を開く (Ctrl+,)" aria-keyshortcuts="Control+," aria-expanded="false" aria-controls="settings-panel"></button>
           </div>
         </header>
-        <section id="first-use-guide-panel" class="first-use-guide ui-group" aria-labelledby="first-use-guide-title" hidden>
-          <h2 id="first-use-guide-title" tabindex="-1" data-i18n="gui_first_use_open">利用案内</h2>
-          <p data-i18n="gui_first_use_intro">既存の設定を確認して、初回の依頼まで進めます。</p>
-          <ol>
-            <li><span data-i18n="gui_first_use_model">モデル接続を設定・確認する</span>
-              <div class="first-use-guide-actions"><button id="first-use-guide-model" class="ui-button" type="button" data-i18n="gui_first_use_settings">モデル接続設定を開く</button>
-              <button id="first-use-guide-check" class="ui-button" type="button" data-i18n="gui_first_use_check">接続を確認する</button></div>
-              <p id="first-use-guide-status" role="status" aria-live="polite"></p></li>
-            <li><span data-i18n="gui_first_use_project">プロジェクトを選ぶか作成し、セッションを開く</span>
-              <p id="first-use-guide-project-status"></p>
-              <div class="first-use-guide-actions"><button id="first-use-guide-project" class="ui-button" type="button" data-i18n="gui_first_use_project_open">プロジェクト一覧へ</button></div></li>
-            <li><span data-i18n="gui_first_use_request">依頼欄に入力する</span>
-              <p id="first-use-guide-request-status"></p>
-              <div class="first-use-guide-actions"><button id="first-use-guide-request" class="ui-button" type="button" data-i18n="gui_first_use_request_open">依頼欄へ移動</button></div></li>
-          </ol>
-          <button id="first-use-guide-close" class="ui-button" type="button" data-i18n="gui_first_use_close">利用案内を閉じる</button>
-        </section>
         <div id="conversation-session-controls" role="group" aria-label="セッション操作" hidden>
         <p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="conversation-header-actions">

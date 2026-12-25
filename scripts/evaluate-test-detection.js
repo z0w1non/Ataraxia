@@ -15,6 +15,10 @@ import { parseTestDetectionArguments } from './test-detection-arguments.js';
 
 const root = new URL('../', import.meta.url);
 const cases = [
+  { module: 'src/application/project-store.js', test: 'tests-node/projects/project-store.test.js', optIn: true, expectFullFallback: true, mutations: [
+    ['project-path-escape', 'if (!paths.isWithinDirectory(root, resolved))', 'if (false)',
+      'rejects an adapter-resolved path outside the root before filesystem effects'],
+  ] },
   { module: 'src/electron/settings-search.js', test: 'tests-node/electron/settings-search.test.js', optIn: true, mutations: [
     ['settings-search-specificity', "['maximum web search results', 'web-search-maximum-results']", "['maximum web search results', 'gui-theme-select']",
       '設定検索は旧WPFの用語を一般・モデル・ツールへ対応付ける'],
@@ -68,6 +72,14 @@ const cases = [
         '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
       ['thumbnail-observer', 'if (version !== generation) return;', 'if (false) return;',
         '旧一覧の遅延サムネイルと監視通知は新しい一覧へ反映しない'],
+    ] },
+  { module: 'src/electron/session-history-loader.js', test: 'tests-node/electron/session-history-loader.test.js',
+    // 単一機能の逆依存選択が可能になった。古い応答と取消の検出は全件と照合する。
+    optIn: true, mutations: [
+      ['session-stale-render', "if (!current()) return 'superseded';\n        render(conversation);",
+        'render(conversation);', '切替時に旧履歴を消し、古い取得結果を新しい会話へ表示しない'],
+      ['session-cancel-revision', 'revision += 1;\n      if (loading)', 'if (loading)',
+        '選択を破棄すると読込状態を解除し、遅れた応答を無視する'],
     ] },
   { module: 'src/electron/workflow-clarification-dialog.js', test: 'tests-node/electron/workflow-clarification-dialog.test.js',
     optIn: true, mutations: [

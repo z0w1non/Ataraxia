@@ -1,4 +1,4 @@
-export async function inspectGuiColorContrast(inspectStates, themeSavedMessage) {
+export async function inspectGuiColorContrast(inspectStates, themeSavedMessage, waitForDom) {
   const flushLayout = () => document.documentElement.getBoundingClientRect();
   const settleThemeTransitions = async () => {
     flushLayout();
@@ -171,15 +171,9 @@ export async function inspectGuiColorContrast(inspectStates, themeSavedMessage) 
   const rootStyleBeforeAudit = getComputedStyle(document.documentElement);
   const originalPaletteTokens = ['app-background', 'drawer', 'primary-text', 'secondary-text']
     .map((token) => rootStyleBeforeAudit.getPropertyValue('--' + token).trim());
-  const waitForTheme = async (theme) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (!themeSelect.disabled && themeSelect.value === theme
-          && document.querySelector('#project-status').textContent === themeSavedMessage) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const waitForTheme = (theme) => waitForDom(() => !themeSelect.disabled && themeSelect.value === theme
+    && document.querySelector('#project-status').textContent === themeSavedMessage,
+  { timeoutMs: 5000, events: ['change'] });
   const selectTheme = async (theme) => {
     const alreadySelected = themeSelect.value === theme;
     if (!alreadySelected) {

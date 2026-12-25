@@ -2,7 +2,7 @@
 
 ## 目的
 
-2026-12-19の公開資料調査を基に、goose、OpenHands、Cline、LangGraphとAtaraxiaを比較した。既存機能を踏まえ、追加価値がある機能を改善候補として記録する。候補は製品要求の追加や実装承認を意味しない。実施を決めた作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理する。
+2026-12-19の公開資料調査を基に、goose、OpenHands、Cline、LangGraphとAtaraxiaを比較した。既存機能を踏まえ、追加価値がある機能を改善候補として記録する。候補は製品要求の追加や実装承認を意味しない。実施を決めた作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。
 
 ## 比較の根拠
 

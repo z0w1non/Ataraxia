@@ -2,6 +2,22 @@ import { equalRowHoverRectangles } from './gui-smoke-row-hover.js';
 
 const requiredViews = ['projects', 'conversation', 'settings', 'dialogs', 'menus'];
 
+// 失敗時の幾何差分だけを記録し、表示文言や要素内容を収集しない。
+export function summarizeHoverGeometryMismatch(before, after) {
+  if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length || !before.length) {
+    return { reason: 'shape' };
+  }
+  for (let index = 0; index < before.length; index++) {
+    for (const key of ['x', 'y', 'width', 'height']) {
+      const a = before[index]?.[key], b = after[index]?.[key];
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return { reason: 'nonfinite', index, key };
+      if (Math.abs(a - b) > 1) return { reason: 'geometry', index, key,
+        before: Math.round(a * 100) / 100, after: Math.round(b * 100) / 100 };
+    }
+  }
+  return null;
+}
+
 // 信頼された監査条件をレンダラー内で待ち、状態確認ごとのIPCを省く。
 export function createHoverStateWaitSource(expression, timeoutMs = 5000) {
   if (typeof expression !== 'string' || !expression.trim() || expression.length > 4096
@@ -250,6 +266,7 @@ async function inspectView(webContents, selector, { waitForFrames = false, repre
     const representatives = selectHoverRepresentatives(targets.descriptors);
     const selected = new Set(representatives);
     const changed = [];
+    const geometryFailures = [];
     const active = new Map();
     let previous = [];
     try {
@@ -292,6 +309,11 @@ async function inspectView(webContents, selector, { waitForFrames = false, repre
         })()`), (ms) => { observationMs += ms; });
         if (!equalRowHoverRectangles(expected, observation.initial) || !equalRowHoverRectangles(expected, observation.settled)) {
           changed.push({ controlIndex: chain[0] });
+          if (geometryFailures.length < 8) {
+            const initial = summarizeHoverGeometryMismatch(expected, observation.initial);
+            const settled = summarizeHoverGeometryMismatch(expected, observation.settled);
+            geometryFailures.push({ controlIndex: chain[0], initial, settled });
+          }
         }
       }
     } finally {
@@ -323,7 +345,7 @@ async function inspectView(webContents, selector, { waitForFrames = false, repre
     const observations = representativeOnly ? [] : targets.identities.map((identity, index) => ({ identity,
       signature: targets.descriptors[index].signature, exception: targets.descriptors[index].exception,
       changed: changedIndices.has(targets.descriptors[index].nodeIndex) }));
-    return { measured: representativeOnly ? representatives.length : targets.chains.length, identities: targets.identities, observations, changed, focusUnchanged: restored.focusUnchanged, rectanglesRestored,
+    return { measured: representativeOnly ? representatives.length : targets.chains.length, identities: targets.identities, observations, changed, geometryFailures, focusUnchanged: restored.focusUnchanged, rectanglesRestored,
       representative: { selected: representatives.length, matched: comparison.matched, missed: comparison.missed.length },
       timing: { total_ms: Math.round(performance.now() - started), renderer_ms: Math.round(rendererMs),
         debugger_ms: Math.round(debuggerMs), observation_ms: Math.round(observationMs) },
@@ -455,7 +477,7 @@ export async function inspectSharedHoverLayouts(webContents) {
       for (const tab of tabs) {
         await click('#' + tab.id);
         await waitFor(`document.getElementById(${JSON.stringify(tab.id)})?.getAttribute('aria-selected') === 'true'`);
-        measurements.push(await inspectView(webContents, '#settings-panel'));
+        measurements.push({ ...await inspectView(webContents, '#settings-panel'), tabId: tab.id });
       }
     } finally {
       const original = tabs.find((tab) => tab.selected);
@@ -465,6 +487,7 @@ export async function inspectSharedHoverLayouts(webContents) {
       observations: measurements.flatMap((item) => item.observations),
       identities: measurements.flatMap((item) => item.identities),
       changed: measurements.flatMap((item) => item.changed), restored: measurements.every((item) => item.restored),
+      geometryFailures: measurements.flatMap((item) => item.geometryFailures.map((failure) => ({ tabId: item.tabId, ...failure }))).slice(0, 12),
     timing: summarizeHoverAuditTiming(measurements), representative: summarizeHoverRepresentatives(measurements) };
   } finally { await click('#settings-close'); }
   const dialogs = await webContents.executeJavaScript("[...document.querySelectorAll('dialog')].map((dialog) => dialog.id)", true);

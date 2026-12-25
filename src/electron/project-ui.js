@@ -5,7 +5,6 @@ import { estimateDraftTokens } from '../domain/draft-token-estimate.js';
 import { connectGuiThemeSelection } from './gui-theme-selection.js';
 import { applyGuiPanelSurface } from './gui-panel-surface.js';
 import { connectGuiBackground } from './gui-background-ui.js';
-import { connectFirstUseGuide } from './first-use-guide.js';
 import { connectSettingsChangeReview } from './settings-change-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createStructuredStateUi } from './structured-state-ui.js';
@@ -1049,11 +1048,6 @@ const commandPolicyJson = document.querySelector('#command-policy-json');
 const commandPolicySave = document.querySelector('#command-policy-save');
 const commandPolicyStatus = document.querySelector('#command-policy-status');
 let selectedSession;
-let firstUseGuide;
-let guideProjectCount;
-function syncFirstUseGuide() {
-  if (guideProjectCount !== undefined) firstUseGuide?.update({ projectCount: guideProjectCount, hasSession: Boolean(selectedSession) });
-}
 let sessionSelectionRevision = 0;
 let commandApprovalRefreshRevision = 0;
 let commandApprovalTarget;
@@ -1699,7 +1693,6 @@ projectDeleteConfirm.addEventListener('click', async () => {
       clearPromptInspection();
       selectedSession = undefined;
       document.querySelector('#conversation-agent-permissions').disabled = true;
-      syncFirstUseGuide();
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
       if (sessionBranchMapOpen) sessionBranchMapOpen.hidden = true;
@@ -1829,7 +1822,6 @@ sessionDeleteConfirm.addEventListener('click', async () => {
       clearPromptInspection();
       selectedSession = undefined;
       document.querySelector('#conversation-agent-permissions').disabled = true;
-      syncFirstUseGuide();
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
       conversationRequest.value = '';
@@ -4064,7 +4056,6 @@ async function selectSession(projectName, session) {
   permissionButton.disabled = false;
   delete permissionButton.dataset.pending;
   permissionButton.textContent = translate('権限設定');
-  syncFirstUseGuide();
   void refreshConversationRoleplayIcons(projectName, session.id);
   selectedSessionView.update(formatUi`${projectName} / ${session.title}`);
   conversationSessionControls.hidden = false;
@@ -4726,7 +4717,6 @@ function profileOption(profile) {
 
 function renderModelSettings(settings, preferredManagerId = modelProfileManageSelect.value) {
     modelSettingsSnapshot = settings;
-    firstUseGuide?.invalidateConnection();
     renderModelDirectories(settings);
     renderModelSelectionStatuses(settings);
     reactOptions.update(modelProfileSelect, settings.connection_profiles.map(profileOption));
@@ -4799,7 +4789,7 @@ async function selectInstalledKoboldCppModel(kind, selector) {
   try {
     await window.ataraxia.models.selectInstalledKoboldCppModelFile(kind, selector.value);
     const settings = await window.ataraxia.models.getSettings();
-    modelSettingsSnapshot = settings; firstUseGuide?.invalidateConnection(); renderModelDirectories(settings); renderModelSelectionStatuses(settings);
+    modelSettingsSnapshot = settings; renderModelDirectories(settings); renderModelSelectionStatuses(settings);
     await refreshKoboldCppModelInventory(settings);
     modelSettingsStatus.textContent = translate('KoboldCppモデルを保存しました。');
   } catch {
@@ -4822,7 +4812,7 @@ async function changeModelDirectory(control, directory, button) {
       : await window.ataraxia.models.removeKoboldCppModelDirectory(control.kind, directory);
     if (result.status === 'cancelled') return;
     const settings = await window.ataraxia.models.getSettings();
-    modelSettingsSnapshot = settings; firstUseGuide?.invalidateConnection(); renderModelDirectories(settings); renderModelSelectionStatuses(settings);
+    modelSettingsSnapshot = settings; renderModelDirectories(settings); renderModelSelectionStatuses(settings);
     await refreshKoboldCppModelInventory(settings, control.kind);
     modelSettingsStatus.textContent = translate('探索ディレクトリを保存しました。');
   } catch {
@@ -5054,7 +5044,6 @@ modelSettingsForm.addEventListener('submit', async (event) => {
       request_parameters: connectionOnly ? modelSettingsSnapshot.request_parameters : readModelParameterValues(),
     });
     modelSettingsSnapshot = settings;
-    firstUseGuide?.invalidateConnection();
     modelProfileSelect.value = settings.active_connection_profile_id;
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
@@ -6351,8 +6340,6 @@ async function refreshProjects() {
     if (refreshRevision !== projectListRefreshRevision) return false;
     await renderProjects(names, refreshRevision);
     if (refreshRevision !== projectListRefreshRevision) return false;
-    guideProjectCount = names.length;
-    syncFirstUseGuide();
     projectStatus.textContent = '';
     return true;
   } catch {
@@ -7020,20 +7007,6 @@ const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, 
 window.addEventListener('pagehide', () => roleplayUi.dispose(), { once: true });
 const disposeGuiBackground = await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate, reactRuntime });
 window.addEventListener('pagehide', disposeGuiBackground, { once: true });
-firstUseGuide = connectFirstUseGuide({ document, message: (key) => formatUiTranslation(localeData.targetLocale, key),
-  openModel: () => { setPrimaryView('settings'); selectSettingsPage('model-connection', true); },
-  openProject: (exists) => {
-    if (exists) document.querySelector('#project-list').focus();
-    else projectCreateOpen.click();
-  },
-  focusRequest: () => conversationRequest.focus(),
-  testConnection: async () => {
-    const profileId = modelSettingsSnapshot?.active_connection_profile_id;
-    if (!profileId) return false;
-    await window.ataraxia.models.testConnection(profileId);
-    return modelSettingsSnapshot?.active_connection_profile_id === profileId;
-  },
-});
 await refreshProjects();
 await loadCommandPolicy();
 await loadModelSettings();

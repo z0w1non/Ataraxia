@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+test('GUI失敗時に依頼キューの段階別診断を保持する', () => {
+  const detail = formatElectronSmokeFailure({ code: 1, stderr:
+    'GUI smoke failed checks: requestQueueAutoDispatch\nGUI smoke request queue failure: {"gate":false}\n' });
+  assert.match(detail, /GUI smoke request queue failure: \{"gate":false\}/u);
+});
 import { readFile } from 'node:fs/promises';
 import { summarizePackagedGuiFailure } from '../electron-smoke-diagnostics.js';
 

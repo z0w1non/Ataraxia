@@ -7,7 +7,23 @@ import path from 'node:path';
 import { writePerformanceRecord, readPerformanceRecords, summarizeResourceObservation } from './test-performance-store.js';
 import performanceReporter, { createSlowCaseIdentifier } from './node-test-performance-reporter.js';
 import { summarizeTapFailures, summarizeTapTotals, summarizeTapExecution } from '../tap-failure-summary.js';
-import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, extractSharedHoverTiming, extractSharedHoverCounts, buildPerformanceReport, createTestPhaseRecorder, extractGuiOperationTimings } from './test-performance-observation.js';
+import { summarizeDurations, systemBusyFraction, assessPerformanceHistory, summarizeCaseEvents, extractGuiPerformance, extractGuiDetailPerformance, extractSharedHoverTiming, extractSharedHoverCounts, buildPerformanceReport, createTestPhaseRecorder, extractGuiOperationTimings, summarizePerformanceOutcomes, summarizeGuiCheckEvidence } from './test-performance-observation.js';
+
+test('性能集計は失敗率と期限超過を分け欠測をゼロにしない', () => {
+  const result = summarizePerformanceOutcomes([
+    { counts: { tests: 5, pass: 3, fail: 1, skipped: 1 }, timed_out: false,
+      resources: { parent_cpu_us: 20, parent_rss_end_bytes: 100 }, system_busy_fraction: 0.5 },
+    { counts: { tests: 2, pass: 2, fail: 1, skipped: 0 }, timed_out: true }, {},
+  ]);
+  assert.deepEqual(result.counts, { tests: 5, pass: 3, fail: 1, skipped: 1 });
+  assert.equal(result.failure_rate, 0.25);
+  assert.equal(result.missing_counts, 2);
+  assert.equal(result.timed_out, 1);
+  assert.equal(result.missing_timeout, 1);
+  assert.equal(result.parent_cpu_us.p50, 20);
+  assert.equal(result.parent_rss_end_bytes.missing, 2);
+  assert.equal(summarizePerformanceOutcomes([{}]).failure_rate, null);
+});
 
 test('ホバー再利用の集計は整合した件数だけを保存する', () => {
   const entry = { measured: 5, changed: [], restored: true,
@@ -86,7 +102,20 @@ test('GUI詳細記録は成功と失敗の両方から許可された数値と�
   assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:' + JSON.stringify(details)), expected);
   assert.deepEqual(extractGuiDetailPerformance('ATARAXIA_HIDDEN_UI_DETAILS:{bad'), []);
 });
-import { parseWindowsResourceProfile, summarizeResourceProfiles, resourceProfileFingerprint, createResourceProfileContext } from './windows-resource-profile.js';
+import { parseWindowsResourceProfile, summarizeResourceProfiles, resourceProfileFingerprint, createResourceProfileContext, estimateExternalCpuFraction } from './windows-resource-profile.js';
+
+test('Job外CPU負荷は系全体からJobを引き、不整合と欠測を保留する', () => {
+  const sample = { exit_code: 0, elapsed_ms: 100, cpu_us: 20, peak_working_set_bytes: 200,
+    read_bytes: 10, write_bytes: 10, read_ops: 1, write_ops: 1, samples: 2,
+    system_total_us: 100, system_busy_us: 70 };
+  assert.equal(estimateExternalCpuFraction(sample), 0.5);
+  assert.equal(estimateExternalCpuFraction({ ...sample, cpu_us: 80 }), null);
+  assert.equal(estimateExternalCpuFraction({ ...sample, system_total_us: null }), null);
+  assert.equal(parseWindowsResourceProfile('RESOURCE_PROFILE:' + JSON.stringify({ ...sample, system_busy_us: 101 })), null);
+  const summary = summarizeResourceProfiles([sample, { ...sample, system_total_us: null, system_busy_us: null }]);
+  assert.equal(summary.external_cpu_fraction.p50, 0.5);
+  assert.equal(summary.external_cpu_fraction.missing, 1);
+});
 import { testEvidenceFingerprint } from './test-performance-observation.js';
 
 test('事前実行はOSキャッシュの温度を保証しない', () => {
@@ -211,6 +240,37 @@ test('回帰は条件一致と十分な低混雑標本を要求し失敗を隠�
   assert.equal(assessPerformanceHistory(runs(100), runs(400).map((r) => ({ ...r, files: [] }))).status, '保留');
   assert.equal(assessPerformanceHistory(runs(100).map((r) => ({ ...r, context: { ...context, cache_state: 'unknown' } })),
     runs(400).map((r) => ({ ...r, context: { ...context, cache_state: 'unknown' } }))).status, '保留');
+});
+
+test('資源比較は親CPUと終了時RSSの分布と欠測を区別する', () => {
+  const baseline = runs(100).map((run) => ({ ...run, resources: { parent_cpu_us: 1000, parent_rss_end_bytes: 4096 } }));
+  const current = runs(100).map((run, index) => ({ ...run,
+    resources: index ? { parent_cpu_us: 2000, parent_rss_end_bytes: 8192 } : {} }));
+  const result = assessPerformanceHistory(baseline, current);
+  assert.equal(result.resources.parent_cpu_us.baseline.p50, 1000);
+  assert.equal(result.resources.parent_cpu_us.current.p50, 2000);
+  assert.equal(result.resources.parent_rss_end_bytes.current.missing, 1);
+  assert.equal(result.resources.parent_rss_end_bytes.current.p50, 8192);
+});
+
+test('GUI必須検査の件数と失敗・期限超過を比較結果で失わない', () => {
+  assert.deepEqual(summarizeGuiCheckEvidence({ count: 4, failed: ['focus'] }),
+    { tests: 4, pass: 3, fail: 1, skipped: 0 });
+  assert.equal(summarizeGuiCheckEvidence({ count: 1, failed: ['a', 'b'] }), null);
+  assert.equal(summarizeGuiCheckEvidence({ count: 1, failed: null }), null);
+  const before = runs(100).map((entry) => ({ ...entry, counts: { tests: 4, pass: 4, fail: 0, skipped: 0 }, timed_out: false }));
+  const after = runs(100).map((entry, index) => ({ ...entry, status: index ? 'failed' : 'timeout', timed_out: !index,
+    counts: { tests: 4, pass: 3, fail: 1, skipped: 0 } }));
+  const comparison = assessPerformanceHistory(before, after);
+  assert.equal(comparison.status, '保留');
+  assert.equal(comparison.outcomes.baseline.failure_rate, 0);
+  assert.equal(comparison.outcomes.current.failure_rate, 0.25);
+  assert.equal(comparison.outcomes.current.timed_out, 1);
+  assert.deepEqual(comparison.outcomes.current.statuses, { timeout: 1, failed: 4 });
+  assert.equal(comparison.outcomes.current.passed_duration_ms.p50, null);
+  assert.equal(comparison.outcomes.baseline.passed_duration_ms.p50, 100);
+  assert.equal(assessPerformanceHistory(before, before.map((entry) => ({ ...entry, timed_out: true }))).status, '保留');
+  assert.equal(assessPerformanceHistory(before, before.map((entry) => ({ ...entry, context: { ...context, node: 'v24' } }))).outcomes, null);
 });
 
 test('ケース集計は失敗を含め名前や本文を保存せずファイル単位にまとめる', () => {

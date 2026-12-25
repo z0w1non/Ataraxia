@@ -1,6 +1,6 @@
 # ローカルエージェント対話フロントエンド調査と実装計画
 
-> 本書は調査時点の判断と実装記録を保持する。現在の未完了作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理し、本書の候補や順序を再開する際は現行の実装・テストと照合する。
+> 本書は調査時点の判断と実装記録を保持する。現在の未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理し、本書の候補や順序を再開する際は現行の実装・テストと照合する。
 
 ## 目的
 
@@ -123,4 +123,4 @@ SillyTavernはChat Completionsに対応する任意のOpenAI互換endpointを使
 
 ## 詳細記録
 
-調査時点の判断と実施証拠は[対話フロントエンド調査の詳細記録](LOCAL_AGENT_FRONTEND_HISTORY.md)に保管する。未完了作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理する。
+調査時点の判断と実施証拠は[対話フロントエンド調査の詳細記録](LOCAL_AGENT_FRONTEND_HISTORY.md)に保管する。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。

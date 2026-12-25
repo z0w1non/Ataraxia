@@ -1,10 +1,10 @@
 # Ataraxia アーキテクチャ再設計
 
-> 2026-12-19のユーザー指示で移行の残作業を廃止した。以下の段階計画とOS別受け入れ条件は過去の記録である。今後の計画・進捗判定はWindowsのみを対象とし、OS依存を最小化する方針を維持する。現行の扱いは[統合開発計画](DEVELOPMENT_PLAN.md)を参照する。
+> 2026-12-19のユーザー指示で移行の残作業を廃止した。以下の段階計画とOS別受け入れ条件は過去の記録である。今後の計画・進捗判定はWindowsのみを対象とし、OS依存を最小化する方針を維持する。現行の扱いは[開発計画](DEVELOPMENT_PLAN.md)を参照する。
 
 > 本書の旧改善記録 `IMP-001`〜`IMP-006` はアーキテクチャ再設計内の識別子である。GUI改善履歴と対話製品調査にも同番号がある。資料をまたぐ参照には資料名を添える。
 
-> PowerShell構成の評価と旧移行段階を含む設計記録である。現行の実装構成と製品仕様は[仕様](SPECIFICATION.md)および[Node.js移行対応表](NODEJS_MIGRATION_TRACEABILITY.md)を参照する。未完了作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理する。
+> PowerShell構成の評価と旧移行段階を含む設計記録である。現行の実装構成と製品仕様は[仕様](SPECIFICATION.md)および[Node.js移行対応表](NODEJS_MIGRATION_TRACEABILITY.md)を参照する。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。
 
 ## 目的
 

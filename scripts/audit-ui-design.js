@@ -93,7 +93,11 @@ export async function readUiSourceFingerprint(root) {
     }
   }
   for (const directory of ['src/electron', 'assets/ui-icons', 'locales']) await visit(directory);
-  files.push({ path: 'docs/UI_DESIGN_GUIDELINES.md', content: await readFile(path.join(root, 'docs/UI_DESIGN_GUIDELINES.md'), 'utf8') });
+  const design = await readFile(path.join(root, 'docs/DESIGN_PRINCIPLES.md'), 'utf8');
+  const start = design.indexOf('<a id="ui-design-guidelines"></a>');
+  const end = design.indexOf('<a id="gui-control-hierarchy"></a>', start);
+  if (start < 0 || end < 0) throw new Error('GUI設計指針の範囲が見つかりません。');
+  files.push({ path: 'docs/DESIGN_PRINCIPLES.md#ui-design-guidelines', content: design.slice(start, end) });
   files.push({ path: 'docs/UI_OPERATION_CONTRACTS.json', content: await readFile(path.join(root, 'docs/UI_OPERATION_CONTRACTS.json'), 'utf8') });
   return computeUiSourceFingerprint(files);
 }

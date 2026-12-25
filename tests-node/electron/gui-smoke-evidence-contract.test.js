@@ -1392,11 +1392,36 @@ test('実GUI smokeは最近Session選択でfocusを再現しsmooth scroll完了�
   const settingsFlow = await readFile(new URL('../../src/electron/gui-smoke-settings-search.js', import.meta.url), 'utf8');
   assert.match(settingsFlow, /if \(targetIds\.length\) await waitForScrollSettled\(\(\) => \{[\s\S]*?scrollObserved[\s\S]*?settingsSearchPlacements\.push/u,
     'smooth scroll中の中間位置を最終配置と誤認しないでください');
-  const selectionReady = main.indexOf('if (!sessionSelectionReady()) throw');
+  const selectionWait = main.indexOf('await waitForDom(sessionSelectionReady,');
+  const selectionReady = main.indexOf('if (!selectionSettled) throw', selectionWait);
   const focusMeasurement = main.indexOf('const sessionSelectionFocusReturned =', selectionReady);
   const actionDisclosure = main.indexOf('const sessionActionDetails = openSessionActions', selectionReady);
-  assert.ok(selectionReady >= 0 && focusMeasurement > selectionReady && focusMeasurement < actionDisclosure,
+  assert.ok(selectionWait >= 0 && selectionReady > selectionWait && focusMeasurement > selectionReady && focusMeasurement < actionDisclosure,
     'Session選択直後、分類disclosureを開く前のfocus復帰を測定してください');
+});
+
+test('Sessionの取込ダイアログとプロフィール操作はDOM状態の通知を待つ', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  for (const [deadline, state] of [
+    ['promptImportOpenDeadline', '!promptImportDialog?.open'],
+    ['mstySaveDeadline', 'mstyDialog.open'],
+    ['profileCancelDeadline', 'profileDialog.open'],
+    ['sessionProfileTriggerOpenDeadline', "!sessionProfilePanel.matches(':popover-open')"],
+  ]) {
+    assert.ok(main.includes(`await waitForDom(() => !(${state}), { timeoutMs: Math.max(1, ${deadline} - Date.now())`));
+    assert.ok(!main.includes(`while (Date.now() < ${deadline} &&`));
+  }
+});
+
+test('連続するプロフィール取込は保存ボタンの再有効化を待つ', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  for (const [start, end] of [
+    ['reviewedCardProfiles[0].instructions', 'cardImportSavedDeadline'],
+    ['reviewedSkillProfiles[0].instructions', 'skillsImportSavedDeadline'],
+  ]) {
+    const section = main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
+    assert.match(section, /await waitFor\(\(\) => !document\.querySelector\('#agent-profile-import-save'\)\.disabled\);[\s\S]*?\.click\(\);/u);
+  }
 });
 
 test('MCP tools一覧の表示判定はServer切替による一覧消去より前に行う', async () => {

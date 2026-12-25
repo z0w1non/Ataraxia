@@ -97,3 +97,41 @@ test('一時的な使用中エラーだけを再試行して所有領域を削�
     if (await lstat(workspace.path).catch(() => null)) await removeOwnedWorkspace(workspace, true);
   }
 });
+
+test('清掃再試行の間に所有マーカーが変わった場合は削除を中止する', async () => {
+  const root = await realpath(os.tmpdir());
+  const workspace = await createOwnedWorkspace(root, randomUUID().replaceAll('-', ''));
+  const busy = Object.assign(new Error('busy'), { code: 'EBUSY' });
+  let attempts = 0;
+  try {
+    await assert.rejects(removeOwnedWorkspace(workspace, true, {
+      remove: async () => { attempts++; throw busy; },
+      delay: async (ms) => {
+        assert.equal(ms, 200);
+        await writeFile(workspace.ownerPath, 'another owner');
+      },
+    }), { code: 'WORKSPACE_OWNER_MISMATCH' });
+    assert.equal(attempts, 1);
+    assert.ok((await lstat(workspace.path)).isDirectory());
+  } finally {
+    await writeFile(workspace.ownerPath, `${workspace.ownerId}\n`);
+    await removeOwnedWorkspace(workspace, true);
+  }
+});
+
+test('使用中エラーが続く場合は上限で停止し、所有領域を保持する', async () => {
+  const root = await realpath(os.tmpdir());
+  const workspace = await createOwnedWorkspace(root, randomUUID().replaceAll('-', ''));
+  const busy = Object.assign(new Error('busy'), { code: 'EBUSY' });
+  const delays = [];
+  let attempts = 0;
+  try {
+    await assert.rejects(removeOwnedWorkspace(workspace, true, {
+      remove: async () => { attempts++; throw busy; },
+      delay: async (ms) => { delays.push(ms); },
+    }), (error) => error === busy);
+    assert.equal(attempts, 6);
+    assert.deepEqual(delays, [200, 400, 600, 800, 1000]);
+    assert.ok((await lstat(workspace.path)).isDirectory());
+  } finally { await removeOwnedWorkspace(workspace, true); }
+});

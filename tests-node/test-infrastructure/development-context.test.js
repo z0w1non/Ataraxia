@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { findDevelopmentContext, parseContextArguments } from '../../scripts/find-development-context.js';
 import { compareContextEvidence, evaluateDevelopmentContext } from '../../scripts/evaluate-development-context.js';
 
+test('完了した計画IDは履歴を参照し未完了IDは開発計画を参照する', async () => {
+  const files = new Map([
+    ['docs/DEVELOPMENT_PLAN.md', '### 現在の進捗\n| DEV-002 次 | 実施中 | 条件 |'],
+    ['docs/DEVELOPMENT_EXECUTION_HISTORY.md', '### 開発計画の完了・対象外記録\n| DEV-001 済 | 完了 | 証拠 |'],
+  ]);
+  const results = await findDevelopmentContext({ ids: ['DEV-001', 'DEV-002'], read: async file => files.get(file) });
+  assert.deepEqual(results.map(({ file }) => file), ['docs/DEVELOPMENT_EXECUTION_HISTORY.md', 'docs/DEVELOPMENT_PLAN.md']);
+});
+
 test('一致行の続きを資料の指紋を照合して取得し変更後の継続を拒否する', async () => {
   const read = async () => '# 計画\nDEV-123 一\nDEV-123 二\nDEV-123 三';
   const [first] = await findDevelopmentContext({ ids: ['DEV-123'], limit: 2, read });

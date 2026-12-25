@@ -12,7 +12,7 @@ test('最近Session一覧は開示操作で表示され、選択後もProjectと
   'summary操作の前に実矩形がsidebarのscrollport内へ収まることを検査してください');
   assert.ok(/summaryReachable\s*&&\s*accessibleNamesMatch/u.test(source),
     'summaryのクリック時到達性を最近一覧のsmoke合格条件に含めてください');
-  assert.ok(/while\s*\(Date\.now\(\)\s*<\s*expandDeadline\s*&&\s*!details\?\.open\)/u.test(source),
+  assert.ok(/await\s*\(\$\{waitForGuiDomState\.toString\(\)\}\)\(\(\)\s*=>\s*!\(!details\?\.open\),\s*\{\s*timeoutMs:\s*Math\.max\(1,\s*expandDeadline\s*-\s*Date\.now\(\)\),\s*events:\s*\[[^\]]*'toggle'/u.test(source),
     '実操作後に開示状態の遷移完了を待ってください');
   assert.ok(/getClientRects\(\)\.length\s*>\s*0/u.test(source),
     '最近Sessionの選択buttonが実際に表示されたことを確認してください');

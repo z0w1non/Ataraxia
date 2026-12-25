@@ -184,9 +184,14 @@ function currentEnvironment() {
 async function main(args) {
   const { records } = await readPerformanceRecords(path.join(root, 'runtime', 'test-performance'));
   const planSource = await readFile(path.join(root, 'docs/DEVELOPMENT_PLAN.md'), 'utf8');
-  const plan = parsePlanProgress(planSource);
+  const archive = await readFile(path.join(root, 'docs/DEVELOPMENT_EXECUTION_HISTORY.md'), 'utf8');
+  const plan = parsePlanProgress(planSource, archive);
   const planStates = Object.fromEntries(plan.items.map(({ id, state }) => [id, state]));
-  const common = { records, planStates, planEvidence: extractDevelopmentPlanEvidence(planSource),
+  const planEvidence = extractDevelopmentPlanEvidence(planSource);
+  const archivedIds = plan.items.filter(({ state }) => ['完了', '対象外'].includes(state)).map(({ id }) => id);
+  const archivedEvidence = extractDevelopmentPlanEvidence(archive);
+  for (const id of archivedIds) if (archivedEvidence[id]) planEvidence[id] = archivedEvidence[id];
+  const common = { records, planStates, planEvidence,
     environment: currentEnvironment(), read: readWorkspaceFile };
   if (args[0] === 'verify' && (args.length === 1 || (args.length === 3 && args[1] === '--saved'))) {
     let checkpoint;

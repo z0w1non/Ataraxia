@@ -56,7 +56,6 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   };
   const sideChatOpen = control();
   const sandbox = {
-    syncFirstUseGuide() {},
     sessionSelectionRevision: 0,
     commandApprovalRefreshRevision: 0,
     commandApprovalTarget: undefined,

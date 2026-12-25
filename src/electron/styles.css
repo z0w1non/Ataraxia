@@ -882,12 +882,6 @@ header { display: flex; justify-content: flex-end; }
   margin-block: 0.5rem;
 }
 
-.first-use-guide { margin-block: 0.75rem; }
-.first-use-guide ol { padding-inline-start: 1.5rem; }
-.first-use-guide li { margin-block: 0.75rem; }
-.first-use-guide li p { margin-block: 0.25rem; }
-.first-use-guide-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-#conversation-panel .first-use-guide button:disabled { display: inline-flex !important; }
 
 #keyboard-shortcuts-details > summary.ui-disclosure-trigger {
   color: var(--secondary-text, #c2c2c2);

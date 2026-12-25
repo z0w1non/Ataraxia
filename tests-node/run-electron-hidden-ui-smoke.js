@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../src/platform/gui-smoke-directory.js';
 import { performance } from 'node:perf_hooks';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
@@ -23,6 +24,7 @@ import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
 import { extractGuiPerformance, extractGuiDetailPerformance, extractGuiOperationTimings, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
 import { performanceContext, readSystemCpuTimes, savePerformanceRecord, readResourceSnapshot, summarizeResourceObservation } from './test-infrastructure/test-performance-store.js';
 import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
+import { createGuiWaitTraceManifest, summarizeGuiWaitTrace } from '../scripts/gui-wait-trace-manifest.js';
 
 const require = createRequire(import.meta.url);
 const feature = parseFocusedGuiFeature(process.argv.slice(2));
@@ -44,6 +46,7 @@ let guiStages = [];
 let guiDetails = [];
 let guiOperations = [];
 let uiFingerprintStart = null;
+let waitManifest;
 
 async function verifyTree(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -61,6 +64,11 @@ try {
   await mkdir(root);
   await writeFile(marker, id, { flag: 'wx' });
   created = true;
+  if (process.env.ATARAXIA_GUI_WAIT_TRACE === '1') {
+    if (feature) throw new Error('GUI待機診断は全体スモークを指定してください。');
+    waitManifest = await createGuiWaitTraceManifest(repo);
+    await writeFile(path.join(root, 'gui-wait-manifest.json'), JSON.stringify(waitManifest), { flag: 'wx' });
+  }
   const userData = path.join(root, 'user-data');
   await mkdir(userData);
   const chatGptZipPath = path.join(root, 'chatgpt-export.zip');
@@ -84,6 +92,8 @@ try {
   }
   let output = '';
   let errors = '';
+  const waitTraceLines = [];
+  let waitTraceOverflow = false;
   stopped = false;
   let drainWindowsAccessibility = async () => {};
   const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
@@ -93,6 +103,14 @@ try {
     onSpawn: (child) => {
       if (process.platform === 'win32') drainWindowsAccessibility = attachWindowsAccessibilityResponder(child, userData);
       child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-4 * 1024 * 1024); });
+      if (waitManifest) {
+        const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+        lines.on('line', (line) => {
+          if (!line.startsWith('GUI_WAIT_TRACE_HIT:')) return;
+          if (waitTraceLines.length >= 5000 || line.length > 1024 * 1024) waitTraceOverflow = true;
+          else waitTraceLines.push(line);
+        });
+      }
       child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-4096); });
     },
   });
@@ -267,6 +285,23 @@ try {
     throw new Error(`Hidden English settings layout failed (${english.code}): ${englishOutput.slice(-4096)}\n${englishErrors}`);
   }
   console.log(JSON.stringify({ ...summary, englishSettingsLayoutPassed: true }));
+  }
+  if (waitManifest) {
+    const current = await createGuiWaitTraceManifest(repo);
+    if (current.populationSha256 !== waitManifest.populationSha256 || current.filesSha256 !== waitManifest.filesSha256) {
+      throw new Error('GUI待機診断中に対象が変更されました。');
+    }
+    if (waitTraceOverflow) throw new Error('GUI待機診断の出力が上限を超えました。');
+    const trace = summarizeGuiWaitTrace(waitTraceLines.join('\n'), waitManifest);
+    if (trace.dropped || !trace.observedKeys.length) throw new Error('GUI待機診断の観測が不完全です。');
+    const directory = path.join(repo, 'runtime', 'gui-wait-traces');
+    await mkdir(directory, { recursive: true });
+    if (await realpath(directory) !== directory) throw new Error('GUI待機診断の出力先が不正です。');
+    const report = path.join(directory, 'trace-' + randomUUID() + '.json');
+    await writeFile(report, JSON.stringify({ ...trace, smokePassed: true, platform: process.platform,
+      node: process.version, recordedAt: new Date().toISOString() }), { flag: 'wx' });
+    console.log('GUI_WAIT_TRACE_RESULT:' + JSON.stringify({ report, observed: trace.observedKeys.length,
+      unobserved: trace.unobservedLocations }));
   }
   observationStatus = guiStages.length ? 'passed' : 'incomplete';
 } catch (error) {

@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inventoryWaitReferences, inventoryIndirectWaitReferences, inventoryDirectDelays, describeDelayCandidates, describeWaitReferences, parseWaitAuditArguments, findDisallowedFixedTestWaits, findDisallowedStandaloneTestDelays, checkFixedTestWaits, summarizeWaitPopulation } from '../../scripts/audit-test-waits.js';
+
+test('一行の待機ループへ前の処理の条件を混入させない', () => {
+  const source = [
+    '  if (previousReady()) break;',
+    '  while (Date.now() < deadline && !currentReady) await new Promise((resolve) => setTimeout(resolve, 20));',
+  ].join('\n');
+  const [entry] = describeDelayCandidates('tests-node/example.js', source);
+  assert.match(entry.loop, /currentReady/u);
+  assert.equal(entry.condition, null);
+});
 import { inventorySourceAssertions, summarizeAssertionReview } from '../../scripts/audit-test-assertions.js';
 import { createHash } from 'node:crypto';
 

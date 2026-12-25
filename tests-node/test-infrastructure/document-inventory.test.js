@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { classifyDocument, collectDocumentReferences, createDocumentInventory } from '../../scripts/audit-document-inventory.js';
 
 test('資料の責務と正本を分類し、未分類を完了扱いにしない', () => {
-  assert.deepEqual(classifyDocument('docs/CORE_RELIABILITY_PLAN.md'), {
-    responsibility: '履歴計画', canonical: 'docs/DEVELOPMENT_PLAN.md', machineReadable: false,
+  assert.deepEqual(classifyDocument('docs/DEVELOPMENT_EXECUTION_HISTORY.md'), {
+    responsibility: '実施履歴', canonical: 'docs/DEVELOPMENT_EXECUTION_HISTORY.md', machineReadable: false,
   });
+  assert.equal(classifyDocument('docs/CORE_RELIABILITY_PLAN.md'), null);
   assert.equal(classifyDocument('docs/REQUIREMENTS.md').canonical, 'docs/REQUIREMENTS.md');
   assert.equal(classifyDocument('docs/new-unknown.md'), null);
   assert.equal(classifyDocument('docs/UI_DESIGN_AUDIT.json').machineReadable, true);

@@ -61,6 +61,7 @@ else {
     process.stdout.write(group.context.suite + ' ' + group.context.mode + ' / ' + JSON.stringify(group.statuses)
       + ' / 時間ms ' + JSON.stringify(group.duration_ms) + '\n');
     process.stdout.write('  遅い対象 ' + JSON.stringify(group.slow_files.slice(0, 5)) + '\n');
+    process.stdout.write('  実行結果・資源 ' + JSON.stringify(group.outcomes) + '\n');
     if (group.latest_slow_cases.length) process.stdout.write('  直近の遅いケース '
       + JSON.stringify(group.latest_slow_cases.slice(0, 5)) + '\n');
     const comparison = report.baseline_comparisons?.find((entry) => entry.context === group.context) ?? group.comparison;

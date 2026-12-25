@@ -57,5 +57,9 @@ test('設定検索のUI Automation操作は値の変更と復元の両方を要�
   }));
   await assert.rejects(run(null), /不正/u);
   await assert.rejects(run({ id: 'settings-search', pattern: 'value', changed: true }), /不正/u);
+  await assert.rejects(run({ id: 'settings-search', pattern: 'value', changed: false, restored: true }),
+    /UIA_SEARCH_STATE changed=false restored=true/u);
+  await assert.rejects(run({ id: 'settings-search', pattern: 'value', changed: true, restored: false }),
+    /UIA_SEARCH_STATE changed=true restored=false/u);
   assert.equal((await run({ id: 'settings-search', pattern: 'value', changed: true, restored: true })).action.changed, true);
 });

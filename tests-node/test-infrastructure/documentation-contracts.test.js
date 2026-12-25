@@ -46,6 +46,10 @@ test('検証段階の案内は必須コマンドと失敗時の境界を保持�
   }
 });
 
+function hasNpmCommand(text, command) {
+  return new RegExp('npm run ' + command + '(?![\\w:-])', 'u').test(text);
+}
+
 function verificationContractIssues(guide, scripts) {
   const stages = guide.split(/\r?\n/u).filter((line) => /^\| (全体|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
   const expected = [['全体', 'test:all'], ['GUI検証', 'test:ui'],
@@ -62,6 +66,8 @@ function verificationContractIssues(guide, scripts) {
     }
   }
   if (!stages[2]?.includes('必須テスト成功後')) issues.push('配布前の検証');
+  if (!stages[0]?.includes('npm run test:all:links') || !stages[0]?.includes('別々')) issues.push('全体');
+  if (!stages[1]?.includes('npm run smoke:electron')) issues.push('GUI検証');
   if (!stages[3]?.includes('独立した') || !stages[3]?.includes('一時')) issues.push('配布物の識別');
   const permissions = guide.split(/\r?\n/u).filter((line) => line.startsWith('- '));
   if (!permissions.some((line) => ['通常suite', 'リンク専用', 'require_escalated'].every((word) => line.includes(word)))) {
@@ -100,19 +106,20 @@ test('検証指示の欠落と順序の誤りを検出する', async () => {
   const scripts = JSON.parse(await read('package.json')).scripts;
   // 旧契約の検証入口確認を同じ変異へ適用し、検出範囲を比較する。
   const legacyAccepts = (text) => ['test:all', 'test:all:links', 'test:ui', 'package:desktop'].every((command) =>
-    text.split(/\r?\n/u).some((line) => line.includes('npm run ' + command) && !line.includes('npm run ' + command + ':')));
+    hasNpmCommand(text, command));
   let legacyDetected = 0;
   for (const [before, after, issue] of [
     ['| 軽量 |', '| 欠落 |', '軽量'],
     ['| 局所 |', '| 欠落 |', '局所'],
     ['| 機能 |', '| 欠落 |', '機能'],
     ['影響不明', '省略', '全体'],
+    ['npm run test:all:links', 'リンク検証省略', '全体'],
     ['npm run test:ui', 'npm run missing', 'GUI検証'],
     ['必須テスト成功後', '任意の時点', '配布前の検証'],
     ['独立した一時配布物', '標準配布物', '配布物の識別'],
     ['require_escalated', '権限指定なし', 'リンク権限'],
     ['外部通信の許可', '通信の許可', '通信権限'],
-    ['対話デスクトップと該当操作の許可', 'デスクトップ', 'GUI権限'],
+    ['対話デスクトップ', 'デスクトップ', 'GUI権限'],
   ]) {
     assert.ok(guide.includes(before), before);
     const mutated = guide.replace(before, after);
@@ -124,7 +131,7 @@ test('検証指示の欠落と順序の誤りを検出する', async () => {
   const b = lines.findIndex((line) => line.startsWith('| 配布ビルド |'));
   [lines[a], lines[b]] = [lines[b], lines[a]];
   assert.ok(verificationContractIssues(lines.join('\n'), scripts).includes('GUI検証'));
-  assert.equal(legacyDetected, 1);
+  assert.equal(legacyDetected, 2);
 });
 
 test('失敗診断と清掃の参照は条件と所有境界を保持する', async () => {
@@ -178,8 +185,7 @@ test('検証スキルは作業条件ごとの参照と実在する検証入口�
     const body = await read('.agents/skills/ataraxia-verify/references/' + reference);
     assert.ok(body.trim().length > 0);
     for (const command of commands) {
-      assert.ok(body.split(/\r?\n/u).some((line) => line.includes('npm run ' + command) &&
-        !line.includes('npm run ' + command + ':')), command + ' の検証入口を案内する');
+      assert.ok(hasNpmCommand(body, command), command + ' の検証入口を案内する');
       assert.equal(typeof packageJson.scripts[command], 'string', command + ' は実在する');
     }
   }
@@ -212,7 +218,7 @@ test('運用手順の共通指示へのリンクは実在する節を参照す�
 });
 
 test('採番台帳は現行の管理資料と履歴上の割当を含む', async () => {
-  const rows = [...(await read('AGENTS.md')).matchAll(/^\| [^|]+ \| `([A-Z]+)-(N+)` \| [^|]+ \| `([A-Z]+)-(\d+)` \|$/gmu)];
+  const rows = [...(await read('docs/README.md')).matchAll(/^\| [^|]+ \| `([A-Z]+)-(N+)` \| [^|]+ \| `([A-Z]+)-(\d+)` \|$/gmu)];
   const ledger = new Map();
   for (const [, prefix, width, actual, digits] of rows) {
     assert.equal(actual, prefix);
@@ -280,6 +286,7 @@ test('資料の相対リンクと見出し参照は実在する対象へ到達�
     for (const [index, line] of (await read(file)).split(/\r?\n/u).entries()) {
       if (/^\s*(?:\u0060{3}|~{3})/u.test(line)) { fenced = !fenced; continue; }
       if (fenced) continue;
+      for (const [, anchor] of line.matchAll(/<a\s+id="([^"]+)"><\/a>/gu)) headings.add(anchor);
       assert.doesNotMatch(line, /\]\(\.\.\/runtime\//u, file + ':' + (index + 1) + ' 実行環境の証拠はパスとして記録する');
       const heading = /^#{1,6} (.+?)\s*#*\s*$/u.exec(line);
       if (heading) {
@@ -337,9 +344,9 @@ test('有効な要求は仕様の対応表に一度ずつ現れ、安定IDの正
     .filter((match) => match[2].trim() !== '廃止').map((match) => match[1]);
   const mapped = [...correspondence.matchAll(/^\| (REQ-\d{3}) \|/gmu)].map((match) => match[1]);
   assert.deepEqual(mapped.sort(), active.sort());
-  const catalog = await read('docs/JSON_CONTRACTS.md');
-  assert.match(specification, /\]\(JSON_CONTRACTS\.md\)/u);
-  assert.match(catalog, /^## 共通検証規則とサイズ\r?$/mu);
+  const catalog = specification.split('#### JSON構造カタログ')[1] ?? '';
+  assert.match(specification, /<a id="json-contracts"><\/a>/u);
+  assert.match(catalog, /^#### 共通検証規則とサイズ\r?$/mu);
 });
 
 test('宣言的要求と機能仕様は要求IDを介して成果と手順を分離する', async () => {
@@ -370,8 +377,8 @@ test('要求対応表の各参照は仕様本文の見出しへ解決できる',
   }
 });
 
-test('資料索引は現行資料と個別作業の履歴を案内する', async () => {
-  for (const directory of ['docs', 'docs/tasks']) {
+test('資料索引は現行資料を案内する', async () => {
+  for (const directory of ['docs']) {
     const index = await read(directory + '/README.md');
     const entries = await readdir(new URL('../../' + directory + '/', import.meta.url), { withFileTypes: true });
     for (const entry of entries.filter((item) => item.isFile() && item.name.endsWith('.md') && item.name !== 'README.md')) {
@@ -396,7 +403,7 @@ test('仕様書の目次は各節の見出しと対応する', async () => {
 });
 
 test('資料の表は区切り行と各行の列数が一致する', async () => {
-  for (const directory of ['docs', 'docs/tasks']) {
+  for (const directory of ['docs']) {
     const entries = await readdir(new URL('../../' + directory + '/', import.meta.url), { withFileTypes: true });
     for (const entry of entries.filter((item) => item.isFile() && item.name.endsWith('.md'))) {
       const contents = await read(directory + '/' + entry.name);
@@ -416,17 +423,18 @@ test('資料の表は区切り行と各行の列数が一致する', async () =>
 
 test('UI設計ガイドラインは共有資源と監査結果の改善経路を示す', async () => {
   const [guideline, plan] = await Promise.all([
-    read('docs/UI_DESIGN_GUIDELINES.md'), read('docs/DEVELOPMENT_PLAN.md'),
+    read('docs/DESIGN_PRINCIPLES.md'), read('docs/DEVELOPMENT_PLAN.md'),
   ]);
+  const section = guideline.split('### UI設計ガイドライン')[1]?.split('\n### ')[0] ?? '';
   for (const reference of ['DESIGN_PRINCIPLES.md', 'styles.css', 'assets/ui-icons/', 'GUI_OPERATION_VERIFICATION.md']) {
-    assert.ok(guideline.includes(reference), reference);
+    assert.ok(section.includes(reference), reference);
   }
   for (const heading of ['状態と配色', '配置と操作', '監査の実施', '改善の追跡']) {
-    assert.ok(guideline.includes(`## ${heading}`), heading);
+    assert.ok(section.includes(`#### ${heading}`), heading);
   }
-  assert.match(guideline, /未確認/u);
-  assert.match(guideline, /DEVELOPMENT_PLAN\.md/u);
-  assert.match(plan, /UI_DESIGN_GUIDELINES\.md/u);
+  assert.match(section, /未確認/u);
+  assert.match(section, /DEVELOPMENT_PLAN\.md/u);
+  assert.match(plan, /UI_DESIGN_GUIDELINES\.md|UI設計ガイドライン/u);
 });
 
 test('GUI設計方針は折りたたみの操作負荷と常時表示の判断を定義する', async () => {
@@ -434,7 +442,7 @@ test('GUI設計方針は折りたたみの操作負荷と常時表示の判断�
   assert.match(design, /### POL-019 折りたたみは操作負荷と認知負荷を比較して選ぶ/u);
   assert.match(design, /常時表示/u);
   assert.match(design, /認知負荷/u);
-  assert.match(instructions, /POL-019/u);
+  assert.match(await read('.agents/skills/ataraxia-gui/references/gui-rules.md'), /POL-019/u);
 });
 
 test('GUI配置方針は関連操作の横並びと狭い幅での折り返しを定義する', async () => {
@@ -483,7 +491,7 @@ test('設計方針はアイコンと文字ラベルの使い分けを定義す�
 
 test('会話アイコンの通常背景は設計方針とGUI指針で透過に統一する', async () => {
   const [design, guidelines] = await Promise.all([
-    read('docs/DESIGN_PRINCIPLES.md'), read('docs/UI_DESIGN_GUIDELINES.md'),
+    read('docs/DESIGN_PRINCIPLES.md'), read('docs/DESIGN_PRINCIPLES.md'),
   ]);
   const policy = design.split('### POL-012 ')[1].split('### POL-013 ')[0];
   assert.match(policy, /会話パネル.*アイコンボタン.*通常時.*背景.*透過/u);
@@ -492,25 +500,27 @@ test('会話アイコンの通常背景は設計方針とGUI指針で透過に�
 
 test('設計方針はGUI操作の最終状態までヘッドレスで検証する', async () => {
   const [design, instructions, validation] = await Promise.all([
-    read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md'), read('docs/GUI_HEADLESS_VALIDATION_PLAN.md'),
+    read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md'), read('docs/DEVELOPMENT_EXECUTION_HISTORY.md'),
   ]);
   assert.match(design, /### POL-013 GUI変更は操作から結果まで検証する/u);
   assert.match(design, /最終状態まで検証/u);
   assert.match(design, /未検証経路を記録/u);
-  assert.match(instructions, /\bPOL-013\b/u);
-  assert.match(validation, /presentation/u);
-  assert.match(validation, /未解決の検証漏れ/u);
+  assert.match(await read('.agents/skills/ataraxia-gui/references/gui-rules.md'), /\bPOL-013\b/u);
+  const section = validation.split('<a id="gui-headless-validation-plan"></a>')[1]?.split('<a id="mcp-stdio-plan"></a>')[0] ?? '';
+  assert.match(section, /presentation/u);
+  assert.match(section, /未解決の検証漏れ/u);
 });
 
 test('GUI不具合方針は検出漏れを共通部品のテストまで閉じる', async () => {
   const [design, instructions, validation] = await Promise.all([
-    read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md'), read('docs/GUI_HEADLESS_VALIDATION_PLAN.md'),
+    read('docs/DESIGN_PRINCIPLES.md'), read('AGENTS.md'), read('docs/DEVELOPMENT_EXECUTION_HISTORY.md'),
   ]);
   assert.match(design, /POL-014 GUI不具合は検出漏れまで閉じる/u);
   assert.match(design, /同じ操作経路/u);
   assert.match(design, /共有コントロール/u);
-  assert.match(instructions, /\bPOL-014\b/u);
-  assert.match(validation, /既知の未検証項目は受け入れを停止する/u);
+  assert.match(await read('.agents/skills/ataraxia-gui/references/gui-rules.md'), /\bPOL-014\b/u);
+  const section = validation.split('<a id="gui-headless-validation-plan"></a>')[1]?.split('<a id="mcp-stdio-plan"></a>')[0] ?? '';
+  assert.match(section, /既知の未検証項目は受け入れを停止する/u);
 });
 
 test('開発知見は安定IDと根拠・設計・検証を持つ表で管理する', async () => {

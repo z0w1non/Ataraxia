@@ -7,9 +7,11 @@ const planStates = ['候補', '承認済み', '実施中', '保留', '検証済�
 const migrationStates = ['covered', 'partial', 'retired', 'unreviewed'];
 const percentage = (numerator, denominator) => denominator ? 100 * numerator / denominator : null;
 
-export function parsePlanProgress(markdown) {
+export function parsePlanProgress(markdown, archive = '') {
   const section = markdown.match(/^### 現在の進捗\r?\n([\s\S]*?)(?=^#{1,3} |$(?![\s\S]))/m);
   if (!section) throw new Error('現在の進捗節がありません。');
+  const archived = archive.match(/^### 開発計画の完了・対象外記録\r?\n([\s\S]*?)(?=^#{1,3} |$(?![\s\S]))/m);
+  if (archive && !archived) throw new Error('完了・対象外の記録がありません。');
   const states = Object.fromEntries(planStates.map((state) => [state, 0]));
   const ids = new Set();
   const items = [];
@@ -25,9 +27,19 @@ export function parsePlanProgress(markdown) {
     const [, id, title, rawState, evidence] = match;
     const state = rawState.trim();
     if (ids.has(id) || !planStates.includes(state) || !evidence.trim()) throw new Error(`計画行が不正です: ${id}`);
+    if (archive && ['完了', '対象外'].includes(state)) throw new Error('完了・対象外の行は履歴へ移してください: ' + id);
     ids.add(id);
     states[state]++;
     items.push({ id, title: title.trim(), state, evidence: evidence.trim() });
+  }
+  if (archived) {
+    const past = parsePlanProgress('### 現在の進捗\n' + archived[1]);
+    for (const item of past.items) {
+      if (!['完了', '対象外'].includes(item.state) || ids.has(item.id)) throw new Error('履歴の計画行が不正です: ' + item.id);
+      ids.add(item.id);
+      states[item.state]++;
+      items.push(item);
+    }
   }
   const total = ids.size;
   const applicable = total - states['対象外'];
@@ -59,7 +71,7 @@ export function formatProgress(plan, migration) {
   const percent = (value) => value === null ? '対象なし' : `${value.toFixed(1)}%`;
   return [
     '検証対象: Windows（暫定）',
-    `統合計画の進捗（作業領域の完了）: ${plan.completed}/${plan.applicable} (${percent(plan.percent)})、対象外 ${plan.states['対象外']}`,
+    `開発計画の進捗（作業領域の完了）: ${plan.completed}/${plan.applicable} (${percent(plan.percent)})、対象外 ${plan.states['対象外']}`,
     `計画状態: ${Object.entries(plan.states).map(([state, count]) => `${state} ${count}`).join('、')}`,
     `移行台帳の処置確定: ${migration.states.covered + migration.states.retired}/${migration.total} (${percent(migration.dispositionPercent)})`,
     `移行の現役対応: ${migration.states.covered}/${migration.active} (${percent(migration.activeCoveragePercent)})`,
@@ -127,8 +139,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const options = parseProgressArguments(process.argv.slice(2));
   const root = fileURLToPath(new URL('../', import.meta.url));
   const markdown = readFileSync(resolve(root, 'docs/DEVELOPMENT_PLAN.md'), 'utf8');
-  const plan = parsePlanProgress(markdown);
-  const rules = parseWorkSelectionRules(markdown);
+  const archive = readFileSync(resolve(root, 'docs/DEVELOPMENT_EXECUTION_HISTORY.md'), 'utf8');
+  const plan = parsePlanProgress(markdown, archive);
+  const rules = parseWorkSelectionRules(markdown, archive);
   const migration = summarizeMigration(JSON.parse(readFileSync(resolve(root, 'tests-node/legacy-test-crosswalk.json'), 'utf8')).cases);
   const measuredAt = new Date().toISOString();
   const unresolved = plan.items.filter((item) => !['完了', '対象外'].includes(item.state));
@@ -138,7 +151,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const displayed = options.brief ? selected.map((item) => briefPlanItem(item)) : selected;
   const { items: _items, ...planTotals } = plan;
   const report = options.json
-    ? JSON.stringify({ measuredAt, validationScope: ['Windows'], plan: filtered ? planTotals : plan, migration,
+    ? JSON.stringify({ measuredAt, validationScope: ['Windows'], plan: filtered ? planTotals : { ...plan, items: unresolved }, migration,
       ...(filtered ? { selected: displayed, explanations } : {}) }, null, 2)
     : [
       '算定時点（UTC）: ' + measuredAt,

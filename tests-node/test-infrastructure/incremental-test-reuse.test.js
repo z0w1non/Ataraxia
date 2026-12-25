@@ -11,9 +11,9 @@ test('GUIの純粋な構造検査は対象と依存の内容が一致する場�
   const file = 'electron/gui-smoke-contrast-waits.test.js';
   const options = { root, files: [file], environment: 'test' };
   const candidates = await prepareIncrementalTests(options);
-  assert.equal(candidates[0]?.count, 1);
-  const saved = { [file]: { key: candidates[0].key, passed: 1, exitCode: 0 } };
-  assert.equal(selectReusableTests([file], candidates, saved).passed, 1);
+  assert.equal(candidates[0]?.count, 2);
+  const saved = { [file]: { key: candidates[0].key, passed: 2, exitCode: 0 } };
+  assert.equal(selectReusableTests([file], candidates, saved).passed, 2);
   const readSource = async (name) => (await readFile(path.join(root, name), 'utf8'))
     + (name === 'src/electron/gui-smoke-color-contrast.js' ? '\n// changed' : '');
   assert.deepEqual(await prepareIncrementalTests({ ...options, readSource }), []);

@@ -3,6 +3,8 @@ import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { isWaitTraceSmoke } from '../scripts/test-wait-trace-core.js';
 import { createSmokeChildRunner } from './smoke-child-runner.js';
 import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
 import { runOwnedSmoke, runEvidencePrune, UNCONFIRMED_PROCESS_EXIT_CODE } from './owned-smoke-environment.js';
@@ -53,6 +55,11 @@ const smokeTimeoutMs = scriptName === 'run-command-runner-smoke.js' ? COMMAND_RU
   : scriptName === 'run-electron-gui-smoke.js' ? GUI_SMOKE_TIMEOUT_MS : DEFAULT_SMOKE_TIMEOUT_MS;
 let result;
 try {
+  const target = path.join(repositoryRoot, 'tests-node', scriptName);
+  const traceEntry = process.env.ATARAXIA_WAIT_TRACE_ENTRY;
+  if (traceEntry && (!process.env.ATARAXIA_WAIT_TRACE_DIRECTORY || path.resolve(traceEntry) !== target
+      || !isWaitTraceSmoke('tests-node/' + scriptName))) throw new TypeError('待機診断の入口が不正です。');
+  const preload = traceEntry ? ['--import', pathToFileURL(path.join(repositoryRoot, 'scripts/test-wait-trace-preload.js')).href] : [];
   result = await runOwnedSmoke({ root: repositoryRoot,
     createEnvironment: (root) => createTestUserDataEnvironment(root, process.env, {
       compact: scriptName === 'run-electron-gui-smoke.js' || scriptName === 'run-packaged-electron-smoke.js'
@@ -61,7 +68,7 @@ try {
       ...(process.platform === 'win32' && ['run-electron-gui-smoke.js', 'run-packaged-electron-smoke.js'].includes(scriptName)
         ? { temporaryParent: realpathSync(tmpdir()) } : {}),
     }),
-  run, executable: process.execPath, args: [path.join(repositoryRoot, 'tests-node', scriptName), ...process.argv.slice(3)],
+  run, executable: process.execPath, args: [...preload, target, ...process.argv.slice(3)],
     options: { timeoutMs: smokeTimeoutMs, label: scriptName, cwd: repositoryRoot } });
 } catch (error) {
   if (error?.code !== 'PROCESS_TREE_TERMINATION_UNCONFIRMED') throw error;

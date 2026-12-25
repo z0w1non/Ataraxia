@@ -1,3 +1,5 @@
+import { waitForGuiDomState } from './gui-smoke-state-wait.js';
+
 export async function inspectProjectSearchSpacing(mainWindow) {
   const result = {};
     const projectSearchSpacing = await mainWindow.webContents.executeJavaScript(`(async () => {
@@ -8,9 +10,9 @@ export async function inspectProjectSearchSpacing(mainWindow) {
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
       const list = document.querySelector('#project-list');
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline && (status.textContent || !list.firstElementChild))
-        await new Promise(resolve => setTimeout(resolve, 20));
+      if (!await (${waitForGuiDomState.toString()})(() => !status.textContent && list.firstElementChild)) {
+        throw new Error('Project search did not reset.');
+      }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const search = input.closest('.search-input').getBoundingClientRect();
       const firstRow = list.querySelector(':scope > li:not([hidden]) > .project-row');
@@ -46,8 +48,7 @@ export async function inspectProjectSearchSpacing(mainWindow) {
       const status = document.querySelector('#project-session-search-status');
       const name = list.querySelector(':scope > li:not([hidden])')?.dataset.projectName;
       const waitFor = async (predicate) => {
-        const deadline = Date.now() + 5000;
-        while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+        if (!await (${waitForGuiDomState.toString()})(predicate)) throw new Error('Project search state did not settle.');
       };
       if (!name) return null;
       try {
@@ -81,8 +82,7 @@ export async function inspectProjectSearchSpacing(mainWindow) {
       const region = input.closest('.project-search-results');
       const section = input.closest('section');
       const waitFor = async (predicate) => {
-        const deadline = Date.now() + 5000;
-        while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+        if (!await (${waitForGuiDomState.toString()})(predicate)) throw new Error('Project search state did not settle.');
       };
       try {
         input.value = 'ataraxia-smoke-no-matching-project-7e0d6f';

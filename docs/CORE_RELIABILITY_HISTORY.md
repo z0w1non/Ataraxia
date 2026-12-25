@@ -1,6 +1,6 @@
 # Core評価の実施履歴
 
-日付付きの検証と実施結果を保管する。記録は実施時点の条件と証拠を示す。現在の状態は [統合開発計画](DEVELOPMENT_PLAN.md) を参照する。
+日付付きの検証と実施結果を保管する。記録は実施時点の条件と証拠を示す。現在の状態は [開発計画](DEVELOPMENT_PLAN.md) を参照する。
 
 ## 進捗
 
@@ -639,7 +639,7 @@
 
 ## 複雑な依頼の実効性測定
 
-出典は[CORE_COMPLEX_QUERY_PLAN.md](CORE_COMPLEX_QUERY_PLAN.md)。
+出典は[CORE_COMPLEX_QUERY_PLAN.md](DEVELOPMENT_EXECUTION_HISTORY.md#core-complex-query-plan)。
 
 ### 進捗
 
@@ -661,7 +661,7 @@
 - 既定Gemma 4 12B（SHA-256 `049276F4885F23E5F69147D40E12F3DAE8EE7BB0E0AA88C421430443C0F2E882`）は、見出し入力のみの固定seed 42試行で見出し欠落により失敗した（101.9秒）。最終コードの動的スキーマを適用した同条件の再試行も失敗（148.2秒）し、見出しに似た文字列を反復してJSONの `lines` が途中で切れた。診断ではCore、Planner、Impact Reviewer完了後にExecutor JSON解析で終了し、差分は適用されなかった。
 - 実Coreに二言語53件を入力したとき、Huihuiの生ロール提案は49/53（92.5%）、正規化後の実行列は53/53だった。保留集合の生提案は26/27、正規化後27/27。53件の全ロール完走率ではなく、Core選択の測定である。
 - 同じ二言語53件の固定seed測定で、Coreプロンプトに重複ロール抑止文を加えた実験は、生提案の合計49/53から改善しなかった。保留集合は26/27から25/27へ下がったため、その文言変更は戻した。
-- Executorの `required_artifact_headings` 入力契約、KoboldCpp token-count APIの限定再試行、実測値とモデル識別を出す検証スクリプトは、代表シナリオの観測を受けて追加した。後続の回帰テスト結果は[Core信頼性検証計画](CORE_RELIABILITY_PLAN.md)に記録する。
+- Executorの `required_artifact_headings` 入力契約、KoboldCpp token-count APIの限定再試行、実測値とモデル識別を出す検証スクリプトは、代表シナリオの観測を受けて追加した。後続の回帰テスト結果は[Core信頼性検証計画](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)に記録する。
 - 完全E2Eの標本数はモデルごとに少なく、成功率95%以上を保証する統計的根拠には足りない。モデル選択と依頼領域を広げた反復が必要である。
 
 ### 2026-12-01: 明示ファイル成果物の完了条件
@@ -736,7 +736,7 @@
 
 ## Core信頼性の過去の引継ぎ記録
 
-出典は[Core信頼性検証計画](CORE_RELIABILITY_PLAN.md)。
+出典は[Core信頼性検証計画](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)。
 
 ### 次セッション向け現況
 
@@ -760,7 +760,7 @@
 
 ## Core信頼性計画の2026-12-02測定
 
-出典は[Core信頼性検証計画](CORE_RELIABILITY_PLAN.md)。
+出典は[Core信頼性検証計画](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)。
 
 #### 改善計画適用E2Eの試行（2026-12-02）
 

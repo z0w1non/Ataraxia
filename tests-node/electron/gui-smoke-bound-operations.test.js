@@ -101,7 +101,10 @@ test('ショートカットの閉じるボタンを操作して閉じること�
   const dialog = { open: true, matches: (selector) => selector === ':modal', close() { this.open = false; } };
   const button = { click() { clicks += 1; dialog.close(); } };
   globalThis.document = { querySelector: (selector) => selector === '#keyboard-shortcuts-dialog' ? dialog : button };
-  assert.equal(await inspectKeyboardShortcutsDialog(), true);
+  assert.equal(await inspectKeyboardShortcutsDialog(async (predicate, options) => {
+    assert.equal(options.timeoutMs, 3000);
+    return Boolean(predicate());
+  }), true);
   assert.equal(clicks, 1);
 });
 
@@ -248,7 +251,14 @@ test('閉じる操作後のfocus確認はBrowser dialogのclose処理完了を�
   assert.match(source, /inspectExpandedComposer\.toString\(\)/u);
   assert.match(inspectExpandedComposer.toString(), /while \(Date\.now\(\) < deadline && \(dialog\.open \|\| document\.activeElement !== expandButton\)\)/u);
   assert.ok(/autocompleteAcceptDeadline[\s\S]{0,360}document\.activeElement\s*!==\s*input/u.test(source));
-  assert.ok(/conversationFocusDeadline[\s\S]{0,180}document\.activeElement\s*!==\s*input/u.test(source));
+  assert.ok(/conversationFocusDeadline[\s\S]{0,180}waitForDom\(\(\) => document\.activeElement\s*===\s*input/u.test(source));
+});
+
+test('会話スモークのDOM待機は操作より前に初期化し内側で再宣言しない', () => {
+  const conversation = source.match(/const conversationResult = await mainWindow\.webContents\.executeJavaScript\([\s\S]*?\)\(\)`, true\);/u)?.[0];
+  assert.ok(conversation);
+  assert.equal((conversation.match(/const waitForDom =/gu) ?? []).length, 1);
+  assert.ok(conversation.indexOf('const waitForDom =') < conversation.indexOf('await waitForDom('));
 });
 
 test('補完スモークは取消と古い候補の拒否後に固定時間を待たず操作結果を確認する', () => {

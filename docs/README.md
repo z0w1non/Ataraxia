@@ -1,6 +1,6 @@
 # 資料案内
 
-このページは、Ataraxia の資料を役割ごとに探すための索引である。要求・仕様・設計・証拠の正本は役割ごとに保ち、未完了の開発計画は [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) に集約する。旧計画と日付付き計画は履歴・根拠資料として残す。
+このページは資料の索引である。作業時は該当する正本の節だけを読む。未完了の開発計画は [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) に集約し、履歴は必要な場合だけ参照する。
 
 ## 正本と基本資料
 
@@ -8,10 +8,10 @@
 |---|---|
 | [`REQUIREMENTS.md`](REQUIREMENTS.md) | 製品に求める成果・制約・受け入れ条件を記すユーザー管理の正本。 |
 | [`SPECIFICATION.md`](SPECIFICATION.md) | 現在の製品動作と設定・データ形式を記す仕様。要求を具体化し、要求自体は追加・変更しない。 |
-| [`JSON_CONTRACTS.md`](JSON_CONTRACTS.md) | 技術仕様書の一部としてJSONの構造・制約・共通検証規則を定める。 |
+| [JSON構造カタログ](SPECIFICATION.md#json-contracts) | JSONの構造・制約・共通検証規則を定める。 |
 | [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) | 実装・レビューで用いる設計原則。製品要求や具体的な動作仕様の代わりにはしない。 |
 | [ルートの `README.md`](../README.md) | 利用者向けの概要、導入、基本的な使い方。 |
-| [`AGENTS.md`](AGENTS.md) | 資料作成時の補足規則と、要求・仕様・設計資料の役割分担。 |
+| [`AGENTS.md`](../AGENTS.md) | 作業時の共通指示。 |
 
 製品の要求、動作仕様、設計方針を確認するときは、それぞれの資料が扱う範囲を保つ。資料間で矛盾を見つけた場合、実装状況や古い計画記録から要求の意味を推定せず、該当する正本に照らして確認する。
 
@@ -22,7 +22,6 @@
 | [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) | アーキテクチャ再設計の設計記録と段階的な移行状況。本文中で廃止とされた旧項目は履歴として扱う。 |
 | [`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md) | Node.js/Electron移行における機能・テスト・GUI操作の対応と移行証拠を追跡する台帳。 |
 | [`NODEJS_MIGRATION_HISTORY.md`](NODEJS_MIGRATION_HISTORY.md) | 移行台帳から分離した日付付きの実施証拠。 |
-| [`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md) | 会話Markdown表示の移行方針と実施履歴。 |
 
 移行の現在地を調べる際は、移行台帳と関連する実装・検証記録を確認する。日付付きの進捗は記録時点の事実であり、現在の完了状態を単独では保証しない。
 
@@ -46,12 +45,12 @@
 
 | 資料 | 役割 |
 |---|---|
-| [`GUI_CONTROL_HIERARCHY.md`](GUI_CONTROL_HIERARCHY.md) | GUIのDOM親子関係とメニュー・ダイアログの配置関係。 |
-| [`GUI_TERMINOLOGY.md`](GUI_TERMINOLOGY.md) | 画面要素の統一名称、位置、従来の呼称。 |
-| [`UI_DESIGN_GUIDELINES.md`](UI_DESIGN_GUIDELINES.md) | 共有資源を使う際の配置・状態・操作の実務指針。 |
+| [動的メニューの操作契約](UI_DYNAMIC_MENU_CONTRACTS.md) | 対象と状態に応じたメニュー操作の契約。 |
+| [GUIコントロール階層](DESIGN_PRINCIPLES.md#gui-control-hierarchy) | GUIのDOM親子関係とメニュー・ダイアログの配置関係。 |
+| [画面要素の用語集](DESIGN_PRINCIPLES.md#gui-terminology) | 画面要素の統一名称、位置、従来の呼称。 |
+| [UI設計ガイドライン](DESIGN_PRINCIPLES.md#ui-design-guidelines) | 共有資源を使う際の配置・状態・操作の実務指針。 |
 | [`UI_DESIGN_AUDIT.json`](UI_DESIGN_AUDIT.json) | 画面と規則ごとの監査状態・証拠を機械処理する記録。 |
-| [`UI_AUDIT_REVIEW_GUIDE.md`](UI_AUDIT_REVIEW_GUIDE.md) | 監査証拠の確認順序と判定方法。 |
-| [`UI_AUDIT_REVIEW_GUIDE.md`](UI_AUDIT_REVIEW_GUIDE.md) | 監査証拠の確認順序と追加確認の範囲。 |
+| [UI監査の証拠確認手順](DESIGN_PRINCIPLES.md#ui-audit-review-guide) | 監査証拠の確認順序と判定方法。 |
 
 ## 計画・調査
 
@@ -59,12 +58,12 @@
 |---|---|
 | [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) | 未完了作業の唯一の正本。優先順位、承認範囲、依存関係、進捗、受け入れ証拠を管理する。 |
 | [`TEST_BOUNDARY_COVERAGE.md`](TEST_BOUNDARY_COVERAGE.md) | 重要な失敗経路と単体・操作・実行環境の検査先を対応付ける。 |
-| [`DEVELOPMENT_EXECUTION_HISTORY.md`](DEVELOPMENT_EXECUTION_HISTORY.md) | 統合開発計画から分離した過去の状態と実施・検証記録。 |
+| [`DEVELOPMENT_EXECUTION_HISTORY.md`](DEVELOPMENT_EXECUTION_HISTORY.md) | 開発計画から分離した過去の状態と実施・検証記録。 |
 | [`DOCUMENT_INVENTORY.json`](DOCUMENT_INVENTORY.json) | 資料の責務、正本、参照元、更新時刻と同一内容の候補を記録した棚卸し。 |
 
 棚卸しは `node scripts/audit-document-inventory.js` で再生成する。更新時刻は走査時のファイル時刻を示す。参照は相対Markdownリンクと明示パスを対象とし、動的参照や意味的な重複は読取レビューで確認する。
 
-既存の計画書は実装・測定の経緯を保持する履歴資料である。残件が現行でも有効な場合は、開始前に再監査して統合開発計画へ移す。
+既存の計画書は実装・測定の経緯を保持する履歴資料である。残件が現行でも有効な場合は、開始前に再監査して開発計画へ移す。
 
 ## 調査資料
 
@@ -73,17 +72,11 @@
 | [`LOCAL_AGENT_FRONTEND_RESEARCH.md`](LOCAL_AGENT_FRONTEND_RESEARCH.md) | ローカルエージェント対話フロントエンドの調査・適合判断・計画。 |
 | [`LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md`](LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md) | SillyTavern以外の製品調査と機能導入候補の記録。 |
 | [`LOCAL_AGENT_RUNTIME_RESEARCH.md`](LOCAL_AGENT_RUNTIME_RESEARCH.md) | ローカルエージェント実行基盤の比較と追加機能の改善候補。 |
-| [`LOCAL_AGENT_FRONTEND_HISTORY.md`](LOCAL_AGENT_FRONTEND_HISTORY.md) | 両調査の詳細な判断・実施証拠。現在の残作業は統合開発計画で管理する。 |
-| [`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) | 複雑な依頼に対するCoreの測定方法と履歴。 |
-| [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md) | Coreの評価条件と測定結果の履歴。 |
+| [`LOCAL_AGENT_FRONTEND_HISTORY.md`](LOCAL_AGENT_FRONTEND_HISTORY.md) | 両調査の詳細な判断・実施証拠。現在の残作業は開発計画で管理する。 |
 | [`CORE_RELIABILITY_HISTORY.md`](CORE_RELIABILITY_HISTORY.md) | Core評価の実施履歴と測定結果。 |
-| [`CORE_WORKFLOW_VALIDATION_PLAN.md`](CORE_WORKFLOW_VALIDATION_PLAN.md) | Coreワークフローの検証設計と結果。 |
-| [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](ELECTRON_GUI_IMPROVEMENT_PLAN.md) | Electron GUI改善の実施履歴。 |
 | [`ELECTRON_GUI_IMPROVEMENT_HISTORY.md`](ELECTRON_GUI_IMPROVEMENT_HISTORY.md) | Electron GUI改善の日時別の実施記録。 |
-| [`GUI_HEADLESS_VALIDATION_PLAN.md`](GUI_HEADLESS_VALIDATION_PLAN.md) | 非表示GUI検証の設計と検出漏れの履歴。 |
-| [`MCP_STDIO_PLAN.md`](MCP_STDIO_PLAN.md) | MCP stdio導入の設計と検証履歴。 |
-| [`MODEL_PARAMETER_PRESETS_PLAN.md`](MODEL_PARAMETER_PRESETS_PLAN.md) | モデルパラメータプリセット移行の設計と結果。 |
-| [`tasks/README.md`](tasks/README.md) | 日付付きの個別作業記録への索引。現在の残作業は統合開発計画で確認する。 |
+| [旧開発計画の記録](DEVELOPMENT_EXECUTION_HISTORY.md#旧開発計画の記録) | Core評価、GUI改善、MCP、プリセット、Markdown移行の過去の計画と検証記録。 |
+| [個別作業の履歴](DEVELOPMENT_EXECUTION_HISTORY.md#individual-work-history) | 日付付きの個別作業記録。現在の残作業は開発計画で確認する。 |
 
 調査資料の採否や提案は受け入れ済み要求とは区別する。過去の計画・調査記録は製品要求を追加したり、現在の仕様を上書きしたりしない。
 
@@ -118,3 +111,16 @@
 4. 移行、計画、調査、検証の経緯は上記の該当資料を参照し、日付と対象範囲を併せて読む。
 
 資料を更新するときは、内容の役割を保ち、要求・仕様・方針・計画・証拠を一つの記述へ混在させない。参照先を追加・変更した場合は、この索引と関連資料のリンクも合わせて確認する。
+
+## 資料項目の採番台帳
+
+恒久参照する項目には台帳の次番号を使い、定義と台帳を同時に更新する。欠番・廃止番号は再利用しない。形式・重複・不明参照は自動検査し、履歴調査は不一致時に限る。詳細は [採番規則](../.agents/skills/ataraxia-docs/references/document-rules.md#資料項目の安定識別子) を参照する。
+
+| 種別 | 形式 | 主な管理先 | 割当済み最大ID |
+|---|---|---|---|
+| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-019` |
+| 設計方針 | `POL-NNN` | `docs/DESIGN_PRINCIPLES.md` | `POL-021` |
+| 開発知見 | `KNW-NNN` | `docs/ENGINEERING_KNOWLEDGE.md` | `KNW-078` |
+| アーキテクチャ移行段階 | `MIG-NN` | `docs/ARCHITECTURE_REDESIGN.md` | `MIG-20` |
+| 改善案 | `IMP-NNN` | 各改善案・履歴の管理資料 | `IMP-075` |
+| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-345` |

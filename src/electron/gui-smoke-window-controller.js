@@ -1,8 +1,14 @@
+import { createGuiSmokeFocusAudit } from './gui-smoke-focus-audit.js';
+
 export function createGuiSmokeWindowController(window, enabled, {
   schedule = setTimeout,
   cancel = clearTimeout,
   inputVisibilityMs = 180_000,
 } = {}) {
+  if (enabled && process.env.ATARAXIA_GUI_WAIT_TRACE === '1' && process.env.ATARAXIA_SMOKE_CHATGPT_ZIP) {
+    const audit = createGuiSmokeFocusAudit(window);
+    window.once('closed', () => audit.dispose());
+  }
   let minimizeTimer;
   const cancelScheduledMinimize = () => {
     if (minimizeTimer === undefined) return;

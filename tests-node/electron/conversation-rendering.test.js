@@ -857,7 +857,7 @@ test('会話操作のアイコンは共有SVGへ結び付く', async () => {
 
 test('完了snapshot receives the same generation metadata that is saved to its response candidate', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const capture = source.match(/captureCompletedSnapshot:\s*async\s*\(\{[^}]*generationMetadata[^}]*\}\)\s*=>\s*\{[\s\S]*?\n\s*\},\n\s*restoreFailedExecution/u)?.[0] ?? '';
+  const capture = source.match(/captureCompletedSnapshot:\s*async\s*\(\{[^}]*generationMetadata[^}]*\}\)\s*=>\s*\{[\s\S]*?\r?\n\s*\},\r?\n\s*\w+:/u)?.[0] ?? '';
   assert.match(capture, /generationMetadata/u, 'completed snapshot callback must receive the candidate metadata');
   assert.match(capture, /saveTurnSnapshot\(\{[^}]*stage:\s*'completed'[\s\S]*?generationMetadata\s*\}/u,
     'completed snapshot store must persist the same duration metadata');

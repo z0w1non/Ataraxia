@@ -15,6 +15,17 @@ DEV-200 の検証段階を選ぶための対応表である。各ファイルの
 
 表のGUI・通信関連ファイルには接続契約の検査が含まれる。実描画、IPC、実通信、配布環境の成功は対応する専用検証の証拠で確認する。未対応の境界は検査名だけで充足と判断せず、計画に残す。
 
+## DEV-201のGUI責務と検証先
+
+| 対象経路 | 判断・データ | 操作・描画 |
+|---|---|---|
+| セッション検索 | `tests-node/electron/session-search-input.test.js`、`session-search-results-state.test.js` | `session-search-query-gui-smoke-contract.test.js` は接続契約を確認し、Electronスモークで実入力、結果、ツールチップ配置を確認する。 |
+| 設定検索 | `tests-node/electron/settings-search.test.js` | Electronスモークで検索入力、移動先の可視性、スクロール復元、日英の配置を確認する。 |
+| セッションホバー | `tests-node/electron/session-hover-preview.test.js`、`gui-hover-state-wait.test.js` | `session-hover-preview-gui-smoke-contract.test.js` は接続を確認する。実際のメニューと子メニューの配置は表示スモークを維持する。 |
+| 保存と取消 | `tests-node/electron/prompt-component-save-cancellation.test.js`、`catalog-save-cancellation.test.js` | 保存中の操作と復元をGUI検証に残す。共有ダイアログと確認応答の変異比較は開発計画の記録を参照する。 |
+
+同じ入力の判断を複数環境で再実装しない。接続契約の成功だけでは実描画や配布環境の成功を示さない。非表示・表示・配布の実行結果は計画の証拠で確認する。
+
 ## 個別の検査先
 
 次の表は代表的な失敗経路と実行可能な検査名の対応を示す。GUI・CLIのコマンド許可規則は共通のDomain検査に接続し、各入口の実行確認は別に行う。
@@ -33,11 +44,26 @@ DEV-200 の検証段階を選ぶための対応表である。各ファイルの
 | 取消後の復帰点関連付け防止 | `tests-node/application/conversation-workflow-application.test.js` | `回答確定後の停止は遅延した復帰点を関連付けず確定済み回答を保持する` |
 | CLI入力拒否 | `tests-node/application/cli-commands.test.js` | `Node CLI rejects unsupported command, missing option value, and duplicate options` |
 
+## 性能レポート
+
+`npm run test:performance:report` は保存済み記録を条件別に集計し、時間分布に加えて成功・失敗・スキップ件数、失敗率、期限超過、資源値と欠測数を表示する。失敗率の分母は実行結果の成功と失敗の合計とし、スキップは別に示す。件数が不整合な記録は失敗率へ加算しない。
+CPU時間と終了時RSSは親プロセスの値であり、子プロセスのピークメモリは示さない。システム負荷は測定自身を含む参考値として扱う。条件や標本数が不足する場合は回帰判定を保留する。
+
 ## 待機診断の実行
 
 `node scripts/trace-test-waits.js --file tests-node/platform/koboldcpp-process-port.test.js` は指定した通常テストを逐次実行し、静的候補位置で作成された Node タイマーを JSON で報告する。通常のテスト実行では計測を有効にしない。スタック本文は保存せず、候補集合に一致する相対位置だけを集計する。
 
 発火・取消・終了時未完了と初回発火までの時間を区別する。複数の候補位置が同じ呼出しに含まれる場合は時間が重複する。タイマーの存続時間はテストの待ち時間を直接表さない。GUI レンダラーや実行されなかった経路は未観測として扱い、計測による実行時間の変化を性能改善の証拠には使わない。候補集合の指紋、観測数、欠測と破棄数を確認してから移行可否を判断する。
+
+診断結果は `node scripts/trace-test-waits.js --file tests-node/platform/koboldcpp-process-port.test.js | node scripts/trace-test-waits.js --summary-stdin` で集計できる。複数記録は JSON 配列で渡す。同一テストの重複、失敗、破棄、候補位置や候補ファイル・計測器・実行テストの指紋の不一致は拒否する。依存先全体の同一性は保証しない。観測位置の集合を数え、時間を位置間で合算しない。
+
+集計の `review` は静的判定と実測の両方がある位置を数える。観測だけで移行可能とは判定せず、GUIレンダラーの未観測も残す。
+
+`node scripts/audit-test-waits.js --review-gui` は GUI スモークの `waitForState` 呼出しを用途・条件・期限・移行判断と照合する。台帳のファイル指紋が変わった場合と候補が増えた場合は再判定が必要になる。描画専用の同名関数と共通の状態通知待機は呼出し先を確認して区別する。静的判定だけでは実行時の観測を代替しない。
+
+`node scripts/audit-test-waits.js --review-process` はプロセス準備・終了の呼出しを照合する。製品APIの期限、注入時計による検査、実プロセスの終了確認を区別する。台帳の移行判断は検査の削除許可を意味しない。
+
+`node scripts/audit-test-waits.js --review-status` は台帳の指紋を照合し、静的判定済み件数と未判定の直接・間接候補を集計する。`--details` で残る候補を取得できる。同一行に複数の間接候補がある場合は位置だけで判定できない。実測記録はこのコマンドへ入力していないため、動的証拠不足は全件として報告する。実測の観測位置は診断の集計コマンドで別途確認する。
 
 ## 文字列検査の分類
 

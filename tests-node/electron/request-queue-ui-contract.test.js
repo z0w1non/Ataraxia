@@ -77,9 +77,9 @@ test('Successful completion protects a new draft and only then schedules an elig
 test('GUI smoke waits for the queue editor focus-return transition before continuing', async () => {
   const smoke = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   includesPattern(smoke, /queueEditFocusReturned/u, 'The GUI acceptance gate must record the focus return.');
-  includesPattern(smoke, /queueEditFocusDeadline\s*=\s*Date\.now\(\)\s*\+\s*5000/u,
+  includesPattern(smoke, /const waitForObserved = async \(predicate\)[\s\S]{0,150}timeoutMs: 5000/u,
     'The GUI smoke must bound the focus-return wait.');
-  includesPattern(smoke, /while\s*\(Date\.now\(\)\s*<\s*queueEditFocusDeadline\s*&&\s*document\.activeElement\s*!==\s*input\)/u,
+  includesPattern(smoke, /await waitForObserved\(\(\) => document\.activeElement === input\);\s*const queueEditFocusReturned/u,
     'The GUI smoke must wait for the asynchronous focus-return transition before opening another dialog.');
 });
 
@@ -105,6 +105,10 @@ test('Windows GUI smoke completes one request and verifies its queued successor 
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   includesPattern(main, /requestQueueAutoDispatchGate/u,
     'The GUI smoke must hold the active workflow while adding a successor request.');
+  const start = main.slice(main.indexOf('const requestQueueAutoDispatchGate'), main.indexOf('const requestQueueAutoDispatchCompletion') > 0
+    ? main.indexOf('const requestQueueAutoDispatchCompletion') : main.indexOf('const requestQueueAutoDispatchResult'));
+  assert.match(start, /const submitReady = await waitFor\(\(\) => !submit\.disabled[\s\S]*?if \(!submitReady\) return[\s\S]*?submit\.click\(\)/u,
+    '履歴読込が終わり送信可能になってから実クリックしてください');
   includesPattern(main, /Synthetic automatically dispatched request/u,
     'The GUI smoke must identify the successor that must execute.');
   includesPattern(main, /checks\.requestQueueAutoDispatch\s*=\s*requestQueueAutoDispatchResult === true/u,

@@ -83,8 +83,24 @@ export async function findDevelopmentContext({ ids = [], files = [], query, line
     : files.map((file) => ({ file }));
   const results = [];
   const documents = new Map();
-  for (const { file, id } of requests) {
+  for (let { file, id } of requests) {
     if (!documents.has(file)) documents.set(file, await read(file));
+    const source = documents.get(file);
+    if (id?.startsWith('REQ-') && typeof source === 'string'
+        && source.split(/\r?\n/u).some(line => line.startsWith('| ' + id + ' |') && /\| 廃止 \|/u.test(line))) {
+      const historyFile = 'docs/DEVELOPMENT_EXECUTION_HISTORY.md';
+      if (!documents.has(historyFile)) documents.set(historyFile, await read(historyFile));
+      if (typeof documents.get(historyFile) === 'string') file = historyFile;
+    } else if (id?.startsWith('DEV-') && typeof documents.get(file) === 'string'
+        && documents.get(file).includes('### 現在の進捗')
+        && !documents.get(file).split('### 現在の進捗')[1].split(/^#{1,3} /mu)[0]
+          .split(/\r?\n/u).some(line => line.startsWith('| ' + id + ' '))) {
+      const historyFile = 'docs/DEVELOPMENT_EXECUTION_HISTORY.md';
+      if (!documents.has(historyFile)) documents.set(historyFile, await read(historyFile));
+      const history = documents.get(historyFile);
+      if (typeof history === 'string' && history.includes('### 開発計画の完了・対象外記録')
+          && history.split(/\r?\n/u).some(line => line.startsWith('| ' + id + ' '))) file = historyFile;
+    }
     const content = documents.get(file);
     if (typeof content !== 'string') throw new Error('資料を読み取れません。');
     const hashDocument = () => createHash('sha256').update(content, 'utf8').digest('hex');

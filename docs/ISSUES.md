@@ -8,6 +8,6 @@
 
 ## 検証と改善の管理
 
-KoboldCppを模した応答によるワークフロー検証は、専用の統合テストで扱う。実モデルや各OSの実バイナリによる確認とは区別する。未完了の横断的な作業は[統合開発計画](DEVELOPMENT_PLAN.md)で管理する。
+KoboldCppを模した応答によるワークフロー検証は、専用の統合テストで扱う。実モデルや各OSの実バイナリによる確認とは区別する。未完了の横断的な作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。
 
 取得・起動対象の選択規則は[リリース選択](../src/domain/koboldcpp-release.js)、取得時の検証は[取得Adapter](../src/platform/koboldcpp-download-port.js)を参照する。排他制御の範囲は[実行ロック](../src/platform/node-session-execution-lock.js)で確認する。

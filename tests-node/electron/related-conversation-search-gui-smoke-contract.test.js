@@ -10,7 +10,7 @@ test('関連会話検索の完了と取消は表示文言や固定遅延に依�
   const cancellation = main.slice(main.indexOf("if (input[0] === 'cancel related conversation smoke')"),
     main.indexOf('return await new Promise', main.indexOf("if (input[0] === 'cancel related conversation smoke')")) + 1000);
   assert.doesNotMatch(cancellation, /setTimeout\(/u);
-  assert.match(smoke, /relatedSearchSubmit\?\.disabled/u);
+  assert.match(smoke, /waitForDom\(\(\) => relatedSearchSubmit && !relatedSearchSubmit\.disabled/u);
   assert.doesNotMatch(smoke, /textContent === '意味検索中…'/u);
 });
 

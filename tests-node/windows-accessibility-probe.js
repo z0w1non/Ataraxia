@@ -101,7 +101,6 @@ if ($null -ne $actionElement) {
     $actionPattern.SetValue('')
     $restored = & $waitValue ''
   }
-  if (-not $changed -or -not $restored) { throw '検索欄の操作または復元に失敗しました。' }
   $action = @{ id = 'settings-search'; pattern = 'value'; changed = $changed; restored = $restored }
 }
 @{ count = $controls.Count; named = $named; buttons = $buttons; edits = $edits; matched = @($matched); readiness = @($observed); action = $action } | ConvertTo-Json -Compress
@@ -113,6 +112,11 @@ export async function probeWindowsAccessibility(handle, processId, expected, run
   const args = createWindowsAccessibilityCommand(handle, processId, expected);
     const { stdout } = await run('powershell.exe', args, { windowsHide: true, timeout: 25000, maxBuffer: 65536 });
     const result = JSON.parse(stdout.trim());
+    if (result.action?.id === 'settings-search' && result.action.pattern === 'value'
+        && typeof result.action.changed === 'boolean' && typeof result.action.restored === 'boolean'
+        && (!result.action.changed || !result.action.restored)) {
+      throw new Error(`UIA_SEARCH_STATE changed=${result.action.changed} restored=${result.action.restored}`);
+    }
     if (!['count', 'named', 'buttons', 'edits'].every((key) => Number.isSafeInteger(result[key]) && result[key] >= 0)
         || result.named > result.count || result.buttons + result.edits > result.count
         || !Array.isArray(result.readiness) || result.readiness.some((item) => !item
@@ -150,7 +154,9 @@ export function attachWindowsAccessibilityResponder(child, directory, run = prob
         } catch (error) {
           const detail = typeof error?.stderr === 'string' ? error.stderr.trim().slice(-1200) : error?.message?.slice(0, 300);
           process.stderr.write(`WINDOWS_ACCESSIBILITY_PROBE_FAILED:${detail ?? 'unknown'}\n`);
-          response = { error: 'Windows UI Automation の照会に失敗しました。' };
+          const state = /^UIA_SEARCH_STATE changed=(true|false) restored=(true|false)$/u.test(error?.message ?? '')
+            ? ` ${error.message}` : '';
+          response = { error: 'Windows UI Automation の照会に失敗しました。' + state };
         }
         if (!request || typeof request.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(request.requestId)) return;
         const target = path.join(directory, `windows-accessibility-${request.requestId}.json`);

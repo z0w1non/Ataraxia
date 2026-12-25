@@ -114,6 +114,8 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
   const causePattern = /^(?:Electron GUI smoke failed:|GUI smoke failed checks:|Error: (?!Electron GUI smoke exited))[^\r\n]*/mu;
   const cause = stderr.match(causePattern)?.[0] ?? stdout.match(causePattern)?.[0];
   if (cause) sections.push(cause.slice(0, 1200));
+  const queueDiagnostic = (stderr + '\n' + stdout).match(/^GUI smoke request queue failure: [^\r\n]*/mu)?.[0];
+  if (queueDiagnostic) sections.push(queueDiagnostic.slice(0, 1200));
   const boundedLog = (text, limit = 1800) => {
     if (text.length <= limit) return text;
     const head = text.slice(0, 300), tail = text.slice(-(limit - 500));

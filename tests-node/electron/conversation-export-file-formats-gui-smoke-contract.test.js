@@ -27,7 +27,8 @@ test('可視GUI smokeはSession行から全export形式を保存し各実ファ�
   assert.ok(/data-export-action="save"/u.test(source)
     && /conversationExportSaveFileResults\.every\(\(item\)\s*=>\s*item\.saved\s*&&\s*item\.fileExists\s*&&\s*item\.contentMatchesSession\)/u.test(main),
     '各形式の保存ボタン結果をすべてsmoke合否へ反映してください');
-  assert.ok(/saveButton\?\.disabled/u.test(source) && /saveCancelButton\?\.disabled/u.test(source),
+  assert.ok(/waitForDom\(\(\) => saveButton && !saveButton\.disabled/u.test(source)
+    && /waitForDom\(\(\) => saveCancelButton && !saveCancelButton\.disabled/u.test(source),
     'statusの更新後に保存操作が再有効化する状態を待ってから連続操作してください');
   assert.match(source, /for \(const \[format, label\] of exportFormats\) \{\s*const exportButton = findSessionRow\(\)/u,
     '行が再描画された後も現在のコピー操作を取得してください');

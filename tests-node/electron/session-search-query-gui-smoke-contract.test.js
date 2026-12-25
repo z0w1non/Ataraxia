@@ -44,3 +44,16 @@ test('可視GUI smokeは説明文にある検索構文を実入力し対象Sessi
   assert.match(main, /createRange\(\)[\s\S]{0,400}getClientRects\(\)/u,
     '検索ヘルプの描画行数をtext Rangeの実矩形から数えてください');
 });
+
+test('検索とプロンプト部品の表示・非表示スモークへDOM待機を渡す', async () => {
+  const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  for (const probe of ['inspectSessionSearchSyntax', 'inspectPromptComponentEditor']) {
+    const calls = [...main.matchAll(new RegExp('\\$\\{' + probe + '\\.toString\\(\\)\\}\\)\\([^\\n]*?\\$\\{waitForGuiDomState\\.toString\\(\\)\\}', 'gu'))];
+    assert.equal(calls.length, 2, `${probe} の表示版と非表示版でDOM待機を渡してください`);
+  }
+  const search = await readFile(new URL('../../src/electron/gui-smoke-session-search.js', import.meta.url), 'utf8');
+  const prompts = await readFile(new URL('../../src/electron/gui-smoke-prompt-components.js', import.meta.url), 'utf8');
+  assert.match(search, /await waitForDom\(\(\) => searchLists\.every/u);
+  assert.match(prompts, /await waitForDom\(predicate,/u);
+  assert.doesNotMatch(search + prompts, /setTimeout\(resolve, (?:20|25)\)/u);
+});

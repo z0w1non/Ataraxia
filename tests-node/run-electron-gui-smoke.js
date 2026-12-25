@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
-import { extractSharedHoverTiming, extractSharedHoverCounts, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
+import { extractSharedHoverTiming, extractSharedHoverCounts, summarizeGuiCheckEvidence, systemBusyFraction } from './test-infrastructure/test-performance-observation.js';
 import { performanceContext, readSystemCpuTimes, savePerformanceRecord, readResourceSnapshot, summarizeResourceObservation } from './test-infrastructure/test-performance-store.js';
 import { tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
+import { createGuiWaitTraceManifest, summarizeGuiWaitTrace } from '../scripts/gui-wait-trace-manifest.js';
 import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../src/platform/gui-smoke-directory.js';
 import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -55,6 +57,7 @@ let configResetMarkerName = 'config-reset-smoke-marker.json';
 let failure;
 let smokeTimedOut = false;
 let result;
+let guiCheckCounts = null;
 let localeSmokeResult;
 let childExit;
 let temporaryDataCleanup = false;
@@ -77,6 +80,9 @@ let startupFailureLogPath = '';
 let customConfigPath;
 let customConfigLoaded = false;
 let defaultConfigUntouched = false;
+let waitManifest;
+const waitTraceLines = [];
+let waitTraceOverflow = false;
 const chromiumLogPath = path.join(targetDirectory, 'chromium-startup.log');
 const guiSmokeOverallTimeoutMs = 220_000;
 
@@ -93,6 +99,10 @@ async function assertNoReparseEntries(directory) {
 try {
   await mkdir(targetDirectory, { recursive: false });
   await writeFile(ownerMarkerPath, ownerId, { encoding: 'utf8', flag: 'wx' });
+  if (process.env.ATARAXIA_GUI_WAIT_TRACE === '1') {
+    waitManifest = await createGuiWaitTraceManifest(repositoryRoot);
+    await writeFile(path.join(targetDirectory, 'gui-wait-manifest.json'), JSON.stringify(waitManifest), { flag: 'wx' });
+  }
   const userDataDirectory = path.join(targetDirectory, 'user-data');
   await mkdir(userDataDirectory, { recursive: false });
   const customConfigDirectory = path.join(userDataDirectory, 'custom-config');
@@ -265,6 +275,14 @@ try {
     childStdout = appendElectronSmokeOutput(childStdout, chunk);
     if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1') process.stdout.write(chunk);
   });
+  if (waitManifest) {
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on('line', (line) => {
+      if (!line.startsWith('GUI_WAIT_TRACE_HIT:')) return;
+      if (waitTraceLines.length >= 5000 || line.length > 1024 * 1024) waitTraceOverflow = true;
+      else waitTraceLines.push(line);
+    });
+  }
   child.stderr.setEncoding('utf8').on('data', (chunk) => { childStderr = (childStderr + chunk).slice(-32768); });
 
   childExit = await new Promise((resolve, reject) => {
@@ -339,8 +357,17 @@ try {
     cwd: smokeAppRoot,
     windowsHide: false,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath },
+    env: { ...process.env, ...packagedSmokeEnvironment, CHROME_LOG_FILE: chromiumLogPath,
+      ...(waitManifest ? { ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath } : {}) },
   });
+  if (waitManifest) {
+    const lines = createInterface({ input: localeChild.stdout, crlfDelay: Infinity });
+    lines.on('line', (line) => {
+      if (!line.startsWith('GUI_WAIT_TRACE_HIT:')) return;
+      if (waitTraceLines.length >= 5000 || line.length > 1024 * 1024) waitTraceOverflow = true;
+      else waitTraceLines.push(line);
+    });
+  }
   let localeStdout = '';
   let localeStderr = '';
   localeChild.stdout.setEncoding('utf8').on('data', (chunk) => { localeStdout = appendElectronSmokeOutput(localeStdout, chunk); });
@@ -1061,6 +1088,7 @@ try {
     result.startupFailureDefaultPathUsed = startupFailureDefaultPathUsed;
     result.startupFailureLogPath = startupFailureLogPath;
     const summary = createGuiSmokeSummary(result);
+    guiCheckCounts = summarizeGuiCheckEvidence(summary.checks);
     if (summary.checks.failed.length > 0) {
       throw new Error(`GUI smoke failed required checks: ${summary.checks.failed.join(', ')}`);
     }
@@ -1114,17 +1142,36 @@ if (failure) {
   process.exitCode = 1;
 }
 
+if (waitManifest && !failure && result?.result === 'pass' && temporaryDataCleanup && process.exitCode !== 1) {
+  const current = await createGuiWaitTraceManifest(repositoryRoot);
+  if (current.populationSha256 !== waitManifest.populationSha256 || current.filesSha256 !== waitManifest.filesSha256
+      || waitTraceOverflow) throw new Error('GUI待機診断中に対象が変更されたか、出力が上限を超えました。');
+  const trace = summarizeGuiWaitTrace(waitTraceLines.join('\n'), waitManifest);
+  if (trace.dropped || !trace.observedKeys.length) throw new Error('GUI待機診断の観測が不完全です。');
+  const directory = path.join(repositoryRoot, 'runtime', 'gui-wait-traces');
+  await mkdir(directory, { recursive: true });
+  if (await realpath(directory) !== directory) throw new Error('GUI待機診断の出力先が不正です。');
+  const report = path.join(directory, 'trace-' + randomUUID() + '.json');
+  await writeFile(report, JSON.stringify({ ...trace, smokePassed: true, platform: process.platform,
+    node: process.version, recordedAt: new Date().toISOString() }), { flag: 'wx' });
+  console.log('GUI_WAIT_TRACE_RESULT:' + JSON.stringify({ report, observed: trace.observedKeys.length,
+    unobserved: trace.unobservedLocations }));
+}
+
+const observationElapsed = Math.round(performance.now() - observationStarted);
 const performanceRecordId = await savePerformanceRecord(repositoryRoot, {
   schema_version: 1, recorded_at: observationDate,
   context: performanceContext('gui-visible:all', process.env.ATARAXIA_PACKAGED_SMOKE === '1'
     ? 'electron-visible-packaged' : 'electron-visible-source'),
   checkout_ui_sha256: uiSourceFingerprintStart,
   status: failure || result?.result !== 'pass' ? 'failed' : 'passed',
-  elapsed_ms: Math.round(performance.now() - observationStarted),
+  elapsed_ms: observationElapsed,
   system_busy_fraction: systemBusyFraction(systemBefore, readSystemCpuTimes()),
   resources: summarizeResourceObservation(resourcesBefore, readResourceSnapshot()),
   timed_out: smokeTimedOut,
-  files: [], details: extractSharedHoverTiming(result), shared_hover_counts: extractSharedHoverCounts(result),
+  files: guiCheckCounts ? [{ file: 'gui/required-checks', elapsed_ms: observationElapsed,
+    count: guiCheckCounts.tests, passed: guiCheckCounts.fail === 0 }] : [],
+  counts: guiCheckCounts, details: extractSharedHoverTiming(result), shared_hover_counts: extractSharedHoverCounts(result),
 });
 if (!performanceRecordId) process.exitCode = 1;
 

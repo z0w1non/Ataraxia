@@ -372,7 +372,7 @@
       "modifiedAt": "2026-12-20T15:04:40.715Z",
       "changed": true,
       "sha256": "2984ecba0e8fe4f13dfb448237e1f6bbae8564ad020472eca1369fb98a84b7e6",
-      "responsibility": "統合計画",
+      "responsibility": "開発計画",
       "canonical": "docs/DEVELOPMENT_PLAN.md",
       "machineReadable": false,
       "referencedBy": [

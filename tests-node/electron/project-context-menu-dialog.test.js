@@ -31,7 +31,6 @@ async function runProjectRename({ renameFails = false, listFails = false, compen
   const calls = [];
   let submit;
   const sandbox = {
-    syncFirstUseGuide() {}, guideProjectCount: undefined,
     renameForm: { reportValidity: () => true, addEventListener: (_, callback) => { submit = callback; } },
     renameSubmit: {}, renameCancel: {}, renameInput: { value: 'Beta' },
     renameDialog: { close: (value) => calls.push(['close', value]) }, name: 'Alpha',

@@ -1,7 +1,6 @@
-export async function inspectKeyboardShortcutsDialog() {
+export async function inspectKeyboardShortcutsDialog(waitForDom) {
   const dialog = document.querySelector('#keyboard-shortcuts-dialog');
-  const deadline = Date.now() + 3000;
-  while (Date.now() < deadline && !dialog.open) await new Promise((resolve) => setTimeout(resolve, 15));
+  await waitForDom(() => dialog.open, { timeoutMs: 3000, events: ['toggle'] });
   const opened = dialog.open && dialog.matches(':modal');
   const close = document.querySelector('#keyboard-shortcuts-close');
   try {

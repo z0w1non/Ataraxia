@@ -10,11 +10,17 @@ function resourcesOverlap(left, right) {
   return left === right || (left === 'テスト基盤' && testFile(right)) || (right === 'テスト基盤' && testFile(left));
 }
 
-// 選択条件は統合計画に置き、進捗表を状態と根拠の正本にする。
-export function parseWorkSelectionRules(markdown) {
+// 未完了の選択条件は開発計画に置き、完了・対象外の条件は履歴から読む。
+export function parseWorkSelectionRules(markdown, archive = '') {
   const blocks = [...markdown.matchAll(/<!-- development-work-selection -->\s*```json\s*([\s\S]*?)\s*```/gu)];
   if (blocks.length !== 1) throw new Error('作業選択条件の定義が一意に存在しません。');
-  return JSON.parse(blocks[0][1]);
+  const current = JSON.parse(blocks[0][1]);
+  if (!archive) return current;
+  const past = [...archive.matchAll(/<!-- archived-development-work-selection -->\s*```json\s*([\s\S]*?)\s*```/gu)];
+  if (past.length !== 1) throw new Error('履歴の作業選択条件が一意に存在しません。');
+  const previous = JSON.parse(past[0][1]);
+  if (Object.keys(previous).some(id => Object.hasOwn(current, id))) throw new Error('作業選択条件が重複しています。');
+  return { ...current, ...previous };
 }
 
 function validate(items, rules) {

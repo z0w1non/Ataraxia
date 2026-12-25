@@ -1,0 +1,204 @@
+{
+  "files": {
+    "src/electron/gui-smoke-application-configuration.js": {
+      "sha256": "810d5e6f6d1f44e9a8f254c2b8322befec515a8fa459c280c874b7884e52a009",
+      "entries": [
+        [
+          23,
+          "設定操作の述語を委譲",
+          "呼出し元の設定値・保存状態",
+          "観測待機の既定8秒",
+          "委譲を保持"
+        ],
+        [
+          231,
+          "最近のSession表示の述語を委譲",
+          "呼出し元の一覧表示状態",
+          "観測待機の既定8秒",
+          "委譲を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-background.js": {
+      "sha256": "9a0fdb3c46ec134753a868d304ce6ae353a3240c7d31b98afd9a835e3fd2fab5",
+      "entries": [
+        [
+          4,
+          "背景設定操作の述語を委譲",
+          "呼出し元の描画・保存状態",
+          "15秒",
+          "委譲を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-color-contrast.js": {
+      "sha256": "3744c5228c72c143a4188e030c132ecbe85618615d096cd8bfb35d622688840b",
+      "entries": [
+        [
+          304,
+          "選択色の変化",
+          "通常時との前景・背景・透明度の差",
+          "4秒期限・16ms再読取",
+          "描画遷移を観測するため保持"
+        ],
+        [
+          308,
+          "無効色の変化",
+          "通常時との前景・背景・透明度の差",
+          "4秒期限・16ms再読取",
+          "描画遷移を観測するため保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-conversation-checks.js": {
+      "sha256": "011e330d2a0338b64589e4e35c5a6c2a4daa210d411cb03bec4eee834f6d873d",
+      "entries": [
+        [
+          199,
+          "生成中状態の変化",
+          "フォームのaria-busyが指定値",
+          "呼出し元の期限・DOM通知",
+          "属性通知を保持"
+        ],
+        [
+          268,
+          "候補件数表示",
+          "指定位置と総件数の表示一致",
+          "15秒・DOM通知",
+          "DOM通知を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-conversation-import.js": {
+      "sha256": "ab1bc8417b5b033851b6d5057b06ee2d2f471877da9e4f9116d407c654924cb7",
+      "entries": [
+        [
+          21,
+          "取込Sessionの保存確認",
+          "一覧に指定名かつアーカイブ済みのSession",
+          "5秒・250ms再読取",
+          "永続状態の再取得を保持"
+        ],
+        [
+          68,
+          "取込候補の選択",
+          "選択ボタンと引用本文が一致",
+          "8秒・25ms再読取",
+          "描画と保存の両方を照合"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-conversation-quote.js": {
+      "sha256": "6af71a98035ac855f1850f0c5a56e10cf93a62111296878f9d5713ede50f7cd5",
+      "entries": [
+        [
+          69,
+          "引用操作のクリック確認",
+          "対象のクリック記録",
+          "1.5秒・click通知",
+          "イベント通知を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-feature-port.js": {
+      "sha256": "d7a5a705d807bfd44ef9bd3e2d7a06ada3b8b177360d71f1e73bbeb4715f7b9a",
+      "entries": [
+        [
+          35,
+          "Project作成確認",
+          "一覧行と保存済みProjectが存在",
+          "8秒・既定25ms再読取",
+          "表示と永続状態を照合"
+        ],
+        [
+          51,
+          "Session作成確認",
+          "選択行・入力有効・保存済みID一致",
+          "8秒・既定25ms再読取",
+          "表示と永続状態を照合"
+        ],
+        [
+          70,
+          "会話送信確認",
+          "配置・入力解除・保存済み回答が一致",
+          "20秒・既定25ms再読取",
+          "描画と永続状態を照合"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-orphan-cleanup.js": {
+      "sha256": "3880ca9c688528f8a99f7219a8583c21651fd443fbd03ded53f4940c44de4521",
+      "entries": [
+        [
+          11,
+          "孤立項目の操作状態",
+          "呼出し元のDOM条件",
+          "呼出し元の期限・100ms再読取",
+          "DOM通知と再取得を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-project-accordion.js": {
+      "sha256": "7cf9fd2eb4facdefc1142b317ffc6d5ef11c26bb675e4aed5de669efe3b867b4",
+      "entries": [
+        [
+          34,
+          "重複Project拒否",
+          "ダイアログ開・操作可能・エラー表示",
+          "8秒・DOM通知",
+          "DOM通知を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-session-management.js": {
+      "sha256": "8b26f400fba1befd20bd5370547276e1b1afce158a907dd1b00163150f83436f",
+      "entries": [
+        [
+          20,
+          "Session操作の述語を委譲",
+          "呼出し元の一覧・保存状態",
+          "8秒・250ms再読取",
+          "DOM通知と再取得を保持"
+        ],
+        [
+          148,
+          "Session固定・解除の保存",
+          "保存フラグとボタン表示が一致",
+          "8秒・250ms再読取",
+          "永続状態の再取得を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-session-snapshot.js": {
+      "sha256": "7a545537f12e8e49eb770389f1dfb46590f22cacb861a20c74bf65ed2ff1c7c7",
+      "entries": [
+        [
+          5,
+          "復帰点操作の述語を委譲",
+          "呼出し元の表示・保存状態",
+          "呼出し元の期限・100ms再読取",
+          "DOM通知と再取得を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-state-wait.js": {
+      "sha256": "47a6920e0d4bf03a41216d45a7774f6b53fc0810b4939b04c63ea305e172d005",
+      "entries": [
+        [
+          73,
+          "真偽値操作待機の共通化",
+          "注入された述語が真",
+          "既定6秒・100ms再読取",
+          "DOM通知と再取得を保持"
+        ],
+        [
+          101,
+          "観測待機の共通化",
+          "注入された述語が真",
+          "既定8秒・250ms再読取",
+          "DOM通知と再取得を保持"
+        ]
+      ]
+    }
+  }
+}

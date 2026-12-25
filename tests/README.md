@@ -40,4 +40,4 @@ Windows PowerShellで引数を渡す場合は、`npm.cmd run test:ui -- --change
 
 ## 移行台帳と証跡
 
-旧PowerShellテストの識別子と検証先は `tests-node/legacy-test-crosswalk.json`、撤去時の宣言一覧は `tests-node/fixtures/legacy-powershell-test-inventory.json` に記録します。部分対応の残件は統合開発計画で追跡します。テスト証跡の保持と清掃は [証跡管理](../tests-node/EVIDENCE_RETENTION.md) を参照してください。
+旧PowerShellテストの識別子と検証先は `tests-node/legacy-test-crosswalk.json`、撤去時の宣言一覧は `tests-node/fixtures/legacy-powershell-test-inventory.json` に記録します。部分対応の残件は開発計画で追跡します。テスト証跡の保持と清掃は [証跡管理](../tests-node/EVIDENCE_RETENTION.md) を参照してください。

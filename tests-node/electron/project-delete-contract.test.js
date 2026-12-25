@@ -25,7 +25,7 @@ test('GUI smokeはProject削除の取消buttonをclickし、取消後の不変�
   const flow = main.slice(flowStart, flowEnd);
   assert.match(flow, /const cancel = document\.querySelector\('#project-delete-cancel'\);\s*cancel\?\.click\(\)/u,
     '取消buttonの実クリックで取消経路を通してください');
-  assert.match(flow, /const focusDeadline = Date\.now\(\) \+ 1000;[\s\S]{0,240}document\.activeElement !== focusTarget\(\)[\s\S]{0,180}setTimeout\(resolve, 20\)/u,
+  assert.match(flow, /const focusDeadline = Date\.now\(\) \+ 1000;\s*await \(\$\{guiBooleanWaitExpression\}\)\(\(\) => !\(document\.activeElement !== focusTarget\(\)\),\s*Math\.max\(1, focusDeadline - Date\.now\(\)\)\)/u,
     'native dialog focus復元の遅延を許容し、可視の起点へ復帰してから判定してください');
   assert.match(flow, /cancelButtonClicked\s*:\s*!dialog\?\.open/u,
     'click後にdialogが閉じたことを確認してください');

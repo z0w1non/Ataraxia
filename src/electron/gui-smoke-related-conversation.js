@@ -1,4 +1,4 @@
-export async function inspectRelatedConversationAndSummary(projectName, sessionId, inspectSummary) {
+export async function inspectRelatedConversationAndSummary(projectName, sessionId, inspectSummary, waitForDom) {
   const findSessionButton = () => [...document.querySelectorAll('#project-list [data-session-select]')]
     .find((button) => button.dataset.sessionId === sessionId);
   const setValue = (selector, value) => {
@@ -19,12 +19,9 @@ export async function inspectRelatedConversationAndSummary(projectName, sessionI
           const relatedSearchOpen = Boolean(relatedSearchDialog?.open && document.activeElement === relatedSearchQuery);
           setValue('#related-conversation-search-query', 'Find semantically similar conversation');
           document.querySelector('#related-conversation-search-submit')?.click();
-          const relatedSearchDeadline = Date.now() + 8000;
           const relatedSearchStatus = document.querySelector('#related-conversation-search-status');
           const relatedSearchSubmit = document.querySelector('#related-conversation-search-submit');
-          while (Date.now() < relatedSearchDeadline && relatedSearchSubmit?.disabled) {
-            await new Promise((resolve) => setTimeout(resolve, 25));
-          }
+          await waitForDom(() => relatedSearchSubmit && !relatedSearchSubmit.disabled, { timeoutMs: 8000 });
           if (!relatedSearchSubmit || relatedSearchSubmit.disabled) throw new Error('Related conversation search did not finish.');
           const { targetLocale } = await window.ataraxia.ui.getLocale();
           const relatedSearchRows = [...(document.querySelector('#related-conversation-search-results')?.children ?? [])];
@@ -55,10 +52,7 @@ export async function inspectRelatedConversationAndSummary(projectName, sessionI
           const relatedSearchCancellationDialogOpened = Boolean(relatedSearchDialog?.open);
           setValue('#related-conversation-search-query', 'cancel related conversation smoke');
           document.querySelector('#related-conversation-search-submit')?.click();
-          const relatedSearchCancellationDeadline = Date.now() + 5000;
-          while (Date.now() < relatedSearchCancellationDeadline && relatedSearchDialog?.open) {
-            await new Promise((resolve) => setTimeout(resolve, 25));
-          }
+          await waitForDom(() => !relatedSearchDialog?.open, { timeoutMs: 5000, events: ['toggle'] });
           const relatedConversationSearchCancellationPassed = relatedSearchCancellationDialogOpened
             && !relatedSearchDialog?.open && !document.querySelector('#related-conversation-search-submit')?.disabled;
           if (!relatedConversationSearchCancellationPassed) {

@@ -7,7 +7,7 @@ export function conversationExportTranslations(locale) {
   return [...values.slice(0, keys.length), Object.fromEntries(labels.map((key, index) => [key, values[keys.length + index]]))];
 }
 
-export async function inspectConversationExport(projectName, sessionId, sessionTitle, saveCancelledStatus, copyTemplate, saveTemplate, formatLabels) {
+export async function inspectConversationExport(projectName, sessionId, sessionTitle, saveCancelledStatus, copyTemplate, saveTemplate, formatLabels, waitForDom) {
   if (typeof saveCancelledStatus !== 'string' || !saveCancelledStatus) throw new Error('Save cancellation translation is missing.');
   if (![copyTemplate, saveTemplate].every((value) => typeof value === 'string' && value.includes('{0}') && value.includes('{1}'))) {
     throw new Error('Export status translation arguments are missing.');
@@ -29,11 +29,7 @@ export async function inspectConversationExport(projectName, sessionId, sessionT
     const exportButton = findSessionRow()?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="' + format + '"][data-export-action="copy"]');
     const expectedCopyStatus = status(copyTemplate, label);
     exportButton?.click();
-    const exportDeadline = Date.now() + 5000;
-    while (Date.now() < exportDeadline
-        && document.querySelector('#project-status').textContent !== expectedCopyStatus) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await waitForDom(() => document.querySelector('#project-status').textContent === expectedCopyStatus, { timeoutMs: 5000 });
     conversationExportFormatResults.push(document.querySelector('#project-status').textContent === expectedCopyStatus);
   }
   const conversationExportCopied = conversationExportFormatResults.length === 6
@@ -45,35 +41,22 @@ export async function inspectConversationExport(projectName, sessionId, sessionT
   const conversationExportSaveResults = [];
   for (const [format, extension] of exportSaveFormats) {
     const saveButton = findSessionRow()?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="' + format + '"][data-export-action="save"]');
-    const saveButtonReadyDeadline = Date.now() + 3000;
-    while (Date.now() < saveButtonReadyDeadline && saveButton?.disabled) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await waitForDom(() => saveButton && !saveButton.disabled, { timeoutMs: 3000 });
     saveButton?.click();
     const fileName = format + '-' + sessionTitle + '.' + extension;
     const expectedSaveStatus = status(saveTemplate, fileName);
-    const saveDeadline = Date.now() + 5000;
-    while (Date.now() < saveDeadline
-        && (document.querySelector('#project-status').textContent !== expectedSaveStatus || saveButton?.disabled)) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await waitForDom(() => document.querySelector('#project-status').textContent === expectedSaveStatus
+      && saveButton && !saveButton.disabled, { timeoutMs: 5000 });
     conversationExportSaveResults.push({ format, fileName,
       saved: document.querySelector('#project-status').textContent === expectedSaveStatus
         && Boolean(saveButton) && !saveButton.disabled });
   }
   const conversationExportFileSaved = conversationExportSaveResults.some((item) => item.format === 'json' && item.saved);
   const saveCancelButton = findSessionRow()?.querySelector('[data-export-session-id="' + CSS.escape(sessionId) + '"][data-export-format="markdown"][data-export-action="save"]');
-  const cancelButtonReadyDeadline = Date.now() + 3000;
-  while (Date.now() < cancelButtonReadyDeadline && saveCancelButton?.disabled) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitForDom(() => saveCancelButton && !saveCancelButton.disabled, { timeoutMs: 3000 });
   saveCancelButton?.click();
-  const saveCancelDeadline = Date.now() + 5000;
-  while (Date.now() < saveCancelDeadline
-      && (document.querySelector('#project-status').textContent !== saveCancelledStatus
-        || saveCancelButton?.disabled)) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitForDom(() => document.querySelector('#project-status').textContent === saveCancelledStatus
+    && saveCancelButton && !saveCancelButton.disabled, { timeoutMs: 5000 });
   const conversationExportSaveCancelled = document.querySelector('#project-status').textContent === saveCancelledStatus
     && Boolean(saveCancelButton) && !saveCancelButton.disabled;
   const conversationExportSaveCancelStatus = document.querySelector('#project-status').textContent;

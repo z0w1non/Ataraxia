@@ -132,6 +132,24 @@
 | 再実行結果 | 成功 |
 | 証拠 | 実行結果のエラーメッセージと再実行結果 |
 
+### CMD-BLOCK-0008: 計画用worktreeの参照ロック書込拒否
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | サンドボックス |
+| 発生日時 | 2026-12-25T12:42:00+09:00（分単位） |
+| コマンド | `git worktree add -b codex/plan-stream-layout-20261225 runtime/worktrees/plan-stream-layout-20261225 main` |
+| 作業ディレクトリ・実行主体 | Ataraxia、Codex |
+| 目的 | 計画追加を既存の変更から分離する |
+| 対象・影響範囲 | Gitのブランチ参照ロックと専用worktree |
+| 拒否・失敗結果 | 終了コード1、参照ロック作成時にPermission denied |
+| 拒否理由と根拠 | Gitが参照ロックの書込拒否を報告した。管理環境では.gitは読取専用と指定されている |
+| 経緯 | 通常実行後、対象を限定して昇格再実行した |
+| 既存の承認機構 | コマンド実行の昇格機構 |
+| 判断の適用範囲 | 上記worktree作成の再実行1回 |
+| 再実行結果 | 成功。共有領域への追加反映後、一時worktreeと未使用ブランチを整理した |
+| 証拠 | コマンド実行結果のPermission deniedと昇格後の作成・整理結果 |
+
 ### CMD-BLOCK-0009: 共有Electron変更の統合ガード
 
 | 項目 | 記録 |
@@ -244,3 +262,41 @@
 | 既存の承認機構・適用範囲 | 通常権限試行では昇格申請なし。先行実行の許可はその実行に限定 |
 | 再実行結果 | 通常権限での GUI 検証は未完了。原因と実行環境が確認できた時点で再評価 |
 | 証拠 | GUI_HIDDEN_EVIDENCE 記録 `2662881d-a7b3-4d10-b57b-691f02b1e9e7` |
+
+### CMD-BLOCK-0015: 作業 worktree 作成時の Git ref ロック作成拒否
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `git worktree add -b codex/commit-rule-20261225-7c31 runtime/worktrees/commit-rule-20261225-7c31 HEAD` |
+| 作業ディレクトリ・主体 | `F:\ChatGPT\Ataraxia`、Codex 通常権限 |
+| 目的 | コミット承認ルール変更を専用 worktree に分離する |
+| 観測結果 | `cannot lock ref`、ref の `.lock` 作成が `Permission denied` で失敗 |
+| 原因 | Git ref の書き込み拒否を確認。拒否を行った層の詳細は未特定 |
+| 経緯 | 既存の昇格承認機構で同じコマンドの実行が許可され、worktree 作成に成功 |
+| 承認範囲 | 当該 worktree 作成の一回の実行。将来の実行許可を意味しない |
+| 証拠 | Codex の当該コマンド実行結果 |
+
+### CMD-BLOCK-0016: リンク専用テストの通常権限での失敗
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `npm run test:all:links` |
+| 作業・目的 | `resolve-worktree-20261225-91e4` の所有合成領域でリンク操作を検証 |
+| 観測結果 | 通常権限で7件が失敗し、診断は権限エラー `EPERM` を報告 |
+| 原因 | リンク操作の権限拒否を確認。OSと実行環境のどの層による拒否かは未特定 |
+| 経緯 | 既存の昇格機構でリンク専用検証を実行し、7件成功 |
+| 証拠 | `runtime/resolve-91e4-links.log`、`runtime/resolve-91e4-links-approved.log` |
+
+### CMD-BLOCK-0017: 非表示 Electron の起動失敗
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `npm run test:ui`、`npm run smoke:electron` |
+| 作業・目的 | `resolve-worktree-20261225-91e4` のGUI変更を検証 |
+| 観測結果 | GUI単体1,468件成功。非表示検証とcold-start smokeは起動時に終了コード2147483651で失敗。操作段階には未到達 |
+| 原因 | 標準出力・標準エラーに原因の記載なし。権限不足を含め原因は未確定 |
+| 経緯 | 通常権限の結果を保持。GUIの昇格再実行は実施していない |
+| 証拠 | `runtime/resolve-91e4-ui.log`、`runtime/resolve-91e4-smoke.log` |

@@ -1,0 +1,2859 @@
+{
+  "dependencies": {
+    "src/electron/main.js": "ad6dbd3cae27bcc3a4375b918a73d6bc53331e4fe5c933354020b60ab0c51edb",
+    "src/electron/gui-smoke-state-wait.js": "47a6920e0d4bf03a41216d45a7774f6b53fc0810b4939b04c63ea305e172d005"
+  },
+  "files": {
+    "src/electron/gui-smoke-branch-navigation.js": {
+      "sha256": "257e383bbe6f780aa1209523db789eadd8339269da35742924ebafa98438dc25",
+      "entries": [
+        [
+          9,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\n        .find((button) => button.dataset.sessionId === currentId)",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          23,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\n        .some((button) => button.dataset.sessionId === currentId && button.getAttribute('aria-pressed') === 'true')",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          34,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => !open.hidden && !open.disabled",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          36,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => dialog.open",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          49,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => disclosure.getAttribute('aria-expanded') === 'false' && descendants.hidden\n        && getComputedStyle(descendants).display === 'none'",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          54,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => disclosure.getAttribute('aria-expanded') === 'true' && !descendants.hidden\n        && getComputedStyle(descendants).display !== 'none'",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          59,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => !dialog.open",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          60,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => document.activeElement === open",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          70,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => dialog.open",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          75,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => !select.disabled && parentChoice.getAttribute('aria-pressed') === 'true'",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          78,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => !dialog.open",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          79,
+          "GUI操作後の状態確認（inspectSessionBranchNavigation）",
+          "() => {\n        const button = [...document.querySelectorAll('#project-list [data-session-select]')]\n          .find((item) => item.dataset.sessionId === parentId);\n        return button?.getAttribute('aria-pressed') === 'true' ? button : null;\n      }",
+          "既定8000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-command-policy.js": {
+      "sha256": "f83280e06e889c6c15fd0a3d9c5ba1ee7d9027784f03c054d6059dbb081274e3",
+      "entries": [
+        [
+          14,
+          "GUI操作後の状態確認（inspectCommandPolicy）",
+          "() => input.value && !save.disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          36,
+          "GUI操作後の状態確認（inspectCommandPolicy）",
+          "() => !save.disabled && status.textContent !== initialStatus",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          40,
+          "GUI操作後の状態確認（inspectCommandPolicy）",
+          "() => !save.disabled && status.textContent !== previousStatus && Boolean(status.textContent)",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          43,
+          "GUI操作後の状態確認（inspectCommandPolicy）",
+          "() => !save.disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          45,
+          "GUI操作後の状態確認（inspectCommandPolicy）",
+          "() => !save.disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-conversation-checks.js": {
+      "sha256": "011e330d2a0338b64589e4e35c5a6c2a4daa210d411cb03bec4eee834f6d873d",
+      "entries": [
+        [
+          312,
+          "GUI操作後の状態確認（editQueryViaContextMenu）",
+          "() => document.querySelector('.conversation-query-edit-dialog[open]')",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          322,
+          "GUI操作後の状態確認（editQueryViaContextMenu）",
+          "() => !dialog.isConnected",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-mcp-bearer.js": {
+      "sha256": "85c2fdab140db7d618c46896ea99c43e6fa5d4590fae7b20695006c39ebc2757",
+      "entries": [
+        [
+          22,
+          "GUI操作後の状態確認（inspectMcpBearerControls）",
+          "() => !save.disabled",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          26,
+          "GUI操作後の状態確認（inspectMcpBearerControls）",
+          "() => status.textContent === messages.saved && input.value === '' && !remove.disabled",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          31,
+          "GUI操作後の状態確認（inspectMcpBearerControls）",
+          "() => status.textContent === messages.deleted",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-model-presets.js": {
+      "sha256": "d3ff227460ccdea78ff7a79f5590028cb5413c236c5f9fb1fc4e5a576e7a4a15",
+      "entries": [
+        [
+          150,
+          "GUI操作後の状態確認（inspectModelPresetImport）",
+          "() => dialog.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          154,
+          "GUI操作後の状態確認（inspectModelPresetImport）",
+          "() => !dialog.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          159,
+          "GUI操作後の状態確認（inspectModelPresetImport）",
+          "() => dialog.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          165,
+          "GUI操作後の状態確認（inspectModelPresetImport）",
+          "() => status.textContent === messages['モデルプリセット {0} 件を取り込みました。選択中のプリセットと生成設定は変更していません。'].replace('{0}', '1')",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-openapi.js": {
+      "sha256": "af608a1851097831271d1fca4dc1844841295826ef4eaebe3a58c20e74684fa1",
+      "entries": [
+        [
+          37,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => !panel.hidden && tab.getAttribute('aria-selected') === 'true'\n      && !find('#settings-page-openapi').hidden",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          43,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => [...server.options].some((option) => option.value === id)",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          48,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => !credentialDelete.disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          51,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => [...find('#openapi-operation-select').options].some((option) => option.value === 'smoke_read_item')\n      && !find('#openapi-run').disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          55,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => find('#openapi-operation-result').textContent.includes('HTTP 200 application/json')\n      && !find('#openapi-result-insert').disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          69,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => find('#openapi-credential-delete-dialog').open",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          71,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => credentialDelete.disabled",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          76,
+          "GUI操作後の状態確認（inspectOpenApiEnglishWarning）",
+          "() => ![...server.options].some((option) => option.value === id)",
+          "8000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          98,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() => settingsPanel.hidden === false\n    && openApiTab?.getAttribute('aria-selected') === 'true' && openApiPage?.hidden === false",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          151,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() => settingsStatus.textContent === messages['OpenAPI設定を保存しました。']\n    && serverSelect.options.length === 2",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          155,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() => credentialDelete.disabled === false\n    && credentialStatus.textContent === messages['資格情報はOS保護の暗号化形式で保存済みです。']",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          158,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() => operationSelect.options.length === 1 && !operationSelect.disabled",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          168,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() =>\n    document.querySelector('#openapi-credential-status').textContent === messages['資格情報は未登録です。']",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          172,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() =>\n    document.querySelector('#openapi-credential-status').textContent === messages['資格情報はOS保護の暗号化形式で保存済みです。']",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          176,
+          "GUI操作後の状態確認（inspectOpenApiSettings）",
+          "() => operationSelect.options.length === 1 && !operationSelect.disabled",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          198,
+          "GUI操作後の状態確認（inspectOpenApiOperations）",
+          "() => !settingsPanel.hidden\n    && openApiTab?.getAttribute('aria-selected') === 'true' && openApiPage?.hidden === false",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          213,
+          "GUI操作後の状態確認（inspectOpenApiOperations）",
+          "() => result.textContent.includes('HTTP 200 application/json')",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          261,
+          "GUI操作後の状態確認（inspectOpenApiOperations）",
+          "() => credentialDelete.disabled && credentialStatus.textContent === messages['資格情報は未登録です。']",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          268,
+          "GUI操作後の状態確認（inspectOpenApiOperations）",
+          "() => document.activeElement === credentialScheme && !credentialScheme.disabled",
+          "既定6000ms期限・呼出し引数で変更可能",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-prompt-components.js": {
+      "sha256": "f6602c6b92c5115ae9d47b5ad963aa34dd47fd0b9d42ef8cb82b423c10e5a63f",
+      "entries": [
+        [
+          27,
+          "GUI操作後の状態確認（inspect）",
+          "() => commonDialog?.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          31,
+          "GUI操作後の状態確認（inspect）",
+          "() => !commonDialog.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          43,
+          "GUI操作後の状態確認（inspect）",
+          "() => dialog?.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          46,
+          "GUI操作後の状態確認（inspect）",
+          "() => status?.textContent",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          52,
+          "GUI操作後の状態確認（inspect）",
+          "() => !dialog.open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-session-search.js": {
+      "sha256": "8a5350d51961898d6e2d9a622792748a4487c52cadeb340ca0e1ea90da738bc7",
+      "entries": [
+        [
+          33,
+          "GUI操作後の状態確認（inspectSessionSearchSyntax）",
+          "() => searchLists.length === 2\n        && searchLists.every((list) => list?.getAttribute('aria-busy') === 'true')",
+          "3000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          55,
+          "GUI操作後の状態確認（inspectSessionSearchSyntax）",
+          "() => ['#project-list', '#recent-session-list'].every((selector) =>\n      document.querySelector(selector)?.getAttribute('aria-busy') === 'false')",
+          "3000ms期限",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-supplemental-operations.js": {
+      "sha256": "19df0772e02a5243ecc57f7368ea66046da8cd80c46239ca42cb09b24fe4de96",
+      "entries": [
+        [
+          72,
+          "GUI操作後の状態確認（inspectGuiSupplementalOperations）",
+          "() => continuation.disabled === !expectedContinuationAvailable",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          77,
+          "GUI操作後の状態確認（inspectGuiSupplementalOperations）",
+          "() => continuation.disabled === !expectedContinuationAvailable",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          82,
+          "GUI操作後の状態確認（inspectGuiSupplementalOperations）",
+          "() => find('#workspace-reference-list').textContent.includes(referenceName)",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          84,
+          "GUI操作後の状態確認（inspectGuiSupplementalOperations）",
+          "() => find('#workspace-media-attachment-list').textContent.includes('media-smoke.png')",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          86,
+          "GUI操作後の状態確認（inspectGuiSupplementalOperations）",
+          "() => find('#workspace-media-attachment-list').textContent.includes('media-smoke.wav')",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          89,
+          "GUI操作後の状態確認（inspectGuiSupplementalOperations）",
+          "() => find('#personal-memory-insert-dialog').open",
+          "5000ms期限",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          306,
+          "GUI操作後の状態確認（inspectGuiSettingsNavigation）",
+          "() => !save.disabled",
+          "8000ms期限・20ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          313,
+          "GUI操作後の状態確認（inspectGuiSettingsNavigation）",
+          "() => submitted && !save.disabled",
+          "8000ms期限・20ms再読取",
+          "DOM通知へ移行可能"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-orphan-cleanup.js": {
+      "sha256": "3880ca9c688528f8a99f7219a8583c21651fd443fbd03ded53f4940c44de4521",
+      "entries": [
+        [
+          27,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "() => document.querySelector('#project-list ' + select)",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          32,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "async () => {\n      if (!dialog?.open || !cleanupButton) return false;\n      const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);\n      const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';\n      return storage.orphan_blob_count === 1 && storage.orphan_blob_bytes === expectedBytes\n        && !cleanupButton.disabled\n        && displayed === storageText(storage);\n    }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          55,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "async () => {\n      if (confirmation.open || document.activeElement !== cleanupButton) return false;\n      const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);\n      return storage.orphan_blob_count === 1 && storage.orphan_blob_bytes === expectedBytes;\n    }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          60,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "() => {\n      const button = dialog.querySelector('#session-snapshot-cleanup');\n      return button?.isConnected && !button.disabled ? button : null;\n    }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          66,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "() => confirmation.open",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          77,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "async () => {\n      const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);\n      const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';\n      const status = document.querySelector('#session-snapshot-status')?.textContent ?? '';\n      return !confirmation.open && storage.orphan_blob_count === 0 && storage.orphan_blob_bytes === 0\n        && displayed === storageText(storage)\n        && status === format('未参照データを{0}個（{1} bytes）削除しました。', [1, expectedBytes])\n        ? { storage, status } : null;\n    }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          97,
+          "GUI操作後の状態確認（inspectOrphanCleanup）",
+          "() => !dialog.open && dialog.querySelector('#session-snapshot-list').childElementCount === 0",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-session-management.js": {
+      "sha256": "8b26f400fba1befd20bd5370547276e1b1afce158a907dd1b00163150f83436f",
+      "entries": [
+        [
+          38,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "async () => (await window.ataraxia.sessions.list(projectName))\n    .find((session) => !existing.has(session.id))",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          67,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => document.querySelector('#session-rename-error')?.textContent\n    && !document.querySelector('#session-rename-save').disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          74,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => !renameDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          81,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "async () => !renameDialog.open && (await stored())?.title === longTitle",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          82,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => sessionButton()?.textContent.includes(longTitle)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          111,
+          "GUI操作後の状態確認（setClassification）",
+          "async () => !select.disabled && ((await stored())?.[field] ?? '') === value",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          123,
+          "GUI操作後の状態確認（selectOtherSessionBeforeUnread）",
+          "async () => (await window.ataraxia.sessions.list(projectName))\n        .find((entry) => !known.has(entry.id))",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          126,
+          "GUI操作後の状態確認（selectOtherSessionBeforeUnread）",
+          "() => [...(currentProjectRow()?.querySelectorAll('[data-session-select]') ?? [])]\n      .find((entry) => entry.dataset.sessionId === otherId)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          129,
+          "GUI操作後の状態確認（selectOtherSessionBeforeUnread）",
+          "() => selected()?.dataset.sessionId === otherId",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          135,
+          "GUI操作後の状態確認（setFlag）",
+          "() => {\n        const current = currentFlagButton(flag);\n        return current?.isConnected && !current.disabled && current.closest('[data-session-actions]')?.matches(':popover-open') ? current : null;\n      }",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          162,
+          "GUI操作後の状態確認（setFlag）",
+          "async () => Boolean((await stored())?.[flag]) === value\n            && Boolean(currentFlagButton(flag)) && !currentFlagButton(flag).disabled\n            && currentFlagButton(flag)?.textContent !== previousLabel",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          201,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => tagsDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          209,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => tagsDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          212,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => !tagsSave.disabled && document.querySelector('#session-tags-status').textContent.trim()",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          216,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "async () => !tagsDialog.open && JSON.stringify((await stored())?.tags) === JSON.stringify(['smoke', 'Review'])\n    && row.textContent.includes('smoke') && row.textContent.includes('Review')",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          235,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => !deleteDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          239,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "async () => !deleteDialog.open && !(await stored())",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          240,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => !sessionButton()",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          247,
+          "GUI操作後の状態確認（inspectSessionManagement）",
+          "() => [...row.querySelectorAll('[data-session-select][aria-pressed=\"true\"]')]\n      .some((button) => button.dataset.sessionId === previousId)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          269,
+          "GUI操作後の状態確認（action）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\n      .find((button) => button.dataset.sessionId === sessionId)?.closest('li')",
+          "8000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          294,
+          "GUI操作後の状態確認（open）",
+          "() => dialog.open && document.activeElement === editor",
+          "8000ms期限・25ms再読取",
+          "描画・配置の再計測を保持"
+        ],
+        [
+          306,
+          "GUI操作後の状態確認（inspectSessionSummaryRoundTrip）",
+          "() => document.activeElement === summaryTrigger",
+          "8000ms期限・25ms再読取",
+          "描画・配置の再計測を保持"
+        ],
+        [
+          311,
+          "GUI操作後の状態確認（inspectSessionSummaryRoundTrip）",
+          "() => editor.value === 'Synthetic generated handover'\n    && !document.querySelector('#session-summary-save').disabled",
+          "8000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          317,
+          "GUI操作後の状態確認（inspectSessionSummaryRoundTrip）",
+          "async () => (await summary()).summary === 'Synthetic generated handover'",
+          "8000ms期限・25ms再読取",
+          "非同期状態の再読取を保持し通知併用を検討"
+        ],
+        [
+          321,
+          "GUI操作後の状態確認（inspectSessionSummaryRoundTrip）",
+          "async () => (await summary()).summary === 'Synthetic manual replacement'",
+          "8000ms期限・25ms再読取",
+          "非同期状態の再読取を保持し通知併用を検討"
+        ],
+        [
+          323,
+          "GUI操作後の状態確認（inspectSessionSummaryRoundTrip）",
+          "async () => {\n    const state = await summary();\n    return state.summary === 'Synthetic generated handover' && !state.history.some((entry) => entry.summary === 'Synthetic manual replacement');\n  }",
+          "8000ms期限・25ms再読取",
+          "非同期状態の再読取を保持し通知併用を検討"
+        ],
+        [
+          43,
+          "GUI検証状態の確認",
+          "sessionButton：作成したセッションの選択行",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          57,
+          "GUI検証状態の確認",
+          "sessionButton：作成したセッションの選択行",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          98,
+          "GUI検証状態の確認",
+          "sessionButton：作成したセッションの選択行",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-session-snapshot.js": {
+      "sha256": "7a545537f12e8e49eb770389f1dfb46590f22cacb861a20c74bf65ed2ff1c7c7",
+      "entries": [
+        [
+          16,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => {\n        const button = document.querySelector('#project-list ' + select);\n        return button?.getAttribute('aria-pressed') === 'true' ? button : null;\n      }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          23,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => dialog?.open && document.querySelector('#session-snapshot-storage')?.textContent",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          30,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => {\n        const statusElement = document.querySelector('#session-snapshot-status');\n        if (statusElement?.dataset.operationState === 'failed') {\n          throw new Error('Checkpoint create was rejected with code ' + statusElement.dataset.errorCode + '.');\n        }\n        return statusElement?.dataset.operationState === 'saved' ? true : null;\n      }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          37,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "async () => {\n        const values = await window.ataraxia.sessions.listCheckpoints(projectName, sessionId);\n        return values.some((item) => item.checkpoint_name === name) ? values : null;\n      }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          41,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => [...document.querySelectorAll('#session-snapshot-list li')]\n        .find((item) => item.querySelector('strong')?.textContent === name)",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          57,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => confirmation.open",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          62,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => !confirmation.open",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          63,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => !dialog.open && dialog.querySelector('#session-snapshot-list').childElementCount === 0",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          65,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => (document.querySelector('#project-status')?.textContent ?? '')\n        .includes(restoredStatus)",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          87,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => document.querySelector('#project-list ' + select)",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          89,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => dialog.open && [...dialog.querySelectorAll('#session-snapshot-list li')]\n        .some((item) => item.querySelector('strong')?.textContent === name)",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          91,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => [...dialog.querySelectorAll('#session-snapshot-list li')]\n        .find((item) => item.querySelector('strong')?.textContent === name)",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          98,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "async () => {\n        const values = await window.ataraxia.sessions.listCheckpoints(projectName, sessionId);\n        return values.some((item) => item.checkpoint_name === name) ? null : values;\n      }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          103,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "() => !dialog.querySelector('#session-snapshot-list strong')",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          105,
+          "GUI操作後の状態確認（inspectSessionSnapshotRoundTrip）",
+          "async () => {\n        const storage = await window.ataraxia.sessions.getSnapshotStorage(projectName, sessionId);\n        const displayed = dialog.querySelector('#session-snapshot-storage')?.textContent ?? '';\n        const disabledMatchesStorage = cleanupButton.disabled === (storage.orphan_blob_count < 1)\n          && displayed === messages['復帰点 {0} 件、Snapshot {1} 件。合計 {2} bytes / {3} blobs、参照中 {4} bytes / {5} blobs、未参照 {6} bytes / {7} blobs。']\n            .replace(/\\{(\\d+)\\}/gu, (_, index) => {\n              const values = [storage.checkpoint_count, storage.snapshot_count, ...['total_blob_bytes', 'blob_count',\n                'referenced_blob_bytes', 'referenced_blob_count', 'orphan_blob_bytes', 'orphan_blob_count']\n                .map((key) => Number(storage[key]).toLocaleString())];\n              return String(values[Number(index)]);\n            });\n        return disabledMatchesStorage ? { orphanBlobCount: storage.orphan_blob_count,\n          disabled: cleanupButton.disabled, disabledMatchesStorage } : null;\n      }",
+          "既定8000ms期限・引数で変更可能・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/main.js": {
+      "sha256": "ad6dbd3cae27bcc3a4375b918a73d6bc53331e4fe5c933354020b60ab0c51edb",
+      "entries": [
+        [
+          8377,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => searchLists.length === 2\r\n        && searchLists.every((list) => list?.getAttribute('aria-busy') === 'true')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8379,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => searchStatus.textContent === expectedUiText['gui_no_matching_sessions']\r\n        && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8384,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => searchStatus.textContent === ''\r\n        && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8397,
+          "GUI操作後の状態確認（openRename）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n          .find((item) => item.dataset.sessionId === localeSessionId)",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8400,
+          "GUI操作後の状態確認（openRename）",
+          "() => document.querySelector('#session-rename-dialog').open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8413,
+          "GUI操作後の状態確認（closeRename）",
+          "() => closed",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8416,
+          "GUI操作後の状態確認（waitForRenamedRow）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n        .some((item) => item.dataset.sessionId === localeSessionId && item.querySelector('[data-session-label]')?.textContent === title)",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8421,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => renameDialog.open\r\n        && document.querySelector('#session-rename-error').textContent === localizedSmokeText.sessionRenameInvalid",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8438,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n        .find((item) => item.dataset.sessionId === localeSessionId)",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8450,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_state_saved']\r\n        ? document.querySelector('#project-status').textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8453,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_priority_saved_text']\r\n        ? document.querySelector('#project-status').textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8458,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => tagsDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8463,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        const value = document.querySelector('#session-tags-status').textContent;\r\n        return value === expectedUiText['gui_could_not_save_the_tags_check_the_number_of_tags_character_limits_and_input_format'] ? value : null;\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8470,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !tagsDialog.open\r\n        && document.querySelector('#project-status').textContent === expectedUiText['gui_session_tags_saved']\r\n        ? document.querySelector('#project-status').textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8474,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n        .find((element) => element.dataset.sessionId === localeSessionId)",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8492,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        const value = document.querySelector('#project-status').textContent;\r\n        const expected = localizedSmokeText.exportStatus.replace('{0}', sessionTitle).replace('{1}', 'json-' + sessionTitle + '.json');\r\n        return value === expected ? value : null;\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8504,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        const value = document.querySelector('#project-status').textContent;\r\n        return value === expectedUiText['gui_file_save_cancelled'] ? value : null;\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8511,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => summaryEnglishDialog?.open === true && document.activeElement?.id === 'session-summary-editor'",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8514,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !summaryEnglishDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8516,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_summary_no_previous']\r\n        ? document.querySelector('#project-status').textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8568,
+          "GUI操作後の状態確認（applyEnglishSessionFlag）",
+          "async () => {\r\n          currentSession = (await window.ataraxia.sessions.list(projectName))\r\n            .find((session) => session.id === sessionId);\r\n          return document.querySelector('#project-status').textContent === expectedStatus\r\n              && currentSession?.[flag] === value;\r\n        }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8590,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !localeArchivedSessionsDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8591,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => [...document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]')]\r\n        .find((element) => element.dataset.sessionId === localeSessionId)",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8628,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        const value = document.querySelector('#project-session-search-status').textContent;\r\n        return value === expectedMatchStatus ? value : null;\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8637,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeSettingsToggle.getAttribute('aria-expanded') === 'true'",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8639,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#settings-page-generation')?.hidden === false",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8692,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#settings-page-model-connection')?.hidden === false",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8712,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeProfileStatus.textContent\r\n        === expectedUiText['gui_connection_profile_added_you_can_enable_it_from_the_selection_list'] ? localeProfileStatus.textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8718,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeProfileStatus.textContent\r\n        === expectedUiText['gui_connection_profile_saved'] ? localeProfileStatus.textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8725,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeProfileStatus.textContent\r\n        === expectedUiText['gui_could_not_save_the_connection_profile_check_the_loopback_host_api_path_tokenizer_contract_and_media_capabilities']\r\n        ? localeProfileStatus.textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8734,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeProfileStatus.textContent === expectedUiText['gui_connection_profile_saved']\r\n        ? localeProfileStatus.textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8742,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#settings-page-mcp')?.hidden === false",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8791,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === localeResourceOpenButton",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8852,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === localePromptOpenButton",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8869,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !localeSettingsPanel.hidden && localeSettingsTab.getAttribute('aria-selected') === 'true'\r\n        && localeSettingsPage.hidden === false",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8890,
+          "GUI操作後の状態確認（waitForDisplaySettings）",
+          "async () => {\r\n          const current = await window.ataraxia.guiTheme.getDisplaySettings();\r\n          return current.fontScalePercent === expected.fontScalePercent\r\n              && current.conversationWidthPercent === expected.conversationWidthPercent\r\n              && current.roleplayIconSize === expected.roleplayIconSize\r\n              && current.reduceMotion === expected.reduceMotion && current.autoScroll === expected.autoScroll\r\n              && document.querySelector('#project-status')?.textContent.trim() === expectedUiText['gui_display_settings_saved'] ? current : null;\r\n        }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8908,
+          "GUI操作後の状態確認（measureRenderedConversation）",
+          "() => localeSettingsPanel.hidden && !document.querySelector('#conversation-panel').hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8915,
+          "GUI操作後の状態確認（measureRenderedConversation）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n              .find((item) => item.getClientRects().length)",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8919,
+          "GUI操作後の状態確認（measureRenderedConversation）",
+          "() => list.getClientRects().length > 0",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8991,
+          "GUI操作後の状態確認（measureRenderedConversation）",
+          "() => scrollProbe.scrollTop > 0",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9037,
+          "GUI操作後の状態確認（measureRenderedConversation）",
+          "() => !localeSettingsPanel.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9039,
+          "GUI操作後の状態確認（measureRenderedConversation）",
+          "() => !localeSettingsPage.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9059,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => agentProfileImportDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9060,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        try { return JSON.parse(agentProfileImportJson.value).length === 1 && !agentProfileImportSave.disabled ? true : null; }\r\n        catch { return null; }\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9067,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        if (!agentProfileImportDialog.open\r\n            && document.querySelector('#project-status').textContent === localizedSmokeText.profileImport) {\r\n          return { state: 'closed', status: document.querySelector('#project-status').textContent };\r\n        }\r\n        if (agentProfileImportStatus.textContent) return { state: 'rejected', status: agentProfileImportStatus.textContent };\r\n        return null;\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9082,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => agentProfileImportDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9083,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n        try { return JSON.parse(agentProfileImportJson.value).length === 1 && !agentProfileImportSave.disabled ? true : null; }\r\n        catch { return null; }\r\n      }",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9088,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => agentProfileImportStatus.textContent\r\n        === expectedUiText['gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed']\r\n        ? agentProfileImportStatus.textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9096,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !agentProfileImportDialog.open\r\n        && document.querySelector('#project-status').textContent === expectedUiText['gui_there_are_no_profiles_to_save']\r\n        ? document.querySelector('#project-status').textContent : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9105,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeSettingsPanel.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9121,
+          "GUI操作後の状態確認（openEnglishProjectProfileDialog）",
+          "() => englishProjectActionsMenu?.matches(':popover-open')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9123,
+          "GUI操作後の状態確認（openEnglishProjectProfileDialog）",
+          "() => englishProjectProfileDialog?.open && englishProjectProfileSelect?.options.length > 0",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9131,
+          "GUI操作後の状態確認（saveEnglishProjectProfile）",
+          "() => !englishProjectProfileDialog.open\r\n          && document.querySelector('#project-status').textContent === expectedUiText['gui_project_default_saved'] ? true : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9156,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => englishProfileActions?.matches(':popover-open')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9163,
+          "GUI操作後の状態確認（openEnglishProfileSubmenu）",
+          "() => englishProfileSubmenu?.matches(':popover-open')\r\n          && englishProfileSubmenu.querySelector('select')?.options.length > 0",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9181,
+          "GUI操作後の状態確認（saveEnglishSessionProfile）",
+          "() => englishProfileMenuStatus?.textContent === ''",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9183,
+          "GUI操作後の状態確認（saveEnglishSessionProfile）",
+          "() => englishProfileMenuStatus?.textContent\r\n          === expectedUiText['gui_working_profile_selection_saved_for_this_session'] ? true : null",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9258,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !localeSettingsPanel.hidden && localeSettingsTab.getAttribute('aria-selected') === 'true'\r\n        && localeSettingsPage.hidden === false",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9266,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => profileManageDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9270,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !profileManageDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9271,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === profileManageOpen",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9291,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => agentProfileImportDialog?.open\r\n        && JSON.parse(agentProfileImportJson.value).length === 1",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9297,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !agentProfileImportDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9298,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === openWebUiImportButton",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9314,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeSettingsPanel.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9320,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n        .find((element) => element.dataset.sessionId === temporaryChatSessionId)?.getAttribute('aria-pressed') === 'true'",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9323,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => temporaryChatOpen?.getClientRects().length > 0 && !temporaryChatOpen.disabled",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9326,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => temporaryChatDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9329,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !temporaryChatDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9330,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === temporaryChatOpen",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9345,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => [...document.querySelectorAll('#project-list [data-session-select]')]\r\n        .find((element) => element.dataset.sessionId === sideChatSessionId)?.getAttribute('aria-pressed') === 'true'",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9348,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => promptInspectionControl && !promptInspectionControl.disabled",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9360,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => temporaryChatDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9363,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !temporaryChatDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9394,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => dialog?.open && document.querySelector('#session-snapshot-storage')?.textContent",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9413,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !confirm.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9420,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !confirm.open && !findItem()",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9440,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => workspaceReferenceList?.querySelector('[data-remove-reference-path=\"reference-locale-smoke.md\"]')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9446,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => workspaceMediaList?.querySelector('[data-remove-workspace-media-path=\"media-smoke.png\"]')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9448,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => workspaceMediaList?.querySelector('[data-remove-workspace-media-path=\"media-smoke.wav\"]')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9458,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#web-search-dialog')?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9463,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#personal-memory-insert-dialog')?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9489,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeTextComparisonDialog?.open\r\n        && document.activeElement === localeTextComparisonProposal",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9497,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !localeTextComparisonDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9498,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === localeComposer",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9511,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeTextComparisonDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9515,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !localeTextComparisonDialog?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9516,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.activeElement === localeTextComparisonButton",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9534,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelectorAll('#conversation-entries [data-entry-kind=\"assistant_report\"]').length > localeAnswerCount",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9538,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeContinue && !localeContinue.disabled && !localeContinue.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9542,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelectorAll('#conversation-entries [data-entry-kind=\"assistant_report\"]').length > answerCount",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9546,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#prompt-inspection-dialog')?.open",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9556,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => localeSettingsPanel.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9564,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => toastCopy?.checkVisibility() && !toastContainer.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9566,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => toastContainer.hidden",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          9574,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => [...document.querySelectorAll('#recent-session-list [data-recent-session-select]')]\r\n        .find((button) => button.dataset.sessionId === recentIdentity.sessionId\r\n          && button.dataset.projectName === recentIdentity.projectName && button.getAttribute('aria-pressed') === 'true')",
+          "既定12000ms期限・数値引数で変更可能・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          1538,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !statusSelect.disabled\r\n            && document.querySelector('#project-status').textContent === 0",
+          "既定5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          1546,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !prioritySelect.disabled\r\n            && document.querySelector('#project-status').textContent === 0",
+          "既定5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          2249,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !document.querySelector('#agent-profile-import-save').disabled",
+          "既定5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          2267,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !document.querySelector('#agent-profile-import-save').disabled",
+          "既定5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          2279,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n            const row = [...document.querySelectorAll('#project-list [data-session-select]')]\r\n              .find((button) => button.dataset.sessionId === selectedSessionId)?.closest('li');\r\n            const menu = row?.querySelector('[data-session-actions]');\r\n            if (!menu) return null;\r\n            if (!menu.matches(':popover-open')) row.querySelector('[data-session-actions-trigger]')?.click();\r\n            const action = menu.querySelector('[data-session-command-approvals]');\r\n            return menu.matches(':popover-open') && action?.isConnected && !action.disabled ? action : null;\r\n          }",
+          "既定5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          2665,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "呼出し元の述語 predicate",
+          "5000ms期限・DOM通知と100ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3269,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !submit.disabled && form.getAttribute('aria-busy') === 'false'",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3273,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => form.getAttribute('aria-busy') === 'true'",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3281,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelectorAll('#request-queue-list > li').length === 1",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3289,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelectorAll('#request-queue-list > li').length === 2",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3304,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => buttonFor(alternateId)?.getAttribute('aria-pressed') === 'true'\r\n          && document.querySelector('#request-queue-panel').hidden",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3311,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => buttonFor(sessionId)?.getAttribute('aria-pressed') === 'true'\r\n          && !document.querySelector('#request-queue-panel').hidden",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3406,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => source.getAttribute('aria-pressed') === 'true'\r\n          && !document.querySelector('#conversation-request').disabled\r\n          && !document.querySelector('#media-tools').disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3411,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !document.querySelector('#media-microphone-stop').disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3413,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#media-microphone-stop').dataset.audioReady === 'true'",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3419,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !document.querySelector('#media-microphone-transcribe').disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3440,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => buttonFor(targetId)?.getAttribute('aria-pressed') === 'true'\r\n            && document.querySelector('#media-tool-status').textContent === ''",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3465,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#media-tool-status').textContent === ''\r\n            && document.querySelector('#media-tool-result').value === ''\r\n            && document.querySelector('#media-tool-insert').disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3473,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => buttonFor(sourceId)?.getAttribute('aria-pressed') === 'true'\r\n            && !document.querySelector('#media-tools').disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3507,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => source?.getAttribute('aria-pressed') === 'true'\r\n          && !document.querySelector('#conversation-request').disabled\r\n          && document.querySelector('#conversation-entries').getAttribute('aria-busy') === 'false'",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3513,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#project-status').textContent\r\n          === 0",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3532,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => buttonFor(targetId)?.getAttribute('aria-pressed') === 'true'\r\n            && document.querySelector('#project-status').textContent === ''\r\n            && !document.querySelector('#follow-up-dialog').open",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3555,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => buttonFor(sourceId)?.getAttribute('aria-pressed') === 'true'\r\n            && !document.querySelector('#conversation-request').disabled\r\n            && document.querySelector('#conversation-entries').getAttribute('aria-busy') === 'false'\r\n            && document.querySelector('#project-status').textContent === ''\r\n            && !document.querySelector('#follow-up-dialog').open",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3561,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => restored && retry && !retry.disabled && !buttonFor(targetId)?.disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3564,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => document.querySelector('#project-status').textContent\r\n            === 0",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3567,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !document.querySelector('#follow-up-dialog').open\r\n            && document.querySelector('#project-status').textContent === '' && retry && !retry.disabled",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          3646,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => originalSessionButton()?.getAttribute('aria-pressed') === 'true' && !input?.disabled\r\n        && document.querySelector('#conversation-entries')?.getAttribute('aria-busy') === 'false'",
+          "DOM通知と100ms再読取・呼出し引数または既定期限",
+          "状態待機へ委譲済み"
+        ],
+        [
+          4618,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => Boolean(session?.matches(':hover') && !tooltip.hidden && tooltip.dataset.state === 'ready'\r\n        && tooltip.textContent.includes('Question from synthetic ChatGPT ZIP')\r\n        && tooltip.textContent.includes('Answer from synthetic ChatGPT ZIP'))",
+          "3000ms期限・DOM通知と100ms再読取",
+          "ホバー表示の再計測を保持"
+        ],
+        [
+          5314,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "async () => {\r\n        sessionIdsAfter = (await window.ataraxia.sessions.list(selectedProjectName)).map((session) => session.id);\r\n        const addedCount = sessionIdsAfter.filter((id) => !sessionIdsBefore.includes(id)).length;\r\n        const completed = document.querySelector('#project-status').textContent === 0                                                         \r\n          && composer.value === '' && !row?.querySelector('[data-create-session]')?.disabled;\r\n        return addedCount === 1 && completed;\r\n      }",
+          "5000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          8760,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "呼出し元の述語 predicate",
+          "既定12000ms期限・DOM通知と250ms再読取",
+          "非同期状態待機へ委譲済み"
+        ],
+        [
+          9154,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "呼出し元の述語 refreshEnglishProfileControls",
+          "既定12000ms期限・DOM通知と250ms再読取",
+          "非同期状態待機へ委譲済み"
+        ],
+        [
+          9159,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "呼出し元の述語 refreshEnglishProfileControls",
+          "既定12000ms期限・DOM通知と250ms再読取",
+          "非同期状態待機へ委譲済み"
+        ],
+        [
+          9403,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "呼出し元の述語 findItem",
+          "既定12000ms期限・DOM通知と250ms再読取",
+          "非同期状態待機へ委譲済み"
+        ],
+        [
+          11914,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => find('settings-view-toggle') && window.ataraxia",
+          "15000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          11917,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !find('settings-panel').hidden && find('secondary-view').hidden",
+          "15000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          11921,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !find('settings-page-display').hidden",
+          "15000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          11925,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => Boolean(find('settings-search-status').textContent.trim())",
+          "15000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          11933,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => find('settings-panel').hidden && !find('secondary-view').hidden",
+          "15000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          12082,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => row.querySelector('[data-session-select][aria-pressed=\"true\"]')",
+          "20000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          12086,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => !input.disabled && !submit.disabled",
+          "20000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          12111,
+          "GUI操作後の状態確認（実行用テンプレート）",
+          "() => {\r\n              const exchange = inspect(requestText, answerText);\r\n              return exchange.requestRendered && exchange.answerRendered && exchange.requestAligned && exchange.requestTextLeftAligned\r\n                && exchange.answerAligned && exchange.ordered && input.value === '';\r\n            }",
+          "20000ms期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-application-configuration.js": {
+      "sha256": "810d5e6f6d1f44e9a8f254c2b8322befec515a8fa459c280c874b7884e52a009",
+      "entries": [
+        [
+          63,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => reviewDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          78,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !reviewControl.disabled && reviewControl.value === reviewOriginal",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          115,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), candidate)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          118,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !control.disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          123,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), original)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          132,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !control.disabled && control.value === original\n          && Boolean(document.querySelector('#application-config-status')?.textContent.trim())",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          142,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !control.disabled && controlValue(control) === original\n            && Boolean(document.querySelector('#project-status')?.textContent.trim())",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          150,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !control.disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          152,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !control.disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          174,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !resetDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          186,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !apiType.disabled && apiType.value === beforeApiType.api_type",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          189,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !apiType.disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          192,
+          "GUI操作後の状態確認（inspectApplicationConfiguration）",
+          "() => !apiType.disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          210,
+          "GUI操作後の状態確認（rejectText）",
+          "() => !parameters.disabled && parameters.value === JSON.stringify(originalParameters, null, 2)\n        && Boolean(document.querySelector('#application-config-status')?.textContent.trim())",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          265,
+          "GUI操作後の状態確認（inspectRecentSessionLimit）",
+          "async () => !input.disabled && (await window.ataraxia.configuration.get()).gui.recent_sessions_max === 0\n      && JSON.stringify((await window.ataraxia.sessions.recent()).map((entry) => [entry.projectName, entry.session.id])) === JSON.stringify(expected)\n      && list.children.length === expected.length && details.hidden === (expected.length === 0)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          269,
+          "GUI操作後の状態確認（inspectRecentSessionLimit）",
+          "() => !input.disabled && Number(input.value) === 0\n      && Boolean(document.querySelector('#application-config-status')?.textContent.trim())",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          277,
+          "GUI操作後の状態確認（inspectRecentSessionLimit）",
+          "() => !input.disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          280,
+          "GUI操作後の状態確認（inspectRecentSessionLimit）",
+          "async () => !input.disabled && (await window.ataraxia.configuration.get()).gui.recent_sessions_max === original\n        && list.children.length === before.length && !details.hidden",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-project-accordion.js": {
+      "sha256": "7cf9fd2eb4facdefc1142b317ffc6d5ef11c26bb675e4aed5de669efe3b867b4",
+      "entries": [
+        [
+          104,
+          "GUI操作後の状態確認（openRename）",
+          "() => getRow(name)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          109,
+          "GUI操作後の状態確認（openRename）",
+          "() => dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          113,
+          "GUI操作後の状態確認（rename）",
+          "() => window.__ataraxiaGuiSmokeProjectIdle?.(name) === true",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          123,
+          "GUI操作後の状態確認（rename）",
+          "async () => {\n          if (dialog.open && !submit.disabled && error?.textContent) return 'failed';\n          if (!dialog.open && (await window.ataraxia.projects.list()).includes(target) && getRow(target)) return 'saved';\n          return null;\n        }",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          153,
+          "GUI操作後の状態確認（inspectProjectRename）",
+          "() => !dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          157,
+          "GUI操作後の状態確認（inspectProjectRename）",
+          "() => getRow(newName)\n    ?.querySelector('[data-session-select][aria-pressed=\"true\"]')?.dataset.sessionId === selectedId",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          178,
+          "GUI操作後の状態確認（open）",
+          "() => dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          185,
+          "GUI操作後の状態確認（inspectRecreatedProjectControls）",
+          "() => !rename.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          190,
+          "GUI操作後の状態確認（inspectRecreatedProjectControls）",
+          "() => !quick.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          194,
+          "GUI操作後の状態確認（inspectRecreatedProjectControls）",
+          "() => select.options.length > 0",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          197,
+          "GUI操作後の状態確認（inspectRecreatedProjectControls）",
+          "() => !profile.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          214,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "async () => (await window.ataraxia.projects.list()).includes(disposableName) && getRow(disposableName)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          219,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => getRow(projectName)?.querySelector('[data-session-select][aria-pressed=\"true\"]')?.dataset.sessionId === selectedId",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          221,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => getRow(disposableName)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          226,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => renameDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          229,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => renameDialog.querySelector('[role=\"alert\"]')?.textContent\n    && !renameDialog.querySelector('button[type=\"submit\"]').disabled",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          234,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => !renameDialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          236,
+          "GUI操作後の状態確認（openDelete）",
+          "() => getRow(disposableName)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          240,
+          "GUI操作後の状態確認（openDelete）",
+          "() => dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          246,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => !dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          250,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "async () => !dialog.open && !(await window.ataraxia.projects.list()).includes(disposableName) && !getRow(disposableName)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          252,
+          "GUI操作後の状態確認（inspectProjectDeletion）",
+          "() => getRow(projectName)?.querySelector('[data-session-select][aria-pressed=\"true\"]')\n    ?.dataset.sessionId === selectedId",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          290,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "async () => (await session())?.archived === true",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          292,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "() => dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          301,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "() => searchStatus?.textContent && document.querySelector('#project-list')?.getAttribute('aria-busy') !== 'true'\n    && !row.hidden && archivedButton && !archivedButton.closest('li').hidden",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          306,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "() => document.querySelector('#project-list')?.getAttribute('aria-busy') !== 'true'",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          308,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "async () => (await session())?.archived === false",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          310,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "() => [...row.querySelectorAll('[data-session-select]')]\n    .some((button) => button.dataset.sessionId === sessionId)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          315,
+          "GUI操作後の状態確認（inspectSessionArchiveRoundTrip）",
+          "() => !dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          338,
+          "GUI操作後の状態確認（open）",
+          "() => dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          362,
+          "GUI操作後の状態確認（inspectKnowledgeNoteRoundTrip）",
+          "() => !save.disabled && status.textContent.trim()",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          374,
+          "GUI操作後の状態確認（inspectKnowledgeNoteRoundTrip）",
+          "() => !dialog.open\n    && document.querySelector('#project-status').textContent === messages['知識メモを保存しました（{0}件追加）。'].replace('{0}', '1')",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          376,
+          "GUI操作後の状態確認（inspectKnowledgeNoteRoundTrip）",
+          "async () => !dialog.open && (await catalog()).notes.some((entry) => entry.id === note.id\n    && entry.content === note.content)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          384,
+          "GUI操作後の状態確認（inspectKnowledgeNoteRoundTrip）",
+          "async () => !dialog.open && (await catalog()).notes.some((entry) => entry.id === note.id\n    && entry.content === 'Synthetic edited knowledge note.')",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          398,
+          "GUI操作後の状態確認（confirmLast）",
+          "async () => (await catalog()).notes.some((entry) => entry.content === content)",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          433,
+          "GUI操作後の状態確認（inspectQuickRequestRoundTrip）",
+          "() => dialog?.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          444,
+          "GUI操作後の状態確認（inspectQuickRequestRoundTrip）",
+          "() => {\n    try { return JSON.parse(catalog.value).some((item) => item.name === '取込候補'); }\n    catch { return false; }\n  }",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          450,
+          "GUI操作後の状態確認（inspectQuickRequestRoundTrip）",
+          "() => catalog.value === originalCatalog",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          456,
+          "GUI操作後の状態確認（inspectQuickRequestRoundTrip）",
+          "async () => (await stored()).some((item) => item.id === 'smoke-quick')",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          458,
+          "GUI操作後の状態確認（inspectQuickRequestRoundTrip）",
+          "() => !dialog.open",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          92,
+          "GUI検証状態の確認",
+          "async () => {\n    const row = getRow(projectName);\n    const selected = row?.querySelector('[data-session-select][aria-pressed=\"true\"]');\n    if (selected) return selected.dataset.sessionId;\n    const first = row?.querySelector('[data-session-select]');\n    if (first && !first.dataset.renameSelectionRequested) {\n      first.dataset.renameSelectionRequested = 'true';\n      first.click();\n    }\n    return null;\n  }",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ],
+        [
+          172,
+          "GUI検証状態の確認",
+          "row：対象プロジェクト行",
+          "8000ms期限・DOM通知と250ms再読取",
+          "状態待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-koboldcpp-lifecycle.js": {
+      "sha256": "273fd2a1e9da193758e7da031a0dd2dfa8c0deaf3725567c589a7a5d3f155f4b",
+      "entries": [
+        [
+          35,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => processIndicator.dataset.state === 'disconnected' && !processStart.disabled",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          39,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => processIndicator.dataset.state === 'connected'",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          47,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => processIndicator.dataset.state === 'disconnected'",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          53,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => processIndicator.dataset.state === 'starting' && !processStop.disabled",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          59,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => processIndicator.dataset.state === 'disconnected' && !processStart.disabled && processStop.disabled",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          67,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => {\r\n    if (processIndicator.dataset.state === 'connected') sawConnectedBeforeExit = true;\n    return sawConnectedBeforeExit && processIndicator.dataset.state === 'disconnected';\r\n  }",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          76,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => notification.textContent.includes(messages.code + ': 17')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          82,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => notification.textContent.includes(messages.code + ': 3221225781')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          88,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => notification.textContent.includes(messages.timeout)",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          95,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => notification.textContent.includes(messages.code + ': ' + code)",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          102,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => notification.textContent.includes('SIGSEGV')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          108,
+          "GUI操作後の状態確認（inspectKoboldCppProcessLifecycle）",
+          "() => notification.textContent.includes('0xC1234567')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-mcp-resources.js": {
+      "sha256": "fe90da8ce2df64535de36e223d6f915c19cf56b2f47b1d53d56644f0288e76c2",
+      "entries": [
+        [
+          40,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => !mcpSettingsPanel.hidden\n    && document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') === 'true'",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          50,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => !mcpSettingsDetails || mcpSettingsDetails.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          59,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => [...resourceServerSelect.options].some((option) => option.value === 'smoke_http')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          65,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => !resourceComposer.disabled",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          85,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => resourceDialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          88,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => !resourceDialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          90,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => document.activeElement === resourceOpenButton",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          99,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => resourceDialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          102,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => resourceSelect.options.length > 0",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          110,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => resourcePreview.value.includes('合成resourceの未検証本文')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          154,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => promptDialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          157,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => !promptDialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          159,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => document.activeElement === promptOpenButton",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          168,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => promptDialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          171,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => promptSelect.options.length > 0",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          179,
+          "GUI操作後の状態確認（inspectMcpResourcePrompt）",
+          "() => promptPreview.value.includes('合成promptの未検証本文')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-mcp-tools.js": {
+      "sha256": "cf54f5a34da5b489b481b83624ecca350db38fbb880bbca27cac0d8ffb89ba59",
+      "entries": [
+        [
+          27,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => !settingsPanel.hidden\n    && document.querySelector('#settings-tab-mcp')?.getAttribute('aria-selected') === 'true'",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          41,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => Boolean(json?.value) && !save.disabled",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          51,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => status.textContent === messages.saved",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          55,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => Boolean(result.textContent)",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          93,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => !dialog.open",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          97,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => Boolean(callResult.textContent)",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          103,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => callStatus.textContent === messages.failed",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          112,
+          "GUI操作後の状態確認（inspectMcpToolApproval）",
+          "() => status.textContent === messages.loaded.replace('{count}', '1')",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-model-profiles.js": {
+      "sha256": "07cf18f340b9e702b26689756d0ee401b6ff8966f56f5703e3bde3ed4c25f05a",
+      "entries": [
+        [
+          72,
+          "GUI操作後の状態確認（inspectModelProfileManagement）",
+          "() => manager.open && manager.checkVisibility()",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          132,
+          "GUI操作後の状態確認（inspectModelProfileManagement）",
+          "() => profileStatus.textContent === targetLocale.gui_connection_profile_added_you_can_enable_it_from_the_selection_list",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          161,
+          "GUI操作後の状態確認（inspectModelProfileManagement）",
+          "() => profileStatus.textContent === targetLocale.gui_connection_profile_saved",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          169,
+          "GUI操作後の状態確認（inspectModelProfileManagement）",
+          "() => profileStatus.textContent.startsWith(expectedConnection)",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          188,
+          "GUI操作後の状態確認（inspectModelProfileManagement）",
+          "() => !deleteDialog.open && managerSelect.options.length === initialOptionCount",
+          "呼出し元の期限までDOM通知・期限超過時は即時評価",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-context-menu-layout.js": {
+      "sha256": "96685b9392483daf562f9d14434c197018b2fab5adc4ba9bbd6c589396a060af",
+      "entries": [
+        [
+          58,
+          "GUI操作後の状態確認（inspectContextMenuLayout）",
+          "() => menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0\n          && (kind !== 'session' || (trigger.getAttribute('aria-expanded') === 'true' && Boolean(menu.style.left)))",
+          "3000ms期限・20ms再読取",
+          "描画・配置の再計測を保持"
+        ],
+        [
+          81,
+          "GUI操作後の状態確認（inspectContextMenuLayout）",
+          "() => popup?.matches(':popover-open') && item.getAttribute('aria-expanded') === 'true'\n              && popup.getBoundingClientRect().width > 0",
+          "3000ms期限・20ms再読取",
+          "描画・配置の再計測を保持"
+        ],
+        [
+          101,
+          "GUI操作後の状態確認（inspectContextMenuLayout）",
+          "() => !popup?.matches(':popover-open') && item.getAttribute('aria-expanded') === 'false'",
+          "3000ms期限・20ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          108,
+          "GUI操作後の状態確認（inspectContextMenuLayout）",
+          "() => !menu.matches(':popover-open') && (kind !== 'session'\n          || (trigger.getAttribute('aria-expanded') === 'false' && !menu.style.left))",
+          "3000ms期限・20ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          116,
+          "GUI操作後の状態確認（inspectContextMenuLayout）",
+          "() => document.activeElement === focused && scrolls.every(({ element, top, left }) =>\n      Math.abs(element.scrollTop - top) <= 1 && Math.abs(element.scrollLeft - left) <= 1)",
+          "3000ms期限・20ms再読取",
+          "描画・配置の再計測を保持"
+        ],
+        [
+          87,
+          "GUI検証状態の確認",
+          "ready：書き出し操作または選択候補が利用可能",
+          "3000ms期限・20ms再読取",
+          "配置・表示の再計測を保持"
+        ],
+        [
+          93,
+          "GUI検証状態の確認",
+          "isAnchored：サブメニューが起点の左右に配置される",
+          "3000ms期限・20ms再読取",
+          "配置・表示の再計測を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-media.js": {
+      "sha256": "3b914bd1b20997af3644918d653a6c2266341e8d6a4b48e94ee5663a753655bf",
+      "entries": [
+        [
+          26,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => {\n    const ready = !composer.disabled && !mediaTools.disabled && !captionButton.disabled\n      && selectedSessionRecord\n      && document.querySelector('#selected-session')?.textContent === smokeName + ' / ' + selectedSessionRecord.title\n      && document.querySelector(`#project-list > li[data-project-name=\"${CSS.escape(smokeName)}\"] [data-session-select=\"${CSS.escape(sessionId)}\"]`)\n        ?.getAttribute('aria-pressed') === 'true';\n    activeStableSamples = ready ? activeStableSamples + 1 : 0;\n    return activeStableSamples >= 4;\n  }",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          46,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => {\n    const result = document.querySelector('#media-tool-result');\n    const insert = document.querySelector('#media-tool-insert');\n    const status = document.querySelector('#media-tool-status').textContent;\n    const [prefix, suffix] = mediaStatusTranslations.result.split('{0}');\n    return result.value === '合成画像caption' && !result.readOnly && !insert.disabled\n      && status.startsWith(prefix) && status.endsWith(suffix) && status.length > prefix.length + suffix.length;\n  }",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          93,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => {\n    const result = document.querySelector('#media-tool-result');\n    const insert = document.querySelector('#media-tool-insert');\n    return result.value === '合成音声文字起こし' && !result.readOnly && !insert.disabled;\n  }",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          104,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => !document.querySelector('#media-microphone-stop').disabled",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          106,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => document.querySelector('#media-microphone-stop').dataset.audioReady === 'true'",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          113,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => !document.querySelector('#media-microphone-transcribe').disabled",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          116,
+          "GUI操作後の状態確認（inspectMediaTools）",
+          "() => {\n    const status = document.querySelector('#media-tool-status').textContent;\n    return status === mediaStatusTranslations.transcript;\n  }",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-web-research.js": {
+      "sha256": "eb149f4cfe7de69cb6087e322f6249eb12927b828e9ad7e350f50ddefbfb7b7a",
+      "entries": [
+        [
+          49,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => !settingsPanel.hidden\n    && document.querySelector('#settings-tab-web-search')?.getAttribute('aria-selected') === 'true'\n    && !document.querySelector('#web-search-enabled')?.disabled\n    && !document.querySelector('#web-search-settings-save')?.disabled",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          60,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => document.querySelector('#web-search-settings-status').textContent === messages['Web検索設定を保存しました。']",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          69,
+          "GUI操作後の状態確認（waitForSearchReady）",
+          "() => dialog.open && !document.querySelector('#web-search-query')?.disabled\n        && !document.querySelector('#web-search-submit')?.disabled",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          78,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => searchButton.disabled\n    && document.querySelector('#web-research-status').textContent === messages['検索中です。']",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          82,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => dialog.open",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          89,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          99,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => document.querySelector('#web-page-preview').textContent.includes('合成ページ本文')",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ],
+        [
+          110,
+          "GUI操作後の状態確認（inspectWebResearch）",
+          "() => document.querySelectorAll('#web-search-results input[type=checkbox]').length === 1",
+          "6000ms既定期限・25ms再読取",
+          "DOM通知へ移行可能"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-project-search-spacing.js": {
+      "sha256": "135cd37e21c7d2b0f90cebe8b96ac617b3c2336c6632a27f848d823ca1bc5ef3",
+      "entries": [
+        [
+          57,
+          "GUI検証状態の確認",
+          "() => status.textContent\r\n          && list.getAttribute('aria-busy') === 'false'",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          69,
+          "GUI検証状態の確認",
+          "() => !status.textContent && list.getAttribute('aria-busy') === 'false'",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          90,
+          "GUI検証状態の確認",
+          "() => status.textContent && list.getAttribute('aria-busy') === 'false' && getComputedStyle(list).display === 'none'",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          109,
+          "GUI検証状態の確認",
+          "() => getComputedStyle(list).display !== 'none' && !status.textContent",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-settings-tab-pointer.js": {
+      "sha256": "a2c249f1c6d07065dcde5ce9bd580df8cad1ce690c46aa74a0e90212bd308e02",
+      "entries": [
+        [
+          67,
+          "GUI検証状態の確認",
+          "(state) => state.hit && !state.hovered && !state.active",
+          "3000ms期限・25ms再読取",
+          "ポインターと描画状態の再計測を保持"
+        ],
+        [
+          69,
+          "GUI検証状態の確認",
+          "(state) => state.hit && state.hovered && state.background !== normal.background",
+          "3000ms期限・25ms再読取",
+          "ポインターと描画状態の再計測を保持"
+        ],
+        [
+          72,
+          "GUI検証状態の確認",
+          "(state) => state.hit && state.active && state.background !== hover.background",
+          "3000ms期限・25ms再読取",
+          "ポインターと描画状態の再計測を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-shared-hover.js": {
+      "sha256": "4acaa7447889de7736e0b1a361acfedf8cde23683712cde650488411250952c0",
+      "entries": [
+        [
+          472,
+          "GUI検証状態の確認",
+          "\"!document.querySelector('#settings-panel').hidden\"",
+          "5000ms既定期限・描画フレームで再計測",
+          "ホバー表示と配置の再計測を保持"
+        ],
+        [
+          479,
+          "GUI検証状態の確認",
+          "`document.getElementById(${JSON.stringify(tab.id)})?.getAttribute('aria-selected') === 'true'`",
+          "5000ms既定期限・描画フレームで再計測",
+          "ホバー表示と配置の再計測を保持"
+        ],
+        [
+          564,
+          "GUI検証状態の確認",
+          "`document.querySelector(${JSON.stringify(selector)})?.matches(':popover-open')`",
+          "5000ms既定期限・描画フレームで再計測",
+          "ホバー表示と配置の再計測を保持"
+        ],
+        [
+          567,
+          "GUI検証状態の確認",
+          "`(() => {\n            const menu = document.querySelector(${JSON.stringify(selector)});\n            return menu?.matches(':popover-open') && [...menu.querySelectorAll('button, input, select, textarea, summary, [role=\"tab\"], [role=\"menuitem\"]')]\n              .some((element) => { const rect = element.getBoundingClientRect();\n                return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[hidden]'); });\n          })()`",
+          "5000ms既定期限・描画フレームで再計測",
+          "ホバー表示と配置の再計測を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-windows-accessibility.js": {
+      "sha256": "46be1c5864a502e335291fcc7029435323c2577bf87045116a0195686ea3cf88",
+      "entries": [
+        [
+          54,
+          "GUI検証状態の確認",
+          "検証プロセスの応答ファイルの作成",
+          "35000ms期限・50ms再読取",
+          "外部応答ファイルの再読取を保持"
+        ]
+      ]
+    },
+    "src/electron/gui-smoke-zoom-layout.js": {
+      "sha256": "dc57e3c9fb788f335091b1ad4aa7ecb053df742c1d8efe897fb6e03e1eb2ba02",
+      "entries": [
+        [
+          73,
+          "GUI検証状態の確認",
+          "() => !sessionSearch.value && !document.querySelector('#project-session-search-status')?.textContent",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          129,
+          "GUI検証状態の確認",
+          "() => project.querySelector('.project-sessions:not(.archived-session-browser) [data-session-select]')",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          140,
+          "GUI検証状態の確認",
+          "() => zoomSessionSelect.getAttribute('aria-pressed') === 'true'",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          151,
+          "GUI検証状態の確認",
+          "() => sessionActions.matches(':popover-open')",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ],
+        [
+          155,
+          "GUI検証状態の確認",
+          "() => closedExportMenu.matches(':popover-open')",
+          "5000ms期限・DOM通知",
+          "DOM通知待機へ委譲済み"
+        ]
+      ]
+    }
+  }
+}

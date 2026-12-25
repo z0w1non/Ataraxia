@@ -83,8 +83,8 @@ test('PowerShell legacy cases are all recorded once with explicit audit state', 
 
 test('廃止した移行残作業は理由と旧未達記録を保持する', async () => {
   const crosswalk = JSON.parse(await readFile(path.join(root, 'tests-node', 'legacy-test-crosswalk.json'), 'utf8'));
-  const plan = await readFile(path.join(root, 'docs', 'DEVELOPMENT_PLAN.md'), 'utf8');
-  assert.match(plan, /計画は終了/u);
+  const history = await readFile(path.join(root, 'docs', 'DEVELOPMENT_EXECUTION_HISTORY.md'), 'utf8');
+  assert.match(history, /従来計画は終了。対象外9領域を分母から除くため/u);
   assert.equal(crosswalk.cases.filter((entry) => entry.audit_state === 'partial').length, 0);
   const waived = crosswalk.cases.filter((entry) => entry.gap?.includes('ユーザー指示により残作業を廃止'));
   assert.equal(waived.length, 10);

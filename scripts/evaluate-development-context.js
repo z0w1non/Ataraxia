@@ -13,7 +13,15 @@ export function compareContextEvidence(documents, ids, results) {
     throw new TypeError('比較対象の識別子または資料が不正です。');
   }
   const cases = ids.map((id) => {
-    const file = developmentContextDocuments[id.split('-')[0]];
+    const canonical = developmentContextDocuments[id.split('-')[0]];
+    const historyFile = 'docs/DEVELOPMENT_EXECUTION_HISTORY.md';
+    const history = documents.get(historyFile);
+    const archived = typeof history === 'string' && (id.startsWith('DEV-')
+      ? history.split('### 開発計画の完了・対象外記録')[1]?.split(/^#{1,3} /mu)[0]
+        .split(/\r?\n/u).some(line => line.startsWith('| ' + id + ' '))
+      : id.startsWith('REQ-') && history.split('## 廃止要求の記録')[1]?.split(/^#{1,3} /mu)[0]
+        .split(/\r?\n/u).some(line => line.startsWith('| ' + id + ' |')));
+    const file = archived ? historyFile : canonical;
     const document = documents.get(file);
     const pattern = new RegExp('(?<![A-Za-z0-9-])' + id + '(?![A-Za-z0-9-])', 'u');
     const expected = typeof document === 'string'
@@ -38,8 +46,8 @@ export async function evaluateDevelopmentContext(ids, rounds = 3, { now = () => 
     return Number(duration.toFixed(3));
   };
   // 識別子の検証と読取範囲の制限は既存の取得器に委ねる。
-  await findDevelopmentContext({ ids, fullLines: true, limit: 50 });
-  const files = [...new Set(ids.map((id) => developmentContextDocuments[id.split('-')[0]]))];
+  const resolved = await findDevelopmentContext({ ids, fullLines: true, limit: 50 });
+  const files = [...new Set(resolved.map(({ file }) => file))];
   const samples = [];
   for (let round = 0; round < rounds; round++) {
     let documents, selected, baselineMs, selectionMs;

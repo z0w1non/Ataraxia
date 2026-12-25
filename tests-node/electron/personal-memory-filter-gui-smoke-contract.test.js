@@ -23,7 +23,10 @@ test('個人メモリGUI smokeは種類・分類pathを絞り込み、0件時に
   assert.ok(resultSelect, '個人メモリの候補selectが存在してください');
   assert.doesNotMatch(resultSelect, /\srequired(?:\s|>|$)/u,
     '候補0件でも検索フォームを再送信できるよう、挿入候補を検索formのrequired検証へ結び付けないでください');
-  const wait = flow.slice(flow.indexOf('while (Date.now() < memoryEmptyFilterDeadline'), flow.indexOf('const personalMemoryEmptyFilterRejected'));
+  const waitStart = flow.indexOf('const memoryEmptyFilterDeadline');
+  const wait = flow.slice(waitStart, flow.indexOf('const personalMemoryEmptyFilterRejected', waitStart));
+  assert.ok(waitStart >= 0 && wait.includes('guiBooleanWaitExpression') && wait.includes('memoryEmptyFilterDeadline - Date.now()'),
+    '期限付き状態待機で検索結果の確定を確認してください');
   assert.ok(wait.includes('一致する個人メモリがありません。'), '検索中の一時的な空一覧を検索完了と見なさないでください');
 });
 

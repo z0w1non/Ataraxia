@@ -1,16 +1,9 @@
-export async function inspectSessionSearchSyntax(projectName, sessionId) {
+export async function inspectSessionSearchSyntax(projectName, sessionId, waitForDom) {
   const search = document.querySelector('#project-session-search');
   const original = (await window.ataraxia.sessions.list(projectName)).find((session) => session.id === sessionId);
   if (!search || !original) throw new Error('Session search fixture is missing.');
   const previousQuery = search.value;
-  const waitFor = async (predicate) => {
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const waitFor = (predicate) => waitForDom(predicate, { timeoutMs: 3000, events: ['input', 'change'] });
   try {
     await window.ataraxia.sessions.setTags(projectName, sessionId, ['SMOKE']);
     await window.ataraxia.sessions.setPinned(projectName, sessionId, true);
@@ -39,11 +32,8 @@ export async function inspectSessionSearchSyntax(projectName, sessionId) {
       const searchLists = [document.querySelector('#project-list'), document.querySelector('#recent-session-list')];
       const busyWhilePending = await waitFor(() => searchLists.length === 2
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'true'));
-      const searchDeadline = Date.now() + 5000;
-      while (Date.now() < searchDeadline
-          && searchLists.some((list) => list?.getAttribute('aria-busy') === 'true')) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      await waitForDom(() => searchLists.every((list) => list?.getAttribute('aria-busy') === 'false'), {
+        timeoutMs: 5000, events: ['input', 'change'], attributeFilter: ['aria-busy'] });
       const notBusyAfterCompletion = searchLists.length === 2
         && searchLists.every((list) => list?.getAttribute('aria-busy') === 'false');
       const currentSearchTarget = [...document.querySelectorAll('#project-list [data-session-select]')]

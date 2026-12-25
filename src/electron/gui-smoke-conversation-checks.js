@@ -68,7 +68,7 @@ export async function inspectPromptInspection(expectedRequest, waitForDom) {
   return { passed: Object.values(details).every(Boolean), details };
 }
 
-export async function inspectFollowUpInsertion(projectName, sessionId, expectedDraft) {
+export async function inspectFollowUpInsertion(projectName, sessionId, expectedDraft, waitForDom) {
   const input = document.querySelector('#conversation-request');
   const dialog = document.querySelector('#follow-up-dialog');
   const insert = document.querySelector('#follow-up-insert');
@@ -76,14 +76,7 @@ export async function inspectFollowUpInsertion(projectName, sessionId, expectedD
   if (!input || input.value || !dialog || !insert || !opener || !expectedDraft) {
     throw new Error('Follow-up controls are unavailable.');
   }
-  const wait = async (predicate) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 5000, events: ['input', 'change', 'toggle', 'focusin'] });
   const before = await window.ataraxia.conversation.get(projectName, sessionId);
   const count = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length;
   let inserted = false;
@@ -111,21 +104,14 @@ export async function inspectFollowUpInsertion(projectName, sessionId, expectedD
 }
 
 // 表示版と非表示版で同じ合成会話を継続し、表示と保存を照合する。
-export async function inspectReporterContinuation(projectName, sessionId, expectedRequest) {
+export async function inspectReporterContinuation(projectName, sessionId, expectedRequest, waitForDom) {
   const input = document.querySelector('#conversation-request');
   const button = document.querySelector('#continue-reporter');
   const list = document.querySelector('#conversation-entries');
   if (!input || !button || !list || input.value || typeof expectedRequest !== 'string' || !expectedRequest) {
     throw new Error('Reporter continuation controls are unavailable.');
   }
-  const wait = async (predicate) => {
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 8000, events: ['input', 'change', 'toggle', 'focusin'] });
   const setDraft = (value) => {
     input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -536,7 +522,7 @@ export function createGuiSmokeConversationChecks(result, {
   };
 }
 
-export async function inspectModelComparison(projectName, sessionId, messages) {
+export async function inspectModelComparison(projectName, sessionId, messages, waitForDom) {
   const isAnswerRendered = (source) => typeof source === 'string'
     && document.querySelector('#conversation-entries > li[data-entry-kind="assistant_report"]:last-child [data-quote-primary-body]')?.textContent
       === window.__ataraxiaGuiSmokeRenderMarkdown(source)?.text;
@@ -548,12 +534,12 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
   const comparisonButton = () => document.querySelector('#conversation-entries button[data-compare-models-entry-index]');
   const accordion = projectRow()?.querySelector('[data-project-accordion][aria-expanded="false"]');
   accordion?.click();
-  while (Date.now() < deadline && !sessionButton()) await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitForDom(() => sessionButton(), { timeoutMs: Math.max(1, deadline - Date.now()), characterData: false });
   const target = sessionButton();
   if (target?.getAttribute('aria-pressed') !== 'true') target?.click();
-  while (Date.now() < deadline && !(sessionButton()?.getAttribute('aria-pressed') === 'true'
+  await waitForDom(() => sessionButton()?.getAttribute('aria-pressed') === 'true'
       && document.querySelector('#conversation-entries')?.getAttribute('aria-busy') === 'false'
-      && comparisonButton())) await new Promise((resolve) => setTimeout(resolve, 20));
+      && comparisonButton(), { timeoutMs: Math.max(1, deadline - Date.now()), characterData: false });
   if (sessionButton()?.getAttribute('aria-pressed') !== 'true'
       || document.querySelector('#conversation-entries')?.getAttribute('aria-busy') !== 'false'
       || !comparisonButton()) throw new Error('Model comparison target is not ready');
@@ -563,8 +549,7 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
   compareModelsButton?.focus();
   compareModelsButton?.click();
   const comparisonDialog = document.querySelector('#model-comparison-dialog');
-  const comparisonOpenDeadline = Date.now() + 5000;
-  while (Date.now() < comparisonOpenDeadline && !comparisonDialog?.open) await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitForDom(() => comparisonDialog?.open, { timeoutMs: 5000, characterData: false });
   let comparisonProfiles = [...document.querySelectorAll('#model-comparison-profiles input[type="checkbox"]')];
   for (const checkbox of comparisonProfiles.slice(0, 2)) {
     checkbox.checked = true;
@@ -573,9 +558,8 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
   const comparisonSelectedTwo = comparisonProfiles.filter((checkbox) => checkbox.checked).length === 2
     && !document.querySelector('#model-comparison-run').disabled;
   document.querySelector('#model-comparison-cancel').click();
-  const comparisonCancelDeadline = Date.now() + 3000;
-  while (Date.now() < comparisonCancelDeadline && (comparisonDialog.open || document.activeElement !== compareModelsButton))
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitForDom(() => !comparisonDialog.open && document.activeElement === compareModelsButton,
+    { timeoutMs: 3000, characterData: false, events: ['focusin'] });
   const conversationAfterComparisonCancel = await window.ataraxia.conversation.get(projectName, sessionId);
   const comparisonCancelChecks = {
     dialogClosed: !comparisonDialog.open,
@@ -590,8 +574,7 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
   if (!compareModelsButton) throw new Error('Model comparison button was removed after cancellation');
   compareModelsButton.focus();
   compareModelsButton.click();
-  const comparisonReopenDeadline = Date.now() + 3000;
-  while (Date.now() < comparisonReopenDeadline && !comparisonDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitForDom(() => comparisonDialog.open, { timeoutMs: 3000, characterData: false });
   comparisonProfiles = [...document.querySelectorAll('#model-comparison-profiles input[type="checkbox"]')];
   for (const checkbox of comparisonProfiles.slice(0, 2)) {
     checkbox.checked = true;
@@ -694,16 +677,9 @@ export async function inspectModelComparison(projectName, sessionId, messages) {
     modelComparisonSnapshotSelectedAndRestored, modelComparisonOriginalReselected, modelComparisonDetails };
 }
 
-export async function inspectWaitingTimeline(originalSessionId, fixtureSessionId, expectedWaiting) {
+export async function inspectWaitingTimeline(originalSessionId, fixtureSessionId, expectedWaiting, waitForDom) {
   const find = (id) => [...document.querySelectorAll('[data-session-select]')].find((button) => button.dataset.sessionId === id);
-  const wait = async (predicate) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 5000, events: ['toggle', 'focusin'] });
   const inspect = () => {
     const workflow = document.querySelector('#conversation-entries .conversation-workflow-details');
     const timeline = workflow?.querySelector('[data-workflow-timeline]');
@@ -728,16 +704,9 @@ export async function inspectWaitingTimeline(originalSessionId, fixtureSessionId
   } finally { find(originalSessionId)?.click(); }
 }
 
-export async function inspectConversationPaging(originalSessionId, pagingSessionId) {
+export async function inspectConversationPaging(originalSessionId, pagingSessionId, waitForDom) {
   const find = (id) => [...document.querySelectorAll('[data-session-select]')].find((button) => button.dataset.sessionId === id);
-  const wait = async (predicate) => {
-    const end = Date.now() + 5000;
-    while (Date.now() < end) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    return false;
-  };
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 5000, events: ['scroll', 'toggle', 'focusin'] });
   try {
     find(originalSessionId)?.click();
     if (!await wait(() => find(pagingSessionId))) return false;

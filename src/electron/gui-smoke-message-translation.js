@@ -1,4 +1,4 @@
-export async function inspectMessageTranslation(projectName, sessionId, requestText, answerText, messages) {
+export async function inspectMessageTranslation(projectName, sessionId, requestText, answerText, messages, waitForDom) {
   if (!messages?.translationStatus) throw new Error('Translation status expectation is missing.');
   const entries = [...document.querySelectorAll('#conversation-entries li[data-entry-kind]')];
   const requestEntry = entries.find((entry) => entry.dataset.entryKind === 'user_query' && entry.textContent.includes(requestText));
@@ -13,8 +13,7 @@ export async function inspectMessageTranslation(projectName, sessionId, requestT
           const translationDialog = document.querySelector('#message-translation-dialog');
           const translateVisibleEntry = async (entry, language) => {
             entry.querySelector('button[data-translate-entry-index]')?.click();
-            const openDeadline = Date.now() + 3000;
-            while (Date.now() < openDeadline && !translationDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+            await waitForDom(() => translationDialog.open, { timeoutMs: 3000, events: ['toggle'] });
             const entriesBeforeTranslation = await window.ataraxia.conversation.get(
               projectName, sessionId,
             );
@@ -35,16 +34,12 @@ export async function inspectMessageTranslation(projectName, sessionId, requestT
             option.click();
             if (!invalidRejected || !languageInput.checkValidity()) throw new Error('Language selection validation failed.');
             document.querySelector('#message-translation-submit').click();
-            const resultDeadline = Date.now() + 5000;
-            while (Date.now() < resultDeadline && document.querySelector('#message-translation-result').hidden) {
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
+            await waitForDom(() => !document.querySelector('#message-translation-result').hidden, { timeoutMs: 5000 });
             const resultShown = !document.querySelector('#message-translation-result').hidden
               && document.querySelector('#message-translation-text').textContent === 'Synthetic translated answer'
               && document.querySelector('#message-translation-status').textContent === messages.translationStatus;
             document.querySelector('#message-translation-cancel').click();
-            const closeDeadline = Date.now() + 3000;
-            while (Date.now() < closeDeadline && translationDialog.open) await new Promise((resolve) => setTimeout(resolve, 20));
+            await waitForDom(() => !translationDialog.open, { timeoutMs: 3000, events: ['toggle'] });
             const entriesAfterTranslation = await window.ataraxia.conversation.get(
               projectName, sessionId,
             );

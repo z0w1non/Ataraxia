@@ -15,7 +15,7 @@
 
 集計の正本は tests-node/legacy-test-crosswalk.json の cases と audit_state である。covered は対応済み、partial は部分対応、retired は根拠を記録した廃止、unreviewed は未監査を表す。IDは重複させない。
 
-処置確定率は (covered + retired) / 全件、現役対応率は covered / (全件 - retired) とする。部分対応は完了に加算しない。テスト参照の実行成功率や製品全体の完成率とは区別する。現在値は npm run progress:development で統合計画と併せて取得する。
+処置確定率は (covered + retired) / 全件、現役対応率は covered / (全件 - retired) とする。部分対応は完了に加算しない。テスト参照の実行成功率や製品全体の完成率とは区別する。現在値は npm run progress:development で開発計画と併せて取得する。
 
 ## 旧基盤の撤去と検証
 
@@ -175,7 +175,7 @@ Electron操作は実DOM要素を取得し、実イベントを発火し、ユー
 
 ## 完了判定と証拠
 
-従来の移行全体の受け入れ条件にはWindows/macOS/Linuxの実行証拠が含まれていた。2026-12-19のユーザー指示で残作業を廃止し、統合計画を終了した。今後の計画と判定はWindowsのみを対象とする。他OSの実行結果を取得したことは意味しない。
+従来の移行全体の受け入れ条件にはWindows/macOS/Linuxの実行証拠が含まれていた。2026-12-19のユーザー指示で残作業を廃止し、開発計画を終了した。今後の計画と判定はWindowsのみを対象とする。他OSの実行結果を取得したことは意味しない。
 
 ## 実施履歴
 

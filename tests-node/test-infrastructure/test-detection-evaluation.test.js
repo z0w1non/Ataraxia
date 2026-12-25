@@ -28,6 +28,10 @@ test('変異一覧は通常検証に含めない高コスト評価も実行せ�
     assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
       && entry.module === 'src/electron/gui-background-ui.js' && entry.expect_full_fallback === false));
   }
+  for (const id of ['session-stale-render', 'session-cancel-revision']) {
+    assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
+      && entry.module === 'src/electron/session-history-loader.js'));
+  }
   for (const id of ['clarification-required', 'clarification-layer']) {
     assert.ok(list.some((entry) => entry.id === id && entry.opt_in === true
       && entry.module === 'src/electron/workflow-clarification-dialog.js'));

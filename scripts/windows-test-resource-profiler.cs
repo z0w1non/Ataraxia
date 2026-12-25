@@ -19,6 +19,12 @@ public static class WindowsTestResourceProfiler
                 case "ui": command = "tests-node/run-ui-tests.js"; break;
                 case "media": command = "tests-node/run-ui-tests.js --changed-path src/electron/gui-smoke-media.js"; break;
                 case "conversation": command = "tests-node/run-electron-hidden-ui-smoke.js conversation"; break;
+                case "common":
+                    string runner = Environment.GetEnvironmentVariable("ATARAXIA_PROFILE_CORPUS_RUNNER");
+                    if (String.IsNullOrEmpty(runner) || !System.IO.Path.IsPathRooted(runner) || runner.IndexOf('"') >= 0
+                        || !System.IO.File.Exists(runner)) throw new ArgumentException("Invalid common corpus runner");
+                    command = "\"" + runner + "\"";
+                    break;
                 default: throw new ArgumentException("Unknown suite");
             }
             Console.WriteLine("RESOURCE_PROFILE:" + Run(args[0], command, args[2]));
@@ -157,11 +163,17 @@ public static class WindowsTestResourceProfiler
             long idle = idleAfter - idleBefore;
             string busy = systemBefore && systemAfter && total > 0 && idle >= 0 && idle <= total
                 ? ((double)(total - idle) / total).ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "null";
+            // GetSystemTimes と Job の CPU 時間を同じ 100ns 単位で返す。複数 CPU グループでは差分を使わない。
+            bool comparableSystem = systemBefore && systemAfter && total > 0 && idle >= 0 && idle <= total
+                && Environment.ProcessorCount <= 64;
+            string totalUs = comparableSystem ? (total / 10).ToString(System.Globalization.CultureInfo.InvariantCulture) : "null";
+            string busyUs = comparableSystem ? ((total - idle) / 10).ToString(System.Globalization.CultureInfo.InvariantCulture) : "null";
             return String.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "{{\"exit_code\":{0},\"elapsed_ms\":{1},\"cpu_us\":{2},\"peak_working_set_bytes\":{3}," +
-                "\"read_bytes\":{4},\"write_bytes\":{5},\"read_ops\":{6},\"write_ops\":{7},\"samples\":{8},\"system_busy_fraction\":{9}}}",
+                "\"read_bytes\":{4},\"write_bytes\":{5},\"read_ops\":{6},\"write_ops\":{7},\"samples\":{8},\"system_busy_fraction\":{9}," +
+                "\"system_total_us\":{10},\"system_busy_us\":{11}}}",
                 exit, watch.ElapsedMilliseconds, (accounting.user + accounting.kernel) / 10, peak,
-                accounting.readBytes, accounting.writeBytes, accounting.readOps, accounting.writeOps, samples, busy);
+                accounting.readBytes, accounting.writeBytes, accounting.readOps, accounting.writeOps, samples, busy, totalUs, busyUs);
         }
         finally
         {

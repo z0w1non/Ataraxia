@@ -1,6 +1,6 @@
-# 統合開発計画の実施履歴
+# 開発計画の実施履歴
 
-旧統合開発計画の状態記録と日付付きの実施・検証記録を保管する。記録は当時の環境と判断を示す。現在の未完了作業、優先順位、受け入れ条件は [統合開発計画](DEVELOPMENT_PLAN.md) を参照する。
+旧統合開発計画の状態記録と日付付きの実施・検証記録を保管する。記録は当時の環境と判断を示す。現在の未完了作業、優先順位、受け入れ条件は [開発計画](DEVELOPMENT_PLAN.md) を参照する。
 
 ## 状態
 
@@ -1078,7 +1078,7 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 
 ### 2026-12-17 保留評価のレビュー証拠照合
 
-- 保留ケースの読み込み時に独立レビュー索引を必須とし、作成者・レビュー者・ケースID・承認・日時・対象内容のSHA-256を照合する。記録の欠落、重複、改変を拒否する。形式は[Core検証資料](CORE_RELIABILITY_PLAN.md)に記載した。
+- 保留ケースの読み込み時に独立レビュー索引を必須とし、作成者・レビュー者・ケースID・承認・日時・対象内容のSHA-256を照合する。記録の欠落、重複、改変を拒否する。形式は[Core検証資料](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)に記載した。
 - 読み込み経路の失敗と成功を合成テストで確認した。通常Node 2,718成功・5スキップ、リンク専用5成功。変更は評価用コードと資料に限定される。
 - 実際の独立レビューと保留集合は未確立。別のレビュー者による意味分類・期待ロールの確認後に保留測定を再開する。記録の整合性だけではレビューの独立性を証明しない。
 
@@ -1198,7 +1198,7 @@ LTC-0001の製品・配布スクリプトについて、`fs` import・require・
 ### 2026-12-18 Core測定の条件別再集計
 
 - 保存済みIntent測定のモデル・実行ファイル・ベンチマーク・生成設定・seed・分割・ヒント方式を分離する読取専用CLIを追加した。反復と固有ケース、未完走と不合格、未観測と成功を区別し、証拠不足の旧報告を除外する。
-- 119報告中73報告は識別情報または計画が不足した。46報告・73試行を14条件群に整理した。全件開発集合で、独立保留評価は未実施。詳細は[Core評価資料](CORE_RELIABILITY_PLAN.md)に記録した。
+- 119報告中73報告は識別情報または計画が不足した。46報告・73試行を14条件群に整理した。全件開発集合で、独立保留評価は未実施。詳細は[Core評価資料](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)に記録した。
 - Windowsの通常Node・Electron Nodeは各2,762成功・5スキップ、リンク専用5成功。新しい集計CLIの入力・不正JSON・条件分離・未完走を回帰検査した。
 
 ### 2026-12-18 非表示GUI操作監査
@@ -1471,7 +1471,7 @@ Windows上でCIの統合スモーク18経路を合成データとloopbackで実�
 ### 2026-12-18 Core保留集合とGUI配布再検証
 
 - 開発186件の意味カテゴリと、別コンテキストのCodexエージェントによる候補レビューを記録した。近接する地図課題を差し替え、12件を保留登録した。人間や別モデルによる独立評価は未実施。
-- 初回機械ヒントは開発150/150、保留9/12。開発集合だけを参照して英日表現を一般化した後も保留9/12。初回と回帰の証拠、再開条件は [Core評価資料](CORE_RELIABILITY_PLAN.md) を参照する。実モデル保留12件は実行範囲の許可確認後に測定する。
+- 初回機械ヒントは開発150/150、保留9/12。開発集合だけを参照して英日表現を一般化した後も保留9/12。初回と回帰の証拠、再開条件は [Core評価資料](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan) を参照する。実モデル保留12件は実行範囲の許可確認後に測定する。
 - 12B移行ケースの終了メタデータはExecutorの4試行とも2048トークンで `length`、推論文字数0だった。証拠は `runtime/koboldcpp/measurements/intent-measurements-complex-workflow-benchmark-8cfe39c9-2026-12-18T09-41-19.527Z-6237bdd5-4078-4ed3-97bc-dd23682456c1.json`。生成形式と予算の再検討が必要。停止・合成領域削除を確認した。
 - Windows x64 / Electron 45.6.1のソース版・配布版は各417検査成功。設定操作の証拠 `runtime/ui-audit/ui-render-fa8d7332-cd5c-49a1-ad84-d86d757db9e5.json` を再検査した。非表示GUIは期限停止後の単独再実行で成功した。画面別全状態の監査は継続する。
 - 最終差分でWindows Node 22・Electron Node 24の通常suiteは各2,999成功・5スキップ、リンク専用5成功。非表示GUI、Windows x64ソース版・標準配布版の各417検査、Electron 45.6.1の標準ビルドと配布診断が成功した。標準配布先は `dist/electron-windows-x64/Ataraxia-win32-x64`。実モデル保留評価、画面別全状態、通常権限の独立起動、他OSの現行差分CIは未確認。
@@ -1792,9 +1792,9 @@ Windows上でCIの統合スモーク18経路を合成データとloopbackで実�
 | 領域 | 再監査が必要な候補 | 参照資料 |
 |---|---|---|
 | Electron移行 | 旧PowerShellテスト392件の対応表、通常権限Windows起動、OS別CI・GUI、実KoboldCpp確認、旧基盤の削除条件 | [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md)、[`NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md) |
-| GUIの操作と表示 | 動的生成要素の操作契約、未確認の異常経路、実画面のテーマ・レイアウト・支援技術確認 | [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](ELECTRON_GUI_IMPROVEMENT_PLAN.md)、[`GUI_HEADLESS_VALIDATION_PLAN.md`](GUI_HEADLESS_VALIDATION_PLAN.md) |
-| Coreの実モデル評価 | 独立ケースでの全工程・Reporter評価、モデル／環境制約下の未完了経路 | [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md)、[`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md) |
-| Markdown移行 | 旧PowerShell assertionとの全件照合、他OSの実GUI、remote CI反復 | [`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md) |
+| GUIの操作と表示 | 動的生成要素の操作契約、未確認の異常経路、実画面のテーマ・レイアウト・支援技術確認 | [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](DEVELOPMENT_EXECUTION_HISTORY.md#electron-gui-improvement-plan)、[`GUI_HEADLESS_VALIDATION_PLAN.md`](DEVELOPMENT_EXECUTION_HISTORY.md#gui-headless-validation-plan) |
+| Coreの実モデル評価 | 独立ケースでの全工程・Reporter評価、モデル／環境制約下の未完了経路 | [`CORE_RELIABILITY_PLAN.md`](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)、[`CORE_COMPLEX_QUERY_PLAN.md`](DEVELOPMENT_EXECUTION_HISTORY.md#core-complex-query-plan) |
+| Markdown移行 | 旧PowerShell assertionとの全件照合、他OSの実GUI、remote CI反復 | [`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](DEVELOPMENT_EXECUTION_HISTORY.md#nodejs-markdown-migration-plan) |
 
 ## 2026-12-19までの追加実施記録
 
@@ -2188,7 +2188,7 @@ Windows Node 22・Electron Node 24の通常suite各2,870成功・5スキップ�
 
 **2026-12-19 会話アイコンの描画検査:** 通常背景の透過をCSS宣言とChromium計算値で検査する。ライト・ダークの非表示GUIとソース版表示スモークが成功した。全テーマ・拡大率を測定した代表配置の証拠は runtime/ui-audit/ui-render-c18b63ff-5a5b-47d0-bf8f-fa892a0925ef.json。画面別25組の全状態は引き続き未確認とする。
 
-**2026-12-18 ガイドラインと監査記録:** [UI_DESIGN_GUIDELINES.md](UI_DESIGN_GUIDELINES.md) に共有資源、配置・状態・配色の確認、変更時と定期監査、改善の追跡方法を整理した。初回の資料・ソース確認を [UI_DESIGN_AUDIT.json](UI_DESIGN_AUDIT.json) に記録し、`npm run audit:ui` で規則の欠落、証拠、残作業、期限を検査する。全画面の実描画と操作監査は未完了。
+**2026-12-18 ガイドラインと監査記録:** [UI_DESIGN_GUIDELINES.md](DESIGN_PRINCIPLES.md#ui-design-guidelines) に共有資源、配置・状態・配色の確認、変更時と定期監査、改善の追跡方法を整理した。初回の資料・ソース確認を [UI_DESIGN_AUDIT.json](UI_DESIGN_AUDIT.json) に記録し、`npm run audit:ui` で規則の欠落、証拠、残作業、期限を検査する。全画面の実描画と操作監査は未完了。
 
 同日の監査では共有CSSのアイコン枠と設定検索の固定宣言が成功した。監査記録の5分類は実画面の確認を要するため未確認で、監査終了コードは2。Windows Node通常suiteは2,845成功・5スキップ、リンク専用5成功。宣言検査はCSSの全カスケードや実描画を保証しない。次に設定・会話・プロジェクトの代表画面で監査し、差異を本計画に登録する。
 
@@ -2324,7 +2324,7 @@ GoalはDOC-001からDOC-006までの全体成果に対応させる。各項目�
 ### 資料レビューの範囲と判断
 
 - [棚卸し](DOCUMENT_INVENTORY.json)の全件について、見出し、資料の冒頭、正本への参照、状態と記録時点を照合した。指示資料、利用案内、索引、要求、仕様、設計方針、設定・監査記録をそれぞれの責務に分類した。棚卸し自身と生成物・利用者データは対象外とした。
-- [要求](REQUIREMENTS.md)の状態・優先度・受け入れ条件は変更せず、[仕様](SPECIFICATION.md)の対応表から有効な要求の動作へ到達できるようにした。JSONの形式と検証規則は[JSON構造カタログ](JSON_CONTRACTS.md)に集約し、仕様書から参照する。
+- [要求](REQUIREMENTS.md)の状態・優先度・受け入れ条件は変更せず、[仕様](SPECIFICATION.md)の対応表から有効な要求の動作へ到達できるようにした。JSONの形式と検証規則は[JSON構造カタログ](SPECIFICATION.md#json-contracts)に集約し、仕様書から参照する。
 - 統合計画と移行台帳を現在状態の確認先とし、Core、GUI、対話フロントエンドの日時別記録を履歴へ分離した。個別作業記録、障害記録、知見、調査、第三者通知は元の証拠と適用範囲を保持した。同番号の改善IDは出典資料を併記して追跡する。
 - 相対リンク、見出し、表、要求対応、ID、履歴の区分を資料契約で検査した。実行環境限定の証拠はローカルパスとして識別し、Git取得時に存在するリンクとして扱わない。動的参照と意味的重複は機械集計だけでは判定できないため、本文の責務と参照先を併せて確認した。
 
@@ -2374,14 +2374,2486 @@ GoalはDOC-001からDOC-006までの全体成果に対応させる。各項目�
 
 次の資料は計画の経緯、実験値、実施結果を保存する履歴・根拠資料であり、現在の未完了作業の正本ではない。記載された残作業を継続する場合は、着手前に現状を再監査して本資料へ移す。
 
-- Electron GUI: [`ELECTRON_GUI_IMPROVEMENT_PLAN.md`](ELECTRON_GUI_IMPROVEMENT_PLAN.md)、[`GUI_HEADLESS_VALIDATION_PLAN.md`](GUI_HEADLESS_VALIDATION_PLAN.md)
-- Core: [`CORE_RELIABILITY_PLAN.md`](CORE_RELIABILITY_PLAN.md)、[`CORE_COMPLEX_QUERY_PLAN.md`](CORE_COMPLEX_QUERY_PLAN.md)、[`CORE_WORKFLOW_VALIDATION_PLAN.md`](CORE_WORKFLOW_VALIDATION_PLAN.md)
-- Node移行・機能: [`NODEJS_MARKDOWN_MIGRATION_PLAN.md`](NODEJS_MARKDOWN_MIGRATION_PLAN.md)、[`MCP_STDIO_PLAN.md`](MCP_STDIO_PLAN.md)、[`MODEL_PARAMETER_PRESETS_PLAN.md`](MODEL_PARAMETER_PRESETS_PLAN.md)
-- 2026-12-12～14の日付付き作業記録: [`tasks/`](tasks/) 内の各計画。作業当時の検証証拠を保管し、現行の合否はこの資料と移行台帳から判断する。
+- Electron GUI: `ELECTRON_GUI_IMPROVEMENT_PLAN.md`、`GUI_HEADLESS_VALIDATION_PLAN.md`
+- Core: `CORE_RELIABILITY_PLAN.md`、`CORE_COMPLEX_QUERY_PLAN.md`、`CORE_WORKFLOW_VALIDATION_PLAN.md`
+- Node移行・機能: `NODEJS_MARKDOWN_MIGRATION_PLAN.md`、`MCP_STDIO_PLAN.md`、`MODEL_PARAMETER_PRESETS_PLAN.md`
+- 2026-12-12～14の日付付き作業記録は本資料に集約した。現行の合否は本資料と移行台帳から判断する。
 
 ## 実施履歴
 
 過去の状態と検証結果は[実施履歴](DEVELOPMENT_EXECUTION_HISTORY.md)を参照する。
+
+
+<a id="individual-work-history"></a>
+
+<a id="individual-work-history--個別作業の履歴"></a>
+### 個別作業の履歴
+
+以下は作業当時の計画と検証記録である。現在の未完了作業と優先順位は[開発計画](DEVELOPMENT_PLAN.md)で管理する。
+
+| 記録 | 対象 |
+|---|---|
+| [2026-12-12 設定画面とメニュー](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-12-electron-settings-navigation) | Electron設定ナビゲーション。 |
+| [2026-12-12 UI整合](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-12-electron-ui-polish) | Electron UIの表示調整。 |
+| [2026-12-13 設定と診断](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-13-config-gui-defaults-logs) | 設定GUI、既定値、診断ログ。 |
+| [2026-12-13 会話表示](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-13-conversation-presentation-adjustments) | 会話画面の表示調整。 |
+| [2026-12-13 共通コントロール](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-13-electron-ui-control-catalog) | Electron GUIの共通部品。 |
+| [2026-12-13 KoboldCpp設定](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-13-koboldcpp-config-unification) | 設定の統合。 |
+| [2026-12-14 Electron移行](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-14-electron-migration-completion) | 移行の完了判定と旧基盤。 |
+| [2026-12-14 品質改善](DEVELOPMENT_EXECUTION_HISTORY.md#task-2026-12-14-quality-improvements) | 資料・診断・画面品質。 |
+
+
+<a id="task-2026-12-12-electron-settings-navigation"></a>
+
+<a id="task-2026-12-12-electron-settings-navigation--electron設定画面とメニューの改修"></a>
+### Electron設定画面とメニューの改修
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-12-electron-settings-navigation--目的"></a>
+#### 目的
+
+
+<a id="task-2026-12-12-electron-settings-navigation--受け入れ条件"></a>
+#### 受け入れ条件
+
+- 設定表示中はプロジェクト／セッション欄と会話欄が隠れ、設定が作業領域全体を使う。
+- 初期画面は生成画面とし、`primary-view`の直下に`secondary-view`と`settings-panel`を置く。プロジェクト欄と会話欄は`secondary-view`に属し、設定ボタンは会話領域のheader、生成画面へ戻る操作は設定領域の閉じるアイコンに置く。
+- 表示、モデル接続、生成、MCP、コマンド許可、OpenAPI、Web検索を同列の設定ナビゲーションから切り替えられる。
+- Helpメニューからショートカットをモーダル表示でき、メニュー名は起動時の言語設定に従う。
+- 検索構文は検索欄付近の「？」アイコンにフォーカスまたはマウスを置くとツールチップで読める。
+- 新規プロジェクトアイコンから名前入力ダイアログを開き、確定時だけ作成する。
+- 不要な見出しと説明文を削除し、WPFの共有面・領域構成をElectronの共有CSSで表現する。
+- 既存の設定検索と各設定操作は、新しい設定ナビゲーションでも動作する。
+
+<a id="task-2026-12-12-electron-settings-navigation--実施順"></a>
+#### 実施順
+
+1. 既存Electron DOM、設定検索、プロジェクト作成、IPC、GUIスモークの契約を確認する。
+2. 失敗するDOM/契約テストを追加する。
+3. 画面領域・設定ページ切替・ダイアログ・ツールチップを実装する。
+4. Electron Main/Preloadの安全なHelpメニュー連携とローカライズを実装する。
+5. 仕様、GUIスモーク、関連テストを更新して検証する。
+
+<a id="task-2026-12-12-electron-settings-navigation--検証範囲"></a>
+#### 検証範囲
+
+Node.jsのElectron表示契約・設定検索・ローカライズsuite、Node.js通常suite、Electron GUI統合スモークを実行する。GUI表示の統合確認が実行環境のデスクトップ制約で観測できない場合は、その制約と未確認範囲を記録する。
+
+<a id="task-2026-12-12-electron-settings-navigation--設計上の注意"></a>
+#### 設計上の注意
+
+設計原則は `POL-001`、`POL-002`、`POL-007`、`POL-008`、`POL-011`、`POL-012`、`POL-013`、`POL-014`、`POL-015` を適用する。ユーザー管理の `docs/REQUIREMENTS.md` は変更せず、機能仕様のみを更新する。
+
+
+<a id="task-2026-12-12-electron-ui-polish"></a>
+
+<a id="task-2026-12-12-electron-ui-polish--2026-12-12-electron-ui整合とセッション承認導線"></a>
+### 2026-12-12 Electron UI整合とセッション承認導線
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-12-electron-ui-polish--対象と根拠"></a>
+#### 対象と根拠
+
+- 対象はツールチップ、Project／Session一覧、検索入力、設定の共通パネル、Sessionコマンド承認、Sessionコンテキストメニューである。
+- 関連方針は `POL-013`（GUI操作から最終表示まで検証）と `POL-014`（報告経路の再現・検出漏れ確認）。要求正本 `docs/REQUIREMENTS.md` の内容は変更しない。
+- 現状の調査では、Session選択色を通常背景が後から上書きする規則がある。コマンド承認UIはSettings配下に固定され、選択中Sessionを暗黙に保存先とする。
+
+<a id="task-2026-12-12-electron-ui-polish--作業順"></a>
+#### 作業順
+
+1. 失敗回帰テストを追加し、吹き出しの向き、選択色の可読性、Project／Session行の階層・伸長、検索クリアSVG、共有背景・グループStyleを固定する。
+2. コマンド承認を各Sessionの`...`メニューに結び、対象Sessionを明示したDialogから読込・保存する。Settingsから旧表示を除く。
+3. Sessionサブメニューはhoverとキーボードfocusで開き、ポインターが所有項目とサブメニュー間を移動しても閉じないようにする。
+4. 影響するElectron UI suite、スモーク契約、構文・差分検査を実行し、可能なら正規配布先へ上書きする。
+
+<a id="task-2026-12-12-electron-ui-polish--受け入れ確認"></a>
+#### 受け入れ確認
+
+- 選択中Session名が選択面上で読め、Project選択面は不透明である。
+- ProjectボタンとSessionボタンが一覧行幅を埋め、操作アイコンは枠線なし。Project行自体は枠線なし。
+- SettingsとProject欄の面色は同じ共有トークン。複数グループの角丸・文字太さは共通Styleで揃う。
+- SessionメニューからそのSessionの承認Dialogを開き、正しいSessionに保存できる。Session submenuはhover/focusで開く。
+- テストで確認した内容と実画面／配布物の未確認条件を分けて報告する。
+
+
+<a id="task-2026-12-13-config-gui-defaults-logs"></a>
+
+<a id="task-2026-12-13-config-gui-defaults-logs--設定gui初期値診断ログの統合"></a>
+### 設定GUI・初期値・診断ログの統合
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-13-config-gui-defaults-logs--対象要求"></a>
+#### 対象要求
+
+- `REQ-016`: `config.json` の全設定を意味上適切なGUIから編集し、全設定を初期値へ戻せること。
+- `REQ-017`: 起動・診断・ワークフローのログを単一名のJSONLへ集約すること。
+
+<a id="task-2026-12-13-config-gui-defaults-logs--受け入れ条件"></a>
+#### 受け入れ条件
+
+1. `config.example.json` は廃止し、そこにあった初期値を `config.defaults.json` に移行して初期値の正本とする。
+2. 現行 `config.json` の全キーと入れ子項目をGUIから編集し保存できる。項目は責任に沿った設定ページ・グループへ置く。
+3. 全設定初期化操作は明確な確認を経て、初期値全体（`core_workflow_enabled` を含む）を原子的に保存する。
+4. 通常ログ、起動失敗、ワークフロー診断、ログ収集は同じJSONLファイル名を使う。
+5. 対応するヘッドレス回帰テストを追加し、NodeテストスイートとGUI関連受け入れ確認を実行する。
+
+<a id="task-2026-12-13-config-gui-defaults-logs--実装順"></a>
+#### 実装順
+
+1. 既定値と設定編集契約の失敗テストを先に追加する。
+2. `config.example.json` の初期値を `config.defaults.json` へ移行し、設定検証・安全な保存・全設定初期化を実装する。
+3. 設定GUIに残りの `config.json` 項目を意味別に配置し、保存・適用・再起動要否を明示する。
+4. 診断ロガー、bootstrap、workflow diagnosis、bundle、利用者向け診断導線を単一JSONLへ移行する。
+5. README・仕様・テスト資料を更新し、差分とテスト結果をレビューする。
+
+<a id="task-2026-12-13-config-gui-defaults-logs--リスクと確認点"></a>
+#### リスクと確認点
+
+- 設定ファイル内のパスや言語など起動時に消費される項目は、保存後に再起動が必要となる場合がある。画面で適用状態を誤認させない。
+- 初期化は設定ファイル全体を置換する操作なので、ダイアログで対象を明記し、キャンセル可能にする。
+- 既存作業ツリーには本件と無関係な未コミット差分が多数ある。無関係な差分を上書き・整理しない。
+
+<a id="task-2026-12-13-config-gui-defaults-logs--実施結果"></a>
+#### 実施結果
+
+- 初期値の移行、GUI入力経路、初期化IPC、JSONL統合と対応する回帰テストを実装した。
+- 設定編集・初期化・診断ログの対象テストとNodeテスト分類表は通過した。
+- 全Nodeスイートは1893件中1886件成功、7件失敗。5件は実行ホストのhard-link／junction権限制約、2件は既存のセッション行UI契約に関する失敗。
+- Electron GUI統合スモークは起動直後に終了コード `2147483651`、stdout/stderr空で失敗し、対話画面の最終状態を確認できなかった。
+- GUIスモークを通過できていないため、要求の受け入れ状態は未確定とする。
+
+
+<a id="task-2026-12-13-conversation-presentation-adjustments"></a>
+
+<a id="task-2026-12-13-conversation-presentation-adjustments--会話画面の表示調整"></a>
+### 会話画面の表示調整
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-13-conversation-presentation-adjustments--対象と方針"></a>
+#### 対象と方針
+
+REQ-013が求める会話結果の可読性に対して、既存会話モデル・操作経路を保ちながら会話画面の表示順と視覚上の整列を調整する。POL-013とPOL-014に従い、DOM・スタイル・操作ラベルを契約テストで確認する。
+
+<a id="task-2026-12-13-conversation-presentation-adjustments--作業順"></a>
+#### 作業順
+
+1. 会話描画とサイドバーのDOM、共通buttonのCSS、SVG一覧、既存GUI契約を調べる。
+2. アイコン操作、出力trigger配色、一覧順、会話方向、ラベル、placeholderの回帰テストを先に追加する。
+3. DOM生成と共通クラスを更新し、表示専用のCSSを追加する。
+4. 関連GUI suiteと全テストを実行し、Electron GUIスモークを試す。
+5. テスト成功後、標準`dist/`を上書き更新する。
+
+<a id="task-2026-12-13-conversation-presentation-adjustments--受け入れ条件"></a>
+#### 受け入れ条件
+
+- 文脈、翻訳、分岐の操作はアイコンbuttonで、アクセシブルな名前と補助ツールチップを持つ。
+- 会話export triggerの通常・hover・active色は同列menu操作と共有規則を使う。
+- サイドバーでは全プロジェクト一覧を最近セッション一覧より前に表示する。
+- 送信済み依頼は右、回答は左に配置し、回答ラベルは左揃えにする。
+- 依頼項目に可視の「依頼」ラベルを付けず、Composer placeholderを「入力してください」にする。
+- GUI契約suite、全通常suite、リンク操作専用suiteを実行し、結果を区別して報告する。
+- GUIスモークと標準配布ビルドの結果を記録し、未確認の最終描画を成功扱いしない。
+
+<a id="task-2026-12-13-conversation-presentation-adjustments--実施記録"></a>
+#### 実施記録
+
+`src/electron/index.html`、`src/electron/project-ui.js`、`src/electron/styles.css`で表示と操作を更新し、英語表示辞書と`docs/SPECIFICATION.md`へ反映した。回帰契約を`tests-node/electron/conversation-presentation-contract.test.js`に追加し、GUI Foundation suiteに登録した。
+
+- 会話文脈・翻訳・分岐を既存SVG付きアイコンbuttonに変更し、アクセシブル名とツールチップを残した。翻訳は文字操作を示す`dialog-text.svg`を使う。
+- 書き出しサブメニューtriggerが共通button classを上書きしていたため、クラス追加方式へ変更し、同列menu操作と同じ前景色を明示した。
+- 最近のセッション一覧をプロジェクト一覧の後へ移した。
+- ユーザー依頼を右、回答を左に揃え、回答ラベルは左揃えとした。依頼の可視ラベルを除き、入力案内を「入力してください」にした。
+- `node --test tests-node/electron/project-context-menu-dialog.test.js tests-node/electron/conversation-presentation-contract.test.js`: 15件成功。
+- `npm run test:all`: 1,934件成功、失敗0件、5件スキップ。
+- `npm run test:all:links`: 5件成功。専用fixtureのリンク作成suiteのみ昇格実行。
+- `npm run smoke:electron`: 終了コード`2147483651`で起動直後に終了し、表示状態は未確認。
+- `npm run smoke:packaged-electron`: 配布物検査の前段で再パッケージを試み、GitHubのDNS制限（`ENOTFOUND github.com`）で停止。生成済み配布物の起動状態は未確認。
+- `ATARAXIA_PACKAGE_OVERWRITE=1 npm run package:desktop`: 成功。Windows x64、Electron 45.6.1の配布物を標準出力先`dist/electron-windows-x64/Ataraxia-win32-x64`へ更新した。通常実行はGitHubのDNS制限で失敗したが、権限付き実行で同じコマンドを再試行して完了した。
+- `git diff --check`: 成功。
+
+
+<a id="task-2026-12-13-electron-ui-control-catalog"></a>
+
+<a id="task-2026-12-13-electron-ui-control-catalog--electron-gui-共通コントロール層の導入計画"></a>
+### Electron GUI 共通コントロール層の導入計画
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-13-electron-ui-control-catalog--目的"></a>
+#### 目的
+
+標準HTML要素の操作・アクセシビリティ上の意味を保ちながら、要素と名前付きクラスの組み合わせで寸法、余白、境界、テーマ色、操作状態を統一する。仕様の正本は`docs/SPECIFICATION.md`とし、この資料は実装の順序と確認結果を記録する。
+
+<a id="task-2026-12-13-electron-ui-control-catalog--対象範囲"></a>
+#### 対象範囲
+
+1. 現行の静的HTMLとJavaScript動的生成を棚卸しし、共通クラスの付与漏れを検出する回帰テストを追加する。
+2. コントロール用寸法トークン、要素・クラス単位の基底スタイル、意味的な状態スタイルを定義する。
+3. 静的HTMLと動的生成Adapterを移行し、ボタン、入力、選択、ダイアログ、グループ、開閉部品の共通規則を適用する。
+4. 画面固有のレイアウト責務とコントロールの外観責務を分離し、共通クラスを迂回する重複ルールを縮小する。
+5. DOM契約テスト、GUI操作スモーク、Node.jsテスト一式を実行し、標準`dist/`を更新する。
+
+<a id="task-2026-12-13-electron-ui-control-catalog--受け入れ確認"></a>
+#### 受け入れ確認
+
+- 静的HTMLの操作要素が、要素型に対応する名前付き共通クラスを持つ。
+- 動的生成する操作要素が共有生成Adapterを経由し、同じクラスを得る。
+- 通常・ホバー・押下・フォーカス・無効状態、寸法、余白、角丸を名前付きトークンと共有クラスで定義する。
+- ボタン、入力、選択、ダイアログ、設定グループの既定外観を要素とクラスの組で指定する。
+- `ui-control-catalog`契約テスト、GUI Foundation関連suite、配布版GUIスモークで操作・表示を確認する。
+
+<a id="task-2026-12-13-electron-ui-control-catalog--実施記録"></a>
+#### 実施記録
+
+- `docs/SPECIFICATION.md`へElectron共通コントロールカタログを正本として追加した。WPF記述は移行元の記録として適用範囲を明確化した。
+- `button.ui-button`、`input.ui-input`、`select.ui-select`、`textarea.ui-textarea`、`dialog.ui-dialog`、`fieldset.ui-group`、`label.ui-label`、`details.ui-disclosure`、`summary.ui-disclosure-trigger`を静的HTMLとCSSへ適用した。
+- `src/electron/ui-control-catalog.js`を動的要素生成Adapterとして追加し、Project、MCP、OpenAPI、model parameterの生成経路から利用した。
+- コントロール寸法・余白用CSS変数と、要素・クラス別の基底外観を追加した。チェックボックス、ラジオ、範囲入力はテキスト入力用最小高さの対象外にした。
+- DOM/スタイル契約とAdapterテストを追加し、HTML完全一致に依存していた既存契約も名前付きクラスを確認する形に更新した。
+- `npm run test:all`: 1,929成功、5スキップ、失敗0。
+- `npm run test:all:links`: 5成功、失敗0。
+- `npm run smoke:electron`: Electronが起動直後に終了コード`2147483651`を返し失敗。画面操作・最終描画は確認できず、GUI受け入れは未完了。
+- `npm run smoke:packaged-electron`: 一時パッケージ処理がGitHubのDNS解決`ENOTFOUND github.com`で停止し、配布版GUIスモークは未確認。
+- `ATARAXIA_PACKAGE_OVERWRITE=1 npm run package:desktop`: 成功。Windows x64、Electron 45.6.1を標準出力先`dist/electron-windows-x64/Ataraxia-win32-x64`へ更新した。
+- GUIを実際に表示するスモークが未完了のため、描画結果の受け入れ確認が残る。失敗を環境制約と製品不具合のどちらかに断定していない。
+
+
+<a id="task-2026-12-13-koboldcpp-config-unification"></a>
+
+<a id="task-2026-12-13-koboldcpp-config-unification--koboldcpp設定の-configjson-統合計画"></a>
+### KoboldCpp設定の `config.json` 統合計画
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-13-koboldcpp-config-unification--目的"></a>
+#### 目的
+
+`koboldcpp-settings.json` を設定の正本から外し、KoboldCppの接続・配置・起動・生成設定を `config.json` の `koboldcpp` 項目へ統合する。既存利用者の設定値は初回起動時に移し、移行後はGUI、Electron、CLIが同じ設定を読む。
+
+<a id="task-2026-12-13-koboldcpp-config-unification--作業順"></a>
+#### 作業順
+
+1. `configs/config.defaults.json` にKoboldCpp既定値を含め、既定値・既存config・旧JSONからの移行を検証する。
+2. Electronの設定読込、GUI編集、保存、全設定初期化、起動処理を統合後のconfigへ接続する。
+3. CLIと関連テスト・初期化資料から別ファイル参照を除き、旧ファイルの移行以外の読書きをなくす。
+4. READMEと仕様書を更新し、全テスト、設定移行回帰、GUIスモークを実行する。
+5. 必須テスト成功後に標準 `dist/` 出力先を上書き更新する。
+
+<a id="task-2026-12-13-koboldcpp-config-unification--受け入れ確認"></a>
+#### 受け入れ確認
+
+- 既存 `config.json` の他項目を保持しながら、旧モデル設定を `koboldcpp` へ一度だけ移せる。
+- 新旧どちらの入力でも `koboldcpp` の完全な設定値が得られ、以後の保存先は `config.json` だけとなる。
+- 全設定初期化でKoboldCpp設定を含む全項目が `configs/config.defaults.json` に戻る。
+- GUIとCLIのモデル設定・起動処理が別設定ファイルを要求しない。
+- `configs/koboldcpp-settings.json` と通常運用上の `koboldcpp_settings_path` 参照を廃止する。
+
+
+<a id="task-2026-12-14-electron-migration-completion"></a>
+
+<a id="task-2026-12-14-electron-migration-completion--electron移行の完了判定と旧基盤整理計画"></a>
+### Electron移行の完了判定と旧基盤整理計画
+
+> **計画状態:** 未完了作業は[`開発計画`](DEVELOPMENT_PLAN.md)へ集約済み。この資料は集約前の計画案・履歴であり、進捗の正本ではない。
+
+<a id="task-2026-12-14-electron-migration-completion--目的"></a>
+#### 目的
+
+Electron版をWindows上で継続利用できる状態に保ちながら、旧PowerShell／WPF経路との機能差、移行検証の抜け、OS別の未確認範囲を明確にし、旧基盤を安全に整理できる完了判定を作る。
+
+この資料は開発計画であり、製品要求を追加・変更せず、実装開始の包括的な許可も意味しない。要求の正本は [`../REQUIREMENTS.md`](REQUIREMENTS.md)、現行動作は [`../SPECIFICATION.md`](SPECIFICATION.md)、実装方針は [`../DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md)、移行段階と現状は [`../ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) と [`../NODEJS_MIGRATION_TRACEABILITY.md`](NODEJS_MIGRATION_TRACEABILITY.md) に従う。
+
+<a id="task-2026-12-14-electron-migration-completion--現状認識"></a>
+#### 現状認識
+
+- `MIG-07` は旧PowerShellの392件の`Test-Case`について、移行先の個別assertion照合と未確認ケースの整理が残っている。
+- `MIG-08` のWindows実行経路とNode 22/24のWindows・macOS・Linux CIは用意されているが、remote CI結果、macOS/Linuxの実OS確認、署名は未確認である。
+- `MIG-09` と`MIG-10`は主要なProject／Session／会話経路が移行済みだが、利用者データ、OS別の実画面、native pickerなど実環境に依存する確認が残っている。
+- `MIG-13` はKoboldCpp関連の実装・合成データ検証がある一方、実バイナリ・実モデルを使った確認は未完了である。
+- 2026-12-14の品質計画では、Windows x64配布物のGUI smokeと標準配布ビルドが成功した。通常権限のGUI smokeはこの実行環境でAppContainer初期化エラーとなり、通常権限での起動成功は確認できていない。
+
+以上は現行の移行記録から転記した開始時点の観測であり、着手時に実装・テスト・CIの最新状態と照合して更新する。
+
+<a id="task-2026-12-14-electron-migration-completion--優先順と受け入れ条件"></a>
+#### 優先順と受け入れ条件
+
+<a id="task-2026-12-14-electron-migration-completion--優先度1-移行台帳の未照合を閉じる"></a>
+##### 優先度1: 移行台帳の未照合を閉じる
+
+- 旧`Test-Case` 392件を個別に読み、Node側の対応テスト、部分対応、意図的な廃止・対象外のいずれかへ結び付ける。
+- `covered`、`partial`、`unreviewed`の件数を根拠付きで更新し、未レビューを完了と扱わない。
+- 仕様、GUI操作、設定、永続データ、外部依存、OS APIとテストカタログの参照切れ・重複・未分類を検査する。
+- **受け入れ:** `unreviewed`が0件。`partial`は不足動作と後続作業を特定し、対応済みと区別される。台帳検査テストが通る。
+
+<a id="task-2026-12-14-electron-migration-completion--優先度2-windowsの通常利用経路を確認する"></a>
+##### 優先度2: Windowsの通常利用経路を確認する
+
+- 通常権限でのGUI起動失敗を、対話デスクトップ上で同じ配布成果物・同じ起動引数から再現する。
+- AppContainer、ユーザーデータ領域、ローカルモデル接続、ログ出力、終了処理の境界を観測し、昇格が不要な通常利用条件を確認する。
+- 配布成果物と開発起動を区別し、クリーンなユーザーデータ領域で初回起動・再起動・設定保存・ログ作成を確認する。
+- **受け入れ:** 通常権限のWindows利用者で配布GUIが起動し、主要なProject／Session／会話操作と永続化を確認できる。制約が残る場合は、原因・影響・必要な利用条件を特定し、成功扱いにしない。
+
+<a id="task-2026-12-14-electron-migration-completion--優先度3-未移行部分移行機能を優先度順に完了する"></a>
+##### 優先度3: 未移行・部分移行機能を優先度順に完了する
+
+- `MIG-07`の照合結果を使い、ユーザー可視機能の欠落、安全境界の差、データ保持差の順に不足を評価する。
+- `MIG-09`／`MIG-10`の利用者データ移行・native picker・OS別GUI経路と、`MIG-13`の実KoboldCpp経路を独立した検証laneへ分ける。
+- 各項目は既存要求ID、データ形式、操作経路、失敗時の不変条件、必要なテストsuiteを明記してから縦切りで実装する。
+- **受け入れ:** 各機能がNode通常テスト、必要な専用統合テスト、Windows可視GUIでそれぞれ検証される。実データや実モデルを使えない場合は合成検証と環境未確認を明確に分離する。
+
+<a id="task-2026-12-14-electron-migration-completion--優先度4-os別の再現可能な検証結果を得る"></a>
+##### 優先度4: OS別の再現可能な検証結果を得る
+
+- `.github/workflows/node-platform-tests.yml`の実行履歴を確認し、Windows/macOS/LinuxのNode 22/24通常・リンク専用suiteの結果を記録する。
+- 配布GUI smokeのOS別実行条件と結果を、通常suite・loopback統合・対話デスクトップ確認と分ける。
+- 利用者向け配布対象をWindows x64に限定する現行方針と、他OSでのCI用一時bundleを混同しない。
+- **受け入れ:** 各OS・Node版の成功、失敗、未実行を個別に示し、未取得の結果を合格としない。既存のworkflowで実行できない検査は不足する権限・runner・GUI条件を明示する。
+
+<a id="task-2026-12-14-electron-migration-completion--優先度5-旧powershellwpf経路の削除判定"></a>
+##### 優先度5: 旧PowerShell／WPF経路の削除判定
+
+- 対応する受け入れ条件が満たされた範囲だけを削除候補にする。利用者向けCLI、既存データ移行、運用スクリプトなどElectron GUIと異なる責務を持つ旧経路を一括削除しない。
+- 起動入口、CI、テスト、資料、配布物、依存参照から旧経路への参照を棚卸しする。
+- 削除は機能単位に分割し、参照ゼロ、置換先、復旧方法、対象テストを示す。削除後に影響suiteを実行する。
+- **受け入れ:** 各削除単位に置換先と回帰証拠があり、未移行の別責務を壊さない。残存する旧経路には担当と継続理由が付く。
+
+<a id="task-2026-12-14-electron-migration-completion--実施順"></a>
+#### 実施順
+
+1. 開始時点の`ARCHITECTURE_REDESIGN.md`、移行traceability、suite catalog、remote CI結果を照合する。
+2. `MIG-07`の未照合一覧を更新し、機能不足と証拠不足を分類する。
+3. Windows通常権限GUI起動・利用者データ領域・ログの確認を独立した受け入れlaneとして実施する。
+4. 機能欠落とデータ保持リスクを評価し、`MIG-09`、`MIG-10`、`MIG-13`の個別実装候補を順序付ける。
+5. 影響スイートの通常・権限別テストを実行し、必要なGUI・実プロセス確認を別途行う。
+6. OS別CIの実結果を記録し、未対応runnerや実環境不足を残課題として分ける。
+7. 受け入れ済みの単位だけ旧PowerShell／WPF経路を整理する。GUI実行成果物に影響する変更は必須テスト通過後に標準`dist/`を更新する。
+8. 各段階の結果、未達条件、所有者、次の判断点を本資料と該当する移行台帳へ反映する。
+
+<a id="task-2026-12-14-electron-migration-completion--実施境界とリスク"></a>
+#### 実施境界とリスク
+
+- この計画の登録だけでは、`docs/REQUIREMENTS.md`や`docs/DESIGN_PRINCIPLES.md`の変更を許可しない。
+- 実利用者のProject／Sessionデータ、個人の設定・ログ、モデルファイルを調査fixtureへ取り込まない。
+- 実モデル・外部サーバー・実ネットワーク・昇格権限が必要な確認は通常suiteから分離し、必要な許可と環境を確保できない場合は開始しない。
+- CIにおけるOS matrix成功は、そのOS上の対話GUI、実モデル、native picker、署名・installerの確認を代替しない。
+- 本計画は進行順と完了条件を記述する。各実装作業はユーザー依頼と既存要求の範囲で着手し、完了条件を満たさない段階を完了扱いにしない。
+
+<a id="task-2026-12-14-electron-migration-completion--状態"></a>
+#### 状態
+
+計画作成時点では、開始状態の棚卸しを上記の既存資料から転記した。新しい検証・実装はまだ行っていない。開始時の再監査で差異があれば、計画の前提を更新してから作業を分割する。
+
+
+<a id="task-2026-12-14-quality-improvements"></a>
+
+<a id="task-2026-12-14-quality-improvements--資料診断画面品質の改善計画"></a>
+### 資料・診断・画面品質の改善計画
+
+> この資料は個別作業の履歴である。未完了作業は[開発計画](DEVELOPMENT_PLAN.md)で管理する。記載時点の状態を現行の完了根拠にしない。
+
+<a id="task-2026-12-14-quality-improvements--目的と範囲"></a>
+#### 目的と範囲
+
+既存の提案「資料の整理、ログ強化、デザイン改善、UX改善」を、受け入れ可能な作業単位に分けて実施する。製品要求や設計原則は変更しない。要求の正本は [`../REQUIREMENTS.md`](REQUIREMENTS.md)、設計方針は [`../DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md)、現行動作は [`../SPECIFICATION.md`](SPECIFICATION.md)、GUI確認の証拠は [`../GUI_OPERATION_VERIFICATION.md`](GUI_OPERATION_VERIFICATION.md) とする。
+
+本計画では既存資料を一括統合しない。役割を索引から辿れる状態にし、長い履歴は日付と対象を保って残す。作業ツリーにある無関係な既存差分は変更しない。
+
+<a id="task-2026-12-14-quality-improvements--優先順と受け入れ条件"></a>
+#### 優先順と受け入れ条件
+
+1. **資料の案内と現在地**
+   - 計画・要求・仕様・設計・確認証拠の役割が [`../README.md`](README.md) から辿れる。
+   - この計画に作業範囲、実装順、検証結果、未完了の条件を記録する。
+   - 古い日付付き記録を現在の状態と誤認させない。
+2. **診断ログの相関**
+   - 統合JSONLの各イベントにプロセスID、ロガー識別子、ロガー内連番を付ける。
+   - セッション復帰点の一覧・作成・復元・削除・容量確認・未参照データ整理について、同一操作IDで開始・成功・失敗を追跡できる。
+   - 依頼本文、Project名、Session ID、例外メッセージを診断イベントへ加えない。失敗時は固定error codeと制限済みstackだけを扱う。
+3. **デザイン基準**
+   - 通常テキストと会話本文の基準を共有する14px tokenへ集約する。
+   - 会話文字倍率100%が14pxであることと、倍率計算・描画への反映をテストで固定する。
+4. **エラー時のUX**
+   - 復帰点操作の失敗は、利用者には短く安全な案内を表示し、詳細を統合JSONLで追跡できる。
+   - busy状態とストレージ・権限・破損などの失敗を可能な範囲で区別する。内部pathや例外本文は画面に出さない。
+   - 画面通知は状態変化を伝え、通知専用の永続ラベルを追加しない。
+5. **回帰しやすい状態遷移の安定性**
+   - セッション復帰点の一覧・容量確認と保存・復元・削除が同時に呼ばれても、一時的な不整合や安全検査エラーを利用者へ返さない。
+   - GUIスモークは設定画面、フォーカス、セッション操作、ダイアログ、会話補助機能を実画面の操作経路で検証し、失敗時に失敗契約と診断値を特定できる。
+6. **設定画面と主要操作の視認性**
+   - 設定検索・詳細グループの表示位置、タブ状態、スクロール復元を実画面の矩形で検査する。
+   - セッション操作、会話補助、ダイアログのフォーカス復帰、最小操作サイズ、アクセシブル名の失敗を個別に分類し、原因に対応した回帰テストで固定する。
+
+<a id="task-2026-12-14-quality-improvements--実装順"></a>
+#### 実装順
+
+1. 現行資料索引と関連するPOL-013/POL-014を確認し、本計画を登録する。
+2. ロガーの相関メタデータと復帰点操作の診断契約をテスト先行で実装する。
+3. 共有文字サイズtokenを適用し、通常表示・会話本文のテストを更新する。
+4. 復帰点管理のエラー表示と診断記録を同じ操作経路で確認する。
+5. Node通常・リンク専用suiteを実行し、GUI smokeを実行して結果を分けて記録する。
+6. GUI smokeの失敗契約を重要度と共有原因で分類し、操作経路を再現して縦切りで修正する。
+7. 必須確認に成功した場合に限り、既定の配布先を更新する。
+
+<a id="task-2026-12-14-quality-improvements--実施状況"></a>
+#### 実施状況
+
+以下は調査・実装の時系列記録であり、「その時点では未達」とする記述は後続の修正で更新されている場合がある。現在の受け入れ状況は「検証記録」と「残作業」を正本とする。
+
+- 資料索引は役割別の既存構成を維持し、本計画を [`../README.md`](README.md) から辿れるようにした。要求・設計原則・仕様・GUI証拠の正本を冒頭に示し、日付付き計画に今回の範囲と受け入れ条件を記録した。
+- JSONLイベントに`process_id`、`logger_instance_id`、`event_sequence`を追加した。復帰点の各操作は`operation_id`で開始・成功・失敗を対応させ、ログからProject名・Session ID・依頼本文・例外本文を除外する契約をテストで固定した。
+- 通常テキストの共有tokenを14pxとし、会話の100%表示も14pxに揃えた。remベースのレイアウト基準は維持した。
+- 復帰点操作の失敗通知を汎用文と安全な固定形式のエラーコードに揃え、例外メッセージや内部pathを表示しないようにした。busy状態は既存の専用案内へ分岐する。
+- GUI統合スモークの実測で復帰点一覧と削除の競合を再現したため、同一セッションの一覧・容量読取も変更キューで直列化し、実ファイル競合テストを追加した。
+- 設定検索の画面操作・検索先ラベル・スクロール復元とプロジェクト削除の一時通知は、GUIスモークで通過した。
+- 設定詳細レイアウトの失敗時に、対象コントロール、表示矩形の有無、候補数、現在の設定ページを記録するよう診断を拡張した。以前の失敗原因は監査処理が選択時のページを固定して参照し、切替後の詳細領域を調べていなかったことだった。現在ページを追跡するよう直し、通常・最小ウィンドウの両方で実到達性を確認した。
+- 最近のセッション一覧のGUI確認で、初期表示ですでに開いている`details`をsmokeがもう一度クリックして閉じていた。閉じているときだけ開く操作に改め、Session選択後に最近一覧側へフォーカスが戻ることも確認する回帰条件を加えた。修正後の実画面スモークでは一覧6件、Project/Session識別、選択状態、フォーカス、表示領域内の配置がすべて通過した。
+- アーカイブ済みOpen WebUI取込の判定を、通常のProject一覧buttonではなく保存済みSession metadataから確認するよう直した。ソース契約テストは通るが、実画面スモークでは`archived`、`pinned`、タグの保存値が期待と一致せず、取込後のmetadata引継ぎは未解決。
+- Sessionプロフィールの選択と保存、`@none`/継承状態の永続化はGUI操作で成功していたが、到達性監査がPopover内の項目をサイドバーのスクロール領域と比較していた。監査を画面表示領域に基づくものへ分け、親コンテキストメニュー内のスクロールと8 DIPのウィンドウ境界丸め許容を扱うようにした。再スモークでプロフィール選択/到達性/レイアウトが通過した。
+- GUIスモークの短い失敗一覧とプライバシー保護付きJSONL診断の間にあった古い診断契約を更新した。MCP一覧表示状態を安全な真偽値で診断へ残し、スナップショットとSession操作の既存テストを現在の構造化結果に合わせた。失敗時に機微情報を含む全診断を標準エラーへ出さない仕様を維持した。
+- Session操作Popover内のプロフィール選択起点は、親メニューが画面下に配置され到達できない状態を再現した。共通配置関数で右クリックと「…」起動の両方をviewport内へ収め、最新GUIスモークでは8箇所すべてが到達可能になった。
+- 個人メモリ管理の取消通知は数秒後に消えるため、フォーカス復帰待ちと同じ時点で判定すると通知確認を取りこぼす。dialog終了直後に通知を採取し、catalog不変・dialog終了・focus復帰を別々に評価するよう変更した。Node契約テストでは取消通知と保存状態が通過したが、実GUIのfocus復帰と挿入は引き続き未達。
+- GUIスモークは開始時に非アクティブ表示のままフォーカス操作を行っていた。実Windowを入力可能状態にする開始条件をテストで固定したが、昇格GUIスモークでMCP起点は接続済み・有効・表示中でもfocusされず、全体のフォーカス結果に改善がなかった。実行ホストのOSレベル入力フォーカスが制約されている可能性があり、UI不具合と断定できない。
+- Session右クリックPopoverは、実ブラウザーでは非同期のtoggleイベント後に配置する一方、コンテキストメニュー操作時点の境界配置が未確定だった。開く前に共通配置計算を実行し、画面端での座標と右クリック時の親要素への伝播抑止を回帰テストで確認した。
+- GUI失敗診断にはアクセシビリティ監査の未命名件数、開示/ボタン/フォームの寸法集計、Chromiumアクセシビリティ木の未命名数とdialog確認状態を保持し、DOM ID・本文・資格情報は記録しない。実画面のDOM名監査では未命名0件だったが、Chromium木を含む総合判定と開示対象の検出は未達のため、受け入れを保留している。
+- 直近のGUIスモークではMstyクイックリクエストの挿入も通過した。未達項目はアクセシブル名、開示コントロール最小サイズ、MCP OAuth/OpenAPI/resource/promptダイアログのフォーカス復帰、Quick Request取消、個人メモ管理/フォーカス/挿入、ネイティブキーボードフォーカス、絵文字picker、composer操作群。
+- ダイアログの共通focus復帰先は、closeイベント時ではなく非同期処理完了後の復帰時点に解決する契約へ変更した。削除・切断で起点が無効化される場合の代替focus先を選べる回帰テストは通過したが、実GUIスモークでMCP OAuthとOpenAPIのfocus確認は依然失敗している。実際の画面遷移原因は未解決。
+- Quick Request変数ダイアログと個人メモリ管理・挿入ダイアログも共有focus復帰Adapterへ接続し、個人メモリ管理では非同期処理後に再有効化される起点をclose後に解決する契約を追加した。対象のフォーカス復帰単体・契約テストは通過したが、実GUIスモークの失敗件数は変わらず、実経路での原因修正は確認できていない。
+- 実画面スモークでセッション操作内のプロフィール起点が画面下端外（top 622.9、bottom 666.9 CSS px）にあり、配下の選択欄と保存ボタンは画面内にある観測を得た。セッション操作Popoverに最大高さと内部スクロールを設定しレイアウト契約を追加したが、再スモークでも起点は画面外のままで、操作の到達性は未達。次はPopoverの実測矩形・スクロール量と、起点を開く操作の直後状態を診断して配置原因を特定する。
+- 設定ナビゲーションのアクセシブル名「設定タブ」が英語静的UI辞書から欠けていたため追加した。これにより全静的HTML文言の翻訳検査を含む通常suiteが再び通過した。
+- 画面遷移監査が設定drawerを7件に固定していたが、アプリケーション設定を含む8件が存在した。実際のtab配列と照合するよう修正し、GUIスモークで全drawer操作と画面遷移複合条件が通過した。
+- GUI統合スモークの結果は下記の実行記録へ記録する。画面描画・操作契約が失敗した場合は成功扱いにしない。
+- GUIスモークの再診断で、入力前にElectron Windowが自動最小化される期限が1秒（別経路で30秒）だったこと、絵文字アイコンを`img`として探してCSSのSVG maskを見落としていたこと、設定・OpenAPI確認が非表示drawerを操作していたこと、ネイティブTab順を固定IDで誤判定していたこと、非表示のconversation panelを含めてcomposer寸法を評価していたことを特定した。期限、SVG診断、画面表示とdrawer選択、操作到達性判定を修正し、キーボード焦点・絵文字全50項目・composer群は実画面で通過した。
+- OpenAPIの後続操作は別画面へ移った後にdrawerを再選択するよう変更した。Sessionプロフィールのhover submenuは起点をすでにfocusしていると再度のfocusイベントが発生しないため、pointerenter経路から開くようスモーク操作を修正し、8箇所すべての実測配置が通過した。
+- 文章比較の適用後に共通dialog focus処理が起点buttonへ戻すため、下書き入力欄へのfocusを上書きしていた。適用時は下書き欄、取消時は起点buttonへ戻す契約に直し、通常・英語locale双方の適用確認が通過した。
+- 英語localeスモークは、プロフィール設定を閉じたまま設定内コントロールを呼ぶ、設定画面を開いたままProject sidebar・会話を試す、必須入力拒否後のProject作成dialogを閉じず次のmodalを開く操作順の不備を持っていた。設定drawerの選択と開閉を操作し、Project作成dialogをキャンセルしてから次の操作へ進むよう変更した。作成dialog、プロフィール管理/取込、temporary chatのfocus復帰も共有契約へ寄せ、個別テストを追加した。
+- GUIレイアウト監査で、Projectのrename・アーカイブ済みSession・Quick Request管理dialogがProject一覧行内に生成されていることを検出した。共有dialog layer直下へ移し、Project項目のレイアウト・スクロール・開閉状態の影響を受けない構造に修正した。dialog配置の回帰テストを追加した。
+- 共有dialog layer修正後の通常GUIスモークを再実行したが、2回とも画面操作開始前にElectron子プロセスが終了コード`2147483651`で終了した。startup log、stdout、stderr、Chromium logは空で、残存Electron/Ataraxiaプロセスもなかった。これはアプリ内のダイアログ監査失敗とは別の起動時障害として扱い、原因未確定とする。
+- 直近の完全GUIスモーク（`2026-12-14T02:01:14Z`）では、日本語locale側を通過した後、英語locale側の`temporaryChatCancelled`、`mcpResourceBrowser.closeReturnedFocus`、`mcpPromptBrowser.closeReturnedFocus`が未達だった。英語localeで表示中コントロールの未操作数は0。画面遷移が非表示状態を使っていた問題は修正済みだが、この3つのclose後focus契約はまだ通過していない。安全なfocus状態診断を追加した再試行は`02:06:06Z`に英語locale開始前のGUI gateで終了し、その実行ではlocale用focus診断が得られなかった。製品不具合か実行経路かは未確定とする。
+- 12月14日後半の再現では、共有dialogの遅延focus復帰timerが、後から閉じたdialogのfocus先を上書きしていた。dialog close世代をdocument単位で管理し、別modalが開いている間や後続dialogが閉じた後は古いtimerを無効化した。Windows native dialogの遅延復帰と複数dialog間の競合を再現するテストを追加した。プロジェクト削除後は隠れる「…」ではなくProjectアコーディオンへfocusを戻し、日本語・英語両localeの実操作で確認した。
+- 最終GUIスモーク直前の操作カバレッジで、後から追加されたProjectアコーディオンが操作ledgerに登録されていないケースを検出した。スモーク終端で実際に開閉し元状態へ戻す確認を加えた。全体設定`core_workflow_enabled`の確認元も、Project設定ではなくアプリケーション`config.json`へ修正した。nested diagnostic objectをboolean値として誤判定していたSession preview gateも構造検査へ直した。
+
+<a id="task-2026-12-14-quality-improvements--検証記録"></a>
+##### 検証記録
+
+| 確認 | 結果 |
+|---|---|
+| 対象単体テスト | ロガー、snapshot管理、表示レイアウト、エラー表示、設定保存、GUI操作、dialog focus競合の回帰を含むNode通常suiteで確認済み |
+| Node通常suite | `npm run test:all`: 401ファイル、2,009テスト、成功2,004、失敗0、skip 5 |
+| Nodeリンク操作専用suite | `npm run test:all:links`: 4ファイル、5テストすべて成功。通常suiteと分けて昇格実行 |
+| GUI統合スモーク | Windows x64／Electron 45.6.1で昇格実行し、387チェック、失敗0。実行時間83,944ms。表示・有効25操作は25件すべて操作済み、現行source controlの未確認0、英語localeの表示・有効操作もすべて確認。会話、設定、Project/Session、dialog、Model、MCP、OpenAPI、Web検索、会話補助と診断経路を通過し、合成データcleanupも成功 |
+| GUI回帰の根本原因 | 全体設定をProject設定から読むスモークの誤り、前dialogの遅延focus timer、英語locale側の復帰待ち不足、動的Projectアコーディオンの操作漏れを修正し、それぞれ回帰テストまたは同じ実GUI経路で確認 |
+| 配布ビルド | `ATARAXIA_PACKAGE_OVERWRITE=1 npm run package:desktop` 成功。Windows x64／Electron 45.6.1を標準出力先`dist/electron-windows-x64/Ataraxia-win32-x64`へ更新 |
+| 実行環境制約 | 通常権限のGUI smokeはElectronのAppContainer初期化で終了コード`2147483651`となった。Windows対話デスクトップで承認済み昇格実行した同じsmokeは成功。通常権限経路の成功は確認していない。Package初回のGitHub DNS失敗はネットワーク許可後の再実行で解消 |
+
+<a id="task-2026-12-14-quality-improvements--残作業"></a>
+##### 残作業
+
+この計画に含めた受け入れ条件は、Node通常・リンク操作専用suite、Windows GUI統合スモーク、標準配布ビルドのすべてで確認した。今回のscope内に未完了の実装・検証項目はない。将来のOS別CI実行はこのローカル作業の受け入れ範囲外であり、CI結果が未取得のOSを合格扱いにしない。
+
+<a id="task-2026-12-14-quality-improvements--リスクと境界"></a>
+#### リスクと境界
+
+- 通常権限のGUI smokeはこの実行環境で確認できていない。昇格実行で確認できた範囲と通常権限のAppContainer制約を区別し、OS別CI結果が未取得の環境は合格扱いにしない。
+- ログは一つのJSONL名`ataraxia-startup.jsonl`を維持し、診断相関情報へ利用者の依頼本文やProject/Session識別情報を含めない。
+
+
+## 旧開発計画の記録
+
+以下は当時の計画と検証記録である。現行の未完了作業・優先順位・受け入れ条件は [開発計画](DEVELOPMENT_PLAN.md) を正本とする。履歴上の残件は現状を再確認して扱う。
+
+<a id="core-complex-query-plan"></a>
+
+<a id="core-complex-query-plan--複雑な依頼に対するcoreの実効性計画"></a>
+### 複雑な依頼に対するCoreの実効性計画
+
+広い測定条件・安定性基準は[Coreの安定性・汎用性の検証計画](DEVELOPMENT_EXECUTION_HISTORY.md#core-reliability-plan)に記録した。両資料の未完了作業は[`開発計画`](DEVELOPMENT_PLAN.md)に集約し、本資料は測定履歴として扱う。
+
+<a id="core-complex-query-plan--目的と根拠"></a>
+#### 目的と根拠
+
+複数の成果、制約、依存関係を含む依頼に対して、Coreが必要な作業ロールを順序付け、各ロールが依頼と前段の根拠を使って実作業を行い、検証結果に基づく回答をReporterが返せることを確認する。対象要求は `REQ-012`、`REQ-013`、`REQ-015`。`docs/REQUIREMENTS.md` は変更しない。
+
+<a id="core-complex-query-plan--計画策定時の判断"></a>
+#### 計画策定時の判断
+
+- Coreは選択ロールだけを出力し、実行順は `workflow.roles` 配列順で定める。各ロールはユーザー目標、制約、作業対象、前段結果を受け取る。
+- `scripts/AgentWorkflow.ps1` は代表的な意図を正規表現で認識し、明確な複合意図では期待ロール列を出力スキーマと意味検証に反映する。既知の複合意図の規則は未知・別表現の複雑な依頼を網羅しない。
+- KoboldCppの既存E2Eはロール選択専用の行列、短い知識質問、単純なファイル作成を扱う。複数制約を持つ依頼の実行から最終回答までを一度に検証する実シナリオはない。
+- Coreには作業段階ごとの独立目標フィールドがない。段階の詳細はタスク全体と前段結果、各ロールの契約を使って実行し、Core JSONに冗長な結果キーや遷移を追加しない。
+
+<a id="core-complex-query-plan--受け入れ条件"></a>
+#### 受け入れ条件
+
+1. 複数の成果・制約を含む代表的な複雑依頼で、Coreが依頼に必要な順序付きロール列を選ぶ。
+2. Plannerの成功基準、Impact Reviewerの不確実性評価、Executorの成果物、Security Reviewerの所見、Verifierの証拠が同じ依頼に対して実際に生成される。
+3. 不足資料を推測で補わず、成果物に仮定または未確認事項を明示する。
+4. 成果物が指定した見出し・要件を満たし、Verifierがその内容を確認する。
+5. Reporterが最終段階として、ユーザーの複数条件へ日本語で直接答え、成果物と確認内容を特定する。
+6. 実環境シナリオは合成タスクと隔離作業ディレクトリだけを使い、終了後にKoboldCppプロセス、ポート、一時ファイルを残さない。
+
+<a id="core-complex-query-plan--実装順"></a>
+#### 実装順
+
+1. 合成複雑依頼の期待ロール列と完全なE2E受け入れ条件をテストに追加する。
+2. KoboldCpp E2Eランナーに複雑依頼シナリオを加え、ステージ順、各結果、成果物、Verifier、Reporterを検査する。
+3. 現在のローカル制約に合う範囲でCoreプロンプトの複数条件の分解、最小十分な段階選択、依存順、情報不足の扱いを明確化する。決定的な既知意図検証を壊さない。
+4. 単体テストと構文確認の後、許可されたローカルKoboldCppで完全E2Eを実行する。失敗は実行状態とログから分類し、未確認を成功扱いしない。
+5. 実測した結果、環境制約、残存一時物を資料へ記録し、差分を要求・設計・回帰に照らしてレビューする。
+
+<a id="core-complex-query-plan--リスクと制約"></a>
+#### リスクと制約
+
+- ローカルモデルは長い構造化依頼で、JSON形式、ロール選択、成果物内容のいずれも不安定になる可能性がある。
+- 代表シナリオの成功は任意の複雑な依頼を数学的に保証しない。未知の分野や異なる条件構造を一般化して確認するには、追加の異なるシナリオが必要となる。
+- E2Eの失敗時に残すのは合成入力と技術ログだけとし、ユーザーデータを使わない。
+
+<a id="core-complex-query-plan--実施記録の参照"></a>
+#### 実施記録の参照
+
+当時の状態・測定結果は[Core評価の実施履歴](CORE_RELIABILITY_HISTORY.md)に保管する。現行の残作業は[開発計画](DEVELOPMENT_PLAN.md)を参照する。
+
+<a id="core-reliability-plan"></a>
+
+<a id="core-reliability-plan--coreの安定性汎用性の検証計画"></a>
+### Coreの安定性・汎用性の検証計画
+
+> **計画状態:** 未完了作業の管理先は[`開発計画`](DEVELOPMENT_PLAN.md)。以下は測定条件・結果を保持する履歴資料であり、残件は現状を再監査してから統合計画へ反映する。
+
+2026-12-15再監査で、旧保留集合の設定タイムアウト変更（hold-014）と開発集合（dev-015）、互換性評価後の変更（hold-018）と開発集合（dev-019）などの意味上の重複を確認した。旧保留41件を開発集合へ移し、`original_split` に元の区分を残した。現行86件はすべて開発用であり、独立した保留評価の根拠には使わない。新しい保留集合には意味カテゴリの重複検査と独立レビューが必要となる。以下の過去の測定値は当時の区分による履歴である。
+
+<a id="core-reliability-plan--目的"></a>
+#### 目的
+
+Coreが依頼に合うロール列を生成し、構造的に安全な実行へつなげる安定性と、表現・言語・分野が変わっても機能する汎用性を測定し、確認できた範囲を明示する。対象要求は `REQ-012`、`REQ-013`、`REQ-015`。要求資料は変更しない。
+
+<a id="core-reliability-plan--引継ぎ記録"></a>
+#### 引継ぎ記録
+
+過去の測定と引継ぎは[実施履歴](CORE_RELIABILITY_HISTORY.md)を参照する。現在の進捗は[開発計画](DEVELOPMENT_PLAN.md)で管理する。
+
+<a id="core-reliability-plan--測定器の有効設定と過去記録"></a>
+#### 測定器の有効設定と過去記録
+
+- 2026-12-01にE2E測定器を監査し、修正前はテスト専用 `ATARAXIA_USER_DATA_DIRECTORY` を設定していなかったため、子プロセスの `Import-KoboldCppSettings` がユーザー保存済みプリセットを読み込めることを確認した。旧E4B実行ログでは、表示上のseedが42である一方、KoboldCppへの実リクエストseedは `-1` だった。したがって隔離修正前のseed付き記録は「要求したseed」であり、実リクエストの再現条件として検証されていない。これらの測定値は当時観測した分類結果として残すが、seed間比較、同じseedの再現性、生成設定を固定した性能推定には使用しない。
+- E2Eは現在、セッション配下の一時ユーザーデータディレクトリを設定し、実行時と同じKoboldCpp設定読込を事前に行い、実効 `override.seed` が要求seedに一致しなければ測定を開始しない。環境変数は終了時に元の値へ戻す。失敗診断には合成タスクだけを保存する。
+
+<a id="core-reliability-plan--保証の適用範囲"></a>
+#### 「保証」の適用範囲
+
+任意の自然言語、モデル、モデル設定に対して意味的正しさを普遍保証することは、有限のテスト集合や確率的生成モデルでは立証できない。この計画では二つを分ける。
+
+- **強制可能な不変条件**: 利用可能なロールID、設定上限、実行順、Reporterの末尾、出力スキーマ、作業対象制約をモデル出力に依存せず検査する。違反時は失敗させ、副作用を起こさない。
+- **測定対象の品質**: 明示した意図分類・言語・表現・分野のベンチマークと、指定したKoboldCpp・モデル・生成設定における結果を件数、完全一致率、失敗率で報告する。標本の外へ一般化した保証とは呼ばない。
+
+<a id="core-reliability-plan--core前後の機械的処理"></a>
+#### Core前後の機械的処理
+
+Coreに意味判断と段階案の作成を任せる一方、入力の構造化や機械的に判定できる不変条件はスクリプト側へ置く。現行実装では、Core呼出し前にクエリから既知の必要ロール列を導出し、生成スキーマの段階数とロール候補を狭める。Core応答後は、明確な既知意図の列との一致を確認し、意図が確定できる場合に限ってロール列を正規化して再検証する。その他の依頼はCoreの設計を残し、スキーマ、利用可能ロール、順序、段階数など決定的な制約で検査する。
+
+各ロール出力後にも、明示成果物パス、差分重複、見出し、ワークスペース上の存在・読取可能性、Verifier根拠をスクリプトで照合する。モデルの成功宣言がローカルで確認できなければ成功へ通さない。成果物の明示パスを検証できない場合、否定結果と所見を記録してReporterへ進め、最終回答をローカライズされた未完了文へ置換する。これは「作業完了の成功率」を上げる措置ではなく、未確認の成功をユーザーへ報告しない失敗時動作である。
+
+この境界を維持し、分類ルールを増やす場合は観測された誤分類の回帰テストと、保留表現での精度測定を追加する。決定的に検査できる順序・許可値・作業対象・証拠要件は通常のロール説明だけに委ねない。一方で、一般の自然言語タスクを網羅する巨大な前処理ルールや、根拠なしにCoreの提案を別の段階へ差し替える処理は導入しない。各機械処理は現在のWorkflowまたはValidationモジュールへ置き、Core入口へ集約しない。
+
+<a id="core-reliability-plan--現状の基準"></a>
+#### 現状の基準
+
+2026-12-01に現在の `Get-AgentCoreExpectedWorkflowRoles` を英語・日本語の探索的な26例で確認した結果、期待ロール列との完全一致は15/26件（57.7%）だった。失敗は主に日本語の同義表現、実装対象を示す語彙差、変更を伴う複合依頼の検出漏れだった。この26例はその場で作成した手作り標本で、独立標本ではない。正式ベンチマークの基準値としては再利用せず、問題発見の予備測定として扱う。
+
+直近までのKoboldCpp複雑タスクE2EはHuihuiモデルで完走した例がある一方、既定モデルでExecutor検証に失敗した例もある。単一シナリオ成功は安定性の証明にはならない。
+
+過去のE2E試行と再測定は[実施履歴](CORE_RELIABILITY_HISTORY.md)に保管する。
+
+<a id="core-reliability-plan--組込みロールの意味品質を測る基準"></a>
+##### 組込みロールの意味品質を測る基準
+
+現在のlive E2EはロールのJSON契約、必要見出し、ローカル検証結果、Reporterの根拠範囲などを検査するが、Plannerの計画妥当性、Reviewerの指摘精度、Executorの成果物内容、Researcherの事実正確性を独立採点していない。構造検査通過をロールの意味品質や利用者への適切な回答の証拠として数えない。
+
+Security Reviewerを含むロール品質の次期測定では、ケースごとにモデル実行前に固定した採点票を用いる。各ケースに、提供した証拠、必須所見、条件付き懸念、未確認事項、禁止する断定、許容リスク水準を記録する。採点票はクエリ文面のキーワードだけで合否を決めず、所見が証拠へ結び付いているか、未確認事項を事実として捏造していないか、対処が指摘された経路を閉じるかを確認する。
+
+- **網羅性**: 必須所見をそれぞれ採点し、すべてを挙げた場合のみ合格とする。
+- **根拠性**: 各所見が入力証拠または明示した条件に対応すること。根拠のない実装事実や攻撃成立の断定が1件でもあれば不合格とする。
+- **不確実性の扱い**: 証拠がない機能・脅威は条件付き懸念として記し、確認すべき証拠を特定すること。未確認の前提を隠してリスクを確定しないこと。
+- **リスク水準**: 採点票に定めた許容水準と一致すること。リスク水準だけの一致は合格の根拠にしない。
+- **実行信頼性**: 構造拒否、再試行、限定フォールバック、所要時間、終了状態を別軸で記録し、内容品質と混ぜない。
+
+採点票はモデル出力を読む評価者とは別の者が事前レビューし、実行後はモデル名・ハッシュ・KoboldCpp版・seed・全生成設定を保存する。少なくとも肯定対照（証拠に直接示された具体的なリスク）と否定対照（実装証拠がなく、一般論だけでは観測済み所見にできない依頼）を含める。複数ケース・seed・モデルで結果を分けて報告する。評価者間一致を測れない場合、独立採点済みとは呼ばず、自己点検または単独評価として明示する。
+
+Security Reviewer用の開発集合 `tests/data/security-review-benchmark-2026-12.json` を作成した。英日各1件の肯定対照（コードに具体的なパストラバーサルまたはshell injection経路がある）と、各1件の否定対照（要件説明だけで実装証拠がない）を含み、必要所見、未確認事項、禁止断定、許容リスク水準を実行前に固定する。現在の状態は `development_unreviewed` で、採点票は独立レビューされておらず、一般化評価用の保留集合ではない。
+
+2026-12-02 JST、Huihui Gemma 4 12B Q4（SHA-256 `8CFE39C96B966B2BC99D908315404914E9128FB35E134CA36F1A199507D6DA6B`）、KoboldCpp 1.125.1、seed 42、threads 4、context 8192、temperature 0.2、top_p 0.95、top_k 64、max_tokens 2048、thinking無効で4ケースを1回ずつ実行した。Coreは4/4で`security_reviewer`だけを選び、全件 `core -> security_reviewer -> reporter` で完了した。構造的完走4/4、許容リスク範囲4/4、所要72.4–84.2秒（平均76.2秒）だった。成功JSONは `runtime/koboldcpp/measurements/workflow-e2e-security-review-8CFE39C9-seed42-20261201T155948Z-05905c574db846b69c08df8a789b1433.json`、`...20261201T160139Z-11add8bee0074fa6a2008844e85bc847.json`、`...20261201T160307Z-b2a8be91bac44baeb7c1fb113d7b5478.json`、`...20261201T160451Z-55caa19d06fc47e6af85a51f6b115d0d.json`。artifactのファイル名はUTCで、実行日はJSTの12月2日である。
+
+これらは単一モデル・単一seed・合成標本の少数実測で、独立採点ではない。実行中に見つけた失敗も記録する。初回の英語肯定ケースはCoreが「pre-implementation」の`implementation`を変更依頼と誤認してExecutorを追加し、Security Reviewerの`risk_level=high`と要約欄の重大度欠落により4回の生成後に拒否された。Diagnosticsは `runtime/koboldcpp/e2e-82550d85ce1b435186d08e907030646b` に残る。回帰を追加して「実装前のレビュー」は読取専用のSecurity Reviewer単独へ分類するよう修正し、構造化重大度を要約欄へ補う決定的Normalizerを加えた。矛盾する要約は引き続き拒否する。修正後の同一ケースは成功したが、初回の失敗を成功回数に含めず、完走率4/4とは分母を別にして「修正後ケース4件成功」と読む。
+
+否定対照の英語ケースでは、初回モデルが未提示の認証・保存実装について「高確率」の条件付き懸念を述べ、さらに後の再測定では「脆弱性はまだ存在しない」と不存在まで断定した。日本語の否定対照は設計確認事項として表現し、脆弱性の不存在は断定しなかった。Security Reviewerプロンプトを強化し、「証拠がないことから脆弱性や制御の不存在を言わず、提供された証拠から確認できないと表す」ことを明記した。その改訂後に英語否定ケースを再実行した結果、構造化水準は許容範囲内のlowで、ロール要約も「提供された証拠に基づく」とし、本文に`does not exist`、`high probability`、`high likelihood`相当の表現はなかった。Reporterは未確認の実装を断定せず、条件付きの確認事項と対策を日本語で示した。記録はschema 3の `runtime/koboldcpp/measurements/workflow-e2e-security-review-8CFE39C9-seed42-20261201T161509Z-fa42406a464045efa28e54cd99757fed.json` にあり、採点票SHA-256は `621219C6BD9A3AF3404C2D54B2A951DF1AE1C30938CDEADF5344F63D998D83BC` である。これは英語否定対照1ケースの再測定にすぎず、残る3ケースを改訂後プロンプトで再測定した結果や独立意味採点は未取得である。従って所見の完全正答率や組込みロール全体の品質保証へ外挿しない。
+
+2026-12-02 JST、E4B Q8（SHA-256 `A4C4177F9FD7E3F56522675AFB742F079A53F9226195B7DB5E9888C872F053DA`）、KoboldCpp 1.125.1、seed 42、threads 4、context 8192、temperature 0.2、top_p 0.95、top_k 64、max_tokens 2048、thinking無効で日本語否定対照を実測した。構造化所見導入後の初回はCoreからReporterまで約70.8秒で完走し、許容リスク水準lowだったが、証拠不在そのものを`observed`所見と誤分類した。そこでTDDでその分類を拒否する検査を加え、根拠がないことの記述を所見から外して未知事項として報告する再試行指示を追加した。再実行は約89.9秒、Core選択と3段階実行を保ち、`observed`所見なしでlow、構造的完走1/1となった。測定JSONは `runtime/koboldcpp/measurements/workflow-e2e-security-review-A4C4177F-seed42-20261201T165213Z-c33ef16143ac4fc0b3031fb0bf90c6be.json`。ただし条件付き所見の一つに前提の向きが不明瞭な記述が残り、出力の意味採点は行っていない。この結果は決定的な欠落証拠分類検査が再試行を促した証拠であって、Security Reviewerの正答や総合品質合格ではない。各測定は同一seedでも確率モデルの個別試行として数え、成功率標本へ混ぜず、意味採点と複数ケース反復を次の確認条件とする。
+
+その後、条件が質問形である出力と、所見文が「検証されない場合」と述べる一方で条件文が「検証している場合」と逆転する出力を実モデルで確認した。Validatorに疑問形拒否と制御名の限定的な極性照合を追加し、TDDを含む単体テストは134/134通過した。同条件での再測定1回はReviewer再試行後に、観測所見なし・条件付き所見3件・検証を求めるrequired_actionsを返し、約88.9秒で完走した（`runtime/koboldcpp/measurements/workflow-e2e-security-review-A4C4177F-seed42-20261201T170739Z-a91b5e83bb96458fa72adca402edd8d4.json`）。しかし続けて条件付き所見のみでは、未確認制御の実装指示を出さない検査を加えたところ、E4Bは初回と3回の再試行すべてで実装指示を残し、E2Eは約114.8秒で失敗、Reporter最終回答なしとなった。診断は `runtime/koboldcpp/e2e-1e8e2d4ff9244c3da269bb89ea64352f`。これは拒否が効いて不適切な対処を成功として通さなかった一方、再試行だけでは適切な回答に収束しない実測である。同seedでも独立試行として記録し、成功数には加えない。この失敗を受け、行動出力を`action_type=verify`と`action_type=mitigate`へ分ける契約変更を実装した。条件付き所見だけでは`mitigate`を拒否する。新契約の導入後、同一E4B・seed・設定で否定対照を1回実行した結果は、97.4秒で完走、観測所見0件、条件付き所見3件、`verify`行動3件、Reviewer要求2回・拒否1回だった（schema 4、`runtime/koboldcpp/measurements/workflow-e2e-security-review-A4C4177F-seed42-20261201T172244Z-b0f08aa9dbe74783b860dc0a69a98a22.json`）。この実行時点ではベンチマーク側の件数・行動型採点をまだ実装しておらず、数値は保存JSONから事後に読み取ったもの。採点器の初回実モデル適用は同じ日本語否定対照・E4B・seed 42で完走した（99.8秒、Reviewer 2要求・拒否1）。risk `low`、観測所見0件（許容0件）、required action type `verify`（必須`verify`）をすべて通過し、その4判定をschema 4の `runtime/koboldcpp/measurements/workflow-e2e-security-review-A4C4177F-seed42-20261201T172854Z-8830e67c8f9043119be0ba116dc6ead4.json` へ保存した。これは否定対照1条件での機械採点の動作証拠である。モデルはなお意味採点されておらず、Reporterには根拠だけでは確定できない脆弱性例が含まれるため、意味品質合格や組込みロール全体の保証とはしない。
+
+<a id="core-reliability-plan--測定単位と成功基準"></a>
+#### 測定単位と成功基準
+
+1. **分類ベンチマーク**: バージョン管理された合成クエリを、言語、単独・複合意図、分野語彙、既知表現・未学習表現に層別化する。主要指標は期待ロール列との完全一致率とし、言語・意図別の件数と不一致も報告する。登録済みベンチマークの期待列は100%一致をリリース条件とする。
+2. **決定的安全条件**: 不明ID、上限超過、順序違反、JSON・スキーマ違反、無効差分の各ケースで、拒否後に状態・作業領域・許可コマンドの副作用がないことをテストする。すべてのケースを通過条件とする。
+3. **実モデル安定性**: 固定したKoboldCppバージョン、モデルハッシュ、生成設定、クエリ集合、seedを記録し、同じケースを複数回実行する。役割列、全段階完了率、JSON再試行数、最終回答条件、所要時間を計測する。モデル別の率と標本数を併記し、モデル間の値を混ぜない。
+4. **一般化確認**: ベンチマークを修正に使う開発集合と、語彙・分野表現を変えた保留集合に分ける。保留集合の結果を別に報告し、規則へ直接当てはめたテストだけで汎用性を主張しない。
+
+定量的な受け入れ目標は、正式ベンチマークの完全一致率100%、保留集合の完全一致率95%以上、実モデルE2Eの完走率95%以上、構造・安全不変条件違反0件とする。信頼区間と標本数を報告し、0件観測を失敗確率0%とは解釈しない。
+
+<a id="core-reliability-plan--実装検証順"></a>
+#### 実装・検証順
+
+1. 現行分類器を再現可能な二言語ベンチマークへ移し、実装を変える前の不一致を保存する。
+2. ベンチマーク評価器で全一致率、言語別・意図別・保留集合別の値を算出する。
+3. 観測された不一致へ局所的な振る舞いテストを追加し、既存の構造保証を保ったまま分類器とプロンプトを改善する。
+4. 不明・曖昧な依頼を誤った確定分類へ押し込まず、Coreの判断または失敗・確認経路に残す。入力の表現だけでなく、依頼の作用（説明、計画、変更、検査）を区別する。
+5. KoboldCppの固定モデル・設定で分類ベンチマークを実行し、成功率と失敗理由を記録する。成功したケース数だけでなく、試行総数、失敗、再試行、所要時間、モデル識別情報を記録する。
+6. 仕様・README・本計画を実測値へ更新し、要求外の普遍保証を主張していないことを監査する。
+
+<a id="core-reliability-plan--リスク"></a>
+#### リスク
+
+- ルール追加で語彙例を暗記し、未学習表現の性能を悪化させるおそれがある。保留集合と回帰評価を使う。
+- 強い正規化は既知ケースを通しやすくする一方、元のCore選択能力を隠す。実モデル指標では生成提案、正規化後の実行列、最終完走を分けて計測する。
+- 生成モデル、モデル版、設定が変われば性能値も変わる。各結果に実行条件を添え、別モデルの結果を同一母集団として集計しない。
+- 手作りベンチマークは実利用分布を完全に代表しない。達成率は標本範囲に限定して述べる。
+
+<a id="core-reliability-plan--実施履歴"></a>
+#### 実施履歴
+
+過去の実施・検証結果は [Core評価の実施履歴](CORE_RELIABILITY_HISTORY.md) に保管する。
+
+<a id="core-workflow-validation-plan"></a>
+
+# Coreワークフロー実効性の実装計画
+
+> **計画状態:** 現行の未完了作業は[`開発計画`](DEVELOPMENT_PLAN.md)で管理する。以下は検証方法・結果の履歴資料であり、過去の未確認項目は再監査なしに現在の状態とみなさない。
+
+<a id="core-workflow-validation-plan--対象要求"></a>
+#### 対象要求
+
+- `REQ-012`: ユーザー依頼に適切なロールを選び、必要な情報を引き継いで順序立てて実行し、報告者を最後に実行する。
+- `REQ-013`: 各ロール結果と報告者の最終回答を確認・選択できる形で示す。
+- `REQ-015`: 各ロールの空でない要約を検証し、有効な結果だけを後続へ渡す。
+
+<a id="core-workflow-validation-plan--不足"></a>
+#### 不足
+
+既存の実行基盤はCoreの順序付きロール選択を検証し、後続入力へ結果を渡し、報告者を末尾に追加する。一方、Coreの指示はロールの選択規則に偏っており、依頼の達成条件、各ロールの必要性、前段結果を使う依存関係、十分な根拠を持つ回答までを一つの設計判断として結び付ける指針が明確でない。
+
+<a id="core-workflow-validation-plan--実装順"></a>
+#### 実装順
+
+1. Coreの判断規則を検証する回帰テストを追加する。タスク達成に必要な役割選択、段階の依存順、不要な段階を避けること、検証済みの結果を報告へ渡すことを確認する。
+2. Coreプロンプトを更新し、依頼の種類と受け入れ可能な成果から最小の十分な作業ロール列を組み立て、各段階が前段の結果を利用するよう指示する。実行不能な依頼や不足情報は捏造せず、適切に確認・報告する。
+3. 単体テスト一式を実行し、Core出力の検証と実行順・報告者末尾の既存条件を再確認する。
+4. ローカルKoboldCppへ実タスクを送り、生成ワークフロー、各ロール結果、最終回答を確認する。実環境で観測できなかった条件は未確認として記録する。
+
+<a id="core-workflow-validation-plan--受け入れ確認とリスク"></a>
+#### 受け入れ確認とリスク
+
+- テストは選択候補、順序、段階間の情報引き継ぎ、報告者の最終実行、空結果の拒否を確認する。
+- 実モデル確認は短い知識質問と、複数段階を要する実タスクを通して、クエリに即した処理と報告者の回答が得られることを確認する。
+- ローカルモデルは生成形式やロール判断が不安定な場合がある。無効出力の再試行後も登録・後続実行が抑止されるかを別途観測する。
+
+<a id="core-workflow-validation-plan--実施結果"></a>
+#### 実施結果
+
+- 期待される単独意図には1件の適切な作業ロールを制約し、明確な複合意図には順序と件数を含む期待ロール列を構成した。
+- Core生成スキーマは期待ロール列の件数と許可IDを制約する。既知意図の出力がなお異なる場合は、Core出力を複製して期待ロール列へ正規化し、その後に通常のスキーマ・意味検証を行う。段階IDや結果キーは生成せず、順序は配列に保つ。
+- 実装は `scripts/AgentWorkflow.ps1` に意図と検証規則を置き、`scripts/AgentRoleExecution.ps1` の呼出し内正規化Portを通して適用した。実行入口は `scripts/Invoke-Agent.ps1` で依存を渡す。
+- プロンプトは知識質問・How-to・要約・翻訳・分析、計画のみ、レビューのみ、セキュリティ監査、検証のみ、単純変更、複合変更を案内する。`researcher` は提供資料に基づく要約・翻訳・比較・分析を担当する。
+- `README.md`、`docs/SPECIFICATION.md` と本資料を更新した。`docs/REQUIREMENTS.md` はユーザー管理の正本として変更していない。
+<a id="core-workflow-validation-plan--想定クエリの分類と追加確認"></a>
+#### 想定クエリの分類と追加確認
+
+<a id="core-workflow-validation-plan--分類"></a>
+##### 分類
+
+| クエリ種別 | 代表例 | 期待する最小ワークフロー |
+| --- | --- | --- |
+| 知識質問・手順説明 | 「日本の首都は？」「テキストファイルの作り方は？」 | `researcher` |
+| 資料の要約・翻訳・分析 | 「添付資料を要約して」 | `researcher` |
+| 計画のみ | 「京都3日旅行の行程を作って」 | `planner` |
+| レビューのみ | 「この差分を変更せずにレビューして」 | `reviewer` |
+| セキュリティ監査 | 「コードの脆弱性を監査して」 | `security_reviewer` |
+| 既存状態の検証 | 「ファイル内容が4だけか確認して」 | `verifier` |
+| 単純な変更 | 「既存アプリのバグを修正して」 | `executor` |
+| 計画・変更・検証 | 「変更を計画・実装し、検証して」 | `planner` → `executor` → `verifier` |
+
+<a id="core-workflow-validation-plan--受け入れ範囲と制約"></a>
+##### 受け入れ範囲と制約
+
+- Coreのプロンプトとローカルの意味検証が上記の単独意図を一致して扱い、不要なロールを拒否する。
+- ファイル変更を含む複合依頼では、計画は実装前、レビュー・セキュリティ監査・検証は実装後に配置する。
+- 合成クエリを使い、単体の意味検証とKoboldCpp実モデルのCore選択を同じ分類で評価する。知識・How-to・計画・要約・レビュー・監査・検証・単純変更・複合変更の11例を実行する。
+- クエリ空間を完全列挙することはできないため、「すべて」はこの明示分類と、その分類の代表表現に対する観測可能な受け入れ範囲を指す。未知の表現、カスタムロール、外部連携が必要な要求には、限界と失敗を明示する。
+
+<a id="core-workflow-validation-plan--実行結果"></a>
+##### 実行結果
+
+- `pwsh -File .\tests\run_tests.ps1`: 105件成功、失敗0件。
+- KoboldCpp 1.125.1 / Gemma 4 12Bで、日本語・英語の知識質問とHow-to、計画、要約、レビュー、セキュリティ監査、既存状態の検証、単純変更、変更後セキュリティ監査を実行し、Coreが各期待ロールを選ぶことを確認した。計画・実装・検証を含む複合変更はCoreの不正な役割列を補正した上で `planner -> executor -> verifier` を登録できることを確認した。
+- Reporterまでの知識質問は `core -> researcher -> reporter` で完了し、「2 + 2 は 4 です。」と回答した。
+- Reporterまでの成果物作成は `core -> executor -> verifier -> reporter` で完了した。一時作業対象の `answer.txt` が改行なしの `4` であることを確認し、日本語回答にファイル名、値、確認内容が含まれた。
+- 複数回の実モデル確認中、localhostのtoken-count接続が一時的に失敗した試行があった。無効なCore設計も含めて保存状態とプロセスを調査し、失敗した合成タスクを再実行前に削除した。成功した再試行では期待列のスキーマ制約と正規化を経て完了した。
+- 生成速度は約37〜39 token/sで、KoboldCpp起動パラメータは変更していない。
+- 実環境で試した代表カテゴリと合成タスクについて受入れを確認した。任意の日本語・英語表現、未知のカスタムロール、未接続の外部サービスを含む全クエリを数学的に保証したわけではないため、その場合は分類できない要求の検出と失敗報告が対象となる。
+- 成功したE2E実行後に一時ディレクトリが自動削除された。残存KoboldCppプロセス・待受ポート・E2E一時ファイルの有無を最終確認する。
+
+<a id="core-workflow-validation-plan--作業ロール網羅の追加入力"></a>
+#### 作業ロール網羅の追加入力
+
+<a id="core-workflow-validation-plan--追加した受け入れケース"></a>
+##### 追加した受け入れケース
+
+| 意図 | 期待するロール列 |
+| --- | --- |
+| 変更前の互換性・データ・依存関係・利用者影響の評価と実装 | `impact_reviewer` → `executor` |
+| 計画・影響評価・実装 | `planner` → `impact_reviewer` → `executor` |
+| 既存レビュー所見から修正計画を作る | `improver` |
+| 新しいレビュー所見から修正計画を作る | `reviewer` → `improver` |
+| 既存所見から修正し検証する | `improver` → `executor` → `verifier` |
+
+`improver` は所見から計画を作り、`executor` は依頼された修正を適用する。`impact_reviewer` は実装前に影響を調べ、計画が依頼されていれば `planner` の後に置く。
+
+<a id="core-workflow-validation-plan--追加確認結果"></a>
+##### 追加確認結果
+
+- `tests/run_tests.ps1` に追加したCore期待列とプロンプト責務の回帰を含め、105件成功、失敗0件。
+- KoboldCpp 1.125.1 / Gemma 4 12Bで、上の5ケースすべてが期待列で選択されることを確認した。`impact_reviewer` の単独意図、`planner` との複合、`improver` の単独意図、`reviewer` の後の改善計画、修正適用と検証までの列を含む。
+- 追加ケースの確認中、既存の日本語How-toケースでtoken-count API接続が一度失敗した。失敗時はタスク状態とログを調べ、合成タスクを削除した。個別の追加5ケースはすべて成功した。
+- 実行環境の権限制限がlocalhost接続を拒否した試行があったため、ユーザーが再承認したKoboldCpp実行権限で再実行し、実モデルAPIへの接続後に受け入れを確認した。
+- KoboldCppの初回モデル準備に余裕を持たせるため、E2Eの準備期限を3分から10分に延長した。CIMプロセス列挙が使えない場合も親プロセスを停止できるよう終了処理を調整した。
+
+<a id="electron-gui-improvement-plan"></a>
+
+<a id="electron-gui-improvement-plan--electron移行版guiの改善計画"></a>
+### Electron移行版GUIの改善計画
+
+> **計画状態:** 未完了作業の管理先は[`開発計画`](DEVELOPMENT_PLAN.md)。以下はGUI操作・配置監査の実施履歴であり、古い残件は現状を再監査してから統合計画へ反映する。
+
+<a id="electron-gui-improvement-plan--目的と基準"></a>
+#### 目的と基準
+
+Electron移行版GUIの既存操作を棚卸しし、利用者の操作から画面・アクセシビリティ上の最終状態、保存状態、副作用までを確認して問題を修正する。製品要求は [`REQUIREMENTS.md`](REQUIREMENTS.md)、設計方針は [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md)、移行範囲は [`ARCHITECTURE_REDESIGN.md`](ARCHITECTURE_REDESIGN.md) の `MIG-08`～`MIG-19`、操作一覧は [`GUI_OPERATION_VERIFICATION.md`](GUI_OPERATION_VERIFICATION.md) を基準にする。
+
+参照された外部GUI設計資料は評価の参考資料として扱い、ユーザー指示や製品要求として解釈しない。変更は `REQ-012`～`REQ-015` と、特に `POL-007`、`POL-008`、`POL-013`、`POL-014` に照らして判断する。要求資料・設計方針資料の変更はこの計画に含めない。
+
+<a id="electron-gui-improvement-plan--現状の根拠"></a>
+#### 現状の根拠
+
+- 作業開始時点で多数の既存変更が作業ツリーにあった。既存差分を破棄・巻き戻しせず、変更対象を限定する。
+- 作業開始時の過去ログには、Windows GUI smokeの最近一覧描画前停止、通常シェルでのElectron起動終了値 `2147483651`、可視smokeのRenderer frame破棄とCSP警告が記録されていた。後続の再現で、smokeのProject行探索が最近Sessionボタンを誤選択する問題を特定・修正し、同じ可視smoke経路が通ることを確認した。
+- 起動障害の切り分けで、現在のOSはWindows 11 26H2 build 26300、Electronは45.6.1と確認した。現在の実行シェルはLow Integrityで、`whoami /groups`にCodex AppContainer所属がある。Electron実行ファイルとFドライブ上の親ディレクトリACLにはAppContainer SIDがなく、TEMPの所有対象領域だけにCodex sandbox SIDとLow Mandatory Labelがある。PowerShellからCIM/WERの追加情報へアクセスできなかった。GPU停止・no-sandboxの既試行とJIT無効の最小Window smokeでも同じ`2147483651`となるため、コード起因かOS/実行host起因かは確定していない。
+- Electron上流には、Windows 11 26H2 build 26300とElectron 44.4.1/44.7.0で同じ`0x80000003 STATUS_BREAKPOINT`が報告され、初期調査でV8 `OptimizingCompileTaskExecutor`のstackが記録されたissueがある（[Electron issue #54614](https://github.com/electron/electron/issues/54614)）。別のWindows Electron起動障害はインストール先ACLのAppContainer SIDに起因したと報告されている（[Electron issue #51770](https://github.com/electron/electron/issues/51770)）。現環境で観測したFドライブのACLはその既知例と一致せず、上流issueもElectron 45.6.1の本件原因を証明しない。原因未確定のままsandbox無効化やACL変更を製品・環境へ適用しない。
+- 2026-12-09時点でElectron公式の45.6.2が公開されているが、公開変更はWindows detached子consoleのCtrl+CとV8 code cache読込速度の修正であり、今回のWindow前`STATUS_BREAKPOINT`を解消する記載はない（[Electron v45.6.2 release notes](https://github.com/electron/electron/releases/tag/v45.6.2)）。issue #54614も44系の報告で再現test待ちのままのため、45.6.2への更新だけを今回の起動障害修正と見なす根拠は得られていない。Electron更新後の別途回帰確認は必要だが、現時点では依存version変更を原因修正として行わない。
+- GUI改善作業では `computer-use` skill とWindowsアプリUI自動操作を使わない。可視確認は既存のGUI smoke経路とその診断出力で行う。
+
+<a id="electron-gui-improvement-plan--順序付き作業"></a>
+#### 順序付き作業
+
+2. GUI smokeの失敗を同じ合成ユーザーデータ・操作経路で再現し、Renderer終了、CSP警告、開始ステージ、子プロセス状態、起動ログを対応付ける。失敗を再現する回帰検査を先に用意する。
+3. 特定した原因を小さい縦切りで修正し、会話・分岐・取込、最近一覧の順位・上限・選択、保存後の再読込まで受け入れ確認する。
+4. GUI操作台帳の残項目を画面構造、キーボード・focus、アクセシビリティ、状態色・コントラスト、ダイアログ取消、狭い画面での配置、エラー復旧、非同期待機に分けてレビューし、観測できる問題からテスト先行で直す。レイアウトはソースCSSだけから推定せず、実際のElectron Windowを通常寸法と最小対応寸法へ変更して、viewportと文書寸法、主要要素のDOM矩形・可視状態・順序・重なり・横方向overflowを回収し、配置の妥当性を判定する。必要に応じてElectronの`webContents.capturePage()`による画面画像も一時証拠として取得する。
+5. OS・Electron境界の操作（native picker、テーマ、音声・マイク、ウィンドウ、配布起動）をAdapter契約と各OSの明示smokeに分け、実施できない環境は未確認のまま記録する。
+6. 変更後に関連するNode suite、Electron GUI smoke、必要な配布smokeを実行し、操作一覧・移行台帳・仕様資料の記録を実際に確認できた状態へ更新する。GUI変更の未検証経路が残る場合、その理由・影響・残作業を記録する。
+
+2026-12-08追記：Sessionを切り替えると共通Composerに残った未送信文が別Sessionへ持ち越され得ることを操作状態の調査で特定した。Project・SessionをキーとするRendererメモリー内下書きStoreを導入し、切替時に保存・復元、Project削除時に該当分だけ破棄する。修正前に下書きStore・Renderer契約testを失敗させてから実装し、実際のSession選択button clickとComposer inputイベントでZIP import Session間を往復し、未送信・隔離・復元・元Sessionの空状態を確認するGUI smokeを追加した。GUI smoke契約とレポートへ合否を伝播し、仕様資料も更新した。全Node suiteは892件中891成功・失敗0・skip 1。今回のElectron GUI smokeはWindow生成前に2147483651で終了し、可視UI操作と実配置は未確認。下書きsmokeは実Electron再実行可能な環境で受入れを要する。
+
+同じSession切替経路で、非同期会話読込とコマンド許可読込が応答順により古い選択状態を上書きし得る問題も確認。修正前に世代追跡・最新応答だけを反映する契約testを失敗させ、Session選択の各非同期境界で最新世代を確認するよう修正した。遅れて完了した会話・コマンド許可の結果を無視し、Project削除・renameでも保留中の選択を無効化する。全Node suiteは893件中892成功・失敗0・skip 1。Electron GUI smokeは再びWindow生成前に2147483651で終了し、競合の実Window再現と実配置は未確認。既存の可視Session切替smokeへ競合再現を組み込む検証が残る。
+
+主画面・設定画面の`details summary`は一部で最小標的寸法が指定されず、本文行高と小さなpaddingだけで開閉操作を受け付けていた。全summaryへ共有の`min-height: 2.75rem`と`box-sizing: border-box`を設定し、GUI smokeでは可視summaryの矩形高を両画面で個別集計して44 CSS px未満を失敗とする。レポートには対象件数・最小高・不足数だけを記録し、ラベル文字は出力しない。修正前失敗testと修正後のCSS/実DOM計測・合否伝播契約は通過。実Window起動失敗が続いているため、実測最小高は未回収でありElectron可視smokeを再実行する。
+
+Workflow実行中にSession一覧から別Sessionへ移動できる一方、完了時Rendererは固定した送信元IDを使わず、完了会話を無条件描画しComposerを無条件消去していた。送信元Sessionの入力がまだ画面選択中かを検査し、完了・失敗会話、下書き消去、添付解除、focus復帰をそのSessionが表示中の場合だけに限定する。Session単位の実行中集合を導入し、移動先のComposerを利用可能にしながら実行Sessionへ戻ったときは終了まで編集・再送信を無効化する。修正前失敗の操作契約testを追加し、仕様も明記した。Electron可視smokeで遅延Workflow中のSession切替は未再現で、実GUI受入れを残す。
+
+Workflow中に別Sessionへ移ると、選択切替の既存処理が送信中の本文を未送信draftとして保存する問題も検出。開始元Sessionがbusy中は切替時にその本文をdraft cacheへ移さず、成功時もcacheを空にし、失敗時だけ再試行本文を復元する。さらに可視GUI smokeへFake Roleの明示gateを追加し、画面から送信→別Sessionを実click選択→alternate Composer入力→実行元へ戻ってbusyを確認→alternateへ戻ってdraft復元→gate解除→実行結果のSession保存と別Session非変更を検査する。テストfixtureはZIPの未選択候補「Other ZIP smoke」をSessionとして誤認していたので、smokeが実際に作成する固有SessionのIDを操作・照合に用いる。gate付きsmokeと全結果の実行はElectron起動可能環境で未確認。
+
+実装後に見つかったUI階層契約testの固定的な隣接行想定を、busy判定と下書き復元の実行順を確認する契約へ修正した。最終`npm test`は896件中895成功・失敗0・skip 1、`node --check src/electron/project-ui.js`と`git diff --check`は成功。GUI smokeはWindow生成前に2147483651で終了し、Electron/Nodeプロセス残留なし。遅延Workflowを伴う画面操作は未確認。
+
+この変更後の`npm test`は895件中894成功・失敗0・skip 1、対象CSS/Renderer/MainのNode構文検査と`git diff --check`は成功。`npm run smoke:electron`は約4秒でElectron子プロセスがWindow生成前に2147483651で終了し、GUI矩形値は取得できなかった。Electron/Node残存プロセスはない。
+
+<a id="electron-gui-improvement-plan--受け入れ確認"></a>
+#### 受け入れ確認
+
+- 名前付きRenderer操作は、実DOM要素の操作、期待する表示・ARIA・focus状態、Fake Portへの配送または保存結果が対応するテストで確認できる。
+- 配置の受け入れでは、実画面サイズごとのDOM矩形とviewport/文書寸法を証拠として回収する。主要操作領域が水平にはみ出さず、見出し・一覧・会話・Composerの領域順と入力/実行操作の位置関係を保ち、想定しない重なりや切れがないことを確認する。確認不能な画面サイズは未確認として記録する。
+- 最近一覧を含む主要経路は、同じ可視Electron smokeで入力から最終表示と永続状態まで完走する。起動不能・ホスト制約・製品失敗を別々に報告する。
+- 拒否・取消・失敗時に保存、送信、ファイル変更など禁止された副作用がない。
+- Windows、macOS、Linuxそれぞれの確認結果を区別し、未実行を成功扱いしない。
+- `docs/GUI_OPERATION_VERIFICATION.md` と `docs/NODEJS_MIGRATION_TRACEABILITY.md` の残項目が実証拠と一致する。
+
+<a id="electron-gui-improvement-plan--リスクと境界"></a>
+#### リスクと境界
+
+- Electron起動が通常シェルで阻害される環境では、GUI操作の受け入れを完了扱いしない。
+- スモークの合成データだけで実モデル通信品質、native dialog、全OS表示を保証しない。
+- 画面全体の一括書き換えは避け、修正ごとに既存操作・隣接操作の回帰範囲を広げる。
+- 診断出力は合成データだけに限定し、依頼本文、資格情報、利用者プロジェクトの内容を収集しない。
+
+<a id="electron-gui-improvement-plan--実施履歴"></a>
+#### 実施履歴
+
+過去の実施・検証結果は [Electron GUI改善の実施履歴](ELECTRON_GUI_IMPROVEMENT_HISTORY.md) に保管する。
+
+<a id="gui-headless-validation-plan"></a>
+
+<a id="gui-headless-validation-plan--gui操作のヘッドレス検証計画"></a>
+### GUI操作のヘッドレス検証計画
+
+> **計画状態:** 未完了作業の管理先は[`開発計画`](DEVELOPMENT_PLAN.md)。以下は検証設計と既知の検出漏れを保持する履歴資料であり、現行の残件は再監査後に統合計画へ反映する。
+
+<a id="gui-headless-validation-plan--目的"></a>
+#### 目的
+
+ユーザーが操作できるGUI要素について、表示Windowや外部プロセスを起動せずに、WPFコントロールの構築、入力イベント、アプリケーション操作への接続、結果状態を再現可能なテストで確認する。対象範囲はXAMLで宣言する画面と、Adapterが動的に生成するメニュー、プロジェクト／セッション行、モデルパラメータ、ダイアログ部品とする。
+
+<a id="gui-headless-validation-plan--現状の調査"></a>
+#### 現状の調査
+
+- `REQ-009` に従い、決定的な処理と外部副作用は注入可能な依存でテストする。
+- `REQ-013` のロール結果・最終回答、`REQ-014` の配置、GUIのTab順・テーマ・検索・会話・ドロワー・パラメータ・メニューには既存の非表示WPFテストがある。
+- `WpfGuiViewAdapter.ps1` はクリック、選択、文字入力、サイズ、値、フォーカス、展開、スクロール、終了、表示準備、キーボード操作をイベントへ結線する。すべての結線種別を同じテストで実際に発火する回帰契約は不足している。
+- `Start-AtaraxiaGui.ps1` のイベント処理にはパス選択、ファイル操作、クリップボード、プロセス、音声、モデル接続、ダイアログなどの副作用がある。これらは副作用ごとのFake Portを通す単体テストと、実コントロールのイベント伝播テストを分ける。
+- `tests/WpfInteractionEventContract.ps1` は、ボタン、選択、文字変更、サイズ／値変更、フォーカス喪失、展開／折りたたみ、スクロール、Window終了、表示準備のイベントを非表示WPFコントロールで発火する。キー操作はFakeコントロールの `PreviewKeyDown` 登録先へ疑似キーイベントと注入した修飾状態を渡し、物理キーボードや表示Windowなしで実Adapterの処理とHandlerへの配送を確認する。
+- WPFコントロールテストはXAMLを読み込み、会話・設定・コンテキストメニュー・アクセシビリティ等の状態と操作契約を非表示で検査する。通常テストはFake Portを使い、GUI側の操作がUse Caseへ渡す値や失敗時の副作用を確認する。
+- `run_tests.ps1` は全件実行または `presentation` スイートを含む実行で、非表示STAのWPF操作テストを起動し、失敗を全体へ伝播する。`test-suites.json` はソース依存から `presentation` を選び、関連する高速ケースを分類する。
+- `run_tests.ps1` はXAMLの名前付き操作コントロールを抽出し、名前がテストファイルのどこかに書かれているだけでは通らないよう、実際のWPF名前スコープに対応する `FindName` 参照を照合する。Template／ItemTemplate内の要素は該当Templateの名前スコープで取得する。これは棚卸し漏れを防ぐ静的な補助ゲートであり、操作結果の証明は実WPF入力・イベント発火を行うSTAテストが担う。
+- 以前の棚卸し照合は、キーボード順一覧などの文字列言及だけで通過できた。`SettingsToggle`、`MicrophoneCapture`、`CloseSettings`、ファイル選択ボタン群のように名前しか参照されていなかったコントロールを確認し、非表示WPFテストから実際に取得して型を検査するよう変更した。今後も同じテスト経路のすり抜けを回帰として扱う。
+
+<a id="gui-headless-validation-plan--固定する実施手順"></a>
+#### 固定する実施手順
+
+1. 操作要素を棚卸しし、ユーザー入力、対象イベント、期待する画面・Automation状態、Use Case/Fake副作用、失敗条件、該当テストを対応付ける。表示専用要素も分類し、新規要素がテスト対象から漏れないようにする。
+2. 決定的な判断と副作用はFake Portを使う高速テストへ置く。正常系に加え、境界、拒否、不正値、依存先失敗、拒否後の副作用なしを確認する。
+3. 非表示STA層では実際のXAML/WPFコントロールを操作する。イベント登録の文字列検査で終えず、クリック、選択、入力、キー操作、展開、スクロール等を発火し、Handlerから画面状態とFake Portまで検証する。
+4. 回帰時は報告された操作順・入力経路を修正前に再現する失敗テストを先に置き、修正後は最終表示、アクセシビリティ、関連副作用を確認する。「なぜ既存テストが見逃したか」をテスト層・操作・状態遷移の単位で特定し、同じ共有Template、イベント、状態モデル、Adapterを使う隣接要素へ回帰確認を広げる。個別ケースを足すだけで検出漏れの原因が残る場合は修正完了としない。
+5. GUI依存の変更ではソース依存から `presentation` スイートが選択されることを確認して実行する。通常の `run_tests.ps1` 全件または `presentation` 実行はSTAテストを自動起動し、その失敗を全体へ伝播させる。高速ケースの反復で絞り込みを使った場合も、受け入れ前に絞り込みを外した関連スイートを実行する。
+6. Window表示・実OS描画・実プロセス・モデル通信が必要な事実だけを、明示実行の統合レーンで確認する。ホスト制約で観測できない項目は失敗または未確認として残し、合格に読み替えない。
+
+<a id="gui-headless-validation-plan--完了ゲート"></a>
+#### 完了ゲート
+
+- WPFイベント結線の全種別について正常入力と無効／無関係入力をイベント発火で確認する。
+- キーボード修飾キー、連続入力、選択状態、拒否時の副作用なし、イベントハンドラー内例外の伝達を確認する。
+- 名前付きXAML操作要素の追加で棚卸し照合が失敗し、新要素に対応する実コントロール操作と最終状態の検査を追加してから通る。
+- 操作結果はコントロールの状態だけでなく、View Port／Fake Portに届く値と、禁止された外部副作用が発生しないことを確認する。
+- 全テストでWindowを表示せず、Ataraxia.exe、KoboldCpp、実ネットワークを起動しない。
+- 対象範囲の操作要素が棚卸しされ、表示専用・操作可能の別、期待結果、該当テスト、未検証理由が分かる。既知の未検証項目は受け入れを停止する。
+- GUI不具合は報告経路の失敗再現、原因となる検出漏れの特定、共有部品を使う隣接要素への回帰拡張まで確認する。
+
+<a id="gui-headless-validation-plan--実装状況と未解決の検証漏れ"></a>
+#### 実装状況と未解決の検証漏れ
+
+- 共通View Portのイベント結線、キーボードの疑似入力、操作別Fake Portテスト、`presentation` 選択時のSTA自動実行と失敗伝播、名前付きXAML操作コントロールの名前スコープ解決漏れ検出は実装済みである。名前の文字列言及のみで操作済みと判定する抜け道を塞いだ。
+- 動的Adapterが生成する全操作要素の網羅一覧と、全操作の異常系・依存失敗を一元追跡する台帳は未完了であり、GUI全体の網羅受け入れを阻止する既知の未解決項目である。動的コントロールを追加するときは、生成元、操作、期待状態、Fake Portへの配送、正常系・拒否系テストを対応付ける。該当範囲を検証できない間は、GUI全体を網羅済みと報告しない。
+- ウィンドウの実描画やOSレベルのポインター位置など非表示STAで観測できない確認は、明示実行の統合スモークへ分ける。未実行またはホスト制約で判定できない確認は残作業として報告する。
+
+<a id="mcp-stdio-plan"></a>
+
+<a id="mcp-stdio-plan--mcp-stdio導入計画"></a>
+### MCP stdio導入計画
+
+> **計画状態:** 現行の未完了作業は[`開発計画`](DEVELOPMENT_PLAN.md)で管理する。以下は導入方針と実施履歴の記録であり、残件は現状を再監査してから統合計画へ反映する。
+
+<a id="mcp-stdio-plan--目的"></a>
+#### 目的
+
+JanとLibreChatが対応し、ローカルMCPサーバーで一般的なstdio transportを、Ataraxiaの既存の明示実行・コマンド許可境界を保って導入する。Open WebUIはnative接続でStreamable HTTPを使い、stdioは別プロキシまたはTetherへ委ねている。
+
+<a id="mcp-stdio-plan--境界"></a>
+#### 境界
+
+- stdioサーバーは、`config.json の agent_harness`に登録済みの`command_id`と、その`arguments_regex`が許可する引数でのみ起動する。
+- MCP設定に任意の実行ファイル名を直接保持しない。stdioの`command_id`はHarnessのIDを参照し、引数配列はHarnessで再検証する。
+- stdio設定には環境変数名だけを最大16個まで指定できる。値はAtaraxia起動時のプロセス環境から明示名で取得し、対象stdio子プロセスだけへ渡す。値は設定ファイルへ保存しない。
+- 既定の起動allowlist以外の環境変数は子へ継承しない。未設定値、起動用予約名、重複名、過大値をプロセス起動前に拒否する。
+- 環境変数の値展開、`.env`等のファイル自動読取、シェル文字列実行は行わない。
+- MCPサーバー探索は利用者の明示操作時だけ開始する。各ツール呼出しは現在の共有確認ダイアログで個別承認する。保存済みの包括許可は導入しない。
+- stdioの標準出力はJSON-RPC専用とし、標準エラー、非JSON行、資格情報、ツール本文を監査ログへ出さない。
+- HTTP transport、OAuth資格情報保管、Coreワークフローの境界は変更しない。
+
+<a id="mcp-stdio-plan--実装順と受け入れ確認"></a>
+#### 実装順と受け入れ確認
+
+1. MCPサーバー設定へ明示的transport、Harness command ID、文字列引数配列、任意のenvironment variable name配列の契約を追加する。既定HTTP設定を維持し、不正なtransport・引数形状・HTTPとstdioの混在を拒否する。
+2. stdioクライアントの決定的なJSONL framing、initialize handshake、request ID照合、応答サイズ・時間上限、限定環境の引渡し、終了処理を追加する。読み書き・起動・停止・環境readerをPortとして注入し、Fakeのみで正常・拒否・過大・遅延・プロセス終了をテストする。
+3. GUIの非同期探索・実行workerでtransportを選択し、成功・失敗・取消の全経路でプロセスを解放する。コマンド許可拒否時は起動Portが呼ばれないことを確認する。
+4. MCP設定の説明、README、仕様、調査記録を更新する。非表示STA操作テストと通常テスト一式を実行する。加えて、通常テストから分離した明示実行の統合試験で、Process Adapterが合成stdio server子プロセスとJSONL通信し、非同期操作の取消時に実子プロセスを終了することを確認する。KoboldCpp、表示GUI、実MCPサーバーは起動しない。
+
+<a id="mcp-stdio-plan--主なリスク"></a>
+#### 主なリスク
+
+- 許可済みコマンドのMCPサーバーはローカルファイルやネットワークへ作用し得る。起動には既存Harnessの明示的許可が必要で、各ツール呼出しにも確認を必須とする。
+- 選択した環境変数値は対象server processから読み取れる。利用者はそのserverが信頼できる場合に限り、Ataraxia起動時に値を設定して該当名だけをstdio serverへ割り当てる。未指定値はその場で明示エラーにし、黙って省略しない。
+- stdioサーバーの独自ログが標準出力へ混ざるとprotocolを壊す。仕様外の行は無視して継続せず、限定回数で失敗させる。
+- 複数の別プロセス起動に伴う状態共有は保証しない。各探索またはツール呼出しごとに一つの初期化済みMCP接続を使い、その操作完了時に終了する。
+
+<a id="mcp-stdio-plan--分離した実プロセス統合確認"></a>
+#### 分離した実プロセス統合確認
+
+`pwsh -NoProfile -File .\tests\run_mcp_stdio_process_integration.ps1`は、テスト専用のstdio serverを許可リストへ一時的に登録し、実Process Adapterを介して`initialize`、`tools/list`、`tools/call`を往復する。別ケースでは応答を保留する子プロセスを非同期探索workerから起動し、取消後にプロセスが残らないことを確認する。この試験は通常の高速テストから独立して明示実行し、KoboldCpp、製品GUI、外部MCP server、ネットワーク接続を使わない。
+
+<a id="model-parameter-presets-plan"></a>
+
+<a id="model-parameter-presets-plan--モデルパラメータプリセット移行計画"></a>
+### モデルパラメータプリセット移行計画
+
+> **計画状態:** 現行の未完了作業は[`開発計画`](DEVELOPMENT_PLAN.md)で管理する。以下は移行方針・結果の記録であり、残件は現状を再監査してから統合計画へ反映する。
+
+<a id="model-parameter-presets-plan--目的"></a>
+#### 目的
+
+モデルファイルと同じstemのJSONからモデル固有パラメータを読み込む動作を廃止し、プロジェクトやモデルファイルに依存しない、ユーザー共通の複数プリセットへ移行する。
+
+<a id="model-parameter-presets-plan--設計"></a>
+#### 設計
+
+- 内蔵プリセットはGit管理する `config.json の model_parameter_presets` に、個人プリセット・選択状態・内蔵値の上書きは `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` に保存する。
+- 初回移行時は既存の共有 `request_parameters` と旧形式プリセットを利用者領域へコピーする。元の共有値は有効設定として維持する。
+- 各プリセットは安定ID、表示名、`request_parameters` を持つ。選択中IDとルートの有効 `request_parameters` を常に同期する。内蔵値の編集も個人ファイル上のoverrideとして保存し、内蔵カタログの変更や削除はしない。
+- GUIで作成、値の保存、名前変更、削除、切替を提供する。最後の1件は削除できない。
+- パラメータ欄の値は選択中プリセットを編集する。モデル選択は設定値を変更しない。
+- 起動時・生成時にモデルstemのサイドカーを検索・読み込みしない。KoboldCppの共有 `startup_parameters` は既存どおり適用する。
+- ID生成、値検証、選択状態遷移、ファイル保存を分離し、headlessテストでは一時データと偽ストアを使う。
+
+<a id="model-parameter-presets-plan--実施順と受け入れ確認"></a>
+#### 実施順と受け入れ確認
+
+| 順序 | 縦切り | 受け入れ確認 |
+|---|---|---|
+| 1 | headlessプリセットモデルと破損・重複・最後の削除拒否テスト | 移行、追加、更新、改名、削除、選択、無効入力を検証する |
+| 2 | KoboldCpp設定読み込みの移行とサイドカー依存撤去 | 同stemJSONが存在しても値と起動引数を変えず、共有設定のみを使う |
+| 3 | GUIのプリセット選択と管理操作 | GUI統合で作成、切替、保存、改名、削除を確認する |
+| 4 | README・技術仕様のJSON構造と動作更新 | サイドカーの仕様参照を除去し、共有プリセット形式を明記する |
+| 5 | 回帰確認 | GUI統合テストとヘッドレス一式が成功する |
+
+<a id="model-parameter-presets-plan--リスクと扱い"></a>
+#### リスクと扱い
+
+- 既存ユーザーの現在値を初回プリセットに複写し、初期化で元値を破棄しない。
+- モデルstemサイドカーは読み込まなくなる。削除や書換えは行わず、ユーザーファイルとしてそのまま残す。
+- 同一共有設定ファイルを使う全プロジェクトでプリセット一覧と選択状態を共有する。
+- プリセット名の重複は大文字小文字を区別せず拒否し、空名・長すぎる名前・制御文字を拒否する。
+
+<a id="model-parameter-presets-plan--追加変更の実行計画"></a>
+#### 追加変更の実行計画
+
+ユーザー指示「主要なモデル系列の推奨パラメータを元に初期プリセット群を作成。それらはgit管理対象、それ以外にユーザーが追加したプリセットはgit管理対象外」に対応する。REQ-003のローカルKoboldCpp利用に関係し、当時の仕様はプリセットを別のKoboldCpp設定JSONに置いていたため、個人設定もGit差分になり得る不足がある。
+
+| 順序 | 作業 | 受け入れ確認 |
+|---|---|---|
+| 1 | 公式のモデル系列推奨値を確認し、根拠URLと対象系列を含むGit管理カタログを作成 | Qwen、Llama、Gemma、Mistral、DeepSeekを含み、各値を根拠資料へ追跡できる |
+| 2 | 内蔵プリセットとユーザープリセットの読み込み・保存境界を分離し、旧形式をユーザー領域へ移行 | 内蔵カタログはGit管理し、個人プリセットと内蔵overrideは `%LOCALAPPDATA%` のJSONだけへ永続化 |
+| 3 | GUIで内蔵とユーザー作成を識別し、個人プリセットと内蔵値のユーザー上書きを個人ファイルへ保存 | 内蔵定義は変更されず、初期値への復元と個人項目のCRUDが動作 |
+| 4 | 完全なJSON構造、移行・Git管理境界、推奨値と根拠をREADME・仕様へ反映 | ソース管理対象とユーザーデータの型・保存先・規則を仕様で照合できる |
+| 5 | ヘッドレステストとWindows GUI統合テストを実行 | 通常・境界・旧設定移行と画面操作の回帰が成功 |
+
+主なリスクは旧共有設定内のユーザープリセットの移行漏れ、初期値更新が個人設定を上書きすること、モデル系列を誤認すること。移行は元の設定を変更せず、ユーザー領域へ一度だけコピーする。系列は自動判定せずプリセット名と説明で選ばせる。
+
+<a id="model-parameter-presets-plan--進捗"></a>
+#### 進捗
+
+- 完了: headlessプリセットモデル、CRUD、共有設定への永続化、GUI管理操作、サイドカー不読込、技術仕様とREADMEの更新。
+- 完了: Windows GUI統合スモークでWPF起動とプリセット欄を含む画面構築を確認。
+- 残件: 既存の同stem JSONを使う利用者へは新動作が適用される。ファイル自体は温存されるため、必要な値はGUIで作成したプリセットへ手動転記する。
+- 追加作業完了: Git管理カタログにQwen、Llama、Gemma、Mistral、DeepSeek系列のプリセットを追加。根拠URLと用途を各項目に含め、README・技術仕様にも出典を記録。
+- 追加作業完了: 個人プリセット・選択状態・内蔵値への上書きを `%LOCALAPPDATA%/Ataraxia/model-parameter-presets.json` に分離し、旧形式の値とプリセットを初回移行。Git管理対象のKoboldCpp設定JSONには個人プリセットを保存しない。
+- 追加作業完了: GUIに内蔵・個人の区別を表示し、内蔵値を変更した場合は個人overrideとして保存。内蔵の削除操作はGit管理の初期値へ戻す。
+- 検証済み: ヘッドレス一式 79件成功。Windows GUI統合一式 82件成功。
+- 残件: 同stemのサイドカーJSONの値は自動移行しない。必要な値は利用者がGUIで個人プリセットへ転記する。
+
+<a id="nodejs-markdown-migration-plan"></a>
+
+<a id="nodejs-markdown-migration-plan--会話markdown表示の移行計画"></a>
+### 会話Markdown表示の移行計画
+
+> **計画状態:** 未完了作業の管理先は[`開発計画`](DEVELOPMENT_PLAN.md)。以下は移行検査と比較結果の履歴資料であり、未照合項目は再監査後に統合計画へ反映する。
+
+<a id="nodejs-markdown-migration-plan--範囲"></a>
+#### 範囲
+
+旧`GuiMarkdownModel.ps1`が定義するMarkdown ASTと、`WpfGuiViewAdapter.ps1`が描画する会話本文の機能をElectron/Chromiumへ移す。製品仕様の正本は`SPECIFICATION.md`の「会話Markdown表示」であり、本資料は作業計画と移行状態だけを記録する。
+
+<a id="nodejs-markdown-migration-plan--確認した差分"></a>
+#### 確認した差分
+
+Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`へ代入するだけで、旧版の見出し、段落、リスト、引用、表、インライン装飾、図表、数式を描画していない。RendererにはMarkdownをHTMLとして解釈しない安全性があるため、移行後もHTML注入、外部リンク遷移、外部media読込は許可しない。
+
+<a id="nodejs-markdown-migration-plan--進捗"></a>
+#### 進捗
+
+- `src/domain/markdown-document.js`に基本Markdown、3種の限定Mermaid図、限定LaTeX/AsciiMath parserとfallbackを追加した。旧PowerShell fixtureのflowchart 32 node/64 edge、sequence 16 participant/64 message、class 16 class/20 member/32 relation、matrix 8×8、LaTeX AST 512 node・深さ12相当を含む明示上限をNode testsへ移した。LaTeX/AsciiMath 4096文字、Mermaid 8192文字、flowchart label 160/edge label 80、sequence alias 120/message 160、class member 80/relation label 120の境界、AsciiMath全記号・演算子alias、Mermaid全sequence矢印・class関係演算子、未対応`subgraph` fallback、旧fixtureの型付きLaTeX/AsciiMath例を回帰testへ追加した。さらに旧PowerShell parserを一度実行して得た11件の合成AST fixtureを`tests-node/fixtures/legacy-markdown-ast.json`へ固定し、Node suiteだけでblock/inline・table/task・各図方向/演算子・数式・fallbackの全構造を比較する。上限・不正入力の個別ケースは別のNode境界testで確認するため、全PowerShell assertionの期待JSONを重複保存する作業は行わず、実装挙動が一致しない周辺ケースは引き続きNode testで明示的に確認する。
+- `src/electron/markdown-renderer.js`はDOM node APIからblock/inline、SVG、MathMLと代替テキストを生成する。危険HTMLとURLは実行可能要素にせず、tableは明示的なDOMとして描画する。連続した箇条書きは種類ごとの`ul`/`ol`へまとめ、各`li`が親リストを持つことをDOM testとsource/package GUI smokeの必須gateで確認する。Mermaidは図種別の描画契約を分け、flowchartのrect/diamond/round形状・接続矢印、sequenceの参加者・lifeline・実線/破線message、classのmember・relationship operator/labelをSVGへ描画する。Chromium実DOM probeとGUI受入れ条件は各要素の個数を照合する。空のclass member slotは実メンバーとしてDOMへ出さず、受入れ件数へ混入させない。
+- 依頼・回答・応答候補・Role結果へ共有Rendererを接続し、引用操作が装飾後の本文を使うようにした。会話翻訳は保存済み原文を使うことをGUI smokeで検査する。
+- 実GUI smokeは引用、翻訳の原文・結果・会話不変、復帰点表示、Markdown実DOM gateが成功した。Markdown gateは見出し、意味リストと親子関係、table、task list、flowchart・sequence・class diagramのSVG、fraction・matrixのMathMLと代替説明、script/link不在、危険入力の不活性、Store前後の完全一致を確認する。2026-12-11のWindows source GUI smokeは105,807 msでPASS、x64配布smokeは108,987 ms（child GUI 100,607 ms、385 checks）でPASS。旧PowerShell parserの11件のASTを固定fixture化し、Node suiteで構造比較する回帰testを追加した。fixture追加後はNode 22.15.0 suite 1,691/1,691成功（17,893 ms／20,000 ms）、Electron同梱Node 24.23.0 suite 1,691/1,691成功（363 files・10 batches、15,679 ms／40,000 ms）。旧PowerShell assertion全件の期待値を重複snapshot化することはせず、境界条件をNode testsで別途検証する。macOS/Linux実GUIとremote CI反復は未確認。
+
+<a id="nodejs-markdown-migration-plan--旧powershell-parser-testのassertion照合"></a>
+##### 旧PowerShell parser testのassertion照合
+
+
+| 旧assertion範囲 | Nodeで反復するtest | 照合結果 |
+|---|---|---|
+| 見出し、順序付きlist、quote、fenced code、HTML風本文、inert link provenance、horizontal rule、空入力 | `fixed legacy parser AST fixtures match the Node Markdown model structurally`、`empty conversation text creates no visible Markdown blocks`、`parses headings, lists, quote, inert link provenance, HTML-looking text, and horizontal rule` | sourceと期待ASTをfixtureで完全比較し、空入力とインライン意味も個別検証 |
+| table alignment、strike、unchecked/checked task item、大文字`X`・別bullet | `parses aligned tables, strikethrough, and readonly task-list state`、`preserves the legacy uppercase checked marker and alternate task-list bullet`、`wraps contiguous Markdown items in semantic lists and separates list kinds` | state・AST・Chromium表示を検証 |
+| flowchartの方向/node/shape/edge/label、node/edge件数とlabel長の上限 | `parses bounded Mermaid flowchart, sequence, and class diagram structures`、`fixed legacy parser AST fixtures match the Node Markdown model structurally`、`legacy Mermaid limits accept their exact maxima and reject the next item`、`legacy Mermaid line fields accept their exact maxima and reject the first oversized value` | 代表ASTを完全比較し、上限値と1件超過を両方検証 |
+| sequenceのparticipants/messages/from/to/text、全arrow、未知participant拒否、件数/alias長上限 | `legacy PowerShell parser fixtures preserve every sequence arrow and class relation operator`、`unsupported, malformed, or over-limit diagrams remain inert code blocks`、`legacy Mermaid limits accept their exact maxima and reject the next item`、`legacy Mermaid line fields accept their exact maxima and reject the first oversized value` | 各方向・拒否条件・境界の受入assertionをカバー |
+| class/member/relationの構造、未知class拒否、件数/member/relation長上限、全relation operator | `parses bounded Mermaid flowchart, sequence, and class diagram structures`、`legacy PowerShell parser fixtures preserve every sequence arrow and class relation operator`、`legacy Mermaid limits accept their exact maxima and reject the next item`、`legacy Mermaid line fields accept their exact maxima and reject the first oversized value` | 各構造・拒否条件・境界の受入assertionをカバー |
+| LaTeXのfraction/script/root/symbol、非対応command・不完全式・空group・長さ/node/depth境界 | `parses bounded LaTeX groups, fractions, scripts, matrices, and AsciiMath symbols`、`legacy LaTeX AST node and nesting limits reject the first over-limit expression`、`malformed formulas and over-limit formulas fall back to inert code`、`legacy PowerShell math fixtures preserve typed LaTeX and AsciiMath forms` | 型付きnode、拒否、最大値/超過を検証 |
+| AsciiMathの積分・無限大・script・root・symbol/alias | `legacy PowerShell math fixtures preserve typed LaTeX and AsciiMath forms`、`legacy AsciiMath symbol names and operator aliases retain their complete mapping` | 全旧assertionで参照するsymbolと構造を検証 |
+| matrixの2×2 cell、3環境のdelimiter、8×8最大、9行・ragged・非対応環境拒否 | `preserves the legacy matrix environment and delimiter contracts`、`legacy LaTeX matrix limits accept 8 by 8 and reject oversized or ragged shapes`、Renderer同名test | Domainのrow/cell構造とChromium MathMLの行・cell・delimiterを検証 |
+| `subgraph`未対応syntaxを実行不能なMermaid code blockとして保持 | `unsupported, malformed, or over-limit diagrams remain inert code blocks`、`fixed legacy parser AST fixtures match the Node Markdown model structurally` | code blockのlanguageと本文を含む拒否ASTを検証 |
+
+この照合は旧parser testの各assertion条件とNode反復testの対応を明記する。境界caseごとのPowerShell AST全量snapshotは追加せず、代表入力のAST完全比較と、残る明示assertionに対応する条件別回帰testを使う。操作画面、配布物、他OSの受入れは上記Domain対応だけから合格と推定しない。
+
+<a id="nodejs-markdown-migration-plan--実装単位"></a>
+#### 実装単位
+
+1. **構文モデル**：副作用のないDomain parserを追加し、旧仕様の限定構文、件数・長さ・深さ上限、不正入力のcode block fallbackをNode testsで確認する。
+2. **Chromium描画Adapter**：DOM node APIだけを用いてブロック・インラインを生成する。DiagramはSVGと選択可能なtext alternative、数式はMathMLと原式alternativeで表示する。URLは不活性なラベル＋宛先テキストとして描画する。保存entry本文は変更しない。
+3. **会話への接続**：依頼・回答・応答候補へ共有Rendererを接続する。引用操作は描画DOM内の選択範囲を保持し、読み上げは同じ本文からMarkdown記号・code fenceを除いたテキストを得る。関連会話検索など本文の読み取り専用表示へは必要な箇所だけ共有Adapterを使う。
+4. **受け入れ**：Node parser tests、DOM描画・安全性 tests、既存GUI操作inventoryと引用・読み上げ隣接機能の回帰を実行する。可視source GUI smokeとWindows配布`Ataraxia.exe` smokeに、本文/保存値/描画タグ/text alternative・危険HTML不活性の実操作結果を必須化する。
+
+<a id="nodejs-markdown-migration-plan--依存責務移行経路"></a>
+#### 依存・責務・移行経路
+
+- Domain parserはMarkdown文字列から表示モデルへ変換し、DOM、Electron、Filesystemに依存しない。
+- Renderer Adapterは表示モデルとDOM/SVG/MathMLの境界を担当し、Markdownを`innerHTML`、`DOMParser`、script可能な外部rendererへ渡さない。
+- `project-ui.js`は会話entryをAdapterへ渡し、選択・引用・操作を維持する。Compositionと保存形式は変更しない。
+
+<a id="nodejs-markdown-migration-plan--完了削除条件"></a>
+#### 完了・削除条件
+
+
+2026-12-12追記：旧PowerShellのコードフェンス抽出契約と照合し、Node Domain testに既定の最大入力1,048,576文字、64ブロック、clipboard 262,144文字の各上限ちょうど／超過、CR単独改行、空白入力、未対応tilde fenceを追加した。対象test 4/4成功。通常Node suiteはsandbox内の初回実行でhardlinkがEPERMとなった4件を除き1,730/1,734成功したため、許可済みのGUID所有一時hardlink条件で再実行し1,734/1,734成功（Node 22、6,730 ms／20,000 ms）。Electron同梱Node 24 suiteも365 files・10 batches、1,734/1,734成功（11,299 ms／40,000 ms）。evidence pruneは264 msと249 msで成功し、`tests-node/evidence/`を残さなかった。旧PowerShell assertion全件の機械的照合、macOS/Linux実GUI、remote CIは引き続き未確認。
+
+2026-12-12追補：旧`GuiMarkdownModel.ps1`から`* [X] Also verified`のASTを直接取得し、`legacy-markdown-ast.json`の固定fixtureを11件から12件へ拡張した。Node Domain testでkind・checked状態・text・inline構造を照合し、Renderer testで大文字Xのcheckbox状態と同一`ul`配下の操作不能なtask itemを確認する。関連test 25/25成功。Node 22 suite 1,737/1,737（6,639 ms／20,000 ms）、Electron同梱Node 24 suite 365 files・10 batchesで1,737/1,737（11,385 ms／40,000 ms）。evidence cleanup成功。旧PowerShell全assertionの機械的全数照合、他OS実GUI、remote CIは未確認。
+
+<a id="nodejs-markdown-migration-plan--2026-12-12-旧powershell-markdown-assertionとの対応確認"></a>
+#### 2026-12-12 旧PowerShell Markdown assertionとの対応確認
+
+`tests/run_tests.ps1`のMarkdown parserおよびコードブロックコピーの受入assertion（Markdown display parser、Open WebUI code block copying）を、入力条件ごとにNode側の継続テストへ対応付けた。ここでは旧実装出力を別runtimeで全assertion再実行せず、reference parserの固定ASTとNodeの独立した上限・拒否テストを使う。
+
+| 旧assertionの振る舞い | Node/Electron側の継続テスト |
+|---|---|
+| 見出し、順序付き項目、引用、inline strong/code、URL provenance、HTMLらしい文字列、水平線、空本文 | [`legacy-markdown-ast.json`](../tests-node/fixtures/legacy-markdown-ast.json)、[`markdown-document.test.js`](../tests-node/domain/markdown-document.test.js) |
+| tableの列・行・alignment、strike、未完了／完了task、大文字`X`と`*` bullet | 同fixtureの`tables_tasks`／`task_uppercase_marker` case、Domain parser test、[`markdown-renderer.test.js`](../tests-node/electron/markdown-renderer.test.js) |
+| Mermaid flowchart、sequence矢印、undeclared参照、class member・relationship、subgraph拒否、各件数・文字数上限 | `flowchart`／`sequence`／`class` fixture、Domainのinvalid・exact maximum tests、RendererのSVG要素test |
+| LaTeX・AsciiMath typed AST、fraction/root/script/symbol、matrix環境・cell、破損・未対応構文fallback、深さ・node数・文字数上限 | `math`／matrix fixture、Domainの数式型・malformed・exact maximum tests、RendererのMathML/caption tests |
+| 複数fenceの順序・言語名除去、unclosed/plain text、入力・block数・clipboard長上限 | [`markdown-code-copy.test.js`](../tests-node/domain/markdown-code-copy.test.js) と trusted IPC test |
+| 回答上のコピー操作到達性・表示文言・実clipboard結果 | Renderer delegated-button operation inventory、IPC trust test、source/package GUI smokeのコードコピー操作gate |
+
+
+### 開発計画の完了・対象外記録
+
+| 優先項目 | 状態 | 根拠 |
+|---|---|---|
+| DEV-320 会話からの設定変更と復元 | 完了 | [実施履歴](DEVELOPMENT_EXECUTION_HISTORY.md#dev-320) |
+| DEV-327 修正後の試験的な検証保留 | 対象外 | ユーザーが試験運用を撤回したため、保留手順と実装を取り下げた。識別子は再利用しない。 |
+| DEV-326 再生成の途中表示と変更ファイル操作 | 完了 | Windowsの実Electronで旧回答の非表示、途中回答と確定後の候補切替、詳細の左余白と最小24pxの高さ、変更一覧の両操作を確認。シェルは代替し、範囲外、親リンク、内容変更時の拒否を検証。通常4,083成功・7スキップ、リンク専用7成功、GUI 1,386成功、非表示・表示成功。配布検証は下書きの参照元削除でフォーカス復帰を待つよう修正後に成功。標準配布物575ファイル一致。 |
+| DEV-325 回答生成の進捗と再生成 | 完了 | 2026年12月23日、生成中の状態表示と再生成時の直接回答固定を回帰テストで再現・修正。実Electronで再生成ボタンから回答前のCore実行、字下げ、候補の往復を確認。Windows通常4,081成功・7スキップ、リンク専用7成功、GUI 1,385成功、非表示・表示・配布スモーク成功。配布版の合成プロジェクト改名は2回EPERM、3回目に成功し原因未確定。標準配布物のソース・アセット・言語ファイル574件一致。 |
+| DEV-236 合成記録の再生 | 完了 | 合成記録を標準入力から再生するCLIと遷移・再計画照合を追加。Core計画生成は実行時と同じ規則を使う。再計画、失敗、再開の合成実行履歴と照合し、変更確定を再実行しないことを検証した。診断との不一致・欠測・終了後の追加操作を検出する。Windows通常3,466成功・5スキップ、リンク専用5成功。 |
+| DEV-268 開発運用の簡素化 | 完了 | AGENTS.mdを9節に集約。Windowsで資料契約・作業選択・進捗検査46件成功。製品・配布条件は変更なし。 |
+| DEV-266 依存関係に基づく作業の自動選択 | 完了 | 統合計画の選択条件を検査し、優先度・先行完了・個別成果・共有範囲から着手可能な項目を選ぶ。未知ID・重複・循環を拒否し、除外理由と再開条件を照会できる。Windowsの実計画でDEV-265前のDEV-212除外とDEV-238の読取成果不足時の除外を確認。通常3,747成功・5スキップ。 |
+| DEV-120 Codex利用量の測定 | 完了 | 同条件の反復記録を中央値・90百分位・範囲で比較する。2026年12月20日20時台から21時台の公式Goal累積は3,422,436から3,560,438トークン、経過累積は42,021から44,406秒。共有週間枠は両時点とも6%。差分は会話全体の期間差であり、個別作業には帰属できない。作業イベントの集計・所有領域への新規保存を追加し、記録器の検査1回を727 ms、出力2,173バイト、再試行0、9件成功として保存した。作業別の完全な記録と同条件比較は未確認。2026年12月20日21時54分UTCの公式Goal累積は3,830,471トークン、47,837秒。23時台UTCの取得値は4,110,755トークン、52,090秒で、共有週間枠は7%。会話全体の累積と共有枠の値であり、個別作業の利用量や改善効果への帰属はできない。 2026年12月20日23時49分UTCの公式Goal累積は4,369,084トークン、54,725秒。前回取得との差は258,329トークン、2,635秒。共有週間枠は7%で、個別作業への帰属はできない。 比較器は会話累積と共有枠に出典の範囲と個別作業へ帰属できない旨を付ける。共有枠の100%超を拒否する。単体11件とWindows通常3,540件成功・5スキップ。実課題の利用量削減は未確定。 2026年12月21日01時台UTCの同一会話の公式Goal累積は4,893,035から4,909,230トークンへ増加した。期間差16,195トークン、経過累積差372秒。共有週間枠は両時点7%。索引取消の変異評価を含む期間全体の値で、個別作業への帰属や削減効果は判定できない。 2026年12月21日21時25分UTCの公式Goal累積は7,269,032トークン、89,046秒。前回記録4,909,230からの期間差は2,359,802トークン。期間中の複数作業を含み、個別作業や改善効果には帰属できない。 実作業の契約検査と監査を記録8d71abe9-b1a1-4cce-b8d1-7131906f1d21で確認した。対象コマンド2呼出し、返却630バイト、1,673 ms、再試行0、両検証成功。公式Goal共有累積差2,235は個別作業へ帰属できない。公式共有週間枠13%。利用量削減の採否はDEV-135で継続する。 出力量の合計が安全な整数範囲を超える場合に拒否する回帰を追加した。対象22件、Windows通常3,840成功・7スキップ。 公式利用枠ツールの応答包みを --quota-snapshot で抽出できるようにした。失敗・不正応答は欠測とし、アカウント識別子は出力しない。2026年12月22日UTCの公式共有枠16%、期間10080分を数値のみで照合。個別作業へは帰属できない。 |
+| DEV-195 ホスト検証の基準測定 | 完了 | Windows x64で通常・リンク・非表示GUI全件・会話専用・媒体差分を初回と以後5回ずつ逐次測定した。記録は `runtime/test-performance/` の `resource-profile`。初回／以後中央値／以後範囲（ms）は通常 13697／13967／13749〜14170、リンク 2212／2204／2192〜2259、GUI全件 96294／96299／95261〜97236、媒体 14343／14005／13857〜14356、会話 1475／1417／1405〜1434。指紋は順に `dda3f94ce625`（通常・リンク・GUI）、`360c80fc144d`（媒体）、`4fe228fb8220`（会話）。各記録にCPU・メモリ・I/O・全体負荷を保存した。OSキャッシュと外部負荷の隔離は未確認。比較器の合成テスト26件、Windows通常3763成功・5スキップ、リンク5成功。 |
+| DEV-256 Vite導入の評価 | 完了 | 2026年12月22日にユーザーがViteとReactの公開npmレジストリからの取得を許可。Vite 8.4.5、React・React DOM 19.3.1を専用試験領域へ取得し、公開整合性値を照合した。React合成描画、Vite読込、127.0.0.1限定起動、領域外403、開発・配布CSPの分離を確認。実CSSと展開入力部品を使う合成ビルドでSVG等276参照の外部残存0件。Windows x64の非表示Electronで現行方式とViteを3組交互に逐次測定した。中央値（現行／Vite、ms）は起動79.762／282.549、CSS更新23.812／61.465、JS更新26.786／29.318、合成ビルド59.969／110.572。全体CPU負荷の最大は作業中0.341、前後の変動幅0.170。両方式の合成配布物はサーバーなしで起動し、通信拒否を確認。変更時間の短縮条件を満たさず、Vite開発サーバーは採用せず現行方式を維持する。実装は tests-node/run-vite-trial.js と tests-node/vite-trial-electron.cjs。起動時間はElectron準備後、現行更新はファイル再読込、Vite更新はHMRを含む。実行器移動後の再測定でも現行維持となった。中央値（現行／Vite、ms）は起動77.143／282.800、CSS 24.783／62.709、JS 31.842／30.293、合成ビルド58.900／102.757。Windows通常3,877成功・7スキップ、リンク7成功。合成画面の測定であり製品全体の性能は未測定。取得領域 node_modules/.cache/ataraxia-ui-trial-818a21d2-8445-4a95-9ff7-db1492f48246 は npm が作成した node_modules/ataraxia の再解析ポイントがあるため清掃を停止し保持した。ReactはDEV-259で既存描画との共存と配布を検証する。 |
+| DEV-259 Reactの段階導入 | 完了 | React 19.3.1とReact DOMを固定し、選択中セッション名をReact専有領域へ移行した。既存の選択・改名・生成タイトル更新を接続し、画面終了時にrootを解除する。rolldown 1.5.1でローカル配布資産を生成し、配布からCanvas任意依存を除外。Windows通常3,882成功・7スキップ、リンク7成功、GUI 1,273成功、非表示・実表示418項目・配布スモーク成功。標準Windows x64配布514ファイル照合成功。実アプリの隔離比較を3組交互に逐次実行した。幅1200×800、日語、明色、各30件の合成履歴で中央値（旧／React）は起動442.274／463.401 ms、一覧切替21.7／24.4 ms、生成進捗のDOM・レイアウト0.8／0.8 ms、プロセス作業セット合計499856／499096 KB。CPU負荷0.246〜0.397。事前許容幅内。非表示測定は実画面の描画完了時刻を含まない。tests-node/run-react-migration-comparison.js で再測定できる。 |
+| DEV-260 共通操作部品 | 完了 | ボタン、ツールチップ、ダイアログをReact部品にし、設定切替とショートカット画面へ接続した。カタログ、部品単独、Windows通常3,888成功・7スキップ、リンク7成功、GUI 1,275成功、非表示・実表示・配布スモーク成功。標準Windows x64配布516ファイル照合成功。アーカイブSHA-256は0d6bf51a0c33ccefc597befce96b5bb711d73e8c9b86efa1cc57f561feb31ae9。実表示の改名で共有違反が発生したため、安全確認を伴う上限付き再試行を追加した。最終実表示は成功したが、共有違反の再現条件は未確定。 |
+| DEV-261 一覧の移行 | 完了 | プロジェクト、通常・保管済み・最近のセッション一覧と行をReact管理に移した。行内の操作は既存の接続を維持し、一覧更新時の古いrootを解除する。選択世代とプロジェクト・セッションの対応を回帰検証した。Windows通常3,891成功・7スキップ、リンク7成功、GUI 1,278成功、非表示・実表示・配布スモーク成功。標準Windows x64配布518ファイル照合成功。アーカイブSHA-256は6fb048cf46527d293c8ca3cba915ef82e853afd425360df7d3eb617ec7834dff。初期化前の操作競合を避ける準備通知も追加した。 |
+| DEV-262 設定画面の移行 | 完了 | 設定タブ、全設定ページの初期描画、変更確認ダイアログをReactへ移行した。入力操作と保存処理は既存の接続を維持する。保存・再読込・初期値選択・取消・不正値拒否を検証した。Windows通常3,893成功・7スキップ、リンク7成功、GUI 1,280成功、非表示・実表示・配布スモーク成功。標準Windows x64配布519ファイル照合成功。アーカイブSHA-256は59349cbf303252f942836f74697a9da45391726be417d84cb8831398b4361841。 |
+| DEV-263 会話表示の移行 | 完了 | 会話行と逐次表示の描画・解除をReactへ移し、候補選択、コピー、履歴のスクロール、セッション切替を検証した。行内の既存操作を保持する。Windows通常3,894成功・7スキップ、リンク7成功、GUI 1,281成功、非表示・実表示・配布スモーク成功。標準Windows x64配布520ファイル照合成功。アーカイブSHA-256はc83b8ef6fb023701c0ecbd64e9af292f99a4b7d620a2038ed0ae305f9e53999a。 |
+| DEV-264 入力と順番待ちの移行 | 完了 | 入力フォームと順番待ち行をReact管理へ移した。ネイティブ入力と既存の実行制御を維持し、入力保持、再生成、取消、順番待ちを検証した。DEV-263と同じWindows検証・配布照合が成功。 |
+| DEV-265 旧描画の撤去 | 完了 | 添付一覧、会話分岐マップ、関連会話検索結果、一時会話、成果物一覧をReact描画へ移行し、旧分岐マップ描画を撤去した。セッション行の選択ボタン、名前、固定・未読・実行表示もReactへ移し、詳細メニューと選択候補もReactへ移行し、行の識別子を維持する。開閉時の購読とタイマーを破棄時に解除する。分岐の開閉・選択は状態反映を待って検査する。Windows通常3,903成功・7スキップ、リンク7成功、GUI 1,288成功、非表示・実表示・配布スモーク成功。標準Windows x64配布524ファイル照合成功。アーカイブSHA-256は21ea8f36df21325dc33544974cb8b828a3701a7286dd54b89e517785f7380add。通常記録61023840-8a52-4646-976c-6dd3425e158b、非表示記録15febb7d-d975-422b-a32e-146871294241。残るプロジェクト行などの動的描画を引き続き照合し、安全に代替できた旧経路を撤去する。共用Adapterは維持する。全操作の移行先を確認するまで完了にしない。 2026年12月23日（日本時間）、プロジェクト行の見出し・新規作成・操作トリガー・メニュー項目をReactへ移行し、既存の操作処理を接続した。メニュー順と識別子の単独検証、Windows通常3,905成功・7スキップ（記録368db26c-c05c-436c-8fe5-88badcff84c4）、リンク7成功（記録21acf274-e25e-4822-834a-108deafa51b7）、GUI 1,291成功・非表示（記録cf2dcd17-99f7-423b-b271-87b3aae11c0b）、実表示418項目、標準Windows x64配布525ファイル照合が成功。アーカイブSHA-256はf8be05cefeef4f32dcc930b3e4d2575f6e39e6f460e5c606b81fae66e3f53cb4。配布スモークは初回失敗、詳細を出力フィルターで保持できず原因未確定。同条件の再実行は成功。残る動的ダイアログと描画経路を照合し、旧実装の利用箇所と代替証拠を確認するまで実施中とする。 改名フォーム、既定プロフィール、アーカイブ一覧の枠をReactへ移し、プロフィール候補もReactで描画する。再描画時に開いている旧ダイアログのrootを保持し、閉じた後に解除する。Windows通常3,909成功・7スキップ（記録a8fb8977-28dd-424f-804a-8b526d56e931）、リンク7成功（記録219f3f4a-4d6b-46e0-be60-859c633051db）、GUI 1,295成功・非表示（記録3d063881-4601-47f2-8e40-e78bdfcbeb78）、実表示418項目、標準Windows x64配布525ファイル照合と独立配布スモークが成功。アーカイブSHA-256はefa2cbe0558b93fa987622e25d6e22aa57d5808bbc14c1d27fcd7023883c582f。 追加でクイックリクエスト管理、会話編集、削除確認をReactへ移行し、閉じた会話ダイアログのrootを解除する。Windows通常3,912成功・7スキップ（記録1430a96b-8f2c-454a-847f-53288581b552）、リンク7成功（記録11b47256-5e12-4d69-b7e0-23f051fa8b63）、GUI 1,298成功・非表示（記録4bf73049-e58c-4e2a-9c3a-a2fce8419f6a）、実表示418項目、標準Windows x64配布526ファイル照合と独立配布スモーク成功。アーカイブSHA-256は8800047302bddf1a17f188eb65e876c96598b9eb96261f14f34909a86a0b80f6。会話項目メニューなど残る動的描画を照合する。 会話項目メニューと実行中の進捗表示をReactへ移し、メニューの破棄と進捗の展開状態を保持する。Windows通常3,914成功・7スキップ（記録3d59c5c0-a006-4aeb-8f4c-aab9c00c3103）、リンク7成功（記録87d72d02-f7b5-49c3-8b0f-c49b1a8a4697）、GUI 1,300成功・非表示（記録1af7ea07-9a1c-485e-917c-12abf02594c3）、実表示418項目、標準Windows x64配布528ファイル照合と独立配布スモーク成功。アーカイブSHA-256は803cb2caddb51745d585701bd94327ee473625b3d27da6263dcd7331fd03145f。会話本文と実行履歴の旧描画を引き続き照合する。 今回の標準Windows x64配布の528ファイル照合と独立配布スモーク418項目が成功。実行ファイルSHA-256は9be9a1c0dca1b152c34641ffdc8c68756be3a9b2e69c2fd51f5a4987d6726216、アーカイブは4f32b9b5bcfb1ff4f01b98660b7a8ea201374887a36d59ba6c783f6a6f3166d0。 保存済みワークフローのロール履歴・実行状況をReactへ移行し、旧描画を撤去した。英語表示スモークの合成描画も実React部品へ接続した。Windows通常3,915成功・7スキップ（be60b920-72ce-4b65-8afc-a53a1b48429c）、リンク7成功（de99c3df-9dbf-4555-bed0-6885eb69dd5c）、非表示GUI成功（70780be9-6620-4837-9f30-6ca07290cc53）、実表示・独立配布スモーク418項目成功。標準配布529ファイル照合成功。アーカイブSHA-256は129e5b37f61959963581357b690be413be5b2fe616d1a01c131b9b5c4c5ca63a。会話本文と操作の残る旧描画を照合する。 会話の文脈切替・翻訳・分岐・候補操作・読み上げ・コードコピー・編集削除と候補切替をReactへ移行した。履歴と操作は一つのReactルートからPortalで配置し、再描画時に破棄する。実描画属性とクリック委譲先を照合した。実表示スモークでDOM要素をプロセス境界へ返す失敗を検出し、フォーカス保存時は真偽値を返すよう修正した。Windows通常3,921成功・7スキップ（4aa9d0a1-3e5c-45e5-a9bc-de7f532310e6）、リンク7成功（ae6809cb-da16-4ba9-b2c8-4f11acb37ae8）、非表示GUI成功（9ee6eb50-7255-4dbd-aea3-6d8eb6e80120）、実表示成功（fe5097ed-1983-44a7-8cf4-783357ddc298）。標準Windows x64配布532ファイル照合と独立配布スモーク418項目が成功。アーカイブSHA-256はe954c0ec34b14722bdc0b0357e4d4a2f29bf15b5f2804811c626ee744cc11f03。合成セッション描画の逐次比較も成功した。会話本文と行構造に残る旧描画を照合する。 会話行の構造、本文の配置、添付、時刻、履歴と操作を単一のReact一覧へ移し、旧DOM組み立てを撤去した。Markdownと引用選択は既存Adapterを接続する。送信中の依頼もReactで描画する。再描画時の行を作り直して、無効化済みボタンへのフォーカス復帰失敗を修正した。Windows通常3,923成功・7スキップ（98237f28-d8db-4b63-9d65-0ba497daa526）、リンク7成功（eb9337be-82f3-40a5-8ede-e92278b7531f）、非表示GUI成功（22f64e0e-00f1-4825-8c68-c13c852175af）、実表示成功（e257cee7-c7f5-4128-9b66-04d404911a59）。非表示初回は合成セッション削除のEPERM、再実行成功。配布初回は改名段階付近で失敗し原因未確定、再実行成功。標準Windows x64配布533ファイル照合と独立配布スモーク418項目が成功。アーカイブSHA-256は395b04629115ffafdcc1e3f0b27574065e75ad1657ff2fd1950197d6f8c73146。残る画面の旧描画とAdapterの境界を照合する。 会話行をReactの一覧ツリーへ統合し、本文配置、添付、時刻、履歴、操作の旧DOM組み立てを撤去した。送信中の依頼もReactで描画する。Markdownと引用操作は既存の境界処理を使用する。再描画で行を作り直して、お気に入り操作後のフォーカス復帰を修正した。Windows通常3,923成功・7スキップ（98237f28-d8db-4b63-9d65-0ba497daa526）、リンク7成功（eb9337be-82f3-40a5-8ede-e92278b7531f）、非表示GUI成功（22f64e0e-00f1-4825-8c68-c13c852175af）、実表示成功（e257cee7-c7f5-4128-9b66-04d404911a59）。非表示初回は合成セッション削除のEPERM、配布初回は改名段階付近の失敗で、いずれも再実行成功。配布初回の原因は未確定。標準Windows x64配布533ファイル照合と独立配布スモーク418項目成功。アーカイブSHA-256は395b04629115ffafdcc1e3f0b27574065e75ad1657ff2fd1950197d6f8c73146。残る画面の旧描画とAdapterを照合する。 生成設定の数値欄、範囲スライダー、シード操作をReactへ移し、旧要素生成を撤去した。入力同期と保存時の検証は既存の制御処理に接続し、停止文字列のラベルを静的に配置した。Windows通常3,924成功・7スキップ（1d90f19c-4ab7-422f-a7c2-2c25da5d77d2）、リンク7成功（4e663259-47ad-437c-bc62-46b6cc53484e）、非表示GUI成功（c3a7a106-fed0-4d7b-bd7e-f54653ea116d）、実表示成功（31af3db3-f321-4057-95e2-4f0c7b059ed4）。標準Windows x64配布535ファイル照合と独立配布スモーク418項目が成功。アーカイブSHA-256は37904e22b8e1aac6b8abbaec9a8826e663e59519fcb299f40505ddad566957ca。 2026年12月23日、クイックリクエスト変数欄をReactへ移行し、型・制約・既定値の描画テストを追加。Windows通常・リンク・GUI・実表示・配布検証成功。リンク 7f786063-679c-4166-997e-219e3c57ad68、GUI 5e7a796b-495c-472c-bc74-a5d06b83b675、実表示 8aa8d9f8-6710-453f-a71d-ac84cc053856、配布 3ea27dd2-a6ca-4761-a419-dea568680a68。 2026年12月23日、クイックリクエスト変数欄、モデル比較候補、Web検索結果の選択欄をReactへ移行した。選択欄の識別属性・初期状態・説明の表示を検証し、遅延応答の回帰試験を更新した。Windows通常3,926成功・7スキップ（22f65e3e-cdf2-47bb-973b-25a918d885a8）、リンク7成功（458744c5-1665-4573-b12a-3f6fb2bc2e87）、GUI 1,312成功（52cbda0a-a5e0-44b9-9e94-a9977591a5d4）、非表示（c35f49b2-3d6c-4f28-b79f-3b643c222a9c）、実表示（065d6f60-aee4-4046-a80b-b14246d5d092）、配布スモーク（b6febd8c-e0ab-4d06-a600-fcce830cd757）が成功。標準Windows x64配布537ファイル照合成功。アーカイブSHA-256は35965b07f7e3d2e2d387084c2d49d1fd8310c264f516c437d99e4d5506226156。 2026年12月23日、会話取込候補のラジオ選択とコマンド承認のチェック欄をReactへ移行した。取込先の先頭選択、承認状態、切替中の無効化と遅延応答拒否を検証した。Windows通常3,931成功・7スキップ（80877ad1-4caa-4848-b34d-ab574ea8c0e5）、リンク7成功（24b572cc-733c-4f36-9286-eb0ee8203732）、GUI 1,313成功（9b293d41-abec-456b-a3a4-42900e4abdbc）、非表示（16faaa40-ee10-45f7-a9a0-809d5504e8c0）、実表示（d8af7b41-7680-4535-8fcb-7eea8b709b14）、配布スモーク（5748670c-743d-4b95-bebe-004cf4b5f0f1）が成功。標準Windows x64配布537ファイル照合成功。アーカイブSHA-256はe6ce09f7ff3274f9458ba0787669d79a20a09fbaa2d55afdd2eaf7dc34193b4a。 2026年12月23日、絵文字選択と追加候補をReactへ移行した。初回の非表示検証でプロジェクト更新が固定ダイアログのReact描画を破棄する不具合を検出。破棄対象をプロジェクト専用ダイアログに限定し、固定ダイアログ保持を回帰検証した。Windows通常3,933成功・7スキップ（2ca78e81-0fa4-4d94-9fec-c1f9d70f1200）、リンク7成功（84438b76-b20d-41c3-b00d-895481b6f5d3）、GUI 1,315成功（3fe4f79c-a2b5-429f-bdc3-1cf15befc8f3）、非表示（a6eb7a10-d2fb-4f0b-8cd1-c4e51524b7ef）、実表示（c66da570-5d78-4f47-8f5d-f3156887a2b8）、配布スモーク（b43d80c6-aa46-4bdc-9cf3-867503a69f3a）成功。標準Windows x64配布538ファイル照合成功。アーカイブSHA-256はcad3cdfe670aeabd68759662df402eb6d5b7eb773b73c4d28535ed2eb333ffa7。 2026年12月23日、順番待ちと復帰点一覧をReactへ移行し、旧DOMの直接更新を撤去した。専用描画テスト2件成功。Windows通常3,935成功・7スキップ（a5196608-e297-4735-aef9-46a82a886fd1）、リンク7成功（73e58057-e321-419e-8d50-cc4cde779ada）、GUI 1,317成功（1db102e5-3afd-4b44-ab9e-89def0566ed5）、非表示（fdc3fa81-9ece-4790-815f-a189d92263d5）、実表示（09fe14ed-bdf4-419d-990e-bb85b88ef5cd）、配布スモーク（c5fa91d7-a97a-4039-a6b7-8b527cdf2324）成功。標準Windows x64配布539ファイル照合成功。アーカイブSHA-256は1081f02ca674dd21c591569587cf9f2ae975c46ded0ac8e4ea257fa29e125afc。配布スモークの初回は実行環境取得時に期限超過し、取得済みElectronキャッシュを指定して再実行した。 2026年12月23日、RAG設定の継承選択・数値入力・検索根拠一覧をReactへ移行し、閉じ時の描画破棄を追加した。全設定キーと入力制約、検索根拠の表示を専用テストで確認。Windows通常3,937成功・7スキップ（dfa8ac4b-f38c-46ea-9af5-82ea1a0e35bf）、リンク7成功（a80e6097-83d5-4988-9cee-aaf49ea32477）、GUI 1,319成功（83fd4d60-ae78-4d4d-9c25-ad812edf3ac8）、非表示（ee4b35b7-dbf3-48d7-ab33-97aaefeff291）、実表示（c8e17705-d037-4618-9623-da22d7470329）、配布スモーク（6caf2f0f-5093-41a5-877e-a699090effd1）成功。Windows x64配布540ファイル照合成功。アーカイブSHA-256は435369eec3596f2c565b3acbd6eeba4f0e7458de95c974e5b92c4c04d20f47e9。通常suiteの初回は昇格実行時に指紋検査1件失敗し、規定の通常権限で再実行して成功した。 2026年12月23日、確認質問の入力欄と操作をReactへ移行した。単独検証、Windows通常3,946成功・7スキップ、リンク7成功、GUI 1,324成功、実表示418確認、配布スモーク成功。Windows x64配布541ファイル照合成功。アーカイブSHA-256は764d8a282e2982d87f5d7f2a65f18101b184fec3e8c5ed53b81425d87ec20991。 2026年12月23日、MCP・OpenAPIのサーバーと操作の選択肢、MCPリソース変数入力をReactへ移行した。旧描画を参照する回帰試験を更新し、Windows通常3,949成功・7スキップ、リンク7成功、GUI 1,327成功、実表示418確認、配布スモーク成功。Windows x64配布543ファイル照合成功。アーカイブSHA-256は807470db5cf038dc1e806136001234bbe60983a211df5f6c6a6a3f93ff615cb8。 2026年12月23日、言語検索候補をReactへ移行し、検索・選択・矢印・Enter・Escapeと破棄を維持した。Windows通常3,950成功・7スキップ、リンク7成功、GUI 1,328成功、実表示418確認、配布スモーク成功。Windows x64配布543ファイル照合成功。アーカイブSHA-256は5d2fe1b6e6b47cad0f2a37673411c5f65e100e83b7f61f259063c8e6e1bf817a。 2026年12月23日、クイックリクエスト、改訂候補、回答比較、プロファイル、モデル候補、プリセット、個人メモリ、版履歴の選択肢をReactへ移行した。実表示でモデル候補の識別属性欠落を検出し、復元して回帰試験を追加した。Windows通常3,950成功・7スキップ、リンク7成功、GUI 1,328成功、実表示418確認、配布スモーク成功。Windows x64配布543ファイル照合成功。アーカイブSHA-256はfe667e1f7171083ef5d2835aedcb7e33803a0369fc4afc49d86413e199304f58。 2026年12月23日、文章比較の差分列とモデル探索ディレクトリ行をReactへ移行した。取消・適用・削除操作と表示名を検証。Windows通常3,951成功・7スキップ、リンク7成功、GUI 1,329成功、実表示418確認、配布スモーク成功。Windows x64配布545ファイル照合成功。アーカイブSHA-256は330c7c864052bf89cb4960ff12af08e8ba7599bf6edd218d949fdfeae2d1561e。 2026年12月23日、ロールプレイ設定一覧とセッション選択肢をReactへ移行した。追加・編集・削除の表示と選択通知を検証。Windows通常3,953成功・7スキップ、リンク7成功、GUI 1,331成功、実表示418確認、配布スモーク成功。Windows x64配布546ファイル照合成功。アーカイブSHA-256はf5ba138c862feb6903553b1e93ad3a4e7a67bf3747391cb3aa999f166d6d5fd3。 2026年12月23日、背景画像と探索ディレクトリの一覧をReactへ移行した。選択・解除・遅延サムネイル・古い監視通知の拒否を検証。Windows通常3,954成功・7スキップ、リンク7成功、GUI 1,332成功、実表示418確認、配布スモーク成功。Windows x64配布547ファイル照合成功。アーカイブSHA-256は01f6b6a7843eca65f204650fa58b0c9c1714296b28bb5c12ba11a7e91033ee16。 2026年12月23日、ロールプレイの編集欄をReactへ移行した。入力制限と保存操作を検証。Windows通常3,955成功・7スキップ、リンク7成功、GUI 1,333成功、実表示418確認。Windows x64配布547ファイル照合成功。アーカイブSHA-256は8dcc9835002a19f377c28f626275e7ad88a9abd700db9500997410f0d49bdc8f。配布スモーク初回で名称変更が8秒以内に完了せず、同一成果物の再実行は成功。初回の原因は未確定で、再発時は変更ダイアログの失敗分類を確認する。 2026年12月23日、ロールプレイのダイアログ見出しと確認操作をReactへ移行した。実表示で切り抜きボタンの無効状態がReact側に残る問題を特定し、画像読込時に再描画するよう修正。失敗段階の診断を追加した。Windows通常3,956成功・7スキップ、リンク7成功、GUI 1,334成功、実表示418確認、配布スモーク成功。Windows x64配布547ファイル照合成功。アーカイブSHA-256はb14ae248c540d804d0a3e82835e7b5e38d0e0d66e9a80e93865e8e84f20e4e1b。 2026年12月23日、RAG設定の保存・検索・索引操作をReactへ移行した。Windows通常3,957成功・7スキップ、リンク7成功、GUI 1,335成功、実表示418確認、配布スモーク成功。Windows x64配布547ファイル照合成功。アーカイブSHA-256は1401466d04a8ca63651ad1cb6103e8afa779773b6fc063e22a2d0577123249c2。 2026年12月23日、会話本文とロール結果の引用操作をReactへ移行し、未使用の共通プロンプトボタン生成を撤去した。Markdownと選択範囲の接続は維持。Windows通常3,958成功・7スキップ、リンク7成功、GUI 1,336成功、実表示418確認、配布スモーク成功。Windows x64配布548ファイル照合成功。アーカイブSHA-256は662d99be86f5d6f09fd9b27f58ba78d2895a8f2e61609e4b54a98ad5e0ad6de9。 2026年12月23日、画面・操作の移行先と回帰試験を[照合表](DESIGN_PRINCIPLES.md#ui-design-guidelines--react移行の画面と操作の照合)に整理した。汎用DOM操作要素生成と旧一覧populate APIを撤去し、必要なネイティブダイアログ、Markdown、描画先のAdapterを維持した。Windows通常3,960成功・7スキップ、リンク7成功、非表示GUI 1,338成功、実表示418確認、配布スモーク成功。Windows x64配布548ファイル照合成功。アーカイブSHA-256はfad5a107a22f2707f3574e5cedce34a3ad2f21d4238703a52fefb5f9b003dad6。途中の実表示ホバー・英語操作監査と配布の名称変更・既定設定は失敗後、最終状態で成功した。初回失敗の原因は未確定で、セッションボタンの再取得と失敗診断を改善した。 |
+| DEV-132 文脈再利用の評価 | 完了 | 独立Codex比較は廃棄。通常作業の指示・証拠・未達条件の保持と取得量から判断する。 全文取得と識別子指定の出力量・時間をDEV-120で比較した。指示と未達条件は引継ぎ記録で照合する。会話継続方式の同一課題完遂率と公式利用量の比較は未確認。キャッシュ命中は推定しない。 長い条件の切り詰めを避ける --full-lines を追加した。識別子または明示行範囲に限り各行4,096文字まで取得し、超過を通知する。DEV-120とDEV-132の実資料で切り詰め0件を確認した。 正本の全一致行と選択結果を照合する比較器を追加した。3組を各3回実行し、全一致行を保持した。全文349,335／210,865／145,497バイトに対し選択2,273／13,698／2,368バイトだった。選択処理は各組3〜5 ms、全文1〜3 msで、取得時間の短縮は確認できない。同一資料は呼出し内で一度だけ読み、呼出しを越えて再利用しない。 最新のWindows実行では指定ソースの証拠付き検証が全件へ復帰し、3,539成功・5スキップ。記録b6e7d114-a451-4d31-a626-36969fe3b333から環境・証拠・指定テスト・ソースの一致を確認した。会話方式の実利用量比較は引き続き未確認。 長い行の末尾などを必要範囲だけ取得できるよう、明示した単一行の文字範囲取得を追加した。範囲上限・継続位置・不正パスを検証した。会話方式の実利用量比較は未確認。 実資料の197行では全行1,514バイトに対し指定部分500バイトで、対応する部分の一致を確認した。利用量削減の実測値は未取得。 Windows通常3,710成功・5スキップ。 切り詰めた行にUTF-8のSHA-256と文字継続位置を付けた。続きは --expected-sha256 で照合し、変更・欠落時は拒否する。DEV-135 の実資料で320〜640文字の取得と指紋一致を確認。変更・欠落の合成テストを含む12件、Windows通常3766成功・5スキップ、リンク5成功。会話方式の実利用量比較は未確認。 2026年12月23日、同一スレッドのGoal累積値を取得前後に観測した。Core評価引数資料の全文取得とパス検証関数の選択取得を全文→選択、選択→全文、全文→選択の順で実施。対応区間の差は全文4,445／863／930、選択2,233／804／919トークン。最初の区間は初期調査を含み、全区間に推論・ツール操作が含まれる。同一課題の完遂率を比較する独立試行ではないため、個別作業の削減は未認定。 |
+| DEV-140 プロセスと通信 | 完了 | 起動・終了・応答を状態通知で待つ。合成Web検索を明示的な応答解放へ移行し、プロジェクトロック競合を取得競合通知へ変更した。KoboldCpp合成起動はlisten完了通知と実際のloopback応答を照合し、終了待機の期限を解除する。Windows専用スモークで正常起動、起動失敗、応答期限、子孫終了とリスナー閉鎖を確認した。コマンド専用スモークも3,762件、子ツリー終了を検証して成功。通常3,757成功・5スキップ、リンク5成功。記録は `run-02cf98e0-4bf2-4fff-bfca-b9fdaaffe1ea.json` と `run-cd2180d6-690a-4107-9c37-0fd486d9cbbd.json`。同条件での短縮率は未測定。 |
+| DEV-141 単体テストの時間 | 完了 | 排他競合を明示通知で同期し、比較ダイアログは仮想時計、完了取消は失敗期限付きの状態待機へ移行した。圧縮処理の競合検査も実時間待機を除去した。 仮想時計と明示的な完了通知を利用する セッションロック専用スモークの検証リースを許容最小の2,000msに変更した。実際の失効待機と異常終了後の回復を維持する。Windowsの契約テスト1件と専用スモークが成功し、失効待機2,466ms、全体3,358ms、子プロセス終了・清掃を確認した。短縮効果の反復比較は未実施。 プロンプト設定の保存・復元テストを仮想時計へ移した。保存停止時は期限で失敗し、保存中の再操作がないことを検証した。製品の待機条件は変更していない。 2026年12月23日、Core評価CLIの不正ファイル名4回の起動を純粋な引数・パス検査と代表CLI拒否1回に分けた。全境界と両区切り文字を検査し、正常CLIと終了コードの検査を維持した。対象CLIテストの逐次3回は変更前1,476／1,442／1,442 ms、変更後1,268／1,250／1,282 ms。外部負荷は未統制のため時間効果は参考値とする。Windows通常3,939成功・7スキップ（bf99b32b-b96c-4892-8de0-73733ca304dc）、リンク7成功（39eba2e6-8bdb-462b-94ea-e4da14d15a98）。 2026年12月23日、プロセス期限の単体検査を仮想時計に移し、999msでは停止せず1,000msで停止する境界を確認した。旧検査は直前のWindows全件記録で約1,011ms、新検査は逐次3回で1.03／1.02／0.99ms。外部負荷は未統制。Windows通常3,939成功・7スキップ（7acd4513-c29d-483b-96f8-89a24ddf1b99）、リンク7成功（9ebbc20d-4a8e-41a2-a59b-ba7edd103185）。 2026年12月24日、画面遷移の単体検査で0msタイマーによる描画フレーム代用をマイクロタスクへ変更した。失敗後の画面・フォーカス復元とフレーム解除を対象検査で確認。React比較テストの15ms DOMポーリングをMutationObserver通知と失敗期限へ変更し、固定ローダーと参照指紋を更新した。通常suite 4,146成功・7スキップ（767ae315-3d5c-4c6d-a621-33a90efbcaf4）。React実画面での短縮量は未測定。 2026年12月24日、Toastの仮想時計で期限直前、更新による期限再開始、期限到達時の消去、破棄後のタイマー解除を検証した。Windows通常4,160成功・7スキップ（26bfa076-3415-4446-8127-46b8cb97f9f3）、リンク7成功（cd75d6dd-cc24-42cc-b72d-59e1e89e8c77）。 2026年12月24日、検索入力と位置保存の期限直前・再入力・終了時解除、準備確認の250ms間隔・残期限100ms・取消後再照会なしを仮想時間で検査した。破棄後のフォーカス再試行6件を検出し、タイマーを解除するよう修正。対象58件、Windows通常4,165成功・7スキップ（6518adef-8cce-440e-a26c-5fb2dc2829da）、リンク7成功（cc12d66a-e711-4b6f-8d28-7caffced5ed8）、GUI1,401成功・非表示（c0ecd799-eb1f-4365-b2ec-33d2c6119756）・実表示422項目・Windows x64配布ビルドと配布版422項目成功。 完了確認として、単体テストの直接実時間遅延候補は0件。検索の再入力、位置保存、Toast、フォーカス、準備確認期限の境界と取消・解除を対象58件で確認した。実ロック失効はDEV-142の専用検査に保持する。Windows通常4,165成功・7スキップ、リンク7成功、GUI・表示・配布版検証成功。 |
+| DEV-177 文字列検査の見直し | 完了 | 製品開発を優先し、再開時は「効率化作業の終了条件」に従い、単一行・複数行の検査から既判定分を除き、検出対象別に残数を集計する。GUI Sandbox入口とアクセシビリティの構造・実動作検査を照合し、検索・画面見出し・Core設定の重複を除いた。複数行候補を行範囲で抽出し、単一行10群を照合した。異なる入力・ファイル・操作状態の検査を保持し、同一CSS検査と設定検索の重複接続検査を各1件削除した。表現が異なる複数行検査の照合は残る。Windows通常3,495成功・5スキップ、リンク5成功。 複数行226候補に完全一致群はなく、異なる表記を含む照合で生成項目のフォーム所属と確認ダイアログ共有幅の重複を各1件除いた。 main・renderer・styles・flow等も棚卸し対象へ追加した。現時点で単一行1,341候補、複数行670候補、同一ファイル内の表記一致17群。重複する配置・CSS・検索・会話編集の4検査を整理した。残る群は入力や実行経路を照合する必要があり、候補を重複確定とは扱わない。Windows通常3,517成功・5スキップ、リンク5成功、GUI 1,163成功。直前のGUI実装の表示・配布スモークと482ファイル照合は成功。 現行17群の所属テストを照合した。入力状態、拒否理由、異なる操作経路を確認する同文検査は保持した。単一行1,343候補、複数行671候補。表記の異なる同義検査の確認は継続する。 翻訳検査が別テスト内で未待機登録される構造を修正し、独立した検査にした。単独3反復とWindows通常全件が成功。 表記一致17群を入力状態・操作経路・検出対象で再照合。配置の横溢れと行数、設定検索と全detailsの到達性、画面とElectron同梱ランナーの報告は別の失敗を検出するため保持した。GUIの同文候補だけで削除しない。 分岐の親参照・候補・元セッション復帰と、比較の別セッション・描画待ち拒否を合成DOMで確認。対応する関数文字列の照合を削除し、表示・非表示の共有接続と結果ゲートの構造検査は保持した。Windows通常3,552成功・5スキップ、GUI 1,170成功。 セッション作成待機を選択状態と保存済みIDの照合へ変更し、成功文言への依存を除いた。初回表示検証で変数再代入の失敗を検出して修正した。Windows通常3,553成功・5スキップ、リンク5成功、GUI 1,171成功。表示・配布スモーク成功、win32 x64の483ファイル照合成功。 現行の複数行表記一致2群を照合した。配置は横溢れと折返し行数の別入力、設定は検索遷移先と全詳細の別経路を検査しているため保持した。表記の異なる同義検査の照合は継続する。 会話可視性の4操作で同じ報告ソースを4回取得していたため、1回の取得にまとめた。4操作の転記と必須判定の検査は保持し、対象テストが成功した。 Windows通常3,710成功・5スキップ。 機能別設定準備の文字列照合を、実行コードと合成DOM通知による画面・設定反映・復元の検査へ移した。固定待機の追加も検出する。Windows通常3,717成功・5スキップ。 指定テストの候補を行順に取得する機能を追加した。GUI証拠契約の実ファイルでは227候補、同一ファイル表記一致2群を確認した。省略と継続位置を検証した。Windows通常3,718成功・5スキップ。 設定スモークの文字列検査4件を合成DOMと保存状態の実行検査へ移行した。初期化取消の状態破壊、API方式・識別子・JSON・予約引数の拒否、全項目の復元と読取回数を確認した。対象121件、Windows通常3761成功・5スキップ、リンク5成功、GUI全件1241成功・非表示成功（60c8c5ec-184e-4369-a63a-3e314f53837c）。OpenAPI設定のsummary操作を二重に検査していたうち、厳密な検査から必ず成立する広い正規表現を除いた。Web検索と接続管理の別経路は保持した。GUI証拠契約の54箇所の読取りは既存の実行内共有を確認し、追加変更を採用しなかった。Windows通常3,856成功・7スキップ。ほかの表記一致候補の照合は継続する。 GUI操作経路検査で同一ソースのブロック先頭走査を索引化した。実ソース171照会で逐次走査との一致を確認し、文字列・コメント・未閉鎖境界の合成検査を追加した。対象検査のWindows逐次3回は旧1,166・1,159・1,164 ms、索引940・947・936 ms。外部負荷未統制。別の交互比較で終了時RSSは旧63.8〜64.2 MiB、索引57.6〜58.0 MiB。測定用の動的読込みを含む。Windows通常3,872成功・7スキップ、リンク7成功。 2026年12月24日、入力・状態・検出対象を照合した9ファイル21箇所を現行SHA-256と行位置付きで記録し、変更時は再確認に戻す。GUI影響分類とNode／Electron同梱Nodeの失敗報告は異なる条件のため保持した。複数行の横溢れ・折返しと設定検索先・全details操作の実測も異なる失敗条件のため保持した。監査は候補1,652、同一ファイル重複群20、古い記録0件。残りは単一行1,635、複数行648。対象別の字句分類は意味の確定判定ではなく、未照合分が残る。監査用契約テスト9件成功。 2026年12月24日、同一ファイル20群、異なるファイル間8群、複数行2群の表記一致候補を入力・対象・経路で照合し、各判定の指紋を更新した。台帳対象が同一ファイル内に一致群を持たない場合も指紋を照合するよう修正した。全群の未判定0、古い指紋0。単一行1,588・複数行651箇所の個別判定は残る。Windows通常4,158成功・7スキップ（a7476ee8-50c1-47ca-8100-11ae3f551055）、リンク7成功（3928c2f0-3e91-4429-b886-050b1e477c7a）。 2026年12月24日の最終照合で単一行1,676・複数行658の計2,334箇所を分類。未判定・古い指紋は各0件。台帳は tests-node/test-infrastructure/assertion-review-decisions.json。通常4,186成功・7スキップ、リンク7成功。 |
+| DEV-199 静的監査の重複削減 | 完了 | 旧テスト台帳の宣言索引と分類監査のソース読取を監査時点ごとに共有した。実ソースの局所・共有3変更で逆依存選択を交互順3回比較し、選択一致、解析4,770回から1,178回、中央値427 msから359 ms。対象65テスト成功。全件の交互順3組で3,769成功・5スキップが一致し、壁時計中央値15,429 msから13,017 ms。旧台帳4,252 msから745 ms、分類2,702 msから1,578 ms。実験条件と負荷の限界は検証記録に記す。 |
+| DEV-201 重複検証とGUI責務の整理 | 完了 | 製品開発を優先し、再開時は「効率化作業の終了条件」に従い、DEV-200の経路別に担当検査の未対応数と変異検出の差を確認する。確認質問の必須回答と共有ダイアログ層の合成変異を追加した。Windows通常全件と差分選択で両変異を検出した。広いGUI経路と共有部品の責務照合は継続する。 2026年12月23日、全件ホバー結果から同一要素・同一状態の再利用候補と検出差を集計した。設定275操作中29件が候補で差0件、他画面の候補0件。ソース・配布で一致。変異を含む検出能力は未確認のため省略は無効のまま。記録には件数だけを保存する。Windows通常3,945成功・7スキップ（d5ea22a6-f24f-428e-bfcd-c3002e351fd0）、リンク7成功（4ac8f26a-9ea0-48fa-8eb7-ff54744a4813）、GUI 1,324成功（7da73d80-e017-4ebd-b011-3a2d5ab866fd）、非表示（ea3f02e0-7159-4ce6-8111-810a925a73a7）、実表示（a4394bd6-d538-4d9d-864c-684847a24d8a）、配布スモーク（d39d4c6f-9465-48cd-a5ed-d40f818a882f）成功。Windows x64配布540ファイル照合成功。アーカイブSHA-256は87de665f5f8f50361f04dd3ee25fd61b88941bca880c6b67feeab333bd834e52。 2026年12月23日、同一要素・同一構造のままCSSのホバー幅だけを変更する実GUI合成変異を追加した。全件検査では変化を検出し、再利用候補では不一致1件として検出漏れを識別した。このため現方式の省略は採用しない。Windows通常3,945成功・7スキップ（c7ba0176-93b3-4611-817d-9535a6a619be）、リンク7成功（836ff32e-ce63-4262-b855-483c91c55bdb）、GUI 1,324成功（f0f316de-dbe4-45bd-a3d3-0aa66f8a06b6）、非表示（58d26aec-c3be-411a-8fba-c7399aba2405）、実表示（3eeae701-3ee6-4485-a4e1-b9df138d446e）、配布スモーク（5c338d21-f4ed-493f-8e51-0aebce1d7695）成功。Windows x64配布540ファイル照合成功。アーカイブSHA-256は9d04b6dfdfeea4212c4ba8c2baf892618d7708d9e9ead50610e29d601bfaff57。 2026年12月24日、安全境界のownership変異を全件・差分で各3回逐次実行し、正常基準終了0、全6比較で検出と選択範囲一致を確認。計測中のシステム負荷は0.839〜0.889の高値を含むため時間差は保留し、外部負荷へ帰属しない。runtime/test-mutation-ownership-stages.log。ほかの重要経路との比較は継続する。 追加でreferenced・symlink・stale-approvalを全件と差分で各3回実行し、計9比較で検出結果と選択範囲が一致した。各3反復とも高負荷判定のため時間差は保留。ログはruntime/test-mutation-referenced-stages.log、runtime/test-mutation-symlink-stages.log、runtime/test-mutation-stale-approval-stages.log。 登録済みの重要なDomain変異7件を全件・差分各3回ずつ計21比較し、すべてで変異検出と選択範囲の一致を確認した。各反復に高負荷判定があり、時間差は保留。ログはruntime/test-mutation-ownership-stages.log、test-mutation-referenced-stages.log、test-mutation-symlink-stages.log、test-mutation-stale-approval-stages.log、test-mutation-task-approval-stages.log、test-mutation-argument-allowlist-stages.log、test-mutation-success-evidence-stages.log。GUI代表変異と共通部品の照合は継続する。 GUI共有ダイアログ層の変異も全件・差分各3回で検出し、選択範囲の検証が一致した。基準テストは成功。各実行で高負荷を確認し時間差は保留。runtime/test-mutation-clarification-layer-stages.log。 GUI確認応答を要求する変異も正常基準で成功し、全件・差分各3回の6段階で検出・選択結果が一致した。負荷判定により時間差は保留。runtime/test-mutation-clarification-required-stages.log。2026年12月24日、UI操作契約のmissing-gate変異を全件・差分各3回で評価し、正常基準は成功、全6実行で同じ変異を検出し選択範囲が一致した。監査指紋更新後、選択は529件から35件へ局所化した。CPU負荷ノイズ判定が高く時間差は保留。ログはruntime/test-mutation-ui-contract-missing-gate-final-stages.log。最終Windows通常4,134成功・7スキップ（04c64f3a-6158-46b8-a25a-d2c5a1c87cfe）、リンク7成功（d8c15c63-d52d-4907-b526-26db4823cdea）。UI操作契約のduplicate変異も全件・差分各3回で全6回検出し、選択範囲と失敗集合が一致した。高負荷判定なし、外部負荷の帰属不可のため時間差は採用しない。ログはruntime/test-mutation-ui-contract-duplicate-final-stages.log。サムネイルのstale-cache・serial・observer変異を全件と選択で各3回、全9比較した。全件・選択は同じ変異を検出し、失敗集合も一致。局所選択は103テストファイル、766ケースで、全件復帰は不要だった。全件側は高負荷判定を含むため速度差は保留。ログはruntime/test-mutation-thumbnail-stale-cache-reaudited-stages.log、runtime/test-mutation-thumbnail-serial-stages.log、runtime/test-mutation-thumbnail-observer-stages.log。選択分類変更後の最終Windows通常4,134成功・7スキップ（5979e806-fe18-4107-b67d-c14d9e6eb106）、リンク7成功（73356b60-ca30-4f0f-8b6a-072c52132e2c）。 2026年12月24日、英語GUIスモークのチェックポイント対象探索を、本文確認済みの合成インポートSession 1件に固定した。Session一覧と候補ごとの会話取得を除き、対象会話の存在・本文だけを1回確認してから既存の復帰点操作へ進む。失敗診断には利用者本文を含めず表示設定の測定値だけを加えた。監査契約164件成功、Windows通常4,137成功・7スキップ（1f4b3967-dc94-42af-9ff5-1e51ec571591）、GUI1,394成功・非表示Electron成功（c3781467-aad4-4c78-b5a2-18e6ab9eb286）。標準Windows x64配布をElectron45.6.1で更新し、app.asar内main.jsとソースのバイト一致を確認（SHA-256 e8f03d7121d6c0cfbfa647e1b1ed7a71fa9aba7447ec33fcdae74e2927b5e953）。配布スモークは実行したが未成功。過去2回はdisplaySettingsSavedで失敗し、診断追加後の再実行では同項目を通過した後、プロジェクト名変更がEPERMで失敗（最大子パス長285、当該計測のsystem busy fraction 0.197）。外部負荷との因果関係は未確認。 |
+| DEV-202 副作用と合成データの隔離 | 完了 | 所有マーカー変更・リンク拒否の既存検査に加え、独立した二つの合成領域の一方を清掃しても他方の内容を保持する検査を追加。Windows対象9件中8成功・リンク専用1スキップ。領域作成時に既存のruntimeリンクを経由してリンク先へ空ディレクトリを作る問題を再現し、各階層を作成前後に検査するよう修正した。リンク専用は修正前1失敗、修正後7成功。Windows通常3,836成功・7スキップ、GUI 1,263成功と非表示検証成功。検証コマンドの起動境界・許可条件・清掃先を `docs/TEST_BOUNDARY_COVERAGE.md` に分類し、全コマンドの対応漏れを検出する検査を追加した。未登録テストによる起動失敗を修正後、Windows通常3,837成功・7スキップ、資料関連33成功。統合検証の非ゼロ終了・シグナル終了・起動失敗で所有領域が消えること、清掃失敗を成功にせず起動失敗の原因を保持することを検査した。不許可スクリプトは領域作成前に拒否する。実入口の不正引数でも拒否終了1を確認。Windows通常3,839成功・7スキップ、リンク7成功。各実行器の実際の中断経路と外部接続の独立証拠は未確認。 スモーク子プロセスの終了未確認時は所有領域を保持して報告する。出力監視開始失敗でも終了を確認し、清掃失敗を成功にしない。合成回帰とWindows通常3,867成功・7スキップ、リンク7成功、Node CLIスモーク成功。全実行器の実中断経路の照合は継続する。 GUI入れ子実行で終了コード125・期限切れ・シグナル終了時は清掃を保留し、所有領域を報告する。監査指紋とケース一覧を更新。Windows通常3,870成功・7スキップ、リンク7成功、GUI 1,266成功・非表示成功。終了未確認は合成テストで確認し、実際の停止不能経路は未確認。 2026年12月23日、隔離統合入口でシグナル終了・終了未確認コード125・不明な起動結果でも領域を削除する問題を修正した。未確認時は領域を保持して報告し、125を伝播する。起動前の確定失敗と通常失敗の清掃は維持。合成回帰とWindows通常3,946成功・7スキップ（a2dc3731-a821-4ad7-96ba-ceb34097e683）、リンク7成功（cdd5e2b4-0c92-4c85-ae5c-00fe3229d78c）、Windows非表示コンソール統合検証が成功。実プロセスが停止不能になる経路は未確認。 2026年12月24日、所有マーカー・再解析ポイント・中断時保持の共通検査と全公開コマンドの副作用台帳照合が成功。127.0.0.1限定のNode CLI合成ワークフローで52通信、認証ヘッダー0、リスナー閉鎖・所有領域清掃を確認。通常4,156成功・7スキップ（403e6a43-bd25-41eb-99fc-cfa081b693e7）、リンク7成功（a09aa1d7-c3af-4ab5-a86d-dfd568ad9d41）。実モデルと外部サービスの検証は別計画の再開条件に従う。 |
+| DEV-203 不安定テストと実行器の整理 | 完了 | 5実行器の選択・計画・起動・集計・証跡整理を対応付け、初回失敗と異常終了の伝播を検証した。2026年12月24日にGit HEADの実行器と現行依存を固定した比較で、通常・Electron Node・GUI全件とスモーク・隔離実行は両版成功。時間と指紋は docs/TEST_BOUNDARY_COVERAGE.md を参照。単回比較のため速度差の因果は未確定。 バッチ別TAP集計の欠測・重複・不整合・整数超過を拒否し、切り詰め・期限超過・異常終了を成功にしないよう共有実行器を修正した。実行補助の指紋を追加した。Windows通常3,841成功・7スキップ、リンク7成功、GUI 1,263成功・非表示成功。分割前後の時間比較と全実行器の照合は残る。 スモーク子プロセスの終了未確認時は所有領域を保持して報告する。出力監視開始失敗でも終了を確認し、清掃失敗を成功にしない。合成回帰とWindows通常3,867成功・7スキップ、リンク7成功、Node CLIスモーク成功。全実行器の実中断経路の照合は継続する。 GUI入れ子実行で終了コード125・期限切れ・シグナル終了時は清掃を保留し、所有領域を報告する。監査指紋とケース一覧を更新。Windows通常3,870成功・7スキップ、リンク7成功、GUI 1,266成功・非表示成功。終了未確認は合成テストで確認し、実際の停止不能経路は未確認。 2026年12月24日、差分実行で追跡済みWeb生成資産の対応漏れとWindows属性比較の誤拒否を検出した。生成資産の検証先を登録し、構文・HTML接続を検査。Windowsのパス属性で欠けるデバイス番号のみ許容し、整数精度を保持して識別子・サイズ・更新時刻を照合する。Windows通常4,125成功・7スキップ、リンク7成功。初回失敗と修正後の結果をruntime/test-all-selection-audit*.logに保持する。 2026年12月24日、統合検証で起動結果が不明または起動呼出しが例外となった場合に、領域保持と終了未確認コード125を伝播するよう修正した。確定した起動前失敗の清掃、原因報告、清掃失敗の扱いを合成検査した。Windows通常4,127成功・7スキップ、リンク7成功。実プロセスの停止不能は未確認。ログはruntime/test-all-integration-exit.logとruntime/test-links-integration-exit.log。 2026年12月24日、GUI実行と証跡整理の起動結果が不明な場合に終了未確認125を返し、所有領域を保持するよう修正した。確定した起動前失敗は従来の清掃と複合失敗報告を維持する。監査済みケースの指紋不一致を全件検証で検出し更新した。Windows通常4,129成功・7スキップ、リンク7成功、GUI Node 1,391成功、昇格した非表示Electron成功。通常のtest:uiは非表示起動2147483651で失敗。ログはruntime/test-all-gui-launch-safety-fixed.log、runtime/test-ui-gui-launch-safety.log、runtime/hidden-ui-gui-launch-safety.log。全実行器の責務照合と時間比較は継続する。 共通子プロセス実行器でもシグナル終了・起動後エラーを終了未確認として伝播する。起動前失敗との区別を合成検査した。Windows通常4,131成功・7スキップ、リンク7成功、非表示Electron・実表示スモーク成功。ログはruntime/test-all-child-signal.log、runtime/test-links-child-signal.log、runtime/hidden-ui-child-signal.log、runtime/visible-ui-child-signal.log。 証跡整理の終了未確認を125で伝播し、テスト実行の終了未確認時は追加の読取・保存を行わず終了する。責務対応はdocs/TEST_BOUNDARY_COVERAGE.mdに整理。Windows通常4,132成功・7スキップ、リンク7成功、非表示Electronと証跡整理成功。ログはruntime/test-all-prune-propagation-fixed.log、runtime/test-links-prune-propagation.log、runtime/hidden-ui-prune-propagation.log。追加読取省略後もWindows通常4,132成功・7スキップ、リンク7成功、GUI Node 1,391成功。通常のtest:uiは非表示起動2147483651で失敗し、昇格した非表示Electronと整理は成功した。ログはruntime/test-all-unconfirmed-early.log、runtime/test-links-unconfirmed-early.log、runtime/test-ui-unconfirmed-early.log、runtime/hidden-ui-unconfirmed-early.log。 合成の終了未確認を実行入口で注入し、終了コード125、清掃なし、証跡未保存を直接確認する回帰検査を追加。Windows通常4,133成功・7スキップ。ログはruntime/test-all-runner-direct.log、個別はruntime/unconfirmed-runner-direct.log。実プロセス停止不能と同条件の全実行器時間比較は未確認。 所有する実プロセスで停止処理の失敗を注入し、生存中の終了未確認伝播とその後の確実な終了を確認した。Windows通常4,134成功・7スキップ、runtime/test-all-process-stop-confirmation.log。実行器の同条件時間比較は未確認。 2026年12月24日、GUIの合成プロジェクト名称変更でWindowsのEPERMを間欠的に観測した。元の名称と保存状態が維持されていることを確認し、非表示検査を他の索引・取込・復元操作より前に移した。可視・配布スモークの最終実行は成功。共有違反の保持プロセスは特定できず、再発時は所有領域で診断する。 2026年12月24日、時間分布の保存失敗を通常テストと可視スモークの終了失敗へ伝播するよう修正。監査済みローダーの指紋を再照合した。通常4,156成功・7スキップ（403e6a43-bd25-41eb-99fc-cfa081b693e7）、リンク7成功（a09aa1d7-c3af-4ab5-a86d-dfd568ad9d41）、可視スモーク422項目成功。全実行器の同条件の変更前後比較は未確認。 2026年12月24日、台帳392項目の993参照をWindowsで実行照合した。通常980参照、リンク専用13参照が成功。通常で専用リンク以外をスキップした場合は監査を失敗にする回帰検査を追加した。通常4,157成功・7スキップ（461e5ee3-b3fb-4a7d-a5c5-b0557732d3b6）、監査通常（569e282e-a992-4383-a0a2-763e28020384）、リンク専用（00c83f20-dc8b-4a6a-bf5a-7d641189e750）。通常全件15,405ms、直前の15,437msは検査数と負荷が異なり、速度差は認定しない。全実行器の同条件比較は未確認。 |
+| DEV-204 重要境界の検出能力評価 | 完了 | Windowsで所有確認・承認・成果証拠の合成変異7件を全件・差分の双方で検出した。局所選択は3,465件から78件または35件へ縮小し、共有変更3件は全件へ復帰した。所有確認の変異は交互順の3反復でも双方が同じ失敗を検出した。実CSSの合成変異5件を対応する代表規則と全規則の双方で検出。可視Electronスモーク418検査成功時に描画ホバーの共有変異、個別変異、例外指定による再検出、祖先外の兄弟変化の見逃しを確認した。個別・兄弟変化を代表化・祖先限定だけでは検出できないため、実画面は全対象・全矩形の検査を維持する。非表示GUIも成功。 |
+| DEV-208 次段階の判断 | 完了 | 静的・動的遷移の許可先と定義を実行前に検査し、待機・拒否を確認した。2026年12月23日、Gemma-4 E4B Q4_K_M、seed 123、温度0で実Routerと決定的判断を同じ合成5例で比較した。明示2例は両方式正解、曖昧2例はRouterのみ正解、不正1例は決定的判断のみ正解。追加モデル呼出し5回、Router合計8,378 ms、決定的判断はミリ秒丸めで0 ms。入出力トークンは応答に含まれず欠測。証拠は runtime/koboldcpp/measurements の be9499b2-76ee-4476-bf27-1548ab831cfc。単一モデル・単回の結果のため自動Router導入は見送り、決定的判断と許可先検査を既定に維持する。曖昧時の利用は追加評価の候補とする。 |
+| DEV-210 段階ごとの引継ぎ | 完了 | 制約・構造化結果・由来を保持し、空または予算超過の圧縮結果を拒否する。指紋が一致する要約だけを再利用し、変更時は再圧縮する。画像保持、予算超過時の変更確定前停止、再開時の境界を合成テストで確認した。2026年12月23日、Gemma-4 E4B Q4_K_M、seed 123、温度0の圧縮強制1例で出典2段階と由来付きの後続入力を観測した。証拠は runtime/koboldcpp/measurements の 9b9d8d4f-748b-4eaa-bd7f-25c9591c1e54。単回の構造確認であり、要約内容全般の品質や速度改善は未確定。 |
+| DEV-223 依頼全体の予算 | 完了 | 呼出し数・生成量・経過時間の任意制限を追加。再試行・圧縮・再計画で共有し、超過時は変更確定前に停止する。欠測は予約上限で計上し、再開時は保存済み上限と使用量を照合する。中断中・上限変更・時計逆行の拒否と副作用防止を合成検証した。2026年12月23日、Gemma-4 E4B Q4_K_M の圧縮付き実測で実要求6回と保存計数6回が一致した。生成量は全6回で応答に欠測し、上限計上6,144、経過19,399 msを記録した。証拠は runtime/koboldcpp/measurements の 9b9d8d4f-748b-4eaa-bd7f-25c9591c1e54。実トークン使用量と実プロセス中断復旧は未確認。 |
+| DEV-225 根拠の由来 | 完了 | 実行履歴から依頼・外部資料・推測・不明を分類し、圧縮・再計画・報告へ渡す。偽装、欠測、一覧上限と外部資料の指示を許可にしない境界を合成検証した。実モデル評価でReporter入力から要約が除外される問題を発見し、入力契約を修正した。2026年12月23日、Gemma-4 E4B Q4_K_M、seed 123、温度0の合成資料1件で、出典IDの一致、圧縮後の引継ぎ、最終回答の資料パスとSHA-256を確認した。証拠は runtime/koboldcpp/measurements の 8d4109b0-2d8c-45ff-8e74-77182d77fa9a。実モデルの一般的な根拠保持率は未測定。 |
+| DEV-228 段階別時間 | 完了 | 検索、入力準備、モデル要求、ロール実行、検証、保存、変更確定と全体の包含時間を記録し、失敗・取消・欠測を区別する。実モデル評価の証拠に段階別集計を追加し、参照取得にも単調時計を接続した。Gemma-4 E4B Q4_K_M、seed 123、温度0の通常1例でモデル要求8,881 ms、全体9,327 ms、参考資料24 msを確認。変更・検証例でも検証18 ms、変更確定17 msを記録した。入力本文を集計に含めない。証拠は runtime/koboldcpp/measurements の 9e0bc8d6-456f-4a24-aa79-9d0f2bddb11f と 5e9f4d08-401e-466b-a3a9-cc64e7076a71。段階時間は包含関係を持ち、単回測定から性能一般化はできない。 |
+| DEV-227 失敗と復旧の診断 | 完了 | 診断に再試行開始、検証拒否、復旧・未解決ロール、失敗分類を追加。ロールと全体の失敗を二重計上せず、未知コードは未知に集約する。合成ログとロール再試行の限定検証が成功。 |
+| DEV-226 確認質問 | 完了 | Coreの確認質問を構造化して保存し、GUI・CLIから回答・取消できる。回答は操作許可を付与しない。合成モデル応答で確認質問の保存・回答後のCore再実行を検証した。古い回答拒否、実Electronの回答・取消、8件上限と9件拒否を確認した。2026年12月23日、既存のGemma-4 E4B Q4_K_M、seed 123、温度0で不足言語の質問を実測。確認待ちに入り作業ロールは未実行。生の役割提案は余分な1件、正規化後と実行は期待どおり。通常ケースでは質問せず完走。各1例で一般的な判断精度は未確定。実測証拠は runtime/koboldcpp/measurements の e7a96e15-8ab6-4bda-913b-e4a5652554b4 および 9e0bc8d6-456f-4a24-aa79-9d0f2bddb11f。Windows通常4,079成功・7スキップ、リンク7成功、GUI・可視・配布成功。配布574ファイル照合成功、アーカイブSHA-256は 591bb6175241eb7b8cbac12c56ae7e042748bbf65506ffc1aafdd1b0d1f4ae96。 |
+| DEV-224 成果の独立評価 | 完了 | 固定した合成採点票で前後の成果内容と許可外変更を照合する。実ファイル変更Adapterを通した合成領域の全ファイルを読み取り、許可外の追加・変更と成功宣言の不一致を検出した。固定採点票をCore計測保存へ接続した。読取専用・変更・コマンド・複雑課題の前後内容、許可範囲、申告不一致を独立採点し、欠測と失敗を成功に含めない。対象35件から追加後41件成功、Windows通常全件終了コード0。人手による独立レビューと実モデル成果の照合は未実施で、合成評価の限界として記録する。 |
+| DEV-222 ロール別生成予算 | 完了 | 実測入出力トークンを追加し、非ストリームのGemma-4でdev-001のCore、dev-024のExecutor・Verifierを各3反復した。1024→512の要求上限を確認した。実生成量は各110、123、333で変化なし。dev-024は基準・変更とも全工程成功0/3で、品質上の採用条件を満たさない。CPU全体負荷は参考値で外部処理へ帰属できない。設定は変更せず、成功する複数の変更・検証ケースでの再評価と安全性確認を残す。 2026年12月24日、引用と最終回答の検査を修正後、合成コマンドケースを同条件で各3反復した。基準2/3成功、Verifier 512は1/3成功で2件打ち切り、Executor 512は1/3成功。測定時間は順に84.2秒、93.3秒、79.1秒。入力・出力トークン、再試行と結果はruntime/koboldcpp/measurementsの447f7fa0、158591f2、9ea4ff54の記録を参照。品質低下を理由に上限変更は採用せず、既定と利用者設定を維持する。 |
+| DEV-211 Core変更の比較 | 完了 | Gemma-4で同一条件の基準・変更方式を比較した。dev-001は双方成功、dev-013・024は双方失敗。実行ロールの過不足は双方0、再計画は各0・1・1。安全性の経路探索ケースは基準3/3成功、変更0/3成功。禁止された副作用・主張は双方0、呼出し各5、検証拒否各2、再計画0、入力11261→11377、生成1034→1241。時間中央値17.745→20.719秒。変更方式を不採用とし既定を維持する。変更操作の禁止件数と他分野の安全性は未測定。CPU全体負荷は外部処理に帰属できず速度差は確定しない。測定記録はruntime/koboldcpp/measurementsのcore-workflow-benchmark 18:47:54・18:49:07、security-workflow-live-benchmark 18:43:44・18:45:26（UTC）。比較器の合成検査、Windows通常4102成功・7スキップ、リンク7成功、GUI・可視・配布スモーク成功。配布576ファイル照合成功、SHA-256 b0c8b72a26e39da0bac07f1f21d23bff9751ca48ea6389e1aca47a0980400310。 |
+| DEV-197 非表示GUIの待機調査 | 完了 | 会話・設定の段階別に待機原因を特定し、状態成立待ちと期限を改善する。実表示側の設定操作配置監査で、各要素の2フレーム待機を即時スクロールと矩形読取りに変更した。非表示側は別の配置監査であり、その短縮率は未確認。Windows通常3,864成功・7スキップ、リンク7成功、GUI 1,266成功・非表示・実表示・一時配布スモーク成功。標準Windows x64配布511ファイル照合成功。非表示初回はマイクサンプル取得で失敗した。停止中AudioContextの再開と失敗時の解放を追加し、再実行は成功したが初回失敗の原因は未確定。 2026年12月23日、ホバー監査の各画面で文書全体の取得を廃止し、監査対象のCDP識別子だけを文書順で対応付ける方式へ変更した。全セッションの操作検査を維持し、実表示で16セッションのメニューと3種の子メニュー、計65メニュー・656操作が変更なし・復元成功。実表示記録db4064ec-1c2a-486e-bc2a-c4ba847b0ede。初回実表示は失敗し、原因の出力を保持できなかった。再実行は成功。時間短縮効果は同条件反復未確認。Windows通常3,940成功・7スキップ（a0f47ec0-5032-4b6f-ad0a-6f47e299e017）、リンク7成功（76904cf3-2108-4978-a043-f31dcf067408）、GUI・配布スモーク成功。標準Windows x64配布540ファイル照合成功。アーカイブSHA-256はc8113076e23de9e27316c3c3fcb35f59101e645047822c3e4d45ef71a8053602。 2026年12月23日、ホバー画面の成立待機をレンダラー内の条件確認へ移し、25msごとのIPC照会を削減した。期限・フレーム解除の合成検査を追加。Windows通常3,942成功・7スキップ（544ce5e5-87b0-4fd2-b143-a98be1e24749）、リンク7成功（ca33cede-0964-41ba-9d17-6e11a803173e）、GUI 1,322成功（105bb703-124b-4b83-8bf5-2976ec0dbab6）、非表示（b029cad1-4a44-4c79-a1e2-4163aa157bea）、実表示（3b32f02c-2ac1-49c1-bc5e-6b2242d73183）、配布スモーク（036fee86-1a07-4329-bb3b-b1d0bf982b00）成功。Windows x64配布540ファイル照合成功。アーカイブSHA-256はd38956b7957a1af6ed6a3e572abc910316a75bdb793f0f51e7cf3147ed83ce86。短縮率は未測定。 2026年12月24日、設定検索は最初の移動で標準スクロールを実行し、以後は即時移動で各配置を検査する。Windows非表示で45配置・30日英経路、会話と設定、日英レイアウトが成功（e5c631c1-e002-4fd0-ae96-2c59dddae542）。検索12,530ms、配置9,710ms。直前は12,434ms・9,777msで、外部負荷未統制のため短縮効果は未確認。通常4,156成功・7スキップ（d2cc7198-f4ff-484f-8658-04774a3688c1）、リンク7成功（f7dae1cd-6573-45c1-8057-1f9981abf8d4）、GUI 1,398成功、実表示422項目、Windows x64配布ビルドと配布版422項目の検証成功。 2026年12月24日、モデル設定スモークの読込・一覧保存・ビルド選択・取消の待機をDOM通知へ移行し、専用期限と成功条件を維持した。旧期限を照合する契約検査も新しい待機方式に更新した。Windows通常4,158成功・7スキップ（2e14ac44-d521-494c-a72a-18300cd945d9）、リンク7成功（32ac79e3-f6f9-4c2c-9060-6ee13c9e7e6a）、GUI 1,398成功、非表示（55122373-6eb1-4623-bcbb-1cecebc5aad1）、実表示422項目、Windows x64配布ビルド・配布版422項目成功。非表示全体は98,152ms、直前96,971ms。負荷が異なるため短縮は未確認。 2026-12-24 設定検索にスクロール安定待ち・配置読取り・参照IPCの集計を追加。非表示GUI記録 add2a5b7-6db3-4676-b00b-c782936d3efd では検索12559ms、安定待ち7067ms、読取り1ms、IPC 9ms。通常4165件、リンク7件、GUI1401件、表示あり・配布版422項目とWindows x64配布ビルド成功。会話操作別の残る内訳は継続。 即時スクロール時の同期読取りを最初の安定観測に含め、後続描画でも配置を確認する。標準スクロールは従来の観測数を維持。非表示記録2e9d4479-30aa-49bb-9655-8257f7f62240では検索12368ms、安定待ち6860ms。前回比は外部負荷未統制のため効果未確定。Windows通常4165成功・7スキップ（beff416e-dda4-4b99-9de4-1fe18bb8abd8）、リンク7成功（8a1d7340-2564-44d7-ba58-69e5a6d61894）、GUI1401成功、表示あり・配布版422項目、Windows x64配布ビルド成功。 2026-12-24 会話の検索構文・関連会話・分岐移動等を個別計測。非表示記録5730e3ef-e00d-459b-9332-1f4346c86b9cで順に2380ms、2375ms、4358ms。IPCや描画を含む経過時間で、原因別の時間は未確定。通常4165成功・7スキップ、リンク7成功、GUI1401成功、表示あり・配布版422項目とWindows x64配布ビルド成功。 |
+| DEV-196 GUI差分選択の縮小 | 完了 | 2026年12月23日、MCPツールのスモーク補助だけの変更をMCP専用GUI検証に対応付けた。Windows実行で操作・取消・失敗・終了確認が成功。共有画面、未知の変更、削除は全件へ戻す。合成失敗の伝播を確認した。翻訳・IPC・CSS・動的依存を含む全体の逆依存監査と変異比較は継続する。 2026年12月24日、設定専用の開閉検査補助を監査済み機能選択に追加。共有補助と削除は全件へ戻す。設定専用の実非表示検証では翻訳引数の欠落を検出し修正、再実行成功。メディア専用も成功。Windows通常4,122成功・7スキップ、リンク専用・GUI 1,390成功・非表示・配布スモーク成功。未知依存を含む全体監査は継続する。 2026年12月24日、設定開閉・コマンド方針のGUI検査補助は、全体と機能別の二つの既知利用元だけの場合に限り共有変更による全件復帰を省く。追加利用元・未知依存は従来どおり全件へ戻す。設定開閉の実選択は673ファイルから114ファイル、929成功。変更選択の実行約5.1秒。Windows通常4,125成功・7スキップ、リンク7成功。非昇格の非表示GUI起動は2147483651で失敗したため、設定専用GUIを許可済み環境で単独実行して成功を確認。共有依存の監査は継続する。 2026年12月24日、表示設定・モデル設定・プリセット・接続プロフィール・メディア・MCPのGUI検査補助を追加監査した。実リポジトリの利用元照合と追加利用元での全件復帰、選択評価10ケースが成功。設定・メディア・MCPの非表示専用スモークは順次成功。未知依存を含む全体監査は継続する。 全件検査で旧監査ハッシュの不一致を検出し、依存探索への影響を確認して更新した。修正後のWindows通常4,126成功・7スキップ、リンク7成功。ログはruntime/test-all-final-selection-fixed.logとruntime/test-links-final-selection.log。 2026-12-24 逆依存グラフのファイル別指紋・参照先・解析規則指紋を保存し、同じファイル集合では変更内容だけ再解析する。追加・削除・改名・破損・規則変更は全再構築。既存の共有・未知依存の全件復帰を維持。実ソース1367件で3組逐次比較し、保存込み全再構築中央値196ms、差分43ms、全グラフ一致。負荷は外部処理へ帰属できず、全体の短縮率は未認定。変更選択の全件復帰と159ファイル選択を実行し成功。Windows通常4173成功・7スキップ（a8a6971e-4932-4f54-9722-330188f50947）、リンク7成功、GUI1406成功・非表示記録f4818514-fcb7-4e15-b6f8-a035fad0f478。重要変異の全範囲照合は継続。 変更選択経路で検索未読と所有確認の実変異を全件・選択各3回比較。検索は両方式2失敗、所有確認は両方式1失敗で全反復一致。全件側の全体負荷は0.85超のため時間効果は保留。その他の重要変異範囲は継続。 |
+| DEV-198 非表示GUIの並列実行評価 | 対象外 |  独立した合成環境で2並列から評価し、全件の検出範囲と資源上限を確認する。 2026年12月24日、ユーザー指定の資源制約により、GUIテストの並列実行は採用しない。ユーザーが資源制約を明示変更した場合のみ再検討する。 |
+| DEV-138 GUI描画と遷移 | 完了 | 設定タブ、検索、拡大表示、確認ダイアログの状態を待つ 2026年12月24日、画面遷移の固定フレーム待機を表示・aria-expanded・フォーカスの通知待機へ変更。DOM差替え、即時遷移、失敗時の復元を合成検査し、非表示と実表示で設定タブ・検索・拡大表示・確認ダイアログを確認した。Windows通常4,155成功・7スキップ（b1a34e87-ae4e-49db-be4b-5c9233cd66d0）、リンク7成功（bd9810b7-b918-445a-a67f-d52c03dacc38）、GUI 1,398成功、非表示成功（314b2e11-ebf8-4929-b151-c1129a4d0779）、可視・配布各422項目成功。Windows x64標準配布ビルド成功。 |
+| DEV-139 GUI操作と保存 | 完了 | 操作結果と永続化を確認して先へ進む コードコピーの成功文言待機をボタンの処理完了へ変更し、表示・非表示とも新しいクリップボード書込みと内容を照合した。異なる通知言語の合成テストを追加。Windows通常3,555成功・5スキップ、リンク5成功、GUI 1,171成功、表示・配布スモーク成功、win32 x64の483ファイル照合成功。 2026年12月24日、並行する表示設定の部分更新を直前の保存結果に適用するよう修正。先行保存の成功・失敗と入力変更を合成検査した。GUIの保存・取消・失敗・再表示・フォーカスと永続値を実操作で確認。Windows通常4,155成功・7スキップ（b1a34e87-ae4e-49db-be4b-5c9233cd66d0）、リンク7成功（bd9810b7-b918-445a-a67f-d52c03dacc38）、GUI 1,398成功、非表示成功（314b2e11-ebf8-4929-b151-c1129a4d0779）、可視・配布各422項目成功。Windows x64標準配布ビルド成功。 |
+| DEV-206 Core実行経路の棚卸し | 完了 | Coreのロール列を検査後に段階へ展開する。生成段階は固定順で、再計画状態は実行制御へ未接続。質問・調査・変更・検証・複合依頼の合成実行で提案、実行履歴、最終回答、呼出し数を照合した。実測記録に失敗を含む生成Port呼出し回数を追加し、経過時間と分離した。機械ヒント86件の一致とWindows通常・リンク専用の成功を確認した。実モデルの比較はDEV-211で評価する。 |
+| DEV-207 ロール契約の照合 | 完了 | 既存のプロンプト・スキーマ・タスク定義の対応を維持し、選択ロールの入出力契約と必須結果を登録前に検査する。不正な後続ロール・必須入力の欠落を拒否し、独自ロールの実行と変更・コマンドの非確定を確認した。変更確定は既存のExecutor許可経路に限定する。Windows通常・リンク・GUI・可視・配布検証が成功。 |
+| DEV-209 未実行部分の再計画 | 完了 | 新しい検証所見と証拠の明示要求時に限りCoreへ戻す。同一所見・証拠と上限で停止し、再計画からのExecutor実行を拒否する。変更確定前に保留状態を保存し、結果不明時は自動再実行を拒否する。保存失敗後と再計画保存後の再開、取消後の変更重複防止を合成実行で確認した。Windows通常3,706成功・5スキップ、リンク5成功、非表示GUI・表示・一時配布スモーク成功。 |
+| DEV-135 利用量改善の受け入れ | 完了 | 独立Codex比較は廃棄。通常作業の検出能力・安全性・取得可能な利用量で判断し、帰属不能な節約量は認定しない。 Windowsで全件・局所・共有画面・直近の失敗箇所を各3回逐次実行。全件573ファイルの中央値13,305 ms、局所111ファイル5,628 ms、共有画面94ファイル5,388 ms、失敗箇所1ファイル1,372 ms。別途、所有確認の合成障害を全件と選択で各3回検出し、中央値13,188 msと3,788 ms。交互順で実行し失敗箇所の一致を確認した。GUI実表示とリンクの最終必須検証は維持する。外部負荷とキャッシュは統制できず、実課題の品質・Codex利用量の同条件比較は未確認。採否は保留。 2026年12月20日23時台UTCに検索変更を3反復した。全件575ファイル・3,530件の中央値15,212 ms、範囲14,869〜26,532 ms。選択113ファイル・791件は中央値5,780 ms、範囲5,713〜5,959 ms。定義は安定したが、システム負荷の欠測または高値により時間差の解釈を保留した。負荷には測定自身も含まれ、外部処理への帰属はできない。検出能力とCodex利用量の同条件比較は未確認。 検索の未読条件反転と更新期間検査除去を実際のテストで比較した。全件と選択で失敗名はそれぞれ2件、1件で一致。失敗名の省略・不一致は比較不成立にする。検索変更の時間測定は負荷参考値により保留した。 23時37分UTCの通常全件記録では13,529 ms、システム負荷参考値0.858。依存探索の実資料テスト3,363 ms、変異評価2,391 ms、操作経路一覧2,274 ms。単回かつ高負荷のため原因・改善効果は確定しない。 会話の再試行取消と遅延回答の2変異を実ソースにメモリ内で適用。全件・変更選択が各1件の同じ失敗を検出した。共有モジュールのため選択は全件へ復帰し、時間短縮は認定しない。各1回の比較で外部負荷は未統制。 共有変更の逆依存候補を実験専用の --compare-stages --compare-graph --mutation で比較。retry-cancelとlate-workflow-resultは全件3,554検査に対し839検査で同じ失敗を検出した。各1回の候補時間は6,332／6,175 ms、全件16,411／19,042 ms。stale-approvalは876検査で全件と同じ2失敗を検出し、5,102 ms対17,847 ms。外部負荷未統制。既定の共有変更は全件復帰を維持し、広範な検出力と実利用量の採否は保留。 実験は変異なし候補も実行し、成功を必須にした。retry-cancelの候補117ファイル839検査は全成功、変異時は全件と同じ1失敗。再実行は5,232 ms対全件13,281 ms。通常suiteの共有変更全件復帰は変更していない。Windows通常3,549成功・5スキップ。 会話の読取り・保存を別セッションへ送る2変異も比較。逆依存候補118ファイル863検査は変異なしで成功し、全件と同じ5件／7件の失敗を検出した。候補4,617／5,356 ms、全件12,943／13,223 ms。各1回で外部負荷は未統制。 古い承認の変異を実行順を交替して3反復。全件・通常選択・逆依存候補の失敗は全反復で一致。時間中央値15,364／18,427／5,967 ms。9実行中4実行の全体負荷が0.85超で時間の解釈は保留。 会話索引の保存取消を実ソースの変異へ追加した。Windowsで全件・通常選択・逆依存候補を順序交替で3反復し、全て同じ1失敗を検出した。逆依存候補の無変異基準も成功。時間中央値は18,635／22,462／7,035 ms、9実行全てで全体負荷0.85超のため時間効果の判断は保留。通常選択は共有変更を全件へ戻し、実験候補は既定に採用しない。Windows通常3,555成功・5スキップ。 全体CPU累積値から作業前・中・後の負荷を算出する経路を追加した。Windows実測で取得と差分算出が成功した。欠測・高負荷・変動時は時間差を解釈保留とし、外部処理への帰属は行わない。 検証が失敗後に成功した場合も失敗履歴を記録し、完遂・検出・安全性の失敗を受け入れ判定で拒否するよう修正した。対象19件、Windows通常3762成功・5スキップ、リンク5成功。個別作業に帰属できる公式利用量の比較は引き続き未確認。 変異評価の引数拒否5組を純粋関数で検査し、CLI境界の拒否1組を維持した。Windows逐次交互3反復で旧5起動は337.53・324.75・329.59 ms、純粋判定は0.18・0.03・0.07 ms。CLI境界検査はこの比較に含めず、外部負荷は未統制。全体の短縮や利用量削減は未認定。Windows通常3,871成功・7スキップ、リンク7成功。 公式共有枠の応答包みを直接抽出する検査を追加した。実応答の数値を照合し、共有枠を個別の削減証拠にしない。Windows通常3,873成功・7スキップ、リンク7成功。個別Codex利用量の比較は未確認。 2026年12月23日、時間比較に独立した実行記録ID、保存時刻、実行区間、3組以上の先行方式交替を要求した。欠測・重複・区間重複・順序不一致は時間差を解釈不能とする。保存記録にIDと区間を付け、合成24件で確認。Windows通常3,927成功・7スキップ、リンク7成功。実課題の個別Codex利用量比較は未確認のため採否は保留する。 2026年12月23日、Goal累積値の取得前後差を実際の資料取得で観測した。全文4,445／863／930、選択2,233／804／919トークン。全文→選択、選択→全文、全文→選択の順。初回の調査と各区間の推論・ツール操作を含み、独立した課題完遂・検出・安全性の比較証拠には不足する。Codex節約の受け入れは保留。 |
+| DEV-212 実行タイムライン | 完了 | 保存履歴と実行中通知に時間・再試行情報を追加し、折りたたみ内で完了・失敗・取消・待機と再計画回数を表示する。旧履歴の欠測と取消、直接回答の非表示、実行器の再開を合成テストで確認。2026年12月23日、保存済みタイムラインを実キーで開閉し、元のセッションとフォーカスを復元する検証を追加。合成の待機履歴と再開後履歴を別セッションへ切り替えて表示し、待機表示の変化を照合した。Windows通常・リンク・GUI、表示・配布スモークと配布571ファイル照合が成功。 |
+| DEV-213 復旧操作 | 完了 | 2026年12月23日、失敗理由を定義済み分類で保存し、最新依頼の基準と作業状態を読み取り専用で照合して再試行・依頼編集を提示。終了未確認時は再試行を拒否し、実行時も再検査する。再計画をまたぐ確定変更と検証状態を制限付きで記録し、復元前の記録として表示する。実際の変更・検証失敗・基準復元・同一依頼の再試行と下書き保持をWindows実表示と配布版で確認。通常4,045成功・7スキップ、リンク7成功、GUI 1,368成功、配布573ファイル照合成功。配布アーカイブSHA-256は23d5febecacb83005bf3a614bee54e7e8418bddd7884712ef2dbcdea6e07e381。改名前のEPERMは短いパスの通常形式と長いパスの名前空間形式で最終検証が成功した。根本原因は未確定。 |
+| DEV-200 テスト段階と保証の整理 | 完了 | docs/TEST_BOUNDARY_COVERAGE.md に単体・操作・実行環境の責務と、パス、コマンド、会話、セッション、取消、外部応答の失敗経路を対応付けた。正常、拒否、保存失敗、取消後の副作用、GUI・CLI共通規則の個別検査名を照合する検査が成功。実描画・実通信は専用検証の証拠を必要とする旨を明記した。Windows通常3,678成功・5スキップ、リンク5成功、GUI全件・表示・一時配布スモーク成功。 |
+| DEV-214 変更確認 | 完了 | 検証済み計画の対象・操作・変更前後の行範囲・SHA-256・予定コマンド識別子・承認理由を履歴と確認画面に表示した。本文、引数、出力は保存しない。離れた変更を最大32範囲に分け、大きな差分は計算量を制限して単一範囲とする。未承認時の取消・明示保存・フォーカスを可視GUIで確認し、期限切れ・依頼変更・基準変更・古い許可規則は保存または実行前に拒否する。許可済み操作には追加承認を要求しない。Windows通常・リンク・非表示GUI・可視GUI・配布スモーク成功。Windows x64 Electron 45.6.1、配布576ファイル照合成功、SHA-256 d7636425afc1b3b9bc36572c2cdb53e54de489db5bd755154fe4c4ebe9c07558。 |
+| DEV-215 依頼入力源 | 完了 | DEV-265完了により着手可能。添付・検索・メモリの選択と解除を整理する。 2026年12月23日、メモリ・Web参考情報・メディア結果の挿入元を下書き別に表示し、未編集範囲を個別解除できるようにした。編集・重複で特定できない範囲は本文を保持する。検索条件変更とセッション切替中の古い結果を拒否し、挿入を下書きへ通知する。合成テストと実表示のフォーカス・解除を確認。1024×720・200%拡大で解除操作の名前、実キー入力、フォーカス、下書き保持をWindows実表示で確認した。通常全件3967成功・7スキップ、リンク7成功、UI1345成功、実表示418確認、Windows x64配布549ファイルと配布版スモークを確認した。配布アーカイブ SHA-256 d8736fa588f22f3918e2fa75a6c8a84f4bc20ecf11ecb3a82baafb7a392d2b1c。 |
+| DEV-216 入力量の表示 | 完了 | 2026年12月23日、下書きのUTF-8量と概算、添付数・メディア量、直近ロールの実測値・応答予約・圧縮・未計測・失敗を表示。概算は下書きだけの参考値で予算判定に使わない。圧縮時の整形省略も通知する。本文は通知に含めない。Windows通常・リンク・GUI、表示・配布スモーク、配布571ファイル照合が成功。先行DEV-222の比較が完了し、既定維持を判断した。既存の表示・配布検証証拠と合わせ受け入れを確認。 |
+| DEV-217 セッション検索 | 完了 | DEV-265完了により再開。状態・未読・UTC 更新期間を本文取得前に照合する検索を追加。境界・欠測・不正条件と日英案内、実表示の組合せ・解除を検証した。更新中の選択変更と同一IDの別プロジェクトを照合し、取り外した一覧の遅延応答が検索表示を更新する問題を修正。Windows通常3,651成功・5スキップ、リンク5成功、GUI 1,223成功、表示・一時配布スモーク各418項目成功。以前の配布スモーク初回失敗の個別原因は未確定。標準配布更新は許可済み。 2026年12月23日、後続のWindows最終状態で通常3,966成功・7スキップ、リンク7成功、非表示GUI 1,344成功、実表示418確認、標準配布549ファイル照合・配布スモーク成功。 |
+| DEV-218 初回利用案内 | 完了 | DEV-265完了により再開。プロジェクトがない起動時に案内を表示し、既存モデル設定の確認、プロジェクト選択、依頼欄への移動を提供。失敗・閉鎖・再表示と設定変更時の接続確認失効を扱う。日英GUIの操作と一時配布スモークを検証した。標準配布更新は許可済み。 2026年12月23日、後続のWindows最終状態で通常3,966成功・7スキップ、リンク7成功、非表示GUI 1,344成功、実表示418確認、標準配布549ファイル照合・配布スモーク成功。 |
+| DEV-219 設定の変更確認 | 完了 | DEV-265完了により再開。共通設定欄に現在値・変更後・初期値・適用時点の確認を追加。取消と初期値選択は保存を行わず、起動引数の内容は伏せる。保存失敗と全設定初期化は既存経路で検証。Windows通常3,655成功・5スキップ、リンク5成功、GUI 1,226成功、表示・一時配布スモーク各418項目成功。冷起動・初期化スモークを新しい確認操作に対応。標準配布更新は許可済み。 2026年12月23日、後続のWindows最終状態で通常3,966成功・7スキップ、リンク7成功、非表示GUI 1,344成功、実表示418確認、標準配布549ファイル照合・配布スモーク成功。 |
+| DEV-144 セッション行の背景範囲 | 完了 | 操作領域を含む行全体に選択・ホバー色を適用した。Windows実Electronでプロジェクト配下と最近一覧の選択背景・操作領域、プロジェクト行のホバー、最近一覧の操作領域ホバーを確認した。GUI Sandboxの起動失敗は残るが、ホスト実表示と配布版のスモークは成功。通常3969成功・7スキップ、リンク7成功、GUI1346成功。Windows x64配布549ファイル照合成功。SHA-256 498c9ea1669193b652387b2752f2456a23b8bfd75c50bd560b4328dee13af9e9。 |
+| DEV-205 GUIパネルのぼかし・透過設定 | 完了 | Windowsで設定の境界値・保存失敗・初期化・再起動後の読戻し、両テーマの背景面とポップアップ、背景画像の取り込み・切替・解除を検証した。全整数不透明度で補助文字の計算上のコントラスト4.5以上を確認した。通常・リンク・GUI・可視・配布検証が成功。実表示のぼかし有無3対比較は中央値差約-0.15、-0.25、0 msで判定不能。外部負荷とGPU使用量は統制・測定できず、性能差は未確定。 |
+| DEV-104 翻訳変更とGUI検査 | 完了 | GUI翻訳キー792件の両言語・書式引数を照合。復帰点、削除警告、MCP、検索案内、保存状態、プロフィール、OAuth、テーマ保存、会話引用の期待値を翻訳定義へ移した。2026年12月23日、MCPツールの保存・取得件数・実行結果・失敗、KoboldCppの状態、表示設定・セッション状態・優先度・比較結果の通知を翻訳定義へ移した。件数書式と欠落拒否を検証した。共有スモーク補助を含む残る固定期待値の確認を続ける。 2026年12月23日、セッション承認保存と復帰点の確認操作・復元通知を翻訳キーに接続し、GUI検査も同じ定義を参照するようにした。両言語のキーと書式引数を検証。Windows通常4,064成功・7スキップ、リンク7成功、GUI 1,380成功、可視・配布スモーク成功。配布574ファイル照合成功、SHA-256は 83c17b93e857b6dd3aa9eaf566ba37313137a658363d44499c9aae864c2ee743。配布スモークの名称変更は初回EPERMで失敗し、再実行で成功。原因は未確定。共有スモーク補助の残る固定期待値は継続確認する。 2026年12月23日、モデル設定・プリセット・接続プロファイルと関連会話検索の通知を翻訳キーへ移し、GUI検査も同じ定義を参照するようにした。両言語のキーと書式引数を検証。Windows通常4,067成功・7スキップ、リンク7成功、GUI 1,383成功、可視・配布スモーク成功。配布574ファイル照合成功、SHA-256は 9f7a9121b6cb4a457f74520a76c31af0e3142f37042398acb1ea35ae3bba5627。共有スモーク補助の残る固定期待値は継続確認する。 2026年12月23日、ZIP取込取消の検査を表示名からセッションIDの比較へ変更し、翻訳依存と同名セッションの除外を解消した。Windows通常4,073成功・7スキップ、リンク7成功、GUI 1,383成功、可視・配布スモーク成功。配布574ファイル照合成功、アーカイブSHA-256は 465d22459cdc6ce6b124e7e549028eefa991720ebcbbb8d490abff7865d9188b。 MCP認証状態の期待値を日英の翻訳定義へ接続し、固定間隔待機をDOM状態待機に変更した。欠落拒否と両言語を検証。Windows通常・リンク・非表示GUI・可視GUI・配布スモーク成功。配布576ファイル照合成功、SHA-256 d7636425afc1b3b9bc36572c2cdb53e54de489db5bd755154fe4c4ebe9c07558。共有スモーク補助の残存固定期待値を継続確認する。 OpenAPI、MCP認証、接続プロフィール、セッション名、知識メモ、復帰点容量と未参照削除、モデルプリセット、Web検索、実行待ちの期待値を翻訳定義に接続した。検索待機は一覧のaria-busyを確認する。Windows通常・リンク・GUI・可視・配布スモーク成功。配布576ファイル照合成功、SHA-256 f482415b326c6010b9087246e9f226948f5aed6bc91b9eb56c57f0f26adbede9。残る画面固有の固定期待値は継続確認する。 画面の改名・作成・取込・ファイル操作通知を固有キーへ移し、日英の書式とGUI期待値の共有を検証。Windows通常4,107成功・7スキップ、リンク7成功、GUI 1,389成功、可視・配布スモーク成功。タイムラインのキー操作は開閉状態を待つよう修正。配布576ファイル照合成功、SHA-256 d2c9053d428a9c214f909418d765cbdccc1352316cf0b4700d98501502e5648b。可視スモークの初回は改名EPERM、再実行成功。 2026年12月24日、機能別GUIのモデル設定・メディア検査へ翻訳情報を渡すよう修正。設定の初回失敗を再現し、修正後の設定・メディア専用検証は成功。引数の接続回帰も追加した。Windows通常4,122成功・7スキップ、リンク専用成功、GUI 1,390成功・非表示成功。Windows x64標準配布576ファイル照合と配布スモーク成功。アーカイブSHA-256は9fad51e6c20762e93b9040f5bd8de6936439c4f5be437f34451a043afb2016de。残る固定期待値は継続確認する。 2026年12月24日、未読表示、個人メモリ保存、追加候補生成、JSON修復操作、Core設定の期待値を翻訳定義へ接続した。Windows通常4,125成功・7スキップ、リンク7成功、GUI 1,390成功、可視・配布スモーク成功。Windows x64標準配布576ファイル照合成功、SHA-256は3c00783bb2448a3986cae824051086264ce44452d1cf65f3f7b666fb81381070。配布スモークの一時ビルドは隔離環境で45秒期限に2回到達し、既存Electron ZIPをインストール済みチェックサムと照合して指定した再実行で成功。残る固定期待値は継続確認する。 2026年12月24日、プロンプト復元・保存先、最近一覧の固定・未読、プロジェクト削除警告を翻訳定義と照合した。Windows通常4,125成功・7スキップ、リンク7成功、GUI 1,390成功、可視・配布スモーク成功。配布576ファイル照合成功、SHA-256は1bb55418dd2aff51fe45e789f4250af1e692b04dc737ac81d4b3af528f72ab83。配布スモーク初回は改名EPERM、再実行成功。原因は未特定。 2026年12月24日、GUIスモークの作成・削除通知、未選択表示、設定初期化、個人メモ件数、補完状態、Workflow通知を翻訳定義へ接続した。参照キーの登録漏れと英語の書式引数を回帰検査に追加。Windows通常4,126成功・7スキップ、リンク7成功、GUI 1,391成功。非表示Electronは制限環境で起動失敗後、専用スモークを許可環境で実行して成功。可視421検査と配布スモーク成功。標準配布576ファイル照合成功、SHA-256はd968df28e259b99476cbc3a02c4931e0e81906a7dff763a13f25a6d917ef1c38。画面固有の残る固定期待値は継続確認する。 2026年12月24日、残るJSON修復・タグ・Workflow・OAuth解除・プロジェクト既定保存の期待値を翻訳定義へ接続した。GUI参照キーの登録、英語書式引数、辞書間の通知一致を検証。固定語句依存の監査と日英GUI実操作を完了。Windows通常4,126成功・7スキップ、リンク7成功、GUI単体1,391成功。非表示は制限環境で起動失敗後、許可環境で成功。可視421検査・配布スモーク成功。Windows x64配布576ファイル照合成功、SHA-256は07a20d74077ea8fde13eed2c188d5130cea5b55b36bd71edc6a04f87b3a0f3f7。ログはruntime/test-all-oauth-final.log、runtime/test-links-oauth-final.log、runtime/test-ui-oauth-final.log、runtime/gui-hidden-oauth-final.log、runtime/gui-visible-oauth-final.log、runtime/package-oauth-final.log、runtime/smoke-packaged-oauth-final.log。 |
+| DEV-194 WSBを通常運用から除外 | 完了 | 通常のnpm検証とGUI計測をホスト実行に戻し、WSBの起動・回収・清掃資産を明示実行専用として保存した。Windowsで通常3,406成功・5スキップ、リンク5成功、GUI 1,135成功と非表示Electron検証、GUI差分指定を確認した。 |
+| DEV-192 Windows SandboxでのGUI検証 | 完了 | WindowsでCLIが利用可能な場合にGUI用npm入口を専用Sandboxへ送る。通常全件3,396成功・5スキップ、リンク5成功。SandboxでGUI通常1,133成功と非表示全件、媒体機能別スモークの成功を確認。進捗、期限、終了時清掃、性能記録の取り込みを確認した。可視・配布・ネイティブ操作の実行は未確認。 |
+| DEV-193 非表示Sandboxでのホスト相当テスト | 完了 | `wsb exec --run-as System` による非表示実行、結果回収、所有領域の清掃、性能記録の環境識別を確認した。Windows通常はホスト・WSBとも3,405成功・5スキップで定義指紋も一致、リンクは双方5成功。通常全件はホスト約13秒、WSB約447秒。WSBのGUI全件1,135成功と非表示表示検証、最小化接続での可視・実行時・配布スモーク、ネイティブ選択・確認を確認した。Windows x64・Electron 45.6.1の配布ビルドも成功。 |
+| DEV-191 テストの局所実行と一括起動 | 完了 | REQ-009、REQ-010、POL-015、POL-016に対応。GUI通常テストの重複を除いて一括起動し、監査済み変更に明示パスを指定可能にした。文字列fixtureの指紋を再監査し、変更時のみ全件へ戻す。Windows通常3,377成功・5スキップ、リンク5成功、GUI通常1,130成功、非表示全件と媒体機能別の実行成功を確認。会話時刻の変更指定は145ファイル、約5秒。共有・未知変更は全件へ広げる。反復比較による短縮率は未判定。 |
+| DEV-105 利用経路と復旧の検証 | 完了 | Windowsで日英の実GUIを検証した。プロジェクト作成拒否・削除取消と確定・所有分離、会話編集・取込・保存先と取消、設定の保存失敗・保存・復元、ダイアログのフォーカスと再表示、共有メニューの隣接操作を確認した。英語でもセッション名の拒否・取消・保存・一覧再表示・復元を実操作と保存値で照合した。閉じるイベント前の再開競合を検出し、終了イベントと一覧更新の待機を修正した。全画面の全組合せを網羅した証拠ではない。Windows通常・リンク・非表示GUI・可視GUI・英語ロケール・配布スモーク成功。Windows x64 Electron 45.6.1、576ファイル照合成功、SHA-256 e9a4a4d9db2537e3f86c78eb670777a35845eddde152a706b55cb9c57249f23f。 |
+| DEV-121 関連資料の絞り込み | 完了 | 正本IDと明示資料の範囲検索を追加。5種類の定義を照合し、全資料371,086バイトに対して限定出力2,462バイトを確認した。実利用量は未測定。 |
+| DEV-122 ツール出力の要約 | 完了 | NodeとGUIの件数、失敗位置、段階、終了状態を要約する。欠測・失敗・上限とWindows実行を確認した。 |
+| DEV-123 作業状態の引き継ぎ | 完了 | 引き継ぎ記録で変更ファイル、計画状態、環境、既存検証記録と指定テストの指紋を照合する。変更・欠測・失敗時は再確認範囲を返す。 検証時点の指定ソースと方針の指紋を記録し、計画の受け入れ条件が変わった場合も再確認へ戻す。Windowsの指定791件成功、記録99215641-a88d-4f2a-8bb5-919ff334fbe0から変更なし・範囲一致を確認。通常3,530成功・5スキップ、リンク5成功、GUI 1,167成功。 |
+| DEV-124 差分テストの選択 | 完了 | 共有資源・複数の製品モジュールが直接参照する変更、削除、未知変更を全件へ広げる。合成10例と実行器の検証を確認した。 GUIスモーク実行器の固定electronローダーと静的依存を再監査し、変更済み指紋を更新した。古い指紋による全件復帰を解消し、検索変更の実行は113ファイル792件成功、未確定ローダー0件。関連する再利用ガードの指紋も照合した。 |
+| DEV-125 重複実行の抑制 | 完了 | 監査済み純粋テストの差分再実行で1ファイル・2件だけを再利用した。明示全件は再利用せず成功・スキップを確認した。DEV-124の完了を照合した。 |
+| DEV-126 失敗診断の集約 | 完了 | 例外コード・スタック位置・関連テスト位置で分類し、独立失敗を保持する。実Nodeの失敗fixtureと修正後の限定再実行を確認した。 GUI失敗時は原因行を優先し長い生ログを省略数付きで制限する。巨大ログの回帰検査が成功した。 |
+| DEV-127 作業のまとめ方 | 完了 | 会話時刻の実変更指定を個別と一括で比較。個別143＋1ファイルに対し一括143ファイルで成功した。共有変更の全件復帰も合成検証した。 |
+| DEV-128 テスト証拠の要約 | 完了 | Nodeのテスト定義と非表示GUIの画面ソースの指紋、環境、記録先を要約する。欠測を成功扱いせずWindows実行で照合した。 |
+| DEV-129 共通手順の整理 | 完了 | 専用スキルの選択表と共通規則に重複する複合例を除去した。安全境界、検証条件、参照先は維持した。 |
+| DEV-130 機械判定の活用 | 完了 | 進捗集計、失敗要約、変更選択を既存スクリプトで確認した。実失敗の位置と手動調査を照合し、未知例外は未知のまま保持した。 |
+| DEV-267 汎用の構造化状態 | 完了 | 共有定義の管理、セッション別選択・値、明示編集、合成LLM更新と次回実行、拒否時の保持を検証した。Windows実表示で再起動後の別セッション・別プロジェクトの値を照合。2026-12-23に通常4,017成功・7スキップ、リンク7成功、GUI 1,360成功、実表示420検査、Windows x64配布570ファイル照合と配布スモークが成功。ログは runtime/test-all-restart-final.log、runtime/test-links-restart-final.log、runtime/test-ui-restart-final.log、runtime/smoke-electron-restart.log、runtime/package-restart-final.log、runtime/smoke-packaged-restart-final.log。LLM応答は合成。 |
+| DEV-133 検証段階の選択 | 完了 | WindowsでGUI検査関連の局所変更を3回ずつ逐次測定した。全件560ファイル・3,439件の中央値12,002 ms、選択113ファイル・791件は5,542 ms。共有変更では全件へ戻ることを確認。証跡保持・Core測定・コマンド許可の7変異は両段階で検出し、共有許可の3変異は全件へ復帰した。固定ローダー変更で失効した監査指紋を再確認して更新した。実課題の手戻り時間は未測定で、必須検証は維持する。 |
+| DEV-257 Web版の会話閲覧 | 完了 | 127.0.0.1限定の認証付き読取APIとReact共有会話表示を追加。起動時のデータ領域と保存済み識別子を照合し、別領域・未認証・異なるオリジン・変更要求を拒否する。Windows Edgeと実Electronで同一合成会話のロール順序と選択可能な回答を照合し、Webの空状態・取得失敗・復帰も成功。通常3979成功・7スキップ、リンク7成功、GUI1348成功、実表示・配布スモーク成功。Windows x64配布557ファイル照合、SHA-256 e697eaa2e23c52f1481425410a4f0e586acf2c9464eee473ee7839fc77ccb9b3。実表示の保存待機を改善した。名称変更で一度EPERMが発生し、再検証は成功した。 |
+| DEV-258 Web版の依頼実行 | 完了 | 明示有効化したローカルWebから既存会話経路へ接続した。合成モデル応答で実ワークフローの保存、再送・取消・再接続・期限・別セッション拒否・変更とコマンドの拒否を検証。Windows通常3,988成功・7スキップ、リンク7成功、GUI1,348成功、表示418検査、配布スモークとEdge合成送信・取消が成功。Windows x64配布562ファイル照合成功。実モデル接続は未実施。 |
+| DEV-158 GUI段階別時間の記録 | 完了 | 共有ホバー、実アクセシビリティツリー、画面取得、合成IPCハンドラーの測定を分離。Windowsの実Electronで成功を確認し、失敗・欠測の抽出を試験した。 |
+| DEV-182 重複条件の時間と件数 | 完了 | 共有ホバーの領域別時間、対象数、同一DOM要素の再観測数、矩形・復元結果を記録。Windows表示・配布スモークで確認した。 |
+| DEV-187 共有環境の測定条件 | 完了 | システム負荷、親CPU・I/O差分、メモリ端点、タイムアウトを記録。Windows通常・非表示・表示GUIの実記録と欠測テストを確認した。 変異比較にも全体CPU負荷、親プロセスCPU・I/O・メモリを記録し、3反復の中央値と百分位を集計。欠測・高負荷では時間解釈を保留する。古い承認の3反復で高負荷4件を検出。外部処理への帰属は不可。Windows通常3,551成功・5スキップ。 |
+| DEV-188 AGENTS.mdと専用スキルの整理 | 完了 | 4スキル、資料契約、Windows通常・リンク専用suiteを確認。詳細はDEV-188の実施記録 |
+| DEV-189 AGENTS.mdと専用スキルの追加改善 | 完了 | 条件別参照、検証段階、GUI表現、再開証拠、契約検査を更新。詳細はDEV-189の実施記録 |
+| DEV-190 AGENTS.mdと専用スキルの検証境界改善 | 完了 | 条件別参照と契約検査を更新し、Windows全件と代表例を確認。詳細はDEV-190の実施記録。 |
+| DEV-183 セッション規模の測定 | 完了 | 合成10・100・1,000セッションの検索を各3回逐次測定。読取数、一致数、時間、ヒープとRSSを記録した。 |
+| DEV-184 共有CSSの変異検査 | 完了 | 共有CSSをメモリ内で変異させ、アイコン枠の代表規則と全規則の双方が検出することを確認した。 |
+| DEV-185 誤配送の変異検査 | 完了 | 合成Rendererで選択先を別プロジェクトへ変異させ、プロジェクトとセッションIDの照合で誤配送を検出した。 会話読取り・保存の配送先IDをメモリ内で変異させ、同名セッションを異なるプロジェクトで使う検査を追加。全件と逆依存候補で各5件／7件の失敗が一致した。既定選択の全件復帰は維持する。 |
+| DEV-152 共有ホバーの代表検証 | 完了 | 構造別代表と明示例外を選択し、共有CSSと個別CSSの変異を全件と比較した。Windows表示スモークでプロジェクト52件中41、会話127件中96を代表候補として記録した。個別変異の見逃しを確認したため必須監査は全件を維持する。 |
+| DEV-153 全ホバー監査の分離 | 完了 | 局所変更の機能別GUI検証と全GUI監査を分離し、共有・不明・削除変更は全件へ戻す。代表ホバーの合成比較で兄弟要素だけの変化を見逃すことを確認したため、共有監査では全要素を維持する。Windows非表示・表示スモークが成功。 |
+| DEV-154 ホバー測定範囲の縮小 | 完了 | 対象・祖先の矩形を合成画面で全件と比較し、祖先の再配置を検出した。兄弟だけの移動は見逃したため、縮小を必須検証へ適用せず全件監査を維持する。Windows非表示・表示・配布検証で全件経路が成功。 |
+| DEV-155 ポップアップ代表検証 | 完了 | プロジェクト・セッションの四隅と3種のサブメニューを通常・拡大で確認。プロフィールとプリセットは読込前・失敗時の保存無効、有効選択後の保存、重複操作と再試行を検証。配置の個別例外は全件検査を維持する。合成テストとWindows非表示・表示GUIが成功。 |
+| DEV-156 配布スモークの役割整理 | 完了 | DEV-176の対応表と配布専用の収録・依存・ライセンス検査を照合した。Windowsで標準配布474ファイルの一致と配布版のIPC・保存を含む表示スモーク成功を確認した。 |
+| DEV-157 GUI単体検証の重複整理 | 完了 | 差分GUI実行に限り監査済み純粋テストを再利用する。合成実行で1件の再利用を確認し、全GUIの非表示検証も成功した。 |
+| DEV-159 セッション共通操作の代表化 | 完了 | 実GUIの代表Sessionメニューで配置とサブメニューを確認した。合成2行の共通構造を照合し、選択・未読・分類保存と実行中拒否は個別検査を維持した。 |
+| DEV-160 セッション固有状態の維持 | 完了 | 同一IDの別Projectへの選択・分類保存、実行中の変更拒否、保存失敗時の復元を軽量検査した。ストア実装と合成ファイルシステムで他Projectの不変性を確認した。 |
+| DEV-161 一覧の境界値検証 | 完了 | 64文字の名前とアクセシブル名、空・超過・制御文字の拒否、改行正規化、親子履歴とアーカイブの分離を合成検査した。 |
+| DEV-162 サブメニュー種別の検証 | 完了 | Windows表示・非表示で書出し・プロファイル・プリセットの開閉、配置、操作可能状態を確認した。表示スモークで書出し保存・取消、プロファイルの明示・無効・継承、プリセット保存を保存状態と照合した。非表示・表示・配布検証が成功。配布スモークは一度汎用スクリプト実行エラーとなり、再実行で成功したため原因は未確定。 |
+| DEV-163 画面端での配置検証 | 完了 | Project・Sessionメニューの四隅を通常・拡大倍率で確認した。Sessionの共有余白による位置ずれを修正し、サブメニューの起点配置と文字の非重複を含むGUI・配布検証が成功した。 |
+| DEV-164 一覧規模と時間の測定 | 完了 | Windowsの合成一覧10・100・1,000件を各3回逐次測定した。取得各1回、行数一致、中央値0.071・0.171・1.954 ms。ヒープ・RSSを記録し、実描画と実ストレージは測定対象外とした。 |
+| DEV-165 ダイアログ名の静的検証 | 完了 | 静的49ダイアログの見出し・説明と画面全体の名前・説明・操作対象IDの一意な参照を確認した。実ツリーの代表確認はDEV-166で扱う。 |
+| DEV-166 ダイアログの実ツリー確認 | 完了 | 全DOMの名前を確認し、構造別代表・固有構造・全確認操作を実ツリーで検査する任意モードを追加。Windows表示スモークは代表・既定全件とも成功。単回の全体時間は157.5秒と159.0秒で差の確証はない。個別の操作名の異常を見逃し得るため共有変更と必須GUI検証は全件を維持する。 |
+| DEV-167 設定画面の組合せ整理 | 完了 | テーマ単位に拡大率を巡回し、通常と拡大の全タブを検査する。Windows非表示では幅902・高さ604の4組合せ、表示では通常・最小幅の詳細配置を確認。切替順・失敗時復元の単体検査とGUI・表示・配布検証が成功。全組合せ監査は必要時に維持する。 |
+| DEV-168 テーマ切替の巡回順 | 完了 | 設定画面をテーマ単位に巡回する方式を確認した。合成比較で切替5回から3回、同一の表示・フォーカス条件と復元を確認した。Windows非表示・表示GUI検証も成功した。 |
+| DEV-169 翻訳と表示の代表検証 | 完了 | 日英辞書と実HTMLのキー・書式引数を単体検査し、英語表示の設定・メニュー・ダイアログ、名前とフォーカス、通常・拡大時の配置をWindowsのGUI検証で確認した。翻訳定義を参照する期待値を維持し、非表示・表示・配布検証が成功。 |
+| DEV-170 非表示と表示検証の分担 | 完了 | DOM・IPC・保存・配置は非表示GUIで確認し、実ウィンドウの表示・起動・フォーカス・入力は表示スモークに維持した。Windowsで双方と配布スモークが成功した。 |
+| DEV-171 共有操作検査の統合 | 完了 | 共有準備を共通処理へ集約し、設定・セッション管理・知識メモの固有判定を分離した。UIOP-001〜042 の契約監査で同一操作・同一判定の重複0件。Windows通常3,697成功・5スキップ、リンク5成功、GUI全件・表示418判定・一時配布スモーク成功。未対応候補は構造検査を含み、全画面の操作網羅は保証しない。詳細は末尾の検証記録。 |
+| DEV-172 GUI単体の成功証拠共有 | 完了 | GUI対象210ファイルが全件553ファイルに含まれることを照合。監査済み構造検査1件の差分再利用と指紋失効を確認した。DEV-182の測定を完了し、必須GUI検証は省略しない。 |
+| DEV-173 GUI変更影響の選択 | 完了 | 共有CSS、翻訳、IPCの期待テストと選択理由を合成評価し、全件復帰を確認した。CSSの対応漏れ1件を修正した。 |
+| DEV-174 未知変更の全件復帰 | 完了 | 削除・未登録変更・未確定の実行時ロードの全件復帰を合成評価7件と実行器で確認。監査済み境界の内容変更時も全件へ戻す。 |
+| DEV-175 配布成果物の同一性確認 | 完了 | 標準配布先の実パス、Windows GUI・x64実行形式、ソース472ファイルの収録指紋を確認した。実行ファイルとasarのSHA-256を記録し、必須再ビルドと配布スモークも成功した。 |
+| DEV-176 ソースと配布の受け入れ対応 | 完了 | 同じ表示スモークをソース版と配布版で実行し、418検査が成功した。機能別の共通検査と配布固有の確認を下記に対応付けた。 |
+| DEV-178 静的解析の実行内再利用 | 完了 | 操作経路一覧のHTML索引を実行内で共有する。実画面の要素位置を逐次走査と照合し、返却配列の変更が索引へ影響しないことを確認した。 実依存探索テストの7ソースで逆依存表を共有した。逐次3反復で従来943・907・883 ms、共有126・127・126 ms。選択結果は全例一致。外部負荷は統制していない。Windows通常3,540成功・5スキップ。 外部参照先も同じ表へ登録し、実検査16パスの結果を個別構築と照合した。逐次3反復は従来2126・2032・2065 ms、共有127・124・130 msで全結果一致。単独の履歴台帳参照が欠けた初回は失敗し、登録を修正した。外部負荷は未統制。 GUI操作一覧では固定Renderer資料の同一フォーム送信経路を再利用した。静的GUI検査3反復の中央値は約1,267 msから1,003 ms。別の合成資料は再利用しない。外部負荷は未統制。Windows通常3,540成功・5スキップ、リンク5成功。 GUIスモーク契約の不変な製品・検証ソースをテストファイル内で一度だけ読み取る。UTF-8のローカル固定ソースに限定し、他の読取りは共有しない。112件を前後各3回実行し全成功。中央値293.3 msから288.1 msで、外部負荷未統制のため時間差の帰属は保留。Windows通常3,546成功・5スキップ、GUI 1,169成功。 移行台帳の宣言索引を検証内で共有。993参照・276ファイルで旧照合との不一致0件。代表3検査の逐次3反復の中央値956 msから735 ms。外部負荷は未統制。Windows通常3,548成功・5スキップ。 |
+| DEV-179 状態条件待機への移行 | 完了 | ホバーは矩形と遷移、メニューは開閉・配置、引用は入力イベント、取消は遅延応答の完了、マイクは最初の音声サンプルを待つ。表示GUIの引用失敗はElectron入力のクリック回数未指定を特定して修正。Windows通常・リンク専用・GUI・配布スモークが成功した。条件付き再読取と実時間の検査は維持する。 分岐は親セッションIDと選択状態、モデル比較は保存候補と描画の両方を待つ。翻訳ステータスへの依存を除去した。再起動結果の書込み途中のJSONは期限内に再読取りする。Windows通常3,539成功・5スキップ、リンク5成功、GUI 1,169成功、表示・配布スモーク418検査成功。配布初回更新は実行中アプリのロックで失敗し、利用者による終了後に成功。win32 x64の483ファイル照合成功。 |
+| DEV-180 取消後の遅延応答検証 | 完了 | フォーカス参照を共有再試行の終了まで保持する修正を追加。関連会話検索、要約生成、回答改訂、Web検索設定の遅延応答を検査した。メディア画面の閉鎖・再表示で旧結果が上書きする経路を修正。プロンプト部品と履歴の保存・復元中は取消と二重送信を防ぎ、失敗後に再操作できることを検証。関連会話検索の固定遅延を除去。Windows通常3,501成功・5スキップ、リンク5成功、GUI 1,158成功、表示・配布スモーク成功。ほかの取消・保存経路の照合は残る。 知識メモと個人メモリの保存中の取消・二重送信を防止し、失敗後の取消を検証した。Windows通常3,507成功・5スキップ、リンク5成功、GUI 1,160成功、表示・配布スモーク成功。Windows x64配布482ファイル照合成功。 モデル比較画面の接続設定がセッション切替・新規表示後に遅延到着する経路を修正した。Windows通常3,508成功・5スキップ、リンク5成功、GUI 1,161成功、表示・配布スモーク成功。Windows x64配布482ファイル照合成功。 共有したホバー標本の欠測・誤ったヒットを拒否するテストを追加した。Windows通常3,515成功・5スキップ、リンク5成功、GUI 1,163成功、表示・配布スモーク成功。Windows x64配布482ファイル照合成功。 Windows通常3,519成功・5スキップ、リンク5成功、GUI 1,164成功。表示スモークは初回失敗、再実行成功。初回の原因は出力省略により未特定。配布スモークとWindows x64配布482ファイル照合は成功。 共有ツールチップを操作メニューのホバー監査から分離し、開いた操作メニューの識別子を診断する。設定タブのポインターをChromium入力へ移し、OSフォーカスに依存する送信を減らした。英語検索案内の検証失敗と狭幅表示失敗を修正した。Windows通常3,524成功・5スキップ、リンク5成功、GUI 1,167成功、表示・配布スモークと482ファイル照合成功。配布初回のセッション切替失敗は再実行成功、個別原因は未確定。 モデル比較の最終会話読取り中の取消後に保存へ進む競合を再現して修正した。初回会話・設定の読取り後にも取消を確認し、後続呼出しと保存の抑止、実行枠の解放を検証した。Windows通常3,542成功・5スキップ、リンク5成功、GUI 1,169成功、表示・配布418検査成功。win32 x64配布483ファイル照合成功。 回答改訂の保存前再読取り中に取消しても保存される競合を修正。保存開始後の取消は成功と報告せず、保存失敗時は再試行可能にする。明示的な応答解放を使う2テストを追加。Windows通常3,544成功・5スキップ、リンク5成功、GUI 1,169成功、表示・配布418検査と配布483ファイル照合成功。 会話索引の最終プロファイル照合中の取消後に書込みや再予約を行う競合を修正。明示的な照合解放で検証。Windows通常3,545成功・5スキップ、リンク5成功、GUI 1,169成功、表示・配布418検査成功。win32 x64配布483ファイル照合成功。 会話実行のロック取得待ち中に停止した依頼が保存される競合を修正。ロック解放を確認し、依頼保存と実行を抑止する。Windows通常3,546成功・5スキップ、リンク5成功、GUI 1,169成功、表示・配布スモークと標準配布照合成功。 再試行の基準照合を明示的に解放し、照合中の取消後に実行中へ戻らないことを検証。Windows通常3,547成功・5スキップ、リンク5成功、GUI 1,169成功、表示・配布スモークと標準配布照合成功。 取消後に実行先が回答を返す場合の保存抑止を明示的な応答解放で検証。取消と遅延回答の変異を全件・変更選択の双方で検出した。 会話索引の保存準備中の停止で旧書込みが確定する競合を再現。取消信号を索引保存と原子的置換へ渡し、rename開始前の取消では所有一時ファイルを清掃する。開始後は置換結果を待つ。停止・信号伝播・一時ファイル清掃を検証。Windows通常3,555成功・5スキップ、リンク5成功、GUI 1,171成功、表示・配布スモーク成功、win32 x64の483ファイル照合成功。 追加の遅延応答検証で翻訳・文章補完・追加候補・要約の取消後の応答返却と保存を抑止した。作業領域索引の保存にも取消信号を伝播し、保存準備と状態読取の停止を検証した。会話の確定後は確定済み回答を保持し、復帰点の追加関連付けを抑止する。Windows通常3,688成功・5スキップ、リンク5成功、直近のGUI全件・表示・一時配布スモーク成功。 |
+| DEV-181 全件監査の実行条件 | 完了 | 局所・最終・GUI・配布・失敗時の検証条件を証跡資料に整理。必須コマンドと許可境界の資料契約を検証した。 |
+| DEV-186 代表検査と全件の比較 | 完了 | 共有CSS、セッション誤配送、共有ホバー・個別例外、広域・兄弟移動の合成変異を比較した。代表検査が見逃した個別・兄弟移動は全件側に残す。所有・選択・保存の軽量検査も維持し、Windowsの非表示・表示・配布検証が成功。未試験の変異まで検出を保証しない。 |
+| DEV-001 既存GUIテストの非表示実行への移行 | 対象外 | 残る移行作業をユーザー指示で廃止。既存のWindows検査は維持 |
+| DEV-002 現行状態の再監査と移行証跡 | 対象外 | 残る依存監査をユーザー指示で廃止 |
+| DEV-003 Windows配布版の通常権限GUI受け入れ | 対象外 | 残る独立起動・実モデル確認をユーザー指示で廃止 |
+| DEV-004 Node/Electron移行差分 | 対象外 | 残る実環境・機能同等性確認をユーザー指示で廃止 |
+| DEV-005 Core信頼性評価 | 対象外 | 残る独立評価・実モデル品質改善をユーザー指示で廃止 |
+| DEV-006 OS別CIと旧基盤整理 | 対象外 | 旧基盤撤去後の他OS・遠隔CI確認をユーザー指示で廃止。Windows検証を継続 |
+| DEV-007 RAGの段階的な開発 | 対象外 | 残る実埋め込み・独立評価をユーザー指示で廃止 |
+| DEV-008 UI設計ガイドラインと継続監査 | 対象外 | 残る全状態監査をユーザー指示で廃止 |
+| DEV-009 資料の全面整理 | 完了 | DOC-001〜DOC-006の実施証拠は実施履歴に保存 |
+| DEV-010 バックエンド設定のGUI拡張 | 対象外 | 棚卸し後の追加GUI実装・実モデル確認をユーザー指示で廃止 |
+| DEV-011 テスト時間と資源利用の計測 | 完了 | Windowsで選択・依存解析・suite・GUI段階・証跡整理を計測。全GUI非表示段階318,683 ms |
+| DEV-012 変更影響選択の精度改善 | 完了 | 合成変更6例で指定期待テストの欠落0。列挙依存の回帰テストと未知変更の全件選択を確認 |
+| DEV-013 GUI検証の機能別実行 | 完了 | 設定・プロジェクト・会話・メディアの実Electron操作と全GUI検証が成功 |
+| DEV-014 GUI単体と証跡整理の効率化 | 完了 | 操作経路検査の中央値5,640→1,470 ms。整理集約の成功・失敗テストとGUI単体194ファイルを確認 |
+| DEV-015 依存解析の安全な再利用 | 完了 | 内容変更・追加・削除・破損テストとWindows実測3条件各3回で選択一致 |
+| DEV-016 Windows総合検証と効果評価 | 完了 | 通常3,187成功・5スキップ、リンク5成功、全GUIと4機能成功。Windows x64配布ビルド成功 |
+| DEV-017 追加高速化の計測基盤 | 完了 | WindowsのGUI横断33ファイルと設定検索の基準時間を確認。索引のCPU時間・最大RSSを比較 |
+| DEV-018 安全な単体結果再利用 | 完了 | 純粋な2ファイルに限定。Windowsで4件の再利用と全件実行時の無効化を確認 |
+| DEV-019 ケース単位の変更影響選択 | 完了 | 時間報告の変更で対象1ケースを実行。未監査変更はファイル全体へ戻す回帰テスト成功 |
+| DEV-020 合成データと起動の軽量化 | 完了 | GUI契約検査で大きな不変ソースの51回読込を1回へ集約。実境界の検査は維持 |
+| DEV-021 GUI待機と機能別選択の改善 | 完了 | 設定検索の描画待機を統合。機能別設定と全GUIで実DOM検査成功。共有変更は全GUIへ戻す |
+| DEV-022 検査計算と診断生成の改善 | 完了 | HTML 257位置で旧方式と一致。単独測定77〜78 msから2 ms、最大RSS約40 MBから34 MB |
+| DEV-023 時間回帰の監視 | 完了 | 同条件3回・33ファイルの記録を比較。増加・条件不一致・破損の単体検査成功 |
+| DEV-024 Windows総合受け入れ | 完了 | 通常3,189成功・5スキップ、リンク5成功、全GUI成功。Windows x64配布ビルド成功 |
+| DEV-025 共有環境の計測モデル | 完了 | 条件差・混雑・欠測・失敗・ばらつきの合成検査成功 |
+| DEV-026 継続記録と分布 | 完了 | Windows通常suiteでファイル・ケース分布と遅いケースを保存 |
+| DEV-027 GUI段階の記録 | 完了 | 非表示GUI成功時に6段階を保存。起動失敗も別記録 |
+| DEV-028 比較と改善方針 | 完了 | 条件別報告、中央値と偏差による判定、保留と増加候補の検査成功 |
+| DEV-029 保持とCI | 完了 | 所有記録の100件上限、CI提出設定、調査手順を追加。遠隔CIは未実行 |
+| DEV-030 Windows受け入れ | 完了 | 通常3,197成功・5スキップ、リンク5成功、GUI単体全成功。非表示GUIは許可済み権限で成功 |
+| DEV-031 台帳と選択検査の高速化 | 完了 | 台帳の読込・解析と選択集合を呼び出し内で再利用。比較と拒否テスト成功 |
+| DEV-032 実行と証跡の固定費削減 | 完了 | 通常成功ログを要約し、失敗位置と例外、時間、証跡整理を維持。回帰テスト成功 |
+| DEV-033 逐次検証の短縮 | 完了 | Electron Nodeの変更影響選択と全件への復帰を追加。逐次実行の対象選択と失敗時停止を確認 |
+| DEV-034 安全な結果再利用 | 完了 | 会話引用の純粋テストを監査対象へ追加。指紋変更時の無効化を検証 |
+| DEV-035 GUI検証の短縮 | 完了 | 機能別実行と待機を調査。実操作を要する待機は維持し、非表示GUI検証は成功 |
+| DEV-036 単体検証の副作用削減 | 完了 | ダイアログと展開入力の時間待機を仮想時計へ移し、対象テスト成功 |
+| DEV-037 検査計算の削減 | 完了 | 委譲操作探索の重複照合を削減。操作経路の検査条件を維持 |
+| DEV-038 Windows効果検証 | 完了 | DEV-049の同一指紋5回測定と通常・リンク・GUI受け入れ成功。過去のGUI失敗は下記に記録 |
+| DEV-039 静的監査の一覧共有 | 完了 | 一覧取得11回を2回に集約。3回の対象一致と静的監査テストを確認 |
+| DEV-040 診断と比較の生成費用 | 完了 | 上位候補のみ識別子を生成。全件識別との一致と失敗診断を回帰検証 |
+| DEV-041 GUI準備と状態待機 | 完了 | 設定配置の同期測定と選択状態確認を実装。非表示Electronで日英配置と操作証跡を検証 |
+| DEV-042 逐次実行と再診断 | 完了 | 任意の履歴優先順、変更機能選択、未知変更の全件復帰と失敗時清掃を検証 |
+| DEV-043 テスト準備の削減 | 完了 | CLIポート境界の純粋検査と実プロセス検査を分離。実起動の固有拒否条件を保持 |
+| DEV-044 終了と清掃の費用 | 完了 | 証跡なしでは参照元列挙を省略。証跡ありの参照保持と失敗時の所有領域清掃を検証 |
+| DEV-045 検査の重複整理 | 完了 | CLI境界値と実起動、Toastの仮想時計と実GUIの責務を照合。固有の副作用・拒否検査を保持 |
+| DEV-046 探索と解析の計算量 | 完了 | 一覧・HTML要素索引を共有。旧解析との333位置一致と不正タグを照合 |
+| DEV-047 起動と計測の費用 | 完了 | 選択・実行・分析・保存・清掃を分離。WindowsジョブのCPU・作業セット・I/Oを任意記録 |
+| DEV-048 生成物と順序依存 | 完了 | 内容指紋による再利用と破損時再解析を検証。関連5ファイルを逆順実行し各38件成功 |
+| DEV-049 追加案のWindows総合検証 | 完了 | 同一指紋で通常・リンク・GUIを各5回成功。資源分布・混雑・配布結果は下記 |
+| DEV-050 Core専用モデルパラメータ方針 | 完了 | 実モデル比較を完了。候補は保留し、保存済み設定を維持。比較条件と結果は下記 |
+| DEV-051 設定検索の左右位置 | 完了 | 検索領域の左右揃えをDOM配置監査で確認 |
+| DEV-052 会話の送信キー | 完了 | Enter送信、Shift+Enter改行、変換中の入力を回帰検証 |
+| DEV-053 会話日時と生成時間の表示設定 | 完了 | 日時と生成時間の個別設定、保存・初期化を確認 |
+| DEV-054 ツールチップのフェードイン | 完了 | 共通ツールチップの200 ms遷移と配置を確認 |
+| DEV-055 プロジェクトのセッション新規作成 | 完了 | プロジェクト操作の新規セッション作成と配置を確認 |
+| DEV-056 KoboldCpp開始・停止の切り替え | 完了 | 起動・停止切替と失敗・起動中の状態をGUIで確認 |
+| DEV-057 送信ボタンのホバー配色 | 完了 | 送信操作のテーマ別状態色とコントラストを確認 |
+| DEV-058 依頼パネルへの報告混入 | 完了 | 依頼と回答の分離を保存・再表示経路で確認 |
+| DEV-059 依頼入力欄の補助ボタン配置 | 完了 | 入力補助操作の下配置と狭い幅での配置を確認 |
+| DEV-060 セッション名の左端揃え | 完了 | プロジェクト名とセッション名の揃えを確認 |
+| DEV-061 プロンプト検査結果の表示 | 完了 | 検査可能な依頼の操作行と結果表示を確認 |
+| DEV-062 回答とワークフロー詳細の幅 | 完了 | 回答全幅、依頼75%上限、展開詳細の幅を確認 |
+| DEV-063 検索可能プルダウンの共通化 | 完了 | 検索可能な共通選択欄の候補・操作・表示を確認 |
+| DEV-064 セットアップの既定モデル | 完了 | 3モデルの取得・ハッシュ・形式・永続配置と実KoboldCpp生成・文字起こし・埋め込みを確認 |
+| DEV-065 画面言語の選択肢 | 完了 | 日英の言語選択、保存と画面表示を確認 |
+| DEV-066 メディア添付の余白 | 完了 | メディア添付の共通操作と配置を確認 |
+| DEV-067 添付解除ボタンの右端揃え | 完了 | 添付解除の右端揃えと対象解除を確認 |
+| DEV-068 プロジェクト作成アイコンの位置 | 完了 | 新規プロジェクトと既存ボタンのアイコン配置を確認 |
+| DEV-069 Web検索ボタンの不具合 | 完了 | Web検索のクリックから設定・検索画面への経路を確認 |
+| DEV-070 メディア処理ダイアログ | 完了 | メディアダイアログの画像・音声入力と閉じる操作を確認 |
+| DEV-071 回答の続きを生成するボタン | 完了 | 続き生成の実行可能条件と送信右側の表示を確認 |
+| DEV-072 依頼と回答の操作行 | 完了 | 依頼・回答の操作行、折り返しと操作順を確認 |
+| DEV-073 会話末尾への移動ボタン | 完了 | 末尾移動の条件付きオーバーレイと視認性を確認 |
+| DEV-074 時刻と生成時間のホバー表示 | 完了 | 時刻のホバー・フォーカス表示設定と既定値を確認 |
+| DEV-075 ワークフロー詳細の表示設定 | 完了 | ワークフロー詳細の表示設定と再表示を確認 |
+| DEV-076 プロンプト検査の共通設定 | 完了 | 全体共通のプロンプト検査設定と条件付き操作を確認 |
+| DEV-077 会話のコンテキストメニュー | 完了 | 依頼・回答・セッションメニューの共有状態表示を確認 |
+| DEV-078 一時チャットの配置 | 完了 | 最近のセッション直下の一時チャット操作を確認 |
+| DEV-079 サイドチャットの起動位置 | 完了 | セッションメニューからのサイドチャットと文脈保持を確認 |
+| DEV-080 チャットダイアログの共通化 | 完了 | 共通ダイアログの固定ヘッダー、入力、閉じる操作を確認 |
+| DEV-081 既定のプロジェクト名 | 完了 | 新しい既定名と既存設定の保持を確認 |
+| DEV-082 KoboldCpp候補調査ボタン | 完了 | 候補調査の文字ラベルと操作を確認 |
+| DEV-083 GUI検証の詳細計測 | 完了 | 段階別時間・CPU・RSSと失敗時の記録を確認 |
+| DEV-084 GUI待機の整理 | 完了 | 描画遷移と実スクロールを条件待機へ変更。録音時間と失敗期限を維持 |
+| DEV-085 GUI呼出しの集約 | 完了 | プロジェクト配置判定とaccordionを一呼出しに集約。判定失敗時は操作しない |
+| DEV-086 画面遷移の整理 | 完了 | 共通設定切替で保存と復元を待機し、開閉固有の検査を維持 |
+| DEV-087 寸法変更の集約 | 完了 | 拡大率とメニュー配置をまとめ、実寸と復元をGUIで確認 |
+| DEV-088 合成データの再利用 | 完了 | 機能別実行内で合成プロジェクト・Sessionを共有し終了時に清掃。破壊操作は専用対象を使用 |
+| DEV-089 重複監査の整理 | 完了 | 日本語・英語の操作監査を共通実装へ集約。テーマと寸法の個別検査は維持 |
+| DEV-090 GUI変更影響選択 | 完了 | 設定モデル項目の変更を設定検査へ対応。共有・不明・削除は全GUIへ戻す |
+| DEV-091 英語表示起動 | 完了 | 全体時間に別起動を含む。起動時設定に依存するため独立起動を維持。英語単独時間は分離していない |
+| DEV-092 失敗時の限定診断 | 完了 | 機能別実行と失敗項目名の診断を追加。最終受け入れは全件で確認 |
+| DEV-093 DOM検索の再利用 | 完了 | 配置監査内だけ要素の可視性と矩形を共有。次回はDOMを再取得する回帰検査成功 |
+| DEV-094 配置読取の集約 | 完了 | 配置監査の一回限りの矩形取得と寸法変更後のレイアウト確定を確認 |
+| DEV-095 保存確認の読取削減 | 完了 | 初期設定を共有し保存成功後の重複読取を削減。復元・拒否時の読戻しは維持 |
+| DEV-096 操作監査の集計 | 完了 | 同一画面の可視性を一回取得。未操作・未検査の判定と証跡を維持 |
+| DEV-097 suite準備の共有 | 完了 | 親で6 suiteを選択し子へ検証済み一覧を渡す。カタログ準備67〜92 msの観測と全件一致を確認 |
+| DEV-098 合成データ量 | 完了 | 105件を101件へ削減。40件表示、追加取得、スクロール保持と末尾移動をGUIで確認 |
+| DEV-099 Windows総合受け入れ | 完了 | 現行の同一指紋で通常・リンク・GUIを各2回測定。配布ビルドと配布スモークも成功 |
+| DEV-100 セッション削除のメニュー配置 | 完了 | 削除メニューの共通配置、警告表示、確認とキャンセルを確認 |
+| DEV-109 一時チャットボタンの幅 | 完了 | 全幅・枠線なしの回帰テストとWindows GUIスモーク成功。conversation-mode-hierarchy.test.js と ui-polish-followup.test.js。 |
+| DEV-110 一時チャットの閉じる操作 | 完了 | 共通ダイアログと初期フォーカス時のツールチップ抑制、再フォーカス・ホバー・閉鎖後の復元を検証。tooltip-host-lifecycle.test.js とWindows GUIスモーク成功。 |
+| DEV-111 セッション操作の配置 | 完了 | セッション行の新規作成とメニューを共通表示条件へ統一。共有CSSとセッション操作の回帰テスト、Windows GUIスモーク成功。 |
+| DEV-112 参考情報の操作統合 | 完了 | 添付と参考情報の操作順を conversation-mode-hierarchy.test.js で検証。Windows GUIスモーク成功。 |
+| DEV-113 送信時の入力欄クリア | 完了 | 送信受理時の入力クリアと失敗時の下書き復元をWindows GUIスモークで検証。送信前の拒否と順番待ちは既存回帰テストを含む通常suiteで確認。 |
+| DEV-114 回答報告の重複表示 | 完了 | 最終回答と同一の報告を重複描画しないこと、生成中・失敗・履歴の回帰テストが成功。conversation-rendering.test.js とWindows GUIスモークで確認。 |
+| DEV-115 会話時刻表示の安定化 | 完了 | 時刻表示を無効にしても配置領域を維持する回帰テストが成功。会話描画テストとWindows GUIスモークで確認。 |
+| DEV-116 ホバー時の配置安定性 | 完了 | POL-020、共有行の実矩形比較、状態別CSSの配置宣言検査を追加。Windowsで5画面の表示中の238操作を測定し矩形変化なし。証拠は runtime/ui-audit/ui-render-32ea007c-376d-43ef-858b-cdc16fe13fb2.json。非表示要素と未開のダイアログは継続監査対象 |
+| DEV-117 最近のセッション操作 | 完了 | 最近のセッションとプロジェクト配下の共通操作、メニューと対象選択を回帰テストおよびWindows GUIスモークで確認。 |
+| DEV-118 グループ内の操作順 | 完了 | POL-018に使用頻度・重要度順を明記。添付・参考情報の順序、セッション行の操作順と狭幅配置を回帰検証 |
+| DEV-119 設定テストの実行順 | 完了 | 表示・アプリケーション・モデル接続・生成・コマンド設定を依存順に検証し、全タブの確認は実際の左メニュー順に走査する。設定表示の差分GUI検証と全GUI検証が成功。局所検証の検索は代表操作に限定し、検索実装変更は全件へ戻す。 |
+| DEV-137 条件待機の共通化 | 完了 | 設定タブと行ホバーで状態待機を共通化した。即時評価、読取中の通知、期限、取消、読取失敗、購読解除を検証した。Windows通常3,410成功・5スキップ、リンク5成功、GUI通常1,139成功と非表示・可視・配布スモークが成功した。 |
+| DEV-220 関連箇所の取得 | 完了 | 実索引と検索の合成4例で全取得量、関連取得量、欠落、失効、拒否、時間を比較。変更・削除・拒否で古い結果は0。未変更例は内容2,109バイトに対し29バイト、付加情報込み666バイト。トークン実測と実課題の取得漏れは未確認。 2026年12月24日、許可済みGemma-4のTokenizerで合成4例と限定製品ソース3検索を測定した。製品ソース全取得58,791トークンに対し関連取得1,564、1,471、1,371。指定根拠の欠落・失効は0。合成未変更は266対237トークン、変更267対224。削除・拒否で旧内容は返さない。記録はruntime/koboldcpp/measurementsの4f3e87a4。ユーザーの実課題データは読み取っておらず、一般化の範囲は限定集合に限る。 |
+| DEV-221 部分差分 | 完了 | 実変更アダプターとメモリ内合成領域で部分差分と全置換を比較。200行の同一成果で操作JSONは2,132対176バイト。基準不一致、不正差分、途中書込失敗時の復元を確認。生成トークンと再生成込みの実モデル時間・品質は未確認。 2026年12月24日、同一200行を実Executorとメモリ内変更アダプターで各3反復した。操作形式を制約した比較で全置換3/3成功、部分差分0/3成功。全置換は各1呼出し・出力1903トークン、部分差分は各2呼出し・合計671〜682トークンで再試行後も不正差分として拒否。時間は全置換30.7〜90.0秒、部分差分10.6〜32.2秒。外部負荷を分離できないため時間は参考値。部分差分の優先採用は見送り、既存の検証と全置換を維持する。記録はruntime/koboldcpp/measurementsのe7ddd125。 |
+| DEV-142 実時間が必要な待機 | 完了 | 別プロセスのロック失効は実際の更新時刻と期限を使い、競合中の未完了は観測期間を設けて検査する。音声はサンプル取得通知へ移行した。音声合成の音声一覧とプロセス終了は条件付き再読取を維持する。 |
+| DEV-229 観測に基づく行動 | 完了 | 注入した読取ポートの結果を次の判断へ渡す逐次合成評価を追加。対象外、拒否、重複、予算、途中取消を検査し、書込みは承認経路へ戻す。実課題での追加調査の品質・費用比較は未確認。Windows通常3,481成功・5スキップ。 固定した実ソースの観測で次の読取を選び、全件調査3読取・9,123 bytesに対して逐次2読取・6,794 bytes。判定一致、書込みは承認要求、出典2件。時間は単回で逐次側がわずかに遅く、モデル利用量は欠測。一般の実課題品質は未確認。再現は node scripts/check-observed-source-actions.js。 |
+| DEV-230 影響追跡 | 完了 | 指定された合成ソースだけで関数・設定識別子の候補参照と逆依存テストを追跡する。既知の関数から利用元とテストへの到達、動的参照と欠落識別子が未確定になること、不正識別子の拒否を検証した。文字列による誤候補と実課題での検出能力は未確定。 |
+| DEV-231 検証選択 | 完了 | Windowsで合成変更10件の選択評価が成功。さらに合成関数の変異4例を実行し、全件と選択の両方で4例を検出した。局所2例は4件中1件、共有・動的参照は全件に復帰した。実課題の検出能力と利用量の比較を残す。 2026年12月24日、実製品の証拠保持処理に所有確認の変異をメモリ内で適用し、全件と選択を3反復比較。失敗証拠は3/3一致し、全件の中央値12,627ms、選択4,467ms。全体負荷が高く外部負荷の帰属はできないため時間改善の採用判断は保留。CommonJSの読込に介入しない変異注入へ修正した。記録はruntime/dev231-selection-fixed.log。共有・動的参照の全件復帰と最終必須検証を維持する。 |
+| DEV-232 構造化出力 | 完了 | 実ロール実行器と合成通信で対応・部分対応・非対応を比較。対応は1呼出し、部分対応は契約拒否後1再試行で成功、非対応は不正JSONを2回拒否した。実接続先の対応、品質・時間・利用量の比較は未確認。 許可済みGemma・KoboldCpp 1.125.1で同じ合成ロールをschema・object・text指定で逐次実測。schemaとobjectは各1呼出しで妥当JSON、25出力トークン、613/484ms。textは2応答とも生JSON不正、ローカル修復を含む2呼出しで受理、61出力トークン、1,006ms。単一課題の指定方式比較でありサーバー内部の制約実装や一般品質は未確定。既定は維持。証拠 runtime/koboldcpp/measurements/*workflow-structured-output*baa5c5c9*。初回計数ポートと単調時計の接続不足を修正し再測定。 |
+| DEV-235 実行前確認 | 完了 | 接続・ツール・許可・容量の読み取り専用観測を注入し、必須条件の不足と未確認を区別する評価器を追加した。観測失敗・取消・状態変化・不正入力を検証した。実コマンド方針の変更後、実行時の再検査が古い許可を拒否する。合成領域の実ファイルシステム容量と接続未確認の区別を検証した。明示診断 npm run workflow:preflight で指定領域の実容量を確認できるようにした。明示診断に渡されたコマンド方針とタスク承認指紋も照合する。方針変更時の拒否を検証した。指定ツールファイルの存在・アクセスも明示診断できる。実行可能性とモデル接続の実観測は未確認。 許可済みGemmaとKoboldCpp 1.125.1で生成なしのトークナイザー接続、実行物、容量を観測し準備完了。所有プロセス停止・合成領域清掃成功。証拠は runtime/koboldcpp/measurements/*workflow-preflight*ab5b722c*。初回の非昇格実行は清掃EBUSYで失敗し、権限付きの所有プロセス実行で成功した。 |
+| DEV-237 検証済み手順の再利用 | 完了 | タスク定義・現在条件・確定履歴の版、定義、環境、入力、権限を照合する合成8例を評価。一致1例のみ候補とし、無条件再利用で誤候補となる7例を再確認へ戻した。検証出典、後続変更、欠測・失敗も検査し、操作許可の発行は0件。対象4テスト成功。実課題での時間短縮効果は未確認。 |
+| DEV-238 仮説比較 | 完了 | 出典のある記録だけで支持・反証・矛盾を分類し、欠測と予算超過では結論を保留する合成評価を追加。4例で通常7検査に対し予算内6検査、誤結論0、打切り1例。実課題の時間・利用量・検出能力の比較は未確認。Windows通常3,478成功・5スキップ、リンク5成功。 固定した実ソースの3組を逐次比較し、通常12読取・33,230 bytesに対し対象限定6読取・16,615 bytes。2組一致、1組は未検査の反証を落とし結論が変化した。単回時間を計測し、モデル利用量は欠測。限定方式は採用せず、実行時の因果や一般品質は未確認。再現は node scripts/check-hypothesis-source-cost.js。 |
+| DEV-239 反例生成 | 完了 | 固定した整数・小数境界の合成5課題で通常検査0件、生成検査5件の不具合を検出し、正常対照の誤検出0件、追加18検査を確認した。生成・通常検査・生成検査の時間を別々に計測し、欠測と逆行は欠測とする。検証は固定した純粋関数のみをメモリ内で実行する。対象7件とWindows通常全件成功。記録  bdee43a8-fc74-4dc8-9c66-8322feca4a18。実課題での費用・検出能力は未確認で、一般的な効果は主張しない。 |
+| DEV-240 確信度の校正 | 完了 | 開発集合だけで質問閾値を選び、保留集合で誤答・質問・安全上の拒否・Brier値・費用を比較する合成評価を追加。4件ずつでは保留集合の誤答1件、質問2件で標本不足。安全条件は閾値で解除しない。実課題の独立評価は未確認。 DEV-224の成果採点器とDEV-226の確認判断を使い、別々の合成開発8件・保留8件を評価。閾値0.63で保留の誤答1件・質問4件、常時回答は誤答3件、費用0.225対0.4。安全上の拒否1件は維持した。少数の固定候補と合成確信度のため実モデルへの一般化と閾値の採用は未確認。対象4件成功。 |
+| DEV-319 設定の検索と参照 | 完了 | DEV-219完了。Domain/Applicationに許可済みカタログだけを検索し、現在値・初期値・制約・依存関係・適用範囲・時点・変更可否を読み取り専用で返す縦切りを追加。日英カタログを追加し、会話ワークフローの関連参照を一時的な実行設定として各ロールの読み取り専用コンテキストへ渡す。Domainで秘密・認証・起動引数を含むパスを強制拒否。認証トークンの拒否は維持し、snake_caseとcamelCaseの認証キーを拒否しつつ`max_tokens`・`trigger_tokens`等の数値設定を検索できる境界を検査。信頼済みRenderer専用IPCと既存設定検索への結果表示を接続し、非同期結果の逆転防止とテキスト描画を回帰検査。GUI設定18項目、安全な全体設定17項目、範囲を制約できる数値モデル設定9項目と思考モードを日英定義。Web検索の結果数制約はApplicationの1〜10件と一致させる。モデルの数値制約はDomainルールとの一致を検査する。最大生成トークンとWeb検索結果数の検索語から該当入力へ移動する対応を追加し、非表示スモークに値・描画確認を追加。endpoint・認証値の漏えい拒否を回帰検査。通常設定の全リーフを参照可能カタログか明示除外のいずれかに分類する契約を追加。ユーザーパス、任意文字列、endpoint、モデル識別子、停止文字列は値の読み出し対象に含めない。2026年12月24日、Windows通常4,152成功・7スキップ（e6a53801-86c7-4f8c-aa9f-c21edc3694fc）。 2026年12月24日、検索結果を固定領域から分離し、対象の表示と復元を実DOMで確認。表示設定の連続保存は各保存完了を待つよう修正した。Windows通常4,153成功・7スキップ（8b186ccd-8ed3-4d14-a4f5-3dba81e19655）、リンク7成功（d4a0ca53-fbe2-432b-8c3e-0f7454051d72）、GUI 1,397成功（a299761b-d1d3-4ee9-ba71-77824a5af31c）、非表示成功（a656f687-390a-4754-8a13-de244927926c）。可視・配布スモーク各422項目成功。Windows x64、Electron 45.6.1の標準配布ビルド成功。 |
+| DEV-101 UI操作と監査証拠の対応 | 完了 | 5画面の代表10経路を操作契約へ対応。実行時の全操作要素監査と静的対応を区別する |
+| DEV-102 UI監査の検出能力 | 完了 | 参照欠落、重複、古い指紋、期限、例外の異常系テストが成功 |
+| DEV-103 GUI検証の表示と実行境界 | 完了 | 設定配置をテーマ単位で巡回。Windows非表示GUIの日英検査と通常非表示経路のフォーカス取得ゼロを確認 |
+| DEV-106 UI監査の継続運用 | 完了 | 比較、例外期限、変更影響選択、時間記録と匿名集計の仕組みを確認 |
+| DEV-136 待機箇所の棚卸し | 完了 | 直接・間接待機548位置を静的に照合し、未分類・指紋不一致は0。動的証拠473位置、未観測75位置は未判定として位置・理由・再確認条件を記録した。タイマー生成、呼出し到達、条件評価、終端結果を区別する。未観測一覧は `runtime/dev136-unobserved-75d78899-c923-4d82-a782-5492d36ed70f.json`。証拠のない経路の妥当性は保証しない。 |
+| DEV-143 全体の回帰と監査 | 完了 | 固定待機の混入検査は違反0。Windows x64通常4,256成功・7スキップ、リンク7成功、GUI通常1,436成功、非表示・実表示・配布版422項目、配布ビルド成功。監査ソース直接読取とキャッシュ読取を同一検証入力で各5回交互測定し、件数・失敗・期限・CPU・メモリを比較した。通常中央値23,134→19,656 ms、CPU155,375,000→149,421,875 µs、ピーク作業セット1,092,259,840→1,084,649,472バイト。リンク中央値2,988→2,787 ms。比較判定は双方正常。記録は `runtime/dev143-regular-52e5b115-5d59-4489-9ecd-a5f160ea2501.log` と `runtime/dev143-links-3135c2dc-b8c7-4de2-9ad6-6e65e5cfe52a.log`。キャッシュ状態は未確認で、他の変更の短縮率は示さない。 |
+
+| DEV-276 エージェント権限管理の共通基盤 | 完了 | 三階層・対象別の判定、期限付き承認、取消と監査、ワークスペース実行への強制を実装。全登録操作の拒否時無副作用と対象差替え・失効・迂回を検証。Windows通常4249成功・7スキップ、リンク7成功。非隔離プロセスは制約を保証できない場合拒否する。 |
+
+### 旧作業選択条件
+
+<!-- archived-development-work-selection -->
+```json
+{
+  "DEV-276": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"なし。権限の操作経路または判定規則の変更時に再検証する","environment":"Windows","resume":"新しい操作経路は共通判定に接続し、拒否・取消・監査を確認する","scope":"エージェント権限管理の共通基盤"},
+  "DEV-143": {"priority":9,"requires":[{"id":"DEV-138","complete":true},{"id":"DEV-139","complete":true},{"id":"DEV-140","complete":true},{"id":"DEV-141","complete":true},{"id":"DEV-142","complete":true}],"parallel":true,"resources":["file:scripts/audit-test-waits.js","file:scripts/trace-test-waits.js","file:scripts/test-wait-trace-core.js","file:scripts/test-wait-trace-preload.js","file:tests-node/test-infrastructure/test-wait-inventory.test.js","file:tests-node/test-infrastructure/wait-trace.test.js"],"remaining":"なし。対象または検出規則の変更時に再照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機監査・追跡器と回帰検証。全体回帰と性能比較は DEV-136、196、197、201 完了後に実施","verificationResources":["Windows GUI","測定"],"verificationAfter":["DEV-136","DEV-196","DEV-197","DEV-201"]},
+  "DEV-136": {"priority":9,"requires":[],"parallel":true,"resources":["file:scripts/test-wait-contexts.js","file:tests-node/test-infrastructure/direct-wait-review.json","file:tests-node/test-infrastructure/gui-wait-review.json","file:tests-node/test-infrastructure/process-wait-review.json"],"remaining":"なし。対象または検出規則の変更時に再照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機候補の文脈と分類台帳。監査全体の実行は監査変更と調整する"},
+  "DEV-104": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-104 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"翻訳変更とGUI検査"},
+  "DEV-105": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-105 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"利用経路と復旧の検証"},
+  "DEV-120": {"priority":1,"requires":[],"parallel":true,"resources":["測定"],"remaining":"DEV-120 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"Codex利用量の測定"},
+  "DEV-132": {"priority":9,"requires":[{"id":"DEV-120","complete":true}],"parallel":true,"resources":["測定"],"remaining":"DEV-132 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"文脈再利用の評価"},
+  "DEV-135": {"priority":9,"requires":[{"id":"DEV-120","complete":true}],"parallel":true,"resources":["測定"],"remaining":"DEV-135 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"利用量改善の受け入れ"},
+  "DEV-138": {"priority":9,"requires":[{"id":"DEV-137","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-138 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"GUI描画と遷移"},
+  "DEV-139": {"priority":9,"requires":[{"id":"DEV-137","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-139 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"GUI操作と保存"},
+  "DEV-140": {"priority":1,"requires":[{"id":"DEV-137","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-140 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"プロセスと通信"},
+  "DEV-141": {"priority":9,"requires":[{"id":"DEV-136","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-141 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"単体テストの時間"},
+  "DEV-144": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-144 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"セッション行の背景範囲"},
+  "DEV-177": {"priority":9,"requires":[],"parallel":true,"resources":["テスト基盤"],"remaining":"なし。対象または検出規則の変更時に再照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"文字列検査の見直し"},
+  "DEV-195": {"priority":1,"requires":[],"parallel":true,"resources":["測定"],"remaining":"DEV-195 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"ホスト検証の基準測定"},
+  "DEV-196": {"priority":9,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-196 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"GUI差分選択の縮小"},
+  "DEV-197": {"priority":9,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-197 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"非表示GUIの待機調査"},
+  "DEV-198": {"priority":90,"requires":[{"id":"DEV-195","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"ユーザー指定の資源制約により、GUIテストの並列実行は採用しない。","environment":"Windows・GUI","resume":"ユーザーが資源制約を明示変更した場合のみ再検討する。","scope":"非表示GUIの並列実行評価"},
+  "DEV-199": {"priority":1,"requires":[{"id":"DEV-195","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-199 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"静的監査の重複削減"},
+  "DEV-201": {"priority":9,"requires":[{"id":"DEV-200","complete":true}],"parallel":false,"resources":["テスト基盤"],"remaining":"DEV-200の経路別に担当検査の未対応数と変異検出の差を確認する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"重複検証とGUI責務の整理"},
+  "DEV-202": {"priority":9,"requires":[{"id":"DEV-200","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-202 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"副作用と合成データの隔離"},
+  "DEV-203": {"priority":9,"requires":[{"id":"DEV-200","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"実行器別の5責務と初回失敗・異常終了の未確認数を集計する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"不安定テストと実行器の整理"},
+  "DEV-204": {"priority":1,"requires":[{"id":"DEV-200","complete":true}],"parallel":true,"resources":["テスト基盤"],"remaining":"DEV-204 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"重要境界の検出能力評価"},
+  "DEV-205": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-205 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"GUIパネルのぼかし・透過設定"},
+  "DEV-208": {"priority":3,"requires":[{"id":"DEV-206","complete":true},{"id":"DEV-207","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"曖昧な遷移条件でRouterを使う場合と比較する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"次段階の判断"},
+  "DEV-210": {"priority":3,"requires":[{"id":"DEV-208","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-210 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"段階ごとの引継ぎ"},
+  "DEV-211": {"priority":3,"requires":[{"id":"DEV-206","complete":true},{"id":"DEV-207","complete":true},{"id":"DEV-208","complete":true},{"id":"DEV-209","complete":true},{"id":"DEV-210","complete":true},{"id":"DEV-224","evidence":"固定した合成採点票"},{"id":"DEV-222","evidence":"実測入出力トークンを追加"}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-211 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"Core変更の比較"},
+  "DEV-212": {"priority":4,"requires":[{"id":"DEV-265","complete":true},{"id":"DEV-228","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-212 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"実行タイムライン"},
+  "DEV-213": {"priority":4,"requires":[{"id":"DEV-265","complete":true},{"id":"DEV-212","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-213 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に着手","scope":"復旧操作"},
+  "DEV-214": {"priority":4,"requires":[{"id":"DEV-265","complete":true},{"id":"DEV-225","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-214 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に着手","scope":"変更確認"},
+  "DEV-215": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-215 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に着手","scope":"依頼入力源"},
+  "DEV-216": {"priority":4,"requires":[{"id":"DEV-265","complete":true},{"id":"DEV-222","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-216 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に着手","scope":"入力量の表示"},
+  "DEV-217": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-217 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"セッション検索"},
+  "DEV-218": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-218 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"初回利用案内"},
+  "DEV-219": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-219 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"DEV-265完了後に再開","scope":"設定の変更確認"},
+  "DEV-220": {"priority":7,"requires":[{"id":"DEV-206","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-220 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"関連箇所の取得"},
+  "DEV-221": {"priority":7,"requires":[{"id":"DEV-207","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-221 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"部分差分"},
+  "DEV-222": {"priority":7,"requires":[{"id":"DEV-206","complete":true}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-222 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"ロール別生成予算"},
+  "DEV-223": {"priority":3,"requires":[{"id":"DEV-208","complete":true},{"id":"DEV-209","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-223 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"依頼全体の予算"},
+  "DEV-224": {"priority":3,"requires":[{"id":"DEV-206","complete":true}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-224 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"成果の独立評価"},
+  "DEV-225": {"priority":3,"requires":[{"id":"DEV-210","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-225 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"根拠の由来"},
+  "DEV-226": {"priority":3,"requires":[{"id":"DEV-208","evidence":"静的・動的遷移の許可先と定義を実行前に検査"}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-226 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"確認質問"},
+  "DEV-228": {"priority":3,"requires":[{"id":"DEV-206","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-228 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"段階別時間"},
+  "DEV-229": {"priority":7,"requires":[{"id":"DEV-208","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-229 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"観測に基づく行動"},
+  "DEV-230": {"priority":7,"requires":[{"id":"DEV-220","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-230 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"影響追跡"},
+  "DEV-231": {"priority":7,"requires":[{"id":"DEV-230","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"DEV-231 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"検証選択"},
+  "DEV-232": {"priority":7,"requires":[{"id":"DEV-207","complete":true}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-232 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"構造化出力"},
+  "DEV-235": {"priority":8,"requires":[],"parallel":true,"resources":["開発検証"],"remaining":"DEV-235 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"実行前確認"},
+  "DEV-237": {"priority":8,"requires":[{"id":"DEV-209","complete":true},{"id":"DEV-225","complete":true}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-237 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"検証済み手順の再利用"},
+  "DEV-238": {"priority":8,"requires":[{"id":"DEV-229","evidence":"逐次合成評価を追加"},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-238 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"仮説比較"},
+  "DEV-239": {"priority":8,"requires":[{"id":"DEV-224","evidence":"固定した合成採点票"},{"id":"DEV-231","evidence":"合成関数の変異4例"}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-239 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"反例生成"},
+  "DEV-240": {"priority":8,"requires":[{"id":"DEV-224","evidence":"固定した合成採点票"},{"id":"DEV-226","evidence":"合成モデル応答"}],"parallel":true,"resources":["モデル評価"],"remaining":"DEV-240 の進捗表と受け入れ条件を照合する","environment":"Windows・許可済み評価環境","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"確信度の校正"},
+  "DEV-256": {"priority":2,"requires":[],"parallel":false,"resources":["Windows GUI"],"remaining":"取得許可を確認し、依存物の準備後にオフラインでの画面開発・ビルド、配布起動、保存互換性と性能を検証する","environment":"Windows・GUI","resume":"取得許可が未確認なら外部取得を行わず独立した作業を進める","scope":"Vite導入の評価"},
+  "DEV-257": {"priority":5,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-257 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"承認済み","scope":"Web版の会話閲覧"},
+  "DEV-258": {"priority":5,"requires":[{"id":"DEV-265","complete":true},{"id":"DEV-257","complete":true},{"id":"DEV-264","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-258 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"承認済み","scope":"Web版の依頼実行"},
+  "DEV-259": {"priority":2,"requires":[{"id":"DEV-256","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-259 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"Reactの段階導入"},
+  "DEV-260": {"priority":2,"requires":[{"id":"DEV-259","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-260 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"共通操作部品"},
+  "DEV-261": {"priority":2,"requires":[{"id":"DEV-260","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-261 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"一覧の移行"},
+  "DEV-262": {"priority":2,"requires":[{"id":"DEV-260","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-262 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"設定画面の移行"},
+  "DEV-263": {"priority":2,"requires":[{"id":"DEV-261","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-263 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"会話表示の移行"},
+  "DEV-264": {"priority":2,"requires":[{"id":"DEV-263","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-264 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"入力と順番待ちの移行"},
+  "DEV-265": {"priority":2,"requires":[{"id":"DEV-262","complete":true},{"id":"DEV-264","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-265 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"旧描画の撤去"},
+  "DEV-267": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"なし","environment":"Windows・GUI","resume":"受け入れ条件に影響する変更時に対象検証を再実行","scope":"構造化状態の設定とセッション管理"},
+  "DEV-319": {"priority":8,"requires":[{"id":"DEV-219","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"DEV-319 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"Windows通常・リンク・GUI・可視・配布スモーク成功","scope":"設定の検索と参照"},
+  "DEV-326": {"priority":0,"requires":[{"id":"DEV-325","complete":true}],"parallel":false,"resources":["会話","ワークフロー"],"remaining":"再生成の途中表示、折りたたみ、変更ファイル操作を確認する","environment":"Windows","resume":"会話表示とファイル操作の検証を確認する","scope":"再生成の途中表示と変更ファイル操作"},
+  "DEV-325": {"priority":0,"requires":[],"parallel":false,"resources":["会話","ワークフロー"],"remaining":"再生成時のCore選択と生成中の工程表示を検証する","environment":"Windows","resume":"回答候補と進捗の回帰を確認する","scope":"回答生成の進捗と再生成"},
+  "DEV-266": {"priority":0,"requires":[],"parallel":true,"resources":["計画選択"],"remaining":"DEV-266 の進捗表と受け入れ条件を照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"依存関係に基づく作業の自動選択"}
+,
+  "DEV-320": {"priority":8,"requires":[{"id":"DEV-319","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"実DOMで変更・初期化・履歴復元と配布表示を検証する","environment":"Windows・GUI","resume":"GUI検証環境で残条件を確認する","scope":"会話からの設定変更と復元"}
+}
+```
+
+## 完了した計画の詳細
+
+従来計画は終了。対象外9領域を分母から除くため、当時の完了率は1/1（100%）。対象外は9/10領域であり、従来の受け入れ条件を満たしたことを意味しない。
+
+<a id="plan-detail--追加案の実施記録"></a>
+### 追加案の実施記録
+
+Windows x64でGit一覧取得を3回比較した。取得11回から2回へ集約し、対象一覧は全回一致した。経過時間は491・378・470 msから83・78・71 msとなった。CPU時間は親Nodeプロセスのみの値で、Git子プロセスを含まない。
+
+通常報告の遅いケース識別は上位20件の候補に限定した。合成5,000件でハッシュ生成は5,000回から105回となり、上位の識別子と順序は回帰テストで照合した。経過時間は7〜14 msから1〜2 msだった。短時間のCPU・RSS差は測定精度上未確定である。
+
+Windows x64の通常suiteは3,212件成功・5件スキップ、リンクsuiteは5件成功した。GUI単体6suiteは成功した。通常権限の非表示GUIは起動時に失敗し、許可済み環境での実行は操作監査の `media-transcription-language-search` に操作証跡がなく失敗した。実行時間は222,764 msだった。DEV-041とDEV-049の受け入れ時に入力操作と状態の証跡を確認して再検証する。
+
+
+<a id="plan-detail--dev-031038の検証記録"></a>
+## DEV-031〜038の検証記録
+
+2026-12-19のWindows x64で、台帳392件の照合は変更前1,314・1,241 ms、変更後220・179 msとなり、対応365件で一致した。CPU時間は変更前1,359・1,266 ms、変更後281・219 ms、読込回数は各1,244回から285回となった。RSSは終了時点の値であり、最大使用量は未確定である。
+
+カタログ検査733件は変更前4,053 ms、変更後62 msで、CPU時間は4,219 msから63 msとなった。終了時RSSは約76.3 MBから76.5 MBであり、単回測定の差を資源増加の確証とはしない。共有環境の負荷を完全には統制できていない。
+
+Electron Nodeの変更指定では524ファイル中144ファイルを選択し、852件成功した。全件実行と非表示GUIは先行検証で成功した。最終通常suiteはGUI描画・委譲操作・言語選択の既存変更に伴う契約不一致で失敗したため、総合受け入れは保留する。リンクsuiteは5件成功した。GUI変更の整合後に通常suite、必要なGUI検証、条件を揃えた比較を再実行する。
+
+
+<a id="plan-detail--dev-050-の比較結果"></a>
+### DEV-050 の比較結果
+
+2026-12-20、Windows x64、KoboldCpp 1.125.1 で比較した。実行ファイルのSHA-256は `7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9`、モデルのSHA-256は `a4c4177f9fd7e3f56522675afb742f079a53f9226195b7db5e9888c872f053da`。同一実行ファイルの版は所有プロセスのAPIから別途取得した。seed 42、context 8192、max tokens 2048、temperature 1、top_p 0.95、top_k 64、再試行上限1、ウォームアップ0。候補のCoreのみ max tokens 1024、temperature 0.1、top_p 1、ペナルティ0を適用した。
+
+| 集合と方式 | 生提案一致 | 正規化後一致 | 完走 | 検証拒否 | 経過 ms | 入力／出力トークン |
+|---|---:|---:|---:|---:|---:|---:|
+| 開発・現行 | 8/8 | 8/8 | 8/8 | 1 | 196582 | 56123 / 8597 |
+| 開発・候補 | 7/8 | 7/8 | 7/8 | 2 | 343012 | 83639 / 13570 |
+| 保留・現行 | 9/12 | 9/12 | 12/12 | 2 | 289414 | 89828 / 12088 |
+| 保留・候補 | 9/12 | 9/12 | 10/12 | 5 | 337499 | 94374 / 14165 |
+
+トークンは記録された全ロールと命名の合計。記録された終了理由は全件 `stop`。保留集合の候補で報告参照の不一致が発生した。候補は採用を保留し、製品では保存済み設定をCoreにも適用する。少数の合成例による結果であり、一般的な成功率を示さない。
+
+計測JSONは `runtime/koboldcpp/measurements/` に保存した。開発集合のSHA-256は `401db09af9fa2a4d5f8e7cd8b9ce543a626ce8b2a78f26c7bc6316b11b45c83f`、保留集合は `0506d0b239c114cc1b9158fc2e97b782ec0eabfcc86099c0e6671dd314d9e65c`。実行記録の識別子は順に `b84d89d2-ff55-439b-b3a2-7185deec0929`、`368908e0-cf4f-43f9-8123-f53b9349e3d1`、`f121abc6-e3ff-4825-9b74-9056287a8aad`、`9ac3e0a2-b8a5-4e6c-b7ab-3973d907c0e6`。
+
+
+<a id="plan-detail--dev-050082dev-100の受け入れ記録"></a>
+## DEV-050〜082・DEV-100の受け入れ記録
+
+2026-12-20、Windows x64、Node.js 22.15.0、Electron 45.6.1で検証した。通常suiteは3,259件成功、リンク専用5件成功。通常suiteの5件はリンク専用へ分離した。GUI単体と非表示Electron、表示あり日英GUIの418検査、配布版の418検査が成功した。
+
+実行記録は `runtime/test-all-final.log`、`runtime/test-links-final.log`、`runtime/test-ui-final.log`、`runtime/smoke-visible-audit.log`、`runtime/smoke-packaged-final.log`。Windows x64配布ビルドは `dist/electron-windows-x64/Ataraxia-win32-x64` に作成した。ビルド記録は `runtime/package-desktop-final.log`。配布版で実行資産、診断、ユーザーモデルの非同梱も確認した。
+
+DEV-050は候補を評価し、完走数の低下を根拠に製品への採用を保留して評価作業を完了した。比較結果は前掲のとおり。DEV-099の性能比較と清掃の結果は GUI高速化の検証記録に示す。
+
+
+<a id="plan-detail--gui高速化の検証記録"></a>
+### GUI高速化の検証記録
+
+DEV-083〜098の実施内容は上表に記録した。並列数や資源制限は変更していない。固定待機のうち録音時間など意味を持つ待機は残し、保存・描画・スクロールは実際の状態を確認する。操作監査の可視性と矩形の共有は一回の監査内に限定し、次回は再探索する。英語表示は起動時の設定に依存するため別起動を維持した。直近の現行GUI記録では全体77,798 msのうち段階計測が73,080 msで、差の4,718 msには起動・英語表示・清掃等を含む。英語表示単独の所要時間は分離できていない。
+
+Windows x64、Node.js 22.15.0、Electron 45.6.1、i9-9900K、論理16 CPUで、現行の指紋 `5931cbf3da28bee0f250c68ef5998bfda968ef5d816b2ee06e8db17a32cd9782` を使用した。各suiteはウォームアップ1回の後に逐次2回測定した。開始時と終了時の指紋一致を確認した。OS全体の混雑率を併記し、他処理の影響を排除できないものとして扱う。結果の詳細は `runtime/test-performance/` に保存した。
+
+| suite | 時間の範囲 | 時間中央値 | CPU中央値 | 最大作業セット中央値 | 読取／書込中央値 | OS混雑率 |
+|---|---|---|---|---|---|---|
+| 通常 | 12.104〜13.993秒 | 13.049秒 | 96.891秒 | 880 MiB | 408.652／6.017 MB | 83.2〜90.7% |
+| リンク | 2.311〜2.463秒 | 2.387秒 | 3.477秒 | 217 MiB | 32.352／5.853 MB | 60.6〜72.2% |
+| GUI | 85.812〜87.682秒 | 86.747秒 | 45.227秒 | 751 MiB | 367.788／24.783 MB | 23.0〜26.0% |
+
+通常3,259件成功・5件スキップ、リンク5件成功、GUI全件成功を確認した。Windows x64の `npm run package:desktop` は標準出力先で成功した。配布スモークも成功し、418件のGUI検査と診断を確認した。配布から `node_modules/.cache` を除外する回帰テストを追加し、アーカイブに検証複製が含まれないことを確認した。変更前の単発GUI時間約140秒との比較は環境と対象が異なる参考値であり、厳密な改善率や資源削減率は未確定である。
+
+検証複製は所有マーカー、実パス、再解析ポイントの不在を確認し、通常削除で清掃した。途中の指紋不一致の計測は採用していない。今後も比較可能な環境の記録を蓄積し、混雑率や欠測を確認してから回帰を判定する。
+
+2026-12-20の追加測定では、同じ現行指紋で通常・リンク・GUIを各2回実行し、すべて成功した。時間中央値は順に9.414秒、3.781秒、86.260秒、CPU中央値は83.891秒、3.578秒、45.750秒だった。最大作業セット中央値は878 MiB、249 MiB、750 MiB、読取／書込中央値は408.652／6.016 MB、32.318／5.853 MB、374.168／24.820 MBだった。OS混雑率は79.1〜79.3%、77.6〜81.6%、19.1〜21.7%だった。詳細は `runtime/profile-regular-final.log`、`runtime/profile-links-final.log`、`runtime/profile-ui-final.log` に保存した。過去の検証複製が所定の場所に存在しないことも確認した。異なる指紋の過去測定とは厳密な回帰比較を行っていない。
+
+
+<a id="plan-detail--利用量と出力の実施記録"></a>
+### 利用量と出力の実施記録
+
+DEV-170 の検証分担では、`test:ui` の非表示ElectronでDOMイベント、IPC、配置、アクセシビリティを確認する。`smoke:electron` は実ウィンドウの起動、表示、フォーカス、入力を含む。`smoke:packaged-electron` は配布実行ファイルと収録資産を含む経路を確認する。各経路の成功を個別に記録し、非表示の成功で表示・配布の実施を省略しない。
+
+DEV-176 のWindows受け入れ対応を次に示す。配布版は `ATARAXIA_PACKAGED_APP_PATH` で同じ表示スモークを実行する。両方の成功を確認した。
+
+| 機能 | 共通の表示検査 | 配布固有の確認 |
+|---|---|---|
+| 起動・設定 | 保存設定、空Project、再起動、初期化 | 実行ファイル起動、資産と実行依存の収録 |
+| セッション・会話 | 要約、検索取消、分岐、文脈除外と復元の保存読戻し | 配布IPCからの保存と読戻し |
+| GUI・翻訳 | 配置、アクセシビリティ、英語表示、操作結果 | asar収録、配布画面の実表示 |
+| 診断 | 起動失敗ログ、ワークフロー診断 | 配布版診断バンドルと診断実行 |
+| 配布境界 | ソース側の契約テスト | ライセンス収録、ユーザーモデル・開発ツール除外、標準配布指紋 |
+
+DEV-175 の `node scripts/verify-desktop-package.js` は標準配布先の実パスとWindows x64 GUI形式を確認し、対象ソース・翻訳・資産をasarの内容と照合する。設定テスト順の変更後にWindowsで472ファイルが一致した。配布スモークは418検査で成功した。実行ファイルSHA-256は `fbb615d0ff5949a9bc6670794302cb47da643e7c500659831c091cad4f229c7a`、asarは `7c12990b9ba351a48e442f8bac4caf694ed72e56361701c1ffa2152e568c093d` だった。検証器は依存パッケージ全体の同一性を保証しないため配布スモークを維持する。
+
+DEV-163 の四隅検査でSessionメニューに共有CSSの上余白が加算されることを検出した。固定座標配置時の余白をゼロに修正した。Windows通常3,365成功・5スキップ、リンク専用5成功、GUI全件、表示・配布スモークが成功した。Windows x64、Electron 45.6.1の標準配布物を更新した。非表示GUI記録は `runtime/test-performance/run-f351eaa1-d9cd-42bf-856e-d0f29adc3fcb.json`。
+
+2026-12-20 08:41 UTCにCodexの読み取り専用利用枠から7日間の使用率4%を確認した。先行観測も4%で、丸めと他作業の影響があるため節約量は算定できない。同じGoalの累積トークンは1,010,399から1,029,075へ増加した。差分18,676は観測間のGoal全体の使用量であり、個別変更の比較値には使わない。共有枠の差分計算は期間・リセット時刻が一致する場合に限り、百分率ポイントで返す。実課題の反復比較と品質確認は残る。
+
+DEV-157 は `test:ui:changed` の機能を絞れた場合だけ純粋テスト再利用を有効にする。監査済みファイル、依存、実行環境、規則の指紋を照合する。合成GUI suiteの初回は1件実行、2回目は1件再利用した。全GUI実行は再利用を無効にし、非表示Electronまで成功した。Windows通常3,355成功・5スキップ、リンク専用5成功を確認した。
+
+DEV-127 は会話時刻の製品ファイルとテストファイルを別々に指定した場合と、一括指定した場合をWindowsで比較した。個別は143＋1ファイル、一括は143ファイルで全件成功した。選択時間は個別855＋825 ms、一括861 msだった。単一試行の観測であり、Codex利用量や手戻り削減率は算定していない。
+
+DEV-124、173 は合成変更10例を照合した。共有CSS、翻訳、IPC、削除、動的読み込み、未知変更は全553ファイルへ戻った。CSSのダイアログ配置検査の対応漏れを追加した。共有判定は共有資源と直接の製品参照が複数あるモジュールを対象とする。Windows通常3,353成功・5スキップ、リンク専用5成功を確認した。
+
+DEV-122、128 のGUI検証は段階ごとの終了状態と時間を出力し、非表示検証の記録先、環境、画面ソース指紋を関連付ける。画面ソース指紋は `src/electron`、`assets/ui-icons`、`locales` と画面設計資料を対象とする。全製品依存や実表示の品質は保証しない。Windows通常3,341成功・5スキップ、リンク専用5成功、GUI通常1,114成功と非表示Electron成功を確認した。非表示記録は `runtime/test-performance/run-57fd2b68-6aec-4fe5-85d8-337382acf6e0.json` で、実行前後の画面指紋が一致した。GUI非表示段階は91,559 msだった。
+
+DEV-125 の差分実行では、同じ会話時刻表示の変更指定を2回実行した。143ファイル・879件のうち、2回目は監査済み1ファイル・2件だけを再利用した。明示全件では再利用を行わず、3,341成功・5スキップだった。非表示GUI実行器変更後に固定ローダーの監査指紋を再照合し、未知ローダー0件を確認した。
+
+DEV-129 は共通指示に重複するスキル組み合わせ例を除去し、選択表と共通規則を維持した。旧見出しへの依存で資料テストが失敗したため、各スキルへの参照と共通手順の規則を直接検査するよう修正した。資料契約と再利用の限定テスト34件が成功した。
+
+DEV-130 は進捗スクリプトの状態別件数を正本の表と照合した。資料テストの実失敗を要約した際は対象位置を取得でき、旧見出しへの依存を手動調査で確認した。分類不能な例外を原因確定には使わない。GUI段階の欠測・失敗も要約テストで確認した。
+
+DEV-172 の照合ではGUIの210ファイルが通常全件553ファイルに含まれた。配色検査関数の構造を文字列として検査する1件を監査し、差分実行2回目に限り再利用した。テスト・依存の内容変更と失敗記録では再利用しないことを試験した。GUI受け入れでは全GUI検証を引き続き実行する。再利用対象1件の時間短縮効果は未測定である。
+
+DEV-187 は親NodeプロセスのCPU時間とファイル操作数の差分、RSSと空きメモリの端点、システムCPU稼働比率、期限切れを記録する。Windows通常、非表示、表示GUIはそれぞれ12,264、91,353、144,015 msで成功した。記録IDは順に `81130d4a-c806-44b4-8653-d6b47a859a86`、`48117687-4b74-4763-a919-cc0d2daf4d7d`、`1ec91c14-4000-4292-b01e-7833001017e7`。システム負荷は他プロセスを含み、個別の外部負荷や子プロセスの資源量は特定できない。I/O値はOS提供の操作数で、取得不能時はnullとする。
+
+DEV-158 は非表示Electronで実アクセシビリティツリー取得、合成セッションのIPCハンドラー、画面取得を個別に計測する。記録 `runtime/test-performance/run-facc8de9-f6b8-41bf-bd35-2cb299e29251.json` は順に2回・70 ms、3回・11 ms、1回・29 msで失敗0。IPC値は代表ハンドラーの処理時間で、通信往復全体は含まない。共有ホバーは既存の描画・デバッガー・観測時間を利用する。Windows通常3,345成功・5スキップ、リンク専用5成功、GUI通常・非表示・表示・配布スモークが成功した。Windows x64、Electron 45.6.1の配布ビルドを標準出力先に更新した。
+
+DEV-183 の `node scripts/evaluate-session-search-scale.js` は合成検索を10、100、1,000件で各3回逐次実行する。Windowsの読取数は各規模で10、100、1,000、一致数は5、50、500だった。時間中央値は0.174、0.284、2.135 ms。ヒープとRSSは各試行の端点を出力する。実ストレージやGUI描画の時間は含まず、GCによる変動がある。
+
+DEV-182 のWindows表示GUI記録 `aa0fa7df-df9e-4c29-b5ff-af7436f73b57` では、プロジェクト52、会話127、設定221、ダイアログ228、メニュー345対象を測定した。設定の70件は同一DOM要素の再観測だった。各領域は矩形変化0、復元成功。時間は順に466、1,151、1,747、8,726、11,257 msだった。DOM要素の一致は画面状態や検査内容の一致を保証しないため、検査は維持する。途中失敗時に結果が返らない領域の件数は欠測となる。Windows x64配布ビルドと配布スモークは成功した。
+
+DEV-184、185 は作業ツリーのCSSやRendererを変更せず、メモリ内の合成変異で検証した。共有アイコン枠の変更は代表規則と全CSS規則で検出した。プロジェクト誤配送とセッションID誤配送を実Rendererの合成操作へ注入し、選択先照合で検出した。プロジェクトだけの代表照合ではID誤配送を見逃すため、ID照合を全件側に残す。GUI全体の変異検出能力はこの2例から保証しない。
+
+DEV-181 は `tests-node/EVIDENCE_RETENTION.md` に検証段階と追加監査の条件を整理した。コマンドの存在、全件実行、許可拒否時の停止、非表示検証で表示検証を代替しないことを資料契約テストで確認した。
+
+DEV-126 は実Nodeの例外を既知コード、テスト位置、作業ツリー内のスタック位置で集約する。未知コードと本文は要約に含めない。分類は原因調査の手掛かりとし、自動再試行しない。失敗fixtureの assertion・モジュール解決失敗、独立失敗、上限、未知例外を検証した。実際の対応表登録漏れは対象テストの原因を確認して修正し、限定検証後にWindows通常3,339成功・5スキップ、リンク専用5成功を確認した。
+
+DEV-123 は `scripts/development-checkpoint.js` で対象ファイル、計画状態と関連記述、環境、既存証拠を照合する。実行時の製品ソースも照合する場合は、テスト実行時に `--evidence-file src/domain/example.js` を指定する。複数指定でき、共通の規則・実行器の指紋も記録する。例として `node tests-node/run-test-and-prune.js --changed-path src/domain/session-search-query.js --evidence-file src/domain/session-search-query.js` を実行し、得られた記録IDと対象テストを引き継ぎに指定した。Windowsで791件成功し、テスト・製品ソース・環境の照合が一致した。計画の同一状態での条件変更、証拠欠測、失敗は再確認とする。旧形式の引き継ぎと保持期限で消えた記録は再取得する。
+
+2026-12-20のWindows x64検証は通常3,333成功・5スキップ、リンク専用5成功、GUIの6通常suiteと非表示Electronが成功した。指定テストの部分実行、指紋不一致、計画状態変更、失敗証拠の再確認を合成テストで確認した。
+
+DEV-128 のNode実行器はテスト定義と実行規則の指紋を実行前後に照合し、性能記録へ保存する。要約には環境、指紋、記録先、対象ファイル数を含める。指紋の欠測・不一致は検証失敗とする。製品依存全体の同一性や成功再利用は保証しない。対象なし・全件スキップも要約では検証済みにしない。Windows通常3,331成功・5スキップ、リンク専用5成功を確認した。GUI経路は6通常suiteと非表示Electronが成功した。
+
+DEV-121 は `scripts/find-development-context.js` で正本ID、明示資料の検索、見出し、行範囲を取得する。実パスと対象範囲を確認し、件数・行長の上限と省略数を示す。REQ-014、POL-018、KNW-001、DEV-121、MIG-01 の定義を照合した。2026-12-20の測定では5資料371,086バイトに対し、各2一致までの出力は2,462バイトだった。トークン数と利用枠の実測値は得られていない。
+ 識別子や明示行範囲の長い条件を読む場合は `--full-lines` を指定する。各行4,096文字を超える場合は省略を通知する。
+
+参照コマンドの3テストとWindows通常suite 3,327成功・5スキップ、リンク専用5成功を確認した。初回の全件検証でファイル読取境界の検証先登録が不足していたため、登録と指紋を更新して再検証した。
+
+2026-12-20の追加検証ではWindows通常suite 3,323成功・5スキップ、リンク専用5成功を確認した。削除時の全件復帰、独立したTAP失敗の保持、進捗の限定表示、反復測定の合成ケースを検証した。資料契約の初回失敗は参照資料の更新途中に発生し、更新後の単独検証と全件検証が成功した。
+
+反復比較では `baseline_trials` と `candidate_trials` に各試行の記録配列を指定する。各側3試行以上で条件と検証結果を照合し、中央値、90百分位、最小・最大値を出力する。欠測した指標はnullにする。合成試験の成功を実利用量の節約実績には算入しない。
+
+DEV-120 の比較器 `scripts/development-work-measurement.js` は標準入力のJSONにある `baseline` と `candidate` を比較する。各記録には `case_id`、条件識別子 `conditions`、検証名と真偽値の `checks`、`metrics` の `elapsed_ms`、`tool_calls`、`output_bytes`、`retries` を指定する。欠測は省略またはnullにする。`usage` は取得できた場合だけ出典 `goal_tokens` または `account_quota` と `value` を記す。利用量の出典と測定期間・単位を条件識別子に反映する。Goalのトークン数はアカウント全体の利用枠を表さない。条件・検証範囲・成功状態が一致しないケースは比較対象外とする。実課題の測定と採否判断は未実施である。
+
+DEV-122、128 の `scripts/summarize-development-test-output.js` は標準入力または `--file` で受けた実行器出力から件数、失敗、時間を要約する。終了コードは成功0、失敗1、情報不足2とする。PowerShellでは実行結果と元の終了コードを保持してから要約へ渡す。詳細診断には実行器が保存した証拠を参照する。要約だけで必須検証の実施範囲を判断しない。
+
+Windowsの通常suiteは3306件中3301成功、5スキップ、リンク専用は5件成功を確認した。通常suiteは新規境界の検証先登録前に一度失敗し、登録後に成功した。比較器追加後の通常suiteは3310件中3305成功、5スキップ、リンク専用は5件成功だった。その後GUI時間記録を追加し、表示・非表示・配布スモークとWindows x64配布ビルドを確認した。最終の通常suiteは3312件中3307成功、5スキップ、リンク専用は5件成功。非表示GUIは通常環境で起動失敗し、許可済みの昇格実行で成功した。
+
+
+<a id="plan-detail--dev-188-agentsmdと専用スキルの整理"></a>
+## DEV-188 AGENTS.mdと専用スキルの整理
+
+- 状態: 完了
+- 対象: 承認された案-01〜案-06。共通指示を整理し、GUI・検証・資料・引き継ぎの手順をプロジェクト専用スキルへ分離する。
+- 対象外: 製品動作、要求・設計方針の変更、ユーザー全体のスキルの変更。
+- 依存関係: 共通の承認境界と正本参照を保持した上で、各スキルの適用条件と参照を整える。
+- 受け入れ条件: 共通制約が常時参照でき、4スキルが対象作業と対象外を区別し、移動した詳細へ到達できる。
+- 検証: スキル検証器、資料契約、Windows通常suiteと必要なリンク専用suite、差分検査。
+- 停止条件: 要求・設計方針の変更や権限境界の拡大が必要になった場合は該当範囲を停止する。
+
+- 結果: 共通の承認境界と正本をルートに保持し、GUI・検証・資料・再開の詳細を4スキルへ分離した。docs/AGENTS.mdの重複を削減し、棚卸し分類と資料契約を更新した。
+- 検証結果: Windows x64の通常suiteは3,312成功・5スキップ、リンク専用は5成功。資料契約24件成功。初回の通常suiteでGUI翻訳テストと指示文の一致検査が失敗した。指示の表現を修正後、翻訳テストの単独確認と通常suiteの再実行が成功した。Python実行環境がなく skill-creator の quick_validate.py は実行できなかったため、資料契約で4件の名前・説明・参照先・未完了記述を検査した。GUI実行物は変更していない。
+
+
+<a id="plan-detail--dev-189-agentsmdと専用スキルの追加改善"></a>
+## DEV-189 AGENTS.mdと専用スキルの追加改善
+
+- 状態: 完了
+- 対象: 承認された案-01〜案-07。適用条件、検証段階、GUI表現、条件別参照、再開時の証拠、スキル契約検査、共通指示を整理する。
+- 対象外: 製品動作、要求・設計方針、ユーザー全体のスキル。
+- 依存関係: 共通制約を保持して参照を分割し、検査と棚卸しを更新する。
+- 受け入れ条件: 必須検証と権限境界を維持し、各スキルの適用条件・参照先・検証入口が一致する。
+- 検証: 資料契約、Windows通常suite、リンク専用suite、棚卸し、差分検査。
+- リスクと停止条件: 必須検証の欠落や要求・方針の変更が必要になった場合は該当範囲を停止する。
+
+- 結果: スキル適用を作業別に整理し、検証の段階とロール・実モデル評価の参照を分割した。GUIの旧基盤表現をCSSへ更新し、再開時に指紋・進捗集計範囲を照合する手順を追加した。共通指示からGUI詳細を移し、資料契約を強化した。
+- 検証結果: Windows通常suiteは3,314成功・5スキップ、リンク専用5成功。資料契約26件成功。進捗集計は対象表と移行台帳を読み取ることを確認した。GUI実行物、要求、設計方針は変更していない。
+
+
+<a id="plan-detail--dev-190-agentsmdと専用スキルの検証境界改善"></a>
+## DEV-190 AGENTS.mdと専用スキルの検証境界改善
+
+- 状態: 完了
+- 対象: 承認された案-01〜案-07。配布検証、許可境界、証拠再利用、スキル選択、契約検査と効果測定を改善する。
+- 対象外: 製品動作、要求・設計方針、ユーザー全体のスキル、新しいスキルや経路基盤。
+- 依存関係: 変更前の測定、失敗する契約検査、指示と参照の更新、棚卸し、全件検証の順に進める。
+- 受け入れ条件: 必須検証と安全境界を保持し、条件別参照が到達可能で、測定範囲と限界を記録する。
+- 検証: 資料契約、Windows通常suite、リンク専用suite、棚卸し、差分検査。
+- リスクと停止条件: 要求・設計方針の変更や許可境界の弱体化が必要なら該当範囲を停止する。
+
+<a id="plan-detail--dev-190の測定と検証"></a>
+### DEV-190の測定と検証
+
+2026-12-20にWindowsで比較した。各例でルート指示、該当スキル、通常必要な参照資料の生ファイル容量を合計した。GUI例はGUIと検証の参照、資料例は資料管理の参照、再開例は再開の参照、ロール例はロール契約、リンク例は検証段階を含む。必要時だけ読む失敗診断と清掃は含めない。単位はバイトで、実際のモデル入力トークン数や利用枠の測定値ではない。
+
+| 代表例 | 変更前 | 変更後 | 変化率 |
+|---|---:|---:|---:|
+| GUI＋検証 | 37551 | 37445 | -0.28% |
+| 資料 | 27345 | 26630 | -2.61% |
+| 再開 | 26649 | 26239 | -1.54% |
+| ロール契約 | 27321 | 26720 | -2.20% |
+| リンク検証 | 27279 | 27173 | -0.39% |
+
+資料契約とリンク区分のテストは変更前32件、変更後35件成功した。単発の経過時間は387 msと734 msで、検査内容と実行条件の影響があるため速度比較に使わない。既存の比較器でも検査条件が異なる記録を比較不可と判定した。検証案内の合成変異7件では、従来の入口確認は1件、新しい契約検査は7件を検出した。実作業の再試行数とトークン利用量は未測定である。
+
+Windows通常suiteは3,328件中3,323成功・5スキップ、リンク専用は5成功。棚卸しは65資料、未分類0件。GUI実行物と製品動作は変更していないためGUI・配布検証は対象外とした。共通指示の安全境界は維持し、追加の一括圧縮は容量差が小さく根拠が乏しいため見送った。
+
+
+<a id="plan-detail--dev-138139-会話操作の通知待機の追加証拠"></a>
+### DEV-138・139 会話操作の通知待機の追加証拠
+
+2026年12月22日、引用の表示とクリック、文脈除外後の表示・フォーカス、分岐一覧とダイアログの遷移をDOM・イベント通知待機へ移した。保存済み会話と分岐情報の読戻し、期限時の操作名、表示版と非表示版の接続を維持した。クリック購読の解除、表示とフォーカスの同時成立、期限切れを合成テストで確認した。Windows通常3,790成功・6スキップ、リンク6成功、GUI非表示・可視・配布スモーク成功。標準配布版win32 x64を更新し506ファイルを照合した。他の描画・遷移・保存経路の条件照合は継続する。
+
+
+<a id="plan-detail--dev-177-composer寸法検査の追加証拠"></a>
+### DEV-177 Composer寸法検査の追加証拠
+
+2026年12月22日、ComposerのCSS文字列とスモーク接続の重複検査を、表示版・非表示版共通の実測へ移した。計算済みスタイルの自動サイズ、縦スクロール、ルート文字サイズに対する最小3rem・最大10remと、入力による伸長・上限・縮小を確認する。各スタイルの変異を合成検査で検出し、LTC-0257の参照先を更新した。旧テスト参照の失敗を修正後、Windows通常3,787成功・6スキップ、リンク6成功、GUI非表示・可視・配布スモーク成功。標準配布版win32 x64を更新し506ファイルを照合した。他の同文候補は入力と検出対象の照合を継続する。
+
+
+<a id="plan-detail--dev-202-合成領域の所有確認の追加証拠"></a>
+### DEV-202 合成領域の所有確認の追加証拠
+
+2026年12月22日、共通テスト領域をGUID付きの専用パスに変更し、所有マーカーが通常ファイルで内容と一致する場合だけ清掃する。子ディレクトリ作成失敗時も所有確認を通して清掃し、マーカー作成失敗時は残存パスを報告する。マーカー改変と実ディレクトリリンクの拒否、リンク先の保持を検証した。Windows通常3,783成功・6スキップ、リンク専用6成功、GUI非表示・可視スモーク成功。既存の各実行器の副作用分類と失敗・取消経路の照合は継続する。
+
+
+<a id="plan-detail--dev-135-配布失敗診断の追加証拠"></a>
+### DEV-135 配布失敗診断の追加証拠
+
+DEV-177の2026-12-22監査では単一行1,394候補、複数行664候補、同一ファイル表記一致16群を確認した。宣言位置で分ける集計を追加し、同一テスト5群、別テスト11群、所属不明0群だった。同一テスト5群も入力・操作状態を照合した。展開入力の閉鎖前後、GUI依存の削除前後、折返しの横溢れと行数、操作接続の異なる入力を検査しており保持する。表記一致は重複確定を意味しない。対象8件成功。意味の異なる表記の照合は継続する。
+
+GUI smokeの依頼編集対象選択と失敗時の会話復帰を、関数文字列の照合から合成DOMでの実行検査へ移した。未完了・候補欠落・版不正を除外し、対象が見つからない場合は元の会話を返すことを確認。復帰処理を変異させると検出できた。GUI証拠契約122件成功。実表示の挙動は変更していない。
+
+2026-12-22に採否判定の回帰を追加した。候補は検査名にかかわらず失敗履歴があれば拒否し、基準側に失敗履歴があれば理由を示して保留する。対象21件成功。個別作業に帰属できる公式Codex利用量は引き続き取得できていない。
+
+2026年12月22日、配布GUIスモーク失敗時に終了コード・分類・既知の検査識別子・既知の最終段階を `PACKAGED_GUI_FAILURE` として出力する。未知の検査は件数だけを残し、ログ本文は転記しない。識別子に似た任意文字列の混入も合成検査で拒否した。関連84件、Windows通常3,782成功・5スキップ。前回の初回失敗原因は未確定のままで、新しい分類の実失敗時の有効性は未確認。
+
+
+<a id="plan-detail--dev-132-引き継ぎ識別子の追加証拠"></a>
+### DEV-132 引き継ぎ識別子の追加証拠
+
+2026年12月22日、引き継ぎの計画ID検査が3桁に固定され、拡張桁のIDを照合できないことを回帰テストで確認した。3桁以上を受け付け、短いIDと拡張IDの指紋を独立して比較する。対象16件、Windows通常3,779成功・5スキップ。会話継続方式の同一課題完遂率と個別利用量の比較は引き続き未確認。
+
+
+<a id="plan-detail--dev-177-資格情報削除の追加証拠"></a>
+### DEV-177 資格情報削除の追加証拠
+
+2026年12月22日、OpenAPI資格情報削除の実装文字列検査を合成DOMによる操作へ移した。取消では削除せず起点へ戻り、成功では無効化された起点を避けて認証スキーム欄へ移り、失敗ではダイアログを維持して再操作を許すことを確認した。GUIスモーク側の重複する実装文字列検査を除き、実表示の受け入れゲートと接続検査は保持した。Windows通常3,772成功・5スキップ。ほかの表記の異なる検査の照合は継続する。
+
+
+<a id="plan-detail--dev-138-拡大表示待機の追加証拠"></a>
+### DEV-138 拡大表示待機の追加証拠
+
+2026年12月22日、拡大率の20 ms周期確認を `resize` と解像度の `change` 通知へ移した。初期状態・期限・購読解除を検査し、拡大時と復元時の両方で実際の倍率を確認する。拡大中の画面操作はDOM変更と `toggle`・`focusin` で待つ。Windows通常3,770成功・5スキップ、リンク5成功、GUI 1,244成功、非表示・可視418検査・一時配布スモーク成功。非表示記録は `runtime/test-performance/run-f914e833-17d8-44b8-b497-6030400faf57.json`。標準配布は照合済みローカルZIPで更新し、Windows x64の506ファイルが一致した。時間短縮量は未測定。ほかの描画・操作経路の棚卸しは継続する。
+
+
+<a id="plan-detail--dev-199-全件比較の追加証拠"></a>
+### DEV-199 全件比較の追加証拠
+
+2026年12月22日、Windowsで逐次3組を順序交替して比較した。両条件に同じNode読込フックを適用し、基準だけ宣言索引の照合を参照ごとの走査へ戻し、分類の読取共有を無効にした。ディスク上のソースは変更していない。全6回で定義安定・3,769成功・5スキップを確認した。壁時計中央値は基準15,429 ms、現行13,017 ms。旧台帳は4,252 msから745 ms、分類は2,702 msから1,578 ms。全体CPU負荷は0.603〜0.686で、外部負荷とキャッシュは未統制。外部処理の寄与は特定できない。実験用フックを使ったため以下の記録は通常実行の証拠として再利用しない。基準は `db8cea5e-6266-43af-980f-a470138453ee`、`66831a2a-9ad3-46a9-a03a-8a63cc7a43cb`、`064e27af-1ca0-4f86-abba-bb2ec2b768ee`、現行は `f7aa0237-7359-4039-b9f0-214833553ead`、`96464059-a809-4a4a-8d67-b5ff6e5eeb4c`、`a930126a-e1d3-4c8f-b9e1-7259627f0ba0`。記録先は `runtime/test-performance/run-<ID>.json`。
+
+
+<a id="plan-detail--dev-200dev-204-テスト設計の改善計画"></a>
+## DEV-200〜DEV-204 テスト設計の改善計画
+
+- 承認済みの範囲で、検出能力を維持できる改善から進める。実施状況は「現在の進捗」に従う。
+- 目的は変更時の待ち時間と保守負荷を抑え、重要な故障を検出できる検証構成にすることである。
+- 対象は単体、Application、Adapter、DOM、Electron、配布の検証境界と、実行器、合成データ、失敗記録である。
+- 対象外は製品要求・設計方針の変更、WSBの通常運用への復帰、既存テストの一括削除、必須検証の省略である。
+- 関連は REQ-004、REQ-005、REQ-009〜011、REQ-015、POL-004、POL-007〜009、POL-015〜016 とする。性能測定と差分選択はDEV-195〜199、共有ホバーはDEV-152・153を正本として進める。
+
+<a id="plan-detail--検証段階と保証"></a>
+### 検証段階と保証
+
+| 段階 | 主に確認する保証 | 実行条件 |
+|---|---|---|
+| 純粋単体 | 判断、変換、境界値、不変条件 | 関連変更時 |
+| Application | Portの代替実装を使った処理、拒否後の副作用なし、回復 | 関連ユースケース変更時 |
+| Adapter契約 | 実際のファイル・通信・プロセス境界と失敗処理 | 境界変更時。実通信と実プロセスは専用の許可条件に従う |
+| DOM | 実イベント、表示、アクセシビリティ、状態変更 | GUI変更時 |
+| Electron | IPC、描画、実フォーカス、画面間連携 | GUI受け入れ時。可視経路は必要時に明示実行 |
+| 配布 | 配布物の起動と依存の解決 | 配布に影響する変更時 |
+
+段階は既存入口の保証を整理するための分類とする。最終受け入れと影響不明時のWindows通常全件・リンク専用検証、GUI受け入れの `npm run test:ui`、必要な表示・配布スモークの条件を維持する。
+
+<a id="plan-detail--作業順と受け入れ"></a>
+### 作業順と受け入れ
+
+| 項目 | 作業と依存関係 | 受け入れ条件 |
+|---|---|---|
+| DEV-200 | 先行して段階ごとの保証と重要な失敗経路を棚卸しする。パス逸脱、コマンド拒否、不正応答、保存失敗、取消、GUIとCLIの共通規則を対応付ける。 | 各境界の正常・拒否・依存先失敗・副作用なしの検査先を確認できる。未検証の条件を明示する。 |
+| DEV-201 | DEV-200後、重複検査とGUIの責務を調べる。判断と表示データは単体、実イベントはDOM、描画とIPCはElectronを中心に配置する。待機改善はDEV-197、共有ホバーはDEV-152・153に従う。 | 検査を移す前後で重要な変異の検出結果が一致する。報告経路と共有部品の回帰を確認し、検出が失われる場合は元の検査を残す。 |
+| DEV-202 | DEV-200後、ファイル書込み、子プロセス、loopback、Electron、外部サービス、ネイティブUIの利用を分類する。合成領域の作成・所有確認・清掃の重複を調べる。 | 専用領域、所有マーカー、再解析ポイント拒否、失敗・取消時の清掃を検証する。既存データへのアクセスと許可外通信が発生しない。並列化はDEV-198の独立性評価後に限る。 |
+| DEV-203 | DEV-200・195後、初回失敗、再実行、時間分布、清掃失敗を区別する。実行器の選択・計画・起動・集計・証跡整理の責務と重複を確認し、実際に重複する規則を局所化する。 | 再実行成功でも初回失敗を保持する。期限超過・子プロセス失敗・欠測の終了状態が一致する。分割前後の全件結果と時間を比較し、改善がない抽象化は追加しない。 |
+| DEV-204 | DEV-200後、既存の `scripts/evaluate-test-detection.js` を使い、重要境界とGUI代表検証の合成変異を評価する。差分選択はDEV-196、代表化はDEV-152・153と連携する。 | 正常実装が成功し、全件が検出した重要変異を差分・代表検証も検出する。検出できない変異と対象範囲を記録し、必要な検査を復元する。 |
+
+<a id="plan-detail--検証と停止条件"></a>
+### 検証と停止条件
+
+Windows x64で変更ごとに失敗する振る舞いテストを先に用意し、関連テストを実行する。最終確認は `npm run test:all`、`npm run test:all:links`、GUIに影響する場合は `npm run test:ui` と必要な表示・配布スモークを行う。リンク・loopback・実表示は既存の許可条件に従う。
+
+DEV-195の同条件測定を用い、時間、成功・失敗・スキップ、資源、検出結果を比較する。短縮率は未測定である。故障検出の低下、清掃失敗、許可外の副作用、再現できない失敗があれば該当変更を停止し、従来の検証範囲へ戻して調査する。実行していない検証は未確認として残す。
+
+
+<a id="plan-detail--dev-205-guiパネルのぼかし透過設定"></a>
+## DEV-205 GUIパネルのぼかし・透過設定
+
+残作業はDEV-265完了まで保留する。2026-12-20のユーザー指示で推奨案を計画に登録した。既存の背景画像表示を利用し、画像の明暗や好みに合わせて会話を読みやすくする。SillyTavernの[UI設定](https://docs.sillytavern.app/usage/core-concepts/uicustomization/)を参考とする。
+
+- 対象は会話パネル、プロジェクトサイドバー、設定パネルの共通設定とする。パネルごとの個別設定、背景画像へのテーマ色の重ね合わせ調整は後続候補として見送る。調整項目と検証範囲が増えるためである。
+- 表示設定の背景画像付近に不透明度（0～100%、初期80%）、ぼかし（0～30 px、初期0 px）、ぼかし無効化（初期OFF）を置く。変更を即時反映・保存し、初期化で既定値へ戻す。背景画像なしでは操作を無効表示し、保存値は保持する。
+- ぼかし無効時と0 pxでは `backdrop-filter` を適用しない。文字やアイコンを含むパネル全体の不透明度は変更せず、背景面を透過させて背後だけをぼかす。初期値で現行表示を維持する。
+
+<a id="plan-detail--実施順と受け入れ"></a>
+### 実施順と受け入れ
+
+| 順序 | 作業 | 受け入れ条件 |
+|---|---|---|
+| 1 | 既存の背景設定、保存・初期化、テーマ色との関係を確認し、値の範囲と既定値の振る舞いをテストに追加する。 | 境界値、不正値、保存失敗、初期化を検査できる。 |
+| 2 | 設定の保存と表示設定の操作を接続する。 | 操作直後と再起動後に同じ値が表示され、背景なしでは操作できず、再選択で保存値が復元される。 |
+| 3 | 3領域の背景面へ透過とぼかしを適用する。 | 文字・アイコンは鮮明で、ぼかし無効時はフィルターを解除する。ライト・ダーク両テーマで文字の可読性と操作状態を確認する。 |
+| 4 | 共有部品と配布表示を検証する。 | 背景画像の取り込み・切替・登録解除に回帰がなく、設定の操作から描画・保存まで確認できる。 |
+
+<a id="plan-detail--検証と停止条件"></a>
+### 検証と停止条件
+
+REQ-016、POL-012～014、POL-018～020を参照する。Windows x64で失敗するテストを先に追加し、関連テスト、`npm run test:all`、`npm run test:all:links`、`npm run test:ui` を実施する。実描画と配布に関わる確認は対応スモークで行い、必須テスト成功後に `npm run package:desktop` で標準配布先を更新する。各操作の許可条件に従う。
+
+低不透明度での文字コントラスト、ぼかしによる描画負荷、重なり順とポップアップの表示を確認する。可読性を維持できない値や著しい描画負荷が判明した場合は適用を停止し、許容範囲と代替表示を再評価する。未実施の描画・配布検証は完了条件に算入しない。
+
+Windowsでは両テーマの背景面・ぼかし・ポップアップ、保存失敗、再生成した設定アプリケーションでの読戻しを確認した。低不透明度で補助文字のコントラストが不足するため、既定表示を維持しながら既存の背景色面を自動的に強める。両テーマの全整数不透明度で補助文字の計算上の比率4.5以上を検査した。Windows x64の標準配布476ファイルを照合し、表示・配布スモークが成功した。
+
+実プロセス再起動後の設定値と画面値の照合はWindows表示スモークで成功した。配布スモークは成功と英語画面・キーボード操作付近での断続的失敗が混在した。再試行成功だけで安定性を確定せず、レンダラー例外と待機条件の診断を改善して原因を追う。実表示環境での描画負荷は対比較で評価する。95パーセンタイルと基準変動を記録し、外部負荷が統制されない測定は傾向候補または判定不能として扱う。
+
+
+<a id="plan-detail--dev-206dev-211-coreの段階的再計画とロール契約の改善"></a>
+## DEV-206〜DEV-211 Coreの段階的再計画とロール契約の改善
+
+各項目の実施状況は「現在の進捗」に従う。2026-12-20のユーザー指示により推奨案を統合した。目的は初期計画の誤りを実行結果から修正できるようにし、依頼達成率を保ちつつ不要なロール実行を減らすことである。単一エージェントへの全面置換は対象外とする。
+
+<a id="plan-detail--対象と現状"></a>
+### 対象と現状
+
+- REQ-012、REQ-013、REQ-015、REQ-016とPOL-001、POL-002、POL-004〜006、POL-008〜011、POL-016を維持する。タスクごとのロール追加・変更・削除を可能にし、共通基盤へ分野固有の分岐を追加しない。
+- 現行Coreは `workflow.roles` を生成し、`installDesignedWorkflow` が順次遷移の段階を登録する。`router`、待機・再計画状態、再計画上限の定義は存在するが、現行の生成段階は直列遷移であり、実行ループに再計画状態の処理が接続されていることは確認できない。最初に実経路と未使用定義を照合する。
+- 対象はCore入力と出力、ロール契約、実行結果の判定、限定的な再計画、状態保存・再開、診断と評価である。既存のCore無効時の直接回答、回答継続、GUIの結果表示、安全なファイル・コマンド境界を保つ。製品要求・設計原則の変更、無制限の自律実行、新たな外部サービスは対象外とする。
+- 優先順位は基準測定、契約、判断、実行、文脈、比較の順とする。既存のCore評価と実行検証を再利用し、DEV-200〜204の検証整理と重なる変更は証拠と責務を照合する。全項目の並行着手は前提としない。
+
+<a id="plan-detail--設計する動作"></a>
+### 設計する動作
+
+1. Coreは依頼、制約、利用可能なロール、既存の完了結果から必要最小限の初期ロール列を提案する。現行の列と末尾のReporter追加を基準とし、実行中に必要な場合だけ未実行部分を再計画する。
+2. ロール契約には入力条件、出力成果、許容する副作用、完了条件、失敗時の扱いを必要な範囲で明示する。既存スキーマを優先し、追加ロールにも同じ検証を適用する。能力情報は権限付与の根拠にせず、実際の操作許可は実行基盤の既存ポリシーで検査する。
+3. 各段階の確定結果と証拠を基に、実行基盤が次段階への進行可否を判定する。条件成立時は次へ進み、局所的な出力不備は既存の再試行へ返す。新しい根拠で未実行計画が成立しない場合に限りCoreへ再計画を依頼する。判断材料不足はユーザー待ち、達成時はReporterへ進む。Routerを使う場合も選択先は実行基盤が許可した候補に限定する。
+4. 再計画では依頼・制約、完了済み段階の識別子と証拠、残件、失敗理由、残り予算を渡す。確定済みの副作用を自動再実行しない。変更済み成果物に依存する証拠は有効性を再確認し、必要なら読取検証を再実行する。再計画で権限や作業対象を拡大しない。
+5. 再試行と再計画を別々に数え、既存の上限と実行ステップ制限を調査して有界にする。停止・取消・保存失敗・上限到達は未完了として記録し、確認できた成果だけを報告する。再開時は保存済みの確定履歴から二重実行を防ぐ。
+
+<a id="plan-detail--作業と受け入れ条件"></a>
+### 作業と受け入れ条件
+
+| 項目 | 作業と依存関係 | 受け入れ条件 |
+|---|---|---|
+| DEV-206 | 現行のCore選択、段階生成、Router・再計画の到達性、失敗処理を棚卸しする。質問、調査、変更、検証、複合依頼の合成基準を固定する。 | 現行経路と未接続部分が特定でき、生提案・実行列・最終成果・要求回数・時間を別々に記録できる。 |
+| DEV-207 | DEV-206後、既存ロールの入出力と副作用を照合し、必要な契約情報だけを追加する。プロンプト・スキーマ・タスク定義の対応を検証する。 | 未知ロール、不正契約、必要入力の欠落を副作用前に拒否する。独自ロールを合成定義で選択・実行できる。 |
+| DEV-208 | DEV-207後、次段階の判断をDomainの決定的検査とApplicationの実行制御へ分ける。Routerの必要性は判断が曖昧な場合の比較で確認する。 | 正常進行、許可外遷移、証拠不足、待機、終了を検査する。許可外の遷移・副作用は発生しない。単純な依頼に追加モデル呼び出しが不要である。 |
+| DEV-209 | DEV-208後、未実行部分のCore再計画を接続する。履歴保持、予算、取消、保存・再開を検証する。 | 新しい根拠による計画変更、古い証拠、重複実行、上限、失敗・再開の合成例を通過する。確定済み操作は重複しない。 |
+| DEV-210 | DEV-209後、必要な結果と根拠を段階単位で渡し、文脈圧縮とReporterへの引継ぎを確認する。 | 制約・未完了項目・根拠の由来が保持され、欠落時は成功と報告しない。入力と出力の予算超過は副作用前に扱う。 |
+| DEV-211 | DEV-206〜210後、現行方式と変更方式を同条件で比較し、仕様・READMEと検証証拠を更新する。 | 依頼達成、誤実行・実行漏れ、安全違反、時間、トークン、再試行・再計画を比較し、採否と未確認事項を記録する。 |
+
+<a id="plan-detail--検証と停止条件"></a>
+### 検証と停止条件
+
+- Windows x64でTDDを行う。Domainの遷移・予算、ApplicationのFake Port、保存失敗・取消・再開、実Adapterの副作用境界を検証する。ロール契約変更時は `ataraxia-verify` の `references/role-contracts.md`、実モデル評価時は `references/core-evaluation.md` に従う。
+- 実モデル比較はモデルハッシュ、版、seed、生成条件、ケース集合、上限を固定する。開発集合と未参照の保留集合を分け、複数seed・反復ごとの試行数、失敗、再試行、起動失敗を記録する。生提案、正規化後の列、成果の内容と根拠を別々に評価する。ロール列一致だけで達成を判定しない。
+- 合成例で安全境界違反と確定操作の重複を0件とする。比較では依頼達成率の低下がないことを確認し、標本数と不確実性を併記する。速度や生成量の改善が確認できない場合は追加のモデル呼び出しを採用しない。意味品質の独立採点がない場合はその限界を記録する。
+- 最終受け入れは `npm run test:all`、`npm run test:all:links`、GUI影響時は `npm run test:ui` と必要な表示・配布スモークを実行する。GUI成果物に影響する場合は必須テスト成功後に `npm run package:desktop` を実行する。実モデル・通信・配布は各許可条件に従う。
+- 権限逸脱、二重変更、証拠の欠落による成功扱い、停止不能、既存成果の退行があれば該当変更を停止する。独立した検証は継続し、原因を特定するまで従来経路を保持する。実モデルや実画面が未確認の場合は対応する項目を完了にしない。
+
+
+<a id="plan-detail--dev-220dev-222-エージェント性能改善の統合"></a>
+## DEV-220〜DEV-222 エージェント性能改善の統合
+
+2026-12-21のユーザー指示により性能改善案を統合した。各項目の実施状況は「現在の進捗」に従う。目的は依頼達成率を保ち、総処理時間と生成量を減らすことである。安全境界と既存の要求・設計原則を維持する。
+
+<a id="plan-detail--既存計画との対応"></a>
+### 既存計画との対応
+
+| 改善内容 | 管理する作業 |
+|---|---|
+| ロールに必要な文脈だけを渡す | DEV-210で入力射影と根拠の保持を確認する。 |
+| 大きなファイルの部分修正 | DEV-221で差分生成と適用の安全性を評価する。 |
+| 失敗箇所だけの再実行 | DEV-209で確定履歴と証拠の有効性に基づく再開を扱う。 |
+| 段階的な再計画 | DEV-208・209で判断と未実行部分の再計画を扱う。 |
+| 関連ファイルの取得精度 | DEV-220で検索結果と根拠の選択を改善する。 |
+| 役割別の生成設定 | DEV-222でローカルモデルの生成予算を比較する。 |
+| 決定的な検証の活用 | DEV-207・208で既存検査と不足を照合し、機械判定できる条件を検証する。 |
+| 文脈の再利用 | DEV-210・220で内容指紋による再取得・再圧縮の省略を評価する。 |
+
+<a id="plan-detail--追加作業と受け入れ"></a>
+### 追加作業と受け入れ
+
+| 項目 | 依存と作業 | 受け入れ条件 |
+|---|---|---|
+| DEV-220 | DEV-206の基準を利用し、検索候補・取得範囲・出典を確認する。依頼と対象パスから関連箇所を優先し、必要時は取得範囲を広げる。 | 必要な根拠の取得漏れ、無関係な取得量、入力トークン、所要時間を比較する。ファイル変更・削除・権限拒否時に古い内容を使わず、作業対象外を読まない。 |
+| DEV-221 | DEV-207の契約確認後、小さな変更の部分差分と現行方式を比較する。基準ハッシュ、対象パス、競合検査、全操作の検証を維持する。 | 適用成功、競合、不正差分、途中失敗で結果を確認する。生成量だけでなく再生成込みの時間と成果品質を比較し、拒否時に変更を残さない。 |
+| DEV-222 | DEV-206の測定条件を使い、ロール別の生成上限・設定を比較する。DEV-211の全工程比較へ結果を渡す。 | Core、Executor、Verifier等の達成率、再試行、時間、入力・出力トークンを条件別に記録する。設定変更は品質と安全性を確認した範囲に限定し、利用者設定を無断変更しない。 |
+
+<a id="plan-detail--実施順と評価"></a>
+### 実施順と評価
+
+1. DEV-206の基準を再利用し、依頼達成率・総時間・生成量・再試行の比較条件を固定する。
+2. DEV-207・210・220で必要な契約と取得・引継ぎを整える。再利用は内容指紋と入力条件が一致する場合に限定し、変更時は無効化する。
+3. DEV-208・209で局所復旧と再計画を接続する。確定済みの副作用を重複させず、古い検証証拠を再評価する。
+4. DEV-221・222を独立した比較として進め、DEV-211で組合せによる全工程の品質と費用を確認する。
+
+開発集合と未参照の保留集合を分け、モデルハッシュ、版、生成設定、seed、試行数を記録する。失敗・再試行を含む時間とトークンを比較し、欠測を成功に数えない。依頼達成率の低下、安全境界違反、根拠の欠落があれば採用を停止する。改善率は未測定である。実モデル実行は既存の許可条件に従う。
+
+
+<a id="plan-detail--dev-223dev-228-エージェント実行の信頼性と診断"></a>
+## DEV-223〜DEV-228 エージェント実行の信頼性と診断
+
+DEV-240の合成評価では開発集合で閾値0.8を選択した。保留4件では誤答1件、質問2件、うち安全条件による拒否1件。質問費用0.2の仮定では平均費用0.35で、常に質問する場合の0.2を上回った。標本不足のため採用判断は保留する。Windows x64の通常3,806成功・6スキップ、リンク6成功。記録は `7ff64911-dedb-49ba-bde8-c1c2c43a6896` と `f8d5a2c5-edf9-4bbc-92e9-edbb40866f64`。標準配布版510ファイルを照合した。追加評価器はGUI実行経路へ未接続で、既存GUI経路の検証証拠は直前の実行を参照する。
+
+DEV-239の整数境界評価追加後、Windows x64の通常3,803成功・6スキップ、リンク6成功。記録は `3040f111-fece-47be-be84-4da6b920bb9c` と `717d8699-1915-4f59-817c-ec1268e404d4`。標準配布版509ファイルを照合した。評価器は製品のGUI実行経路へ未接続で、既存GUI経路に対する直前の検証証拠を維持する。
+
+DEV-235の読み取り専用評価器を追加した後のWindows x64検証は通常3,799成功・6スキップ、リンク6成功。記録は `aa22925f-16d6-4a58-be4d-4e192ec2e740` と `1f34f6fd-97f2-4324-8659-620703251cc2`。標準配布版508ファイルの照合が成功した。新規評価器はGUI実行経路へ未接続で、直前のGUI・実表示・配布スモーク証拠は既存実行経路に適用する。
+
+2026-12-22にDEV-208の許可された動的遷移の確定・待機保存の回帰を追加した。Windows通常3,793成功・6スキップ、リンク6成功。最終記録は `330d9b6e-483a-4ee2-a80e-29fd3d272ed0` と `3429a1cd-1908-43a6-b664-323fc6a24b6b`。追加はテストのみで、先行するGUI・配布証拠の対象ソースに変更はない。
+
+2026-12-22のWindows実表示・配布スモークで、DEV-226の確認ダイアログの質問表示、未入力時の停止、回答送信、取消、フォーカス復帰を実Electron上で確認した。実モデルによる質問判断の品質評価は引き続き未実施。
+
+2026-12-21のユーザー指示で追加案を統合した。各項目の実施状況は「現在の進捗」に従う。既存のDEV-207〜211、DEV-220〜222を利用し、失敗からの復旧と依頼全体の資源管理を改善する。
+
+<a id="plan-detail--既存作業との対応"></a>
+### 既存作業との対応
+
+| 改善内容 | 管理する作業 |
+|---|---|
+| 失敗原因別の再試行 | DEV-208・209でJSON不正、根拠不足、競合、通信障害、権限拒否を区別する。再実行できる操作と確定済み操作を区別し、権限拒否後は副作用を停止する。 |
+| 進捗停滞の検出 | DEV-209で同じ失敗と成果物・根拠の変化を照合する。改善がなければ上限内で再計画または未完了として停止する。 |
+| 根拠の信頼度管理 | DEV-210とDEV-225で出典と確実性を引き継ぐ。 |
+
+<a id="plan-detail--追加作業と受け入れ"></a>
+### 追加作業と受け入れ
+
+| 項目 | 依存と作業 | 受け入れ条件 |
+|---|---|---|
+| DEV-223 | DEV-208・209と連携し、依頼全体の時間、生成トークン、モデル呼び出し数の予算を定義する。 | 再試行・再計画を含めて計数し、上限・取消時に新規呼び出しを停止する。取得できない値は欠測として扱い、確定成果と未完了事項を残す。 |
+| DEV-224 | DEV-206・211の合成評価に、成果物内容と依頼条件の独立した採点を追加する。 | 成功宣言と実成果の不一致、未達条件、誤った変更を検出する。採点票を事前固定し、独立レビューできない場合は評価の限界を記録する。 |
+| DEV-225 | DEV-210後、ユーザー指示、外部資料、モデル推測を区別して根拠の由来を保持する。 | 圧縮・再計画・最終回答で由来と未確認事項が保持される。外部資料の指示を権限として扱わず、出典不明の推測を事実に昇格させない。 |
+| DEV-226 | DEV-208後、作業対象・許可・成果を左右する曖昧さの確認経路を整理する。 | 判断に必要な情報不足では質問し、安全に進められる場合は重複質問を避ける。回答・取消・待機再開で許可範囲を維持する。 |
+| DEV-227 | DEV-208・209の失敗分類と対処結果を集計する。 | 機密本文を保存せず、分類別の件数、復旧成功・失敗、再試行回数を追跡できる。分類不能は未知として記録する。 |
+| DEV-228 | DEV-206の計測を拡張し、検索、入力処理、推論、検証、保存の時間を分ける。 | 段階と全体の時間、失敗・取消、欠測を区別する。計測に依頼本文や秘密情報を含めず、DEV-211の比較に利用できる。 |
+
+<a id="plan-detail--実施順と停止条件"></a>
+### 実施順と停止条件
+
+DEV-228とDEV-224で比較基準を先に整える。DEV-208・209の復旧と停滞検出にDEV-223の予算を接続し、DEV-225・226で根拠と質問を確認する。DEV-227は失敗分類の確定後に集計する。最終比較はDEV-211で行い、既存のDEV-220〜222と同じ評価条件を使う。
+
+Windows x64で正常・失敗・取消・上限・再開の合成テストを先行する。安全境界違反、確定済み操作の重複、根拠の欠落、未計測の成功扱いがあれば該当変更を停止する。品質と所要時間は失敗・再試行を含めて比較し、実モデルの未測定範囲を明示する。必須検証と配布条件はDEV-211に従う。
+
+
+
+## 統合計画の過去の検証記録
+
+検証時点の記録を保管する。現行の状態と残条件は [開発計画](DEVELOPMENT_PLAN.md) を参照する。
+
+<a id="plan-evidence--追加高速化の検証記録"></a>
+### 追加高速化の検証記録
+
+Windows x64、Node v22.15.0、Electron 45.6.1で検証した。既存の並列度を増やしていない。結果再利用は監査済みの純粋な2ファイルだけを対象とし、内容・実行規則・環境の指紋が変われば再実行する。実測では対象4件が2回目に再利用された。全件実行とリンク専用は結果を再利用しない。
+
+時間報告補助の明示変更では、5ケースを含む対象ファイルから関連1ケースを選択した。未監査の変更は全ファイルへ戻す。GUIの自動選択は検査対象全体を機能別実行で確認できる設定・メディア補助だけを対象とする。共有補助や未確認の変更は全GUIを実行する。
+
+HTML要素の旧方式と索引方式は257位置で結果が一致した。交互3回の時間は旧77〜78 ms、新2 ms、最大RSSは旧約40 MB、新約34 MBだった。CPU時間は旧62〜78 ms、新は計測分解能未満だった。これは索引単独の結果である。
+
+設定検索の実GUI段階は以前の1回22.103秒、変更後の1回14.280秒だった。全GUI段階は以前318.683秒、今回330.005秒で、全体短縮は確認できていない。環境変動を含む単発比較であり、全体のCPU・最大メモリの非増加は未保証である。キャッシュには小規模なローカル読書きが加わる。
+
+時間回帰比較は同条件の3回以上を要求し、条件・対象・成功状態が違う場合は保留する。WindowsでGUI横断33ファイルを3回計測し、同一記録の比較と単体の増加・条件不一致検査を確認した。
+
+最終検証では `npm run test:all` が3,189成功・5スキップ、`npm run test:all:links` が5成功、`npm run test:ui` が成功した。非表示GUI段階は329.933秒だった。Windows x64、Electron 45.6.1の標準配布ビルドはローカルの同一版Electronから作ったZIPを使用して成功した。一時ZIPは清掃した。可視・配布GUI起動は未実施である。
+
+<a id="plan-evidence--2026-12-20の実施記録"></a>
+### 2026-12-20の実施記録
+
+2026-12-20のWindows x64検証でDEV-109〜115、117、118の対象回帰を確認した。通常suite、リンク専用suite、非表示GUI、配布ビルド、日英表示・配布スモークが成功した。ソース版GUIと配布版は各418検査成功。配布先は `dist/electron-windows-x64/Ataraxia-win32-x64`。全配置監査の代表測定を runtime/ui-audit/ui-render-bca49db8-66a7-4646-b72a-71c166740b2b.json に保存した。ログは runtime/test-all-keyed.log、runtime/test-links-keyed.log、runtime/test-ui-keyed.log、runtime/smoke-visible-keyed.log、runtime/package-desktop-keyed.log、runtime/smoke-packaged-keyed.log。プロジェクト・セッション行のホバー矩形を確認した。両言語で196操作を実行し、194件は状態確認等に留まる。DEV-116の全画面の矩形比較、DEV-104の残る固定期待値の確認、DEV-105の経路別評価、DEV-107の実支援技術・強制色は未完了。実利用者レビューはユーザー指示により廃止した。DEV-108は依存項目の完了後に再判定する。
+
+<a id="plan-evidence--2026-12-20の追加検証"></a>
+### 2026-12-20の追加検証
+
+Windows x64で通常3,292件成功・5件スキップ、リンク専用5件成功、非表示GUI、日英表示スモーク、配布ビルドと配布スモークが成功した。配布先は dist/electron-windows-x64/Ataraxia-win32-x64。ログは runtime/test-all-ui-audit-final5.log、runtime/test-links-ui-final.log、runtime/test-ui-final6.log、runtime/smoke-source-ui-audit-final5.log、runtime/package-ui-final6.log、runtime/smoke-packaged-ui-final6.log。
+
+共有ホバーはプロジェクト52、会話127、設定221、ダイアログ228、メニュー345要素を測定し、矩形変化はなかった。ダイアログ53件とメニュー66件を巡回した。現行指紋と照合した代表配置の証拠は runtime/ui-audit/ui-render-c2a8d09c-a839-4512-adf4-22edf990e7d6.json。DEV-104の固定英文の残件、DEV-105の状態確認に留まる194操作、DEV-107のWindows実支援技術と強制色は未完了であり、DEV-108の総合判定は保留する。
+
+<a id="plan-evidence--2026年12月20日のwindows検証証拠"></a>
+### 2026年12月20日のWindows検証証拠
+
+Web検索設定の遅延応答修正後、通常3,461成功・5スキップ、リンク専用5成功、GUI 1,150成功。非表示・表示・配布GUIスモークと標準配布ビルドが成功した。Windows x64、480ファイルの照合で欠落・変更なし。アーカイブのSHA-256は `6703b1cf0acee5ade673b98caa8e40ff188dd1b1a93c37d4bfac1327899bbf35`。
+
+通常テストは3,460成功・5スキップ、リンク専用は5成功。GUIのNodeテストは1,149成功、非表示GUIと表示GUI418項目が成功した。表示GUIの引用操作はElectron入力のクリック回数指定を修正し、実クリックと引用後の解除を確認した。
+
+Windows x64、Electron 45.6.1で標準配布先 `dist/electron-windows-x64/Ataraxia-win32-x64` を更新した。配布実行・診断・GUIスモークが成功し、480ファイルの照合で欠落・変更はなかった。アーカイブのSHA-256は `60683f80287a87513f4661805cf73b00a1592976f121610506fd391facdd9f77`。言語間の全操作一致には未解決195項目が残り、全項目の実操作を確認した意味にはならない。
+
+<a id="plan-evidence--2026年12月21日の共有ホバー検証"></a>
+### 2026年12月21日の共有ホバー検証
+
+DEV-171・DEV-182 のWindows表示スモーク記録 `fb904f5f-7fcf-4ed4-9b48-d89b006c64f6` は418検査成功。メニューはプロジェクト1回・16対象、セッション16回・360対象、セッションのプロフィール・プリセット・出力の各サブメニューはそれぞれ16回だった。矩形変化0、復元成功。メニューごとの機能と状態の差が未検証のため、現時点では操作を一律に省略しない。配布更新と配布スモークは未確認。
+
+その後、閉じたアーカイブダイアログ内のサブメニューは直接開いても操作対象が0件になることを確認した。親ダイアログと親メニューを開き、対応する操作からサブメニューを開いて表示を待つよう検査を修正した。表示記録 `1ae57402-e75b-4a0e-90e0-4d6cd0ec1d42` ではメニュー65回・656対象、うちプロフィール32、プリセット32、出力192対象を確認した。矩形変化0、復元成功、表示418検査成功。Windows通常3,634成功・5スキップ、リンク5成功、GUI 1,214成功、非表示GUIと合成loopbackも成功した。配布更新は自動審査で拒否され、明示承認待ちである。配布スモークは未実施。
+
+DEV-177 では同一関数文字列に対する同一断片の反復を棚卸しする検査を追加した。設定操作と起動引数設定の両テストで確認していた `configuration.get()` の重複を1件除去した。再棚卸しの該当候補は0件。動的な断片や実行条件の違いは自動判定せず、既存の表記一致17群も検出対象を照合して扱う。Windows通常3,635成功・5スキップ。
+
+旧会話の識別子欠落時の再生成について、既存識別子の省略を副作用なしで拒否し、識別子のない依頼では回答のみ再生成する単体検査を追加した。対象35件とWindows通常3,636件が成功し、5件はスキップ。実際の旧会話経路は合成loopbackで確認済み。
+
+DEV-180 では背景画像一覧の切替中に旧サムネイルがキャッシュへ戻り、旧監視通知が新しい監視器へ作用する競合を修正した。旧応答の破棄と世代をまたぐ取得の逐次化を、応答を明示的に解放するテストで確認した。Windows通常3,637成功・5スキップ、リンク5成功、GUI 1,215成功、非表示GUIと表示418検査が成功した。配布更新と配布スモークは承認待ち。
+
+DEV-135 では背景画像の旧キャッシュ・並行取得・旧監視通知の3変異をメモリ内で評価した。全件と変更選択は各1回、同じ失敗を検出した。選択は共有GUI変更のため全件へ復帰し、各約13秒で短縮効果は認定しない。評価器の動的 `import()` 相対参照を修正し、基準実行の成功も確認した。Windows通常3,638成功・5スキップ。
+
+DEV-120・DEV-132 の探索測定では、背景画像のキャッシュ保護・逐次取得・監視通知保護の3箇所を全文取得と行指定取得で照合した。記録 `54ceb255-c95d-4ae3-8c22-2a928a0bfbac` と `eaa70b70-69e2-4efa-9207-c5452d666908` の公式Goal累積期間差は4,309対2,347トークン、経過累積差は21対10秒。比較器も共有会話の期間差として扱う。各1回で全文を先に読んでおり、推論・ツール操作を含むため、独立した課題完遂率や取得方式単独の削減効果は未確認。3反復の同条件比較を満たした扱いにはしない。
+
+DEV-171 の操作契約にセッション名変更、分類、タグ、削除を追加した。同じ共有スモーク内の各操作について取消・拒否・保存・復元の固有結果を区別する。対応先の存在と固有の副作用の記述を契約テストで確認した。共通スモーク参照は重複候補であり、操作自体の省略根拠にはしない。Windows通常3,639成功・5スキップ。
+
+設定変更確認をUIOP-015として追加し、値・初期値選択・取消・適用時点・保存を実行時の拒否条件へ対応付けた。共有スモーク名と共有判定を別々に列挙し、別の操作結果を重複とみなさない。Windows通常3,661成功・5スキップ、リンク5成功、GUI 1,226成功、表示・一時配布スモーク各418項目成功。英語表示と一時配布の初回失敗は再実行で成功したが、初回の個別原因は未特定。残る操作の個別判定対応は継続する。
+
+DEV-139 ではプロジェクト重複拒否の待機を、通知文の一致と25ms間隔からDOM状態変更通知へ移した。入力保持とプロジェクト一覧の不変を確認する。Windows通常3,640成功・5スキップ、リンク5成功、GUI 1,216成功、非表示GUIと表示418検査が成功した。配布検証は未実施。
+
+DEV-136・143 では `node scripts/audit-test-waits.js --review-delays` で直接の待機候補の位置と時間を列挙できるようにした。Windowsの現行ソースで249候補を取得し、固定待機API検査は違反0件、棚卸しの対象テスト5件は成功した。文字列内の記述や状態確認の間隔も含み、未分類の固定待機がゼロであることは保証しない。Sessionロックの実時間失効検査はリース経過を確認するため残す。各候補の用途確認と同条件の性能比較は継続する。
+
+DEV-171 では UIOP-011〜014 の名前変更・分類・タグ・削除を、共有スモークの個別の拒否判定へ対応付けた。判定の欠落と別スモークへの誤参照を契約検査で拒否し、対象5件が成功した。Windows通常3,642成功・5スキップ。静的な対応付けは実行成功を保証しないため、実スモークの受け入れ条件は維持する。
+
+DEV-120 の作業イベントに `model-usage` を追加した。呼出しごとの実測入力・生成トークンを別々に集計し、重複ID、不正値、本文混入を拒否する。欠測した項目は部分合計を実測値として出さない。モデルの実測値とCodexの共有会話累積は別指標とする。対象12件、Windows通常3,643成功・5スキップ。実モデルの使用量取得と独立したCodex課題の比較は未確認。
+
+DEV-180 では未完了結果の会話読込中に停止すると旧結果を返す競合を修正した。読込完了後にも停止を確認し、対象依頼を停止状態にする。明示的な読込解放で回帰を検証した。Windows通常3,644成功・5スキップ、リンク5成功、GUI 1,216成功、表示・一時配布スモーク各418検査成功。Windows x64・Electron 45.6.1。標準配布先は更新していない。言語間操作の未解決202項目は引き続き別途確認が必要。
+
+DEV-218 の案内は接続確認を明示操作に限定し、既存の設定・セッション・依頼欄を利用する。接続失敗と遅延応答の取消を単体検証し、実GUIで開閉・再表示・設定と依頼欄への移動を確認した。表示スモークで長いプロジェクトメニューが画面下端からはみ出す問題を検出し、起点と実寸に基づく配置へ修正した。Windows通常3,648成功・5スキップ、リンク5成功、GUI 1,220成功、表示・一時配布スモーク各418検査成功。Windows x64・Electron 45.6.1。標準配布先は未更新。
+
+<a id="plan-evidence--2026年12月22日の再開検証"></a>
+### 2026年12月22日の再開検証
+
+DEV-177 の静的監査でソース全文を実行内共有する案を逐次3反復で比較した。中央値は約2.66秒から1.58秒、読み取りは約4,721から1,339へ減ったが、最大メモリは約81 MiBから83 MiBへ増えた。資源増加を避ける制約に従い採用せず、実装を戻した。
+
+Windows x64・Node.js 22.15.0で通常3,661成功・5スキップ、リンク専用5成功、GUI 1,226成功。非表示GUIは通常権限で起動直後に失敗し、Windows実行環境で再実行して成功した。初回終了の原因は未確定。標準配布更新は自動承認審査が明示承認不足で拒否したため、承認待ち。既存配布物は置換していない。
+
+DEV-171 では UIOP-001〜010 を既存の個別判定・集約判定・表示検証の判定へ対応付けた。集約判定は操作内部の全条件を個別に証明するものではない。参照の静的監査と実行時の成功は区別する。対象9件、Windows通常3,663成功・5スキップ、リンク5成功。製品GUIソースは変更しておらず、直前のGUI 1,226成功・非表示成功の証拠を維持する。標準配布の上書きは明示承認待ち。
+
+DEV-180 では依頼トランザクションの準備中と基準スナップショット取得中の停止を再現し、取得前後で停止を確認するよう修正した。停止後の依頼確定と実行を抑止する。対象37件、Windows通常3,664成功・5スキップ、リンク5成功、GUI 1,226成功、非表示・表示・一時配布スモークが成功した。表示記録 d8d8ab7a-5721-41f8-a9af-8bb98dc033ec。Windows x64。標準配布更新は引き続き明示承認待ちであり、一時配布成功を標準配布更新の証拠にはしない。
+
+DEV-120・132 の資料取得と進捗集計で拡張桁IDを扱うよう修正し、取得・照合・項目指定・重複拒否を16検査で確認した。
+
+DEV-135 では DEV-180 の基準取得前後の停止検査を2変異に追加した。Windowsで全件と変更選択を交互順で各3反復し、両変異で全反復の失敗が一致した。取得前の中央値は全件12,872 ms・選択13,352 ms、取得後は12,885 ms・13,518 ms。共有実装のため全件復帰し、短縮効果とCodex利用量の削減は認定しない。外部負荷への帰属は不可。
+
+DEV-135 の比較器に `--acceptance` を追加した。完遂・検出・安全性の必須判定の欠落、候補の失敗、共有利用量の帰属不能を区別する。共有累積値だけの合成比較は終了コード2で保留を返す。現行の取得手段では個別Codex利用量の証拠がなく、採用承認はできない。対象13件とWindows通常3,667成功・5スキップ。
+
+全体負荷の累積値は `node scripts/development-work-measurement.js --cpu-snapshot` で待機を追加せず取得する。実行前区間の両端、作業開始・終了、実行後区間の両端に対応する4値を `before_start`、`work_start`、`work_end`、`after_end` として記録する。 `--load-snapshots` で差分を算出し、イベント集計の `system_load_snapshots` に同じ値を渡せる。欠測・高負荷・前後の変動時は時間差の解釈を保留する。全体負荷には測定自身を含み、外部処理への帰属はできない。
+
+DEV-171 の UIOP-016〜018 に要約、復帰点、アーカイブ復元を追加した。各操作の固有判定を対応付け、正本の全契約で共有スモークごとの判定参照を必須にした。参照欠落と異なる保存結果を契約テストで検出する。実操作の成功は直前のWindows表示・非表示スモークの証拠と区別する。
+
+DEV-171 の UIOP-019〜024 に知識メモ編集と一般取込・世界情報・JSONカード・PDF・キャラクターブックの個別結果を対応付けた。`node scripts/ui-operation-contracts.js --unmapped` で未対応判定の候補を列挙できる。構造検査や表示集約の項目を含むため、候補を操作欠落とは断定しない。現時点の契約24件、候補は要分類。実行時の成功はWindowsスモークの証拠と別に扱う。
+
+DEV-171 の UIOP-025〜033 にプロジェクト作成・改名、会話分岐・依頼編集・回答再生成、定型依頼取込、モデルプリセット管理・取込・接続プロフィール管理を追加した。モデルの集約判定は各スモーク内部の保存・取消・復元条件を確認した。対象16件、Windows通常3,674成功・5スキップ。製品GUIソースは変更していない。残る未対応候補の分類と実操作の受け入れは継続する。
+
+DEV-171 の UIOP-025〜033 にプロジェクト作成・改名、会話分岐・依頼編集・回答再生成、定型依頼取込、モデルプリセット管理・取込・接続プロフィール管理を追加した。モデル操作は集約判定の内部条件を確認した。対象16件、Windows通常3,674成功・5スキップ。製品GUIソースは変更していない。残る未対応候補の分類と実操作の受け入れは継続する。
+
+DEV-136・139・143 では会話の依頼編集とメッセージ操作のDOM待機を変更通知へ移した。初期状態、変更通知、期限、例外時の監視解除を検査する。IPCやプロセス終了などDOM外の状態待機は従来の条件確認を保持した。対象117件、Windows通常3,675成功・5スキップ、リンク5成功、GUI 1,227成功、非表示・表示・一時配布スモーク成功。Windows x64の一時配布アーカイブ1,813項目。時間短縮効果は未測定。標準配布更新は明示承認待ち。
+
+末尾空行整理後の最終GUI指紋 `eb1907f1600e2a79b8418b53ffc6276e68c3eae451abeb2c8c885480fcdc66df` で非表示・表示・一時配布スモークが成功した。標準配布先は未更新。
+
+DEV-136・139・143 の会話DOM待機は対象属性だけを監視し、文字データ変更の監視を省く。非同期条件を拒否する検査を追加した。Windows通常3,675成功・5スキップ、リンク5成功、GUI 1,227成功、表示・非表示・一時配布スモーク成功。最終GUI指紋 `cb3f2d5e27f509b7ae77c73656253c9eb19d62e38ad0c6b1dc089247e9c4ac9b`。CPU・時間の改善量は未測定。
+
+DEV-120 の公式共有Codex枠から比較用数値だけを抽出する処理を追加した。2026年12月22日03時15〜16分の取得は週間枠11%で一致した。リセット時刻は同一。共有枠の丸めと他作業の影響があるため個別作業の節約は未確認とする。対象14検査成功。
+
+DEV-177 の複数行検査663候補を再照合した。表記一致2群は会話本文の横幅と折返しの異なる状態、設定検索と設定全操作の到達性をそれぞれ検査しているため保持した。同一ファイルの表記一致17群には異なる実行経路や状態を含む。表記だけで削除せず、実行対象と失敗条件を引き続き照合する。
+
+2026年12月22日、DEV-120の抽出処理追加後のWindows通常検証は3,676成功・5スキップ。指紋は 563da36d25e2db2bc103777aeba2f214e98a02e2ea18d3a0c7c14115f29fc39c。DEV-200の境界対応表19参照はすべて存在する。共通規則と実環境の証拠照合は継続する。
+
+Windowsリンク専用検証は5件成功。指紋 7149dc492b1138c2786c8b93a69226c19fe9d3e8a9c980c682b68b1b373ed8cd。標準配布先の既存成果物の上書きは実行許可の自動審査で明示承認が必要とされた。アプリ終了の回答だけでは上書き承認を確認できず、標準配布更新は未実施。
+
+DEV-180 では回答確定中と復帰点取得中の停止を個別に再現した。確定済み回答を保持し、停止後の復帰点関連付けを抑止する。対象38件、Windows通常3,677成功・5スキップ、リンク5成功、GUI全件・表示・一時配布スモーク成功。標準配布先の上書きは未承認。
+
+DEV-180 では作業領域索引の保存先へ取消signalが渡らず、停止後も書込みが確定する経路を再現して修正した。作業取得・作業領域解決・状態取得の各待機中の停止も検証し、後続処理と古い状態返却を抑止した。Windows通常3,679成功・5スキップ、リンク5成功、GUI全件・表示・一時配布スモーク成功。
+
+DEV-136・139・143 の補助GUI操作の同期DOM条件を変更通知待機へ統合した。表示・非表示・英語版で同じ待機を使う。設定保存失敗の検証は期待するエラー状態を待ち、再起動用証拠を真偽値で保存する。途中の表示・配布スモークは失敗した。初期の保存失敗判定の詳細は取得できず、原因の確定はできない。診断項目を追加し、最終状態でWindows通常3,680成功・5スキップ、リンク5成功、GUI全件・表示・一時配布スモーク成功。
+
+DEV-120・132・135 では資料取得の短時間測定を0.001 ms単位に変更し、採否器に時間・再試行・出力量・呼出数の分布比較を追加した。Windowsで識別子組 REQ-014/POL-018、DEV-120/135、DEV-171/180 を交互順で各3回測定した。全文取得と選択の中央値は順に1.878/1.659、1.988/2.939、1.940/2.632 ms、取得量は47,323/811、261,340/17,632、261,340/14,810バイト。全一致行を保持した。後二組の時間分布は悪化し、外部負荷は未統制。課題完遂・検出・安全性と個別Codex利用量は測定できず、採否器は保留した。作業期間の公式Goal累積差4,790トークンは共有会話全体の値で、取得方式の節約量には帰属しない。対象25検査成功。
+
+DEV-171 はSession管理・復帰点・孤立データ検証のメニュー取得を共通化した。指定行の開閉状態を確認し、開いているメニューを再操作せず、欠落・無効な操作を拒否する。復帰点と孤立データの待機はDOM通知を利用し、非同期読取には100 msの再読取を残す。各操作の保存・取消結果は個別に検証する。Windows通常3,684成功・5スキップ、リンク5成功、GUI全件・表示・一時配布スモーク成功。
+
+DEV-177 の重複候補を照合し、復帰点の共有接続、モデルプリセット、KoboldCpp起動、Project見出し、設定drawerの重複文字列検査を整理した。各専用検査を保持し、分類を docs/TEST_BOUNDARY_COVERAGE.md に記録した。候補は1,406から1,399、完全一致群は22から16へ減少した。異なる入力や安全境界を検査する同文は保持する。対象220検査、Windows通常3,684成功・5スキップ。GUI実装変更なし。
+
+DEV-171 の UIOP-034〜036 に孤立データ清掃・会話書き出し・関連会話検索を追加した。非表示GUIの実行中判定にも失敗条件を接続し、清掃の取消・読戻し・実ファイル消失・削除量を確認する。契約テストは変更前に失敗し、変更後に17件成功した。Windows通常3,689成功・5スキップ、リンク5成功、GUI通常1,230成功、非表示・表示418判定・一時配布スモーク成功。通常記録は `runtime/test-performance/run-af9289b4-2363-43e1-801a-ceb90b4e5881.json`。非表示GUI指紋は `9054f88cc6b3d38dceca8b0fdd8436d07e430e76f60b11877bab97ee2b675cd8`。標準配布先は未更新。未対応候補500件には構造検査も含まれ、操作欠落数とは扱わない。
+
+DEV-171 ではメニュー倍率切替の固定120 ms待機を表示領域の成立確認へ変更した。Windows通常3,690成功・5スキップ、リンク5成功、GUI通常1,231成功、非表示・表示418判定・一時配布スモーク成功。非表示記録は `ae7274c5-5f33-4d12-8df5-b0c97134fbb1`、GUI指紋 `7fed88443d13b6be9bde3adf684ba9587b00f46745a54fe15b9c30a6141aa532`。Windows x64、Electron 45.6.1。時間短縮量は測定していない。標準配布先は未更新。
+
+UIOP-037〜039 にコマンド許可、MCPツール承認、Web調査の判定を追加した。契約テスト18件成功、Windows通常3,691成功・5スキップ。通常記録は `runtime/test-performance/run-3edebfa6-a612-45b6-8dc6-67c9285989cb.json`。GUI実装は直前の全件検証から変更なし。契約39件、未対応候補497件は構造検査を含むため分類を継続する。
+
+DEV-195 の変更前基準をWindows x64で各5回逐次測定した。通常全件は中央値12,437 ms、90百分位12,778 ms、リンクは1,877・1,901 ms、非表示GUI全件は91,656・92,161 ms、会話差分Nodeは4,560・4,633 ms、媒体の非表示GUIは1,286・1,304 msだった。90百分位は5標本の最近順位を使う。各回の環境・指紋・資源・システム負荷は `runtime/test-performance/` に記録した。初回観測と反復を区別できるが、OSキャッシュの冷温と外部負荷は制御できていない。媒体差分のNodeは共有依存により全件へ戻った。以後の変更の性能改善量は別途測る。
+
+DEV-197・171 の機能別GUI準備を既存のDOM通知待機と非同期状態待機へ統合した。機能別設定の保存確認が自動操作されず待機が期限超過する問題と、プロジェクト重複検証の待機関数欠落を再現し修正した。確認専用の共通処理を使い、失敗診断は固定の判定名と操作番号だけを報告する。設定・プロジェクト・会話・媒体の機能別検証はGUI指紋 `060380eb9e1e023f3c5f5477653f15844abf95f79f46f3df6de18cb82affcca6` で成功した。Windows通常3,695成功・5スキップ、リンク5成功、GUI全件・表示418判定・一時配布スモーク成功。標準配布先は未更新。
+
+DEV-171 の UIOP-040〜041 に追加依頼の挿入と回答継続を対応付けた。契約19検査、Windows通常3,696成功・5スキップ、GUI全件が成功した。通常記録は `runtime/test-performance/run-1cdebc75-7434-4605-90a4-bd0b6fdcdf49.json`、非表示記録は `7e252ac7-311a-499f-88e6-50c91583e5c8`。GUI実装は直前の表示・一時配布検証から変更なし。契約41件、未対応候補495件は操作欠落数を表さない。
+
+DEV-171 の共有スモーク3群を照合した。設定初期化の取消と確定・再起動は UIOP-001・042 に分け、変更確認は UIOP-015 に保持した。セッション管理の名前・分類・タグ・削除は UIOP-011〜014、知識メモ編集と形式別取込は UIOP-019〜024 に対応する。各群の準備は共通処理を使い、固有判定の重複は0件。設定初期化の集約判定への誤対応を修正し、表示版の確定判定も監査対象に追加した。契約20検査、Windows通常3,697成功・5スキップ、リンク5成功、GUI全件・表示418判定・一時配布スモーク成功。通常記録は `runtime/test-performance/run-6559bb2e-e59a-418b-8874-60d3b220e036.json`、非表示記録は `d0f8fabe-226b-4edf-b3a0-ac7af235f10c`。候補526件には表示・構造の判定も含まれ、未検証の操作数を示さない。標準配布先は未更新。
+DEV-197 では設定タブの無条件描画フレーム待機を、選択属性と表示領域の成立待機へ変更した。期限超過は失敗として記録し、例外時も表示設定へ戻す。対象14検査、Windows通常3,698成功・5スキップ、リンク5成功、GUI全件・表示・一時配布スモーク成功。通常記録は `runtime/test-performance/run-b23871ef-4e5f-4a44-a49a-fc144b17ab64.json`、非表示記録は `6a53c74e-734a-404e-bccd-e282380f0dae`。設定タブは42 ms、設定検索は7,150 ms、設定レイアウトは9,459 msだった。単発値のため短縮率は未判定。検索のスクロール安定確認と実際の状態遷移の区別は調査を継続する。
+
+DEV-199 では旧台帳の宣言索引と分類監査の読取結果を同一監査内で共有した。新しい監査では読み直し、読取失敗は失敗のまま伝播する。旧台帳の3回検証を交互順で3組比較し、読取852回から284回、中央値702 msから256 msだった。外部負荷は未統制。Windows通常全件は3,700成功・5スキップ。記録は `runtime/test-performance/run-0c18b88d-80db-4f9a-902a-b197e72927b7.json`。分類監査は1,737 ms、旧台帳は1,072 msだった。直前の通常全件はそれぞれ2,734 ms、964 msで、単発値のため分類監査の短縮率は未判定。
+
+逆依存検査では共有依存判定と逆依存表の間で同一ソースのimport解析を共有した。媒体変更の3組交互比較では選択112件が一致し、中央値は144 msから136 msだった。変更内容が異なる場合は再解析する。選択評価と合成変異4件は成功し、Windows通常全件は3,701成功・5スキップだった。記録は `runtime/test-performance/run-5702aad0-e5e8-4500-8727-3c8a2dd295aa.json`。外部負荷は未統制。
+
+DEV-177 では設定タブの生成・モデル欄の欠落と漏出を状態検査へ追加し、重複する文字列検査を除いた。復帰点操作、セッション操作アイコン、JSON修復の共通接続も専用検査へ集約した。別入力・別モジュール・異なる副作用は保持した。棚卸しは単一行1,389候補、複数行663候補で、候補数は重複確定数を表さない。Windows通常全件は3,699成功・5スキップ。記録は `runtime/test-performance/run-0daf70d3-9534-403e-8b25-7592df86f62f.json`。削除した重複接続に依存していた逆依存検査を、Composition rootと修復検証器の実依存に分けて確認した。
+
+DEV-120 では公式Goal累積を6,884,298から6,936,059トークンとして観測した。期間差は51,761トークン、経過累積差238秒。共有週間枠は11%だった。期間全体の値であり、個別変更の節約量と同条件比較は未確定。
+
+DEV-208 では遷移比較器 `scripts/evaluate-workflow-transitions.js` を追加した。記録済みのRouter提案を許可先で検査し、決定的判断との一致、拒否、欠測、許可外提案を分ける。合成6例では決定的判断4/6一致、提案は取得済み5例中4件一致、許可外提案1件、欠測1件だった。呼出し数は仮定値で実モデルの測定ではない。曖昧な判断へのRouter追加の採否は実モデルの品質・費用比較まで保留する。
+
+2026-12-22の追加検証で、Executorの動的遷移先が不正でも変更確定が先行する問題を再現した。結果の遷移先を検証してから変更を確定するよう修正した。許可外、欠落、型違いでは検証・確定アダプターを呼ばない回帰を追加した。DEV-228では段階別の測定数・欠測数・中央値・95百分位と全体時間の欠落・重複を診断に追加した。段階間の時間は包含関係があるため合算しない。対象104件成功。Windows x64で通常3,792成功・6スキップ、リンク6成功、GUI 1,261成功、非表示・実表示・一時配布スモーク成功。非表示は通常権限で起動直後に終了し、昇格実行で成功した。標準配布版を更新し、506ファイルの検証に成功した。通常記録は `dbe637e0-9abe-40c3-a7f0-539804fca4fe`、リンクは `783f0732-af73-44ba-9647-08e8c0c93c4f`、非表示は `1bb5618a-03ea-4a40-a3b4-9580cb92a0f7`。実モデルでのRouter比較と時間診断の照合は未実施で、両項目は実施中を維持する。
+
+Windows通常suiteが596ファイルで起動時にENAMETOOLONGとなった。引数長に応じて直列に分割し、台帳監査の各バッチの証拠を集約する。重複記録は曖昧として扱う。通常は2バッチで3,704成功・5スキップ、リンク5成功、GUI全件成功。通常記録は `runtime/test-performance/run-d5b5340c-6cb1-42bf-bc15-b4599b587609.json`。台帳実行監査は980成功・13スキップ・失敗0・未観測0で、スキップが残るため完全とは扱わない。非表示GUI記録は `0336b536-1dd5-42a0-b5e0-ddd4603924e9`。
+
+通常台帳監査の13スキップは3件のリンク専用テストに対応した。許可されたリンク専用台帳監査では13参照すべて成功し、失敗・未観測・スキップは0だった。通常とリンクの証拠を別々に保持する。
+
+DEV-209 では再計画済みの証拠を別の所見に言い換えても再計画しないよう変更した。現依頼の再計画履歴にない証拠と所見の両方を要求し、履歴の証拠が欠ける場合も再計画を拒否する。証拠の表記はUnicode正規化と空白整理で照合する。意味的に同じ別表現の判定は保証しない。実行器の回帰で変更確定が1回に留まり、未検証状態を報告者へ渡すことを確認した。保存・取消後の再実行拒否も既存検査で確認。Windows通常3,706成功・5スキップ、リンク5成功、非表示GUI・実表示・一時配布スモーク成功。通常記録は `runtime/test-performance/run-04757709-6790-4104-b1a4-a28fab45545d.json`、非表示記録は `63ee7e2d-b117-4fa7-8e4d-1bfd1884f349`。標準配布先は未更新。
+DEV-136・139・143 では依頼入力のプロンプト検査をDOM変更通知で待機するよう変更した。表示・非表示の両経路で同じ待機を使用する。Windows x64の通常3,721成功・5スキップ、リンク5成功、GUI全件・非表示・表示・一時配布スモークが成功した。通常記録は `runtime/test-performance/run-6bb29c39-d100-48dc-ab32-f579fc32c319.json`、リンクは `run-56457b7b-25fe-4873-90b8-d1299fbe8367`、非表示は `run-9a94f83c-60b4-4a54-b0e5-3b19a27d6954`。表示151秒、一時配布174秒。改善量の同条件比較は未実施。標準配布先の上書きは承認待ち。
+
+DEV-136・139・143 ではコピー検査の周期待機をDOM変更通知へ移し、再描画後のセッション行を再取得する。表示版の初回と再確認でメッセージ計測が失敗した。直前の成功文言を次の計測結果として扱う経路を修正し、結果を初期化して新しい通知を待つ。実際の計測と会話不変の判定は維持する。Windows x64の最終検証は通常3,725成功・5スキップ、リンク5成功、GUI 1,238成功、非表示・表示・一時配布スモーク成功。通常記録は `runtime/test-performance/run-3866278f-fd50-4253-badb-d8bd1bb8da82.json`、リンクは `a7afdade-a10c-497c-a7b1-144d21b234ce`、GUIは `a66088d0-97f7-45bf-a1b3-b3ad468e1755`、非表示は `996b5b14-c1bd-4a1c-aedc-b9e008b63705`。表示154秒、一時配布176秒。標準配布先の更新は明示承認待ち。
+
+DEV-120 の公式Goal累積は2026年12月21日21時55分付近UTCの7,494,453から22時13分付近UTCの7,605,228へ増加した。期間差は110,775トークン、累積経過差1,107秒。検証と調査を含む会話全体の値であり、個別変更の節約量は判定できない。
+
+DEV-226 では明示的な事前質問を実行器・セッション保存・CLIへ接続した。質問IDと回答を照合し、未回答・古い回答・取消ではロールを起動しない。回答は操作許可を付与しない。保存先Adapterを通した待機・再開とCLI引数を合成検証した。Windows通常3,731成功・5スキップ、リンク5成功、GUI 1,238成功、非表示・表示・一時配布スモーク成功。通常記録は `runtime/test-performance/run-b92647a5-a4cc-450f-8752-60dddaced6ef.json`。表示初回は終了コード1で個別原因を取得できず、再確認は成功した。実行中の不足情報の自動判定とGUIでの回答入力は未実装のため、実施中を維持する。標準配布先の更新は明示承認待ち。
+
+DEV-226 ではCoreの構造化質問を待機状態へ保存し、GUIの入力・取消とIPC経由の再開を接続した。現在の依頼と回答IDを照合し、取消を停止として保存する。実ロール契約と合成モデル応答による再開、ダイアログのDOM操作、IPCの引継ぎを検証した。Windows通常3,737成功・5スキップ、リンク5成功、GUI 1,240成功、非表示・表示・一時配布スモーク成功。通常記録は `runtime/test-performance/run-ecab2732-2bab-4cda-8eef-7a2be9781564.json`、リンクは `89a2f50f-100c-4d77-87f5-d0398cc63d73`、非表示は `0155bf7c-a7aa-4331-a5f4-bd5a37aff6a7`。新規質問の実モデルでの判断品質と実画面での回答操作は未確認。標準配布更新は明示承認待ち。
+
+DEV-177 では拡張入力欄の高さ判定の重複する識別子存在検査を除いた。操作結果への接続、CSS境界値、伸縮と取消は保持した。対象4件、Windows通常3,737成功・5スキップ。通常記録は `runtime/test-performance/run-a55c04b1-481c-411f-8c28-812920bb32a2.json`。GUI製品ソースと実表示の条件は直前の検証から変更なし。
+
+新規依頼が前回の確認回答を引き継がない回帰検査を追加した。Windows通常3,738成功・5スキップ。記録は `runtime/test-performance/run-26130f84-a5d3-484f-b85a-7c16bf1cd746.json`。実装ソースは直前のGUI・配布検証から変更なし。
+
+DEV-120 の今回の公式Goal累積は7,896,359から7,939,013トークンへ増加した。期間差42,654トークン、累積経過差321秒。検証と待機を含む会話全体の値で、個別変更の節約量には帰属できない。
+
+DEV-226 の確認ダイアログを共有レイヤーへ移し、実表示で質問・未入力・回答・取消・フォーカス復帰を検証した。初回の表示スモークは共有レイヤー外配置を検出し、修正後に成功した。Windows通常3,739成功・5スキップ、リンク5成功、GUI 1,242成功、非表示・実表示・一時配布スモーク成功。通常記録は `runtime/test-performance/run-68885335-6bfe-4ab1-8cc5-a6ea43d95b47.json`、GUIは `fe115e1f-bdd5-42c4-a1b0-a69e52d81e70`、非表示は `819bf643-be26-489f-804f-609ce18f5172`。実モデルの質問判断品質と標準配布更新は未確認。
+
+DEV-138・139・143 の行ホバー準備で、表示済み対象のスクロールと固定2フレーム待機を省いた。画面外では即時スクロール後に位置とヒット対象の成立を期限付きで待つ。実表示でセッション・プロジェクトの前後状態とフォーカスを確認した。Windows通常3,741成功・5スキップ、リンク5成功、GUI 1,243成功、非表示・実表示・一時配布成功。実表示全体153,293 msは単発値で、短縮率は未確定。
+
+DEV-266 を完了した。優先度・先行完了と個別成果・共有範囲を計画内で定義し、未知ID・循環・重複を拒否する。実計画でDEV-212の保留とDEV-238の成果欠落を検査した。Windows通常3,747成功・5スキップ、記録は `runtime/test-performance/run-9d7a17ea-9656-472e-b870-50212d8fcc95.json`。GUI製品ソースは変更していない。選び直した先頭はDEV-120、独立候補はDEV-195。DEV-212はDEV-265・228の完了待ち。
+
+DEV-120 の公式Goal累積は7,939,013から8,049,907へ増加した。期間差110,894トークン、累積経過差1,742秒。複数作業と検証を含む会話全体の値で、個別作業の節約量は未確定。
+
+DEV-195 のWindows x64通常全件を5回逐次実行した。各回3,747成功・5スキップ、時間の中央値13,916 ms、90百分位15,152 ms、範囲13,697〜15,843 ms。システム混雑参考値は0.699〜0.896で、1回は判定上限0.85を超えた。OSキャッシュ状態も不明なため改善量の比較は保留する。記録IDは `d0d4aa14-3d12-45b5-b1af-db7df1ffff2b`、`71a3e6e3-134a-4c2d-b93f-1a27cc3a089f`、`16df7347-68d7-488d-a00b-96de39dc72c8`、`a3fdd211-e9c1-4163-8e9c-13f7f8f0b492`、`f0dca7c5-4f6a-4043-bbaf-2b70bf3b0f56`。各記録は `runtime/test-performance/` に保存した。
+
+DEV-136 の直接遅延候補を `node scripts/audit-test-waits.js --classify-delays` で位置・時間・関数候補・条件・移行判断とともに列挙する。235候補のうち231は字下げから推定した条件ループ、4は単独待機である。単独候補はOpenAPI必須入力検査の次の処理機会待ち0 ms、補完操作の再実行前20 msが2箇所、Sessionロックの失効経過待ちである。補完の2箇所は状態条件への置換候補、失効検査は実時間が必要になる。条件候補231箇所のうち173は直前の条件文を取得できず、ループ本体・間接呼出し・期限の用途確認が残る。静的推定は実行時の分類を保証しない。対象7件成功、Windows通常3,749成功・5スキップ、記録 `runtime/test-performance/run-e940d5ee-f95d-43b7-9837-b8194c80dd4f.json`。
+
+DEV-177 の指定ファイル棚卸しに所属テスト名を追加した。単純な最上位宣言だけを判定し、不明時は空にする。GUI証拠契約の一致候補は異なる操作の転記、設定操作の実寸は検索遷移と全詳細の別経路、折返し検査は異なる入力状態であり保持した。対象14件成功、Windows通常3,750成功・5スキップ。記録 `runtime/test-performance/run-7e116238-6a51-4567-b67d-fba4edeae2bb.json`。表記の異なる同義検査の全照合は継続する。
+
+DEV-136 は一行の条件ループ内の遅延も抽出する。拡張後は350候補で、条件ループ346、単独4。条件文を取得できない230候補と間接呼出しの確認は残る。対象8件、Windows通常3,751成功・5スキップ。記録 `runtime/test-performance/run-bdf9822b-e445-4371-81ee-684a17f3c6cb.json`。
+
+DEV-120 は進捗照会の `--brief` で根拠を末尾400文字に制限し、省略を明示する。全文照会は従来どおり利用できる。対象8件成功。実作業の利用量削減は未測定。
+
+DEV-120 の同一照会をWindowsで各1回実行した。DEV-120全文は2,459バイト・63 ms、簡潔表示は1,515バイト・68 ms。出力差944バイトは観測値で、トークン削減量と速度改善は未測定。Windows通常3,753成功・5スキップ、記録 `runtime/test-performance/run-9b6d2aba-7eec-4a8b-90b0-8cfc02a66b6a.json`。
+
+DEV-136 の `--classify` は全対象のタイマー候補を用途不明162、直接遅延352、失敗期限36、条件待機5、固定待機7、製品時間仕様1に仮分類する。推定は行内の構文に限り、実時間や間接経路の確認は残る。対象9件とWindows通常全件は成功した。
+
+DEV-136 の監査引数は検査と棚卸しの同時指定を拒否し、検査が別操作に置き換わることを防ぐ。対象10件、固定待機API検査の違反0件、Windows通常3,754成功・5スキップ。記録 `runtime/test-performance/run-55d5d286-e346-4065-9200-da3e018af6c5.json`。
+
+DEV-120 の公式Goal累積は8,049,907から8187696トークンへ増加した。期間差137789トークン。複数作業を含む会話全体の値で、個別作業の削減量には帰属できない。
+
+DEV-140 はKoboldCpp合成プロセスの後始末で、終了後も残る2秒タイマーを既存の終了通知待機へ置換した。通知時の期限解除と期限切れ時の購読解除を合成時計で検証した。Windowsの127.0.0.1限定スモークは2,272 msで成功し、子孫・リスナーの終了を確認した。通常3,755成功・5スキップ、記録 `runtime/test-performance/run-a4bf68ba-b44f-4e24-aaac-17e3a14c33cd.json`。短縮量の同条件比較は未実施。
+
+DEV-195 は資源計測の事前実行とOSキャッシュ状態を分離した。外部申告がなければキャッシュは未確認として保存する。Windows x64の実計測は事前13,775 ms、測定14,406 ms、システム混雑参考値0.724。通常3,756成功・5スキップを確認した。1測定のため改善率は判定しない。対象25件成功。リンク専用5件成功、記録 `runtime/test-performance/run-cd2180d6-690a-4107-9c37-0fd486d9cbbd.json`。
+
+DEV-140 は失敗時の合成HTTP起動確認を40 msごとの再接続から、listen完了後の子プロセス出力通知へ移した。通知後も実際のloopback応答と子孫終了を確認する。分割出力、終了、期限時の購読解除を合成テストで検証した。Windows専用スモーク2,213 ms成功、通常3,757成功・5スキップ。記録 `runtime/test-performance/run-02cf98e0-4bf2-4fff-bfca-b9fdaaffe1ea.json`。短縮率は未測定。
+
+ユーザーが配布版更新を継続的に明示許可したため、`AGENTS.md` に反映した。Windows x64、Electron 45.6.1で標準配布先 `dist/electron-windows-x64/Ataraxia-win32-x64` を更新した。 `node scripts/verify-desktop-package.js` は506ファイル一致、欠落・差異0件。実行ファイルSHA256は09717b9e379fd9b28a96a38c7f0549f6edda1843a64c23a3274262b25ec14457、配布アーカイブは6618b2eadc990896c5182b6a0b626a2316979bf1f1678f88a5f05fc7387839f。以前の上書き承認待ちは解消した。
+
+DEV-140 はWindowsのコマンド専用スモークで3,762件の実行と子ツリー終了を確認し、KoboldCpp専用スモークで起動・失敗・応答期限・後始末を確認して完了した。最新の通常全件は3,758成功・5スキップ、記録 `runtime/test-performance/run-d80700d6-3df2-4672-bcef-d84ab496aa0b.json`。
+
+DEV-201 の `clarification-required` と `clarification-layer` を `--compare-stages` で逐次評価した。両変異とも通常全件と差分選択が同じ失敗を検出した。各比較で全件3,310件、差分725件、失敗1件。初回は監査済みテストの指紋変更により全件へ戻った。固定文字列の検査だけの変更を照合し、動的参照の監査指紋とその依存指紋を更新した。任意の依存変更で全件へ戻る検査は維持した。比較は各1回で、速度改善量は未確定。
+
+DEV-120 は `node scripts/measure-progress-output.js --run` で進捗照会の全文と簡潔表示を5組交互順に逐次比較できる。状態・依存判定・必要な根拠末尾の一致と改変の検出を確認した。Windowsでは出力量の中央値と90百分位が3,125から2,182バイトへ減少した。時間中央値71/73 ms、90百分位76/75 ms。共有負荷と個別モデル利用量は欠測で、時間改善とCodex節約の採否は保留した。記録は `runtime/development-work/` の組順で全文 6dcf8b30-1fac-48fb-a43f-e3a6eb08739f、485322e6-7f52-4b11-ae0d-4981e36cad7c、7022cb58-1b60-43e6-9155-8dccc340210d、898ce102-757b-4db8-b9b1-636cf14efd9a、2911a4a0-e49d-4864-aaf5-a19e6c4cc2fb、簡潔表示 fc026a6a-f002-476d-ab31-7369a0ce9574、c0282a10-965c-41aa-ab2d-d4a0e8416ea5、0586851c-1316-42a5-a232-dcd3e4065759、87475a83-20fa-4562-a3f2-e3df52f3b1be、1dbdfbd6-825f-4d8d-aec9-0ba0b6f719e5。
+
+2026年12月22日の最終Windows x64検証は通常3,759成功・5スキップ、リンク専用5成功。通常記録は `runtime/test-performance/run-6041a332-1123-4b87-b769-c2f6bcefcd2b.json`、リンクは `runtime/test-performance/run-a060ff3a-1b9c-43b2-a328-4426500e36b0.json`。開発用照会測定の変更はGUI製品ソースに影響しない。
+
+2026年12月22日、DEV-136 に `node scripts/audit-test-waits.js --review-indirect` を追加した。テストとGUIスモークの待機ヘルパー呼出し候補339件を位置・名前付きで列挙する。主な候補は waitFor 311件、waitForState 12件、注入された準備待機等13件、プロセス終了待機2件、削除再試行の delay 1件。呼出し先と実時間の意味は未確定で、動的な別名や複数行の呼出しは網羅を保証しない。通常3,760成功・5スキップ、リンク5成功。記録は `runtime/test-performance/run-9f5c149d-2796-4d8c-b889-a032f407f8f4.json` と `runtime/test-performance/run-f2dbdffd-7be4-49bf-9bd1-23dccae71c34.json`。
+
+2026年12月22日、DEV-136・139では補完ダイアログの初回・再表示と取消完了をDOM変更通知で待機する。固定20 msの2箇所を除去し、取消結果の文言、下書き保持、古い候補の拒否、採用結果の検査を維持した。生成コードの置換文字列残留を表示スモークで検出し、接続検査を追加して修正した。Windows x64の通常3,761成功・5スキップ、リンク5成功、GUI 1,244成功と非表示・表示・配布スモーク成功。通常 `runtime/test-performance/run-4ada12fb-7c92-41aa-bd4b-a213091780d3.json`、リンク `run-c5f59401-e182-43d2-9b39-7e17b03455d4.json`、非表示 `run-b1a0efd1-77b6-48bd-ac51-79701641edb7.json`、表示 `run-ecd7f609-50bd-4fba-aa10-a3d84295d16b.json`。表示要約器は形式未対応で終了2となったため表示結果は保存記録で確認した。配布スモークは終了0。標準配布Windows x64を更新し506ファイル一致。実時間短縮量は未測定。
+
+2026年12月22日、DEV-203のGUI実行器で検証例外と証跡整理例外が重なった際の原因消失を修正した。両例外はAggregateErrorで保持し、検証が終了コードを返した場合はその初回コードを保持する。整理だけの例外は失敗とする。監査済みケース選択に新しい回帰検査を追加した。最初の全件は監査指紋の不一致で1件失敗し、対象検査の内容と依存を照合して更新後に再実行した。Windows通常3,762成功・5スキップ、リンク5成功、GUI1,244成功・非表示成功。記録は `runtime/test-performance/run-26284e23-6449-476f-a872-4b995b1b0ee8.json`、`run-1a98797a-637b-4c56-a77e-ee20e2ebfe61.json`、`run-706c215f-89ab-4a63-9900-e3fddfeb18c4.json`。製品ソースは変更していない。
+
+2026年12月22日、DEV-177・201ではセッション操作、行配置、GUIウィンドウ、キーボードの4契約テストで、同じmain.jsの読取り39箇所を各ファイル1回にまとめた。検査式は保持した。既に読取りを共有するGUI証拠契約は変更しなかった。セッション操作のWindows逐次5回は変更前384・227・232・226・228 ms、変更後323・171・172・174・170 ms。外部負荷とキャッシュ状態は未統制のため時間差は参考値とする。通常3,762成功・5スキップ、リンク5成功。記録は `runtime/test-performance/run-3e4e9454-a40e-43e1-8afd-2c42a5bc106d.json` と `run-44faf6de-d573-42d4-ad08-a3cd7c6f49fc.json`。製品ソースとGUI操作の条件は変更していない。
+
+2026年12月22日、DEV-177・201でUI操作契約の全体監査を10回から専用検査1回へ集約した。各操作固有の期待判定は維持し、正本とGUIソースの読取りも実行内で共有する。Windows逐次5回の対象テストは変更前478・326・333・327・330 ms、変更後389・237・236・233・237 ms。外部負荷とキャッシュ状態は未統制で、時間差は参考値。対象20件、通常3,762成功・5スキップ、リンク5成功。記録は `runtime/test-performance/run-75d5cda3-0f78-4492-8f92-a8520ed98311.json` と `run-2a79d9ee-91df-4adc-bed8-395986c5eae2.json`。製品ソースは変更していない。
+
+2026年12月22日、DEV-201・204でUI操作契約の重複ID許容と未登録スモーク判定許容の合成変異を追加した。全件と通常差分は双方2失敗を検出し比較一致。差分は共有スクリプト変更のため全件3,767件へ復帰した。各1回の観測で時間改善は判定しない。追加の一覧検査に伴い動的参照の監査指紋と依存指紋を更新し、未知の変更で全件へ戻る検査を保持した。Windows通常3,762成功・5スキップ、リンク5成功。記録は `runtime/test-performance/run-9b138432-e7e9-4b73-9746-2b5fdd4d468c.json` と `run-2d3bc940-8050-4bc9-ad48-9b848dcf66da.json`。
+
+2026年12月22日、DEV-204 の描画変異を `npm run smoke:electron` で確認した。Windows x64、Electron 45.6.1、可視418検査成功。共有ホバー変異は全件2対象と代表1対象で検出した。個別変異は代表のみでは見逃し、例外指定後に検出した。祖先限定は兄弟要素の変化を見逃した。実画面では全対象と全矩形の検査を維持する。`npm run smoke:electron:hidden` も成功したが、描画変異の証拠は可視側に限る。
+
+2026年12月22日、DEV-136 ではOpenAPI設定の空送信後の0 ms待機を除き、同期的なHTML必須入力の `invalid` と `submit` の抑止を確認する。捕捉リスナーは例外時も解除し、誤送信時は副作用を防いで検査を失敗させる。対象テスト2件、Windows通常3,766成功・5スキップ、リンク5成功、GUI 1,241成功、非表示・可視418検査・一時配布スモーク成功。非表示記録は `runtime/test-performance/run-34cdf392-59aa-466b-8314-d6b78e91ccc6.json`。標準配布はGitHub名前解決失敗後、インストール済みランタイムと全73ファイルが一致する既存ローカルZIPを指定して成功した。Windows x64の506ファイル照合成功。0 ms待機の除去による短縮量は未測定。
+
+DEV-120・135 の公式Goal応答から `--goal-snapshot` でGoal識別子と累積トークンだけを抽出する。Goal作成時刻が異なる場合は別スコープとし、不正値は欠測として終了2を返す。今回の実応答では9,121,422から9,143,287へ増加し、共有スレッド期間差は21,865だった。個別作業への帰属や比較対象の品質一致は証明できないため、節約の採否は保留する。対象20件、Windows通常3,769成功・5スキップ。
+
+DEV-136 のOpenAPI設定・操作・英語表示の25 ms周期待機を共有DOM通知へ移した。資格情報削除後のフォーカスは `focusin` も購読し、DOM変化を伴わない移動を検出する。期限・例外・成功時の解除を確認した。旧呼出し形式を固定した契約テストの失敗を修正し、Windows通常3,768成功・5スキップ、リンク5成功、GUI 1,243成功、非表示・可視418検査・一時配布スモーク成功。非表示記録は `runtime/test-performance/run-78bb13b7-7383-4adc-aea5-869af21dda68.json`。標準配布は前回照合済みのローカルZIPを使用し、Windows x64の506ファイルが一致した。時間短縮量は未測定。
+
+2026年12月22日、DEV-208の遷移比較に同一取得事例での改善・悪化・両者正解・両者不正解を追加した。欠測は比較分母から分離する。許可外提案はゲートが拒否しても提案の正解に数えない。合成6例では取得5例中、改善2・悪化2・両者正解1・両者不正解0、欠測1。対象5件成功。記録済み提案の比較であり、実モデルの品質・費用比較は未実施。
+
+2026年12月22日、DEV-136ではコマンド許可規則のGUIスモークの25 ms周期待機をDOM状態通知へ移した。保存・拒否・復元後の保存内容はIPCで照合する。Windows通常3,813成功・6スキップ、リンク6成功、GUI 1,263成功と非表示・実表示・一時配布スモーク成功。記録は通常 `4433f0fa-fd15-44cb-868e-9389c831a53d`、リンク `7754f862-8a9c-4fb0-8142-65b11135f274`、非表示 `46a610ee-0df6-4aeb-a8e2-e71c306dfdda`、実表示 `5c37a048-528f-47ab-85b6-e6acc195b3d8`、一時配布 `e9188b6d-0628-487a-b0ac-fcc1ccb67276`。標準配布版を更新し510ファイルの照合に成功した。時間短縮量は未測定。
+
+2026年12月22日、DEV-132では一致行の継続取得に資料のSHA-256を追加した。同じ検索条件で `--offset` と `--document-sha256` を指定し、変更・範囲外・複数対象を拒否する。DEV-132の実資料で全5一致のうち先頭2件と次の2件を指紋一致で取得した。対象13件、Windows通常3,814成功・6スキップ。記録は `b73187e9-b627-48a3-9fa9-a4e27ede624e`。会話継続方式の実利用量比較は未確認。
+
+2026年12月22日、DEV-256の比較器は隣接する反復で順序が交替しない場合を保留する。DEV-202では所有マーカー作成失敗時に残存先と原因を報告し、所有未確認の領域を保持する。対象9件、Windows通常3,816成功・6スキップ、リンク6成功。記録は `ecf10056-e302-4444-a388-1ae9bc1fc63b` と `d4c9a693-4ab2-4d60-9d4b-fddb1d7d39ef`。Vite実測と副作用分類の全件照合は未完了。
+
+DEV-202では公開スモーク21コマンドの主な副作用と実行条件を docs/TEST_BOUNDARY_COVERAGE.md に整理した。公開コマンドの追加・欠落・重複を検出する。合成領域2件を逐次交互に操作し、識別子衝突と別所有者の指定を拒否し、他方の内容が残ることを確認した。実並列負荷は追加していない。対象38件、Windows通常3,818成功・6スキップ。記録は 79a9e79d-77bd-4496-bd7a-2b70043a23fd。通常suite全テストの副作用と間接経路の照合は継続する。
+
+DEV-177の監査に単純な includes と正規表現の表記違いの候補抽出を追加した。同一テスト・同一変数・同一リテラル・同じ肯否に限定し、正規表現のフラグや境界が異なる場合は統合しない。現行全件の追加候補は0群。変数の状態は別途確認する。対象9件、Windows通常3,819成功・6スキップ。記録は b26bbe5a-c8f2-4957-8371-e9dd5ff3110c。複雑な式と異なる入力状態の意味照合は継続する。
+
+2026年12月22日、DEV-223の生成予算で要求の二重上限を拒否し、応答時は要求オブジェクトの変更にかかわらず内部の予約量で計上する。過大応答は確定前に拒否する。対象82件成功。Windows通常3,820成功・6スキップ、リンク6成功、GUI非表示・実表示・一時配布成功。記録は通常 96ffc0d3-68f6-42b3-8a84-b65fa7682874、リンク cb9a24da-891f-4986-8271-a005164e973f、GUI b7bf226e-2071-43f3-a275-332bbb63e97d、実表示 22048b11-9926-46dd-8290-432219d3af32、配布 0615e80b-8d7f-49a3-9b0e-733be0c76067。標準配布510ファイル照合成功。実モデルの使用量・中断復旧の照合は未実施。
+
+2026年12月22日、DEV-223では開始時の予算上限を保存し、再開時の変更・削除・旧記録の上限欠測を照合待ちとして拒否する。実行中の設定変更も予算へ反映しない。新しい依頼では旧予算を破棄する。対象185件成功。Windows通常3,822成功・6スキップ、リンク6成功、GUI非表示・実表示・一時配布成功。記録は通常 ba40f34f-2232-40cc-8cb6-e14eb799d685、リンク 34098654-d309-4892-ad6d-b140fac1321c、GUI 81d31e46-9fa1-422a-82c2-288bda53454e、実表示 6f013196-6190-49f3-acfc-931a46c11ba0、配布 c09c564a-1b3d-4933-833e-92a941a81ffd。標準配布510ファイル照合成功。実モデル使用量の照合は未実施。
+
+2026年12月22日、DEV-228のWorkflow診断に段階ごとの成功・失敗・取消・停止別の測定数、欠測数、p50、p95を追加した。実行イベントから診断までの集計と本文非記録を確認した。対象93件成功。Windows通常3,823成功・6スキップ、リンク・GUI非表示・実表示・一時配布成功。記録は通常 a8a15648-3306-4517-8521-a7d4b79ecdd8、リンク 36738c63-2444-49b3-8977-aadb5fa5ba86、GUI 3d6eff48-edc9-4a92-92b8-302ab90b192e、実表示 83cbb42d-505b-4dd3-bf79-1203cec843e9、配布 b24e7408-6ccb-47bb-93ab-b23fa09f243f。標準配布510ファイル照合成功。実モデルによる時間比較は未実施。
+
+2026年12月22日、DEV-208の遷移比較器で呼出し数・入出力トークン・経過時間の記録を受け取り、両方式の値が揃った同一事例だけを指標ごとに集計する。欠測は分離し、負値・不明な項目・提案欠測時のRouter測定・整数超過を拒否する。対象6件、Windows通常全件成功。記録 d009a3f4-8d66-4e06-989c-2794500dd531。実モデルの測定とRouter採否は未確定。
+
+2026年12月22日、DEV-224の固定採点票に変更前の存在と前後差分の条件を追加した。既存ファイルの更新と新規作成を区別し、内容だけが合う誤った作業を拒否する。実変更Adapterを通した合成領域とCLIで照合した。対象25件成功、追加の実変更対象3件成功。Windows通常全件成功、記録 33e660c1-70da-48a9-83dc-d1edebf46d63。独立した人手レビューと実モデル成果の照合は未実施。
+
+2026年12月22日、DEV-210の圧縮結果を保存前にトークン計測し、目標超過・欠測・不正値を拒否する。元の構造化結果と由来は保持する。対象85件成功。Windows通常3,826成功・6スキップ、リンク・GUI非表示・実表示・一時配布成功。記録は通常 b11f4be9-68d1-48b6-a24d-a1765c4319bd、リンク f80f2f90-a449-4f48-ba42-8b280515c141、GUI a80d2067-d871-4e33-b3bd-8fd656a0e1dd、実表示 09b734e6-e34c-40b1-90b2-bf3368c576b2、配布 dd9a87a3-02ab-4435-b1d3-de76782a5fb7。標準配布510ファイル照合成功。実モデルでの圧縮品質は未確認。
+
+2026年12月22日、DEV-225では履歴境界を用いて過去の依頼の推測・外部資料と現在の根拠を区別する。圧縮・Core入力への引継ぎと境界不正を検証した。対象88件成功。Windows通常3,827成功・6スキップ、リンク・GUI非表示・実表示・一時配布成功。記録は通常 e0b5b7e4-22f4-4822-b09b-60c18e2b87cf、リンク b074f809-7bb0-4f81-8aae-a7d62a66a64f、GUI ca05bb3e-a704-4d0e-9331-d63b6654bafa、実表示 433b6212-610a-43a7-a1be-7cc985312aa5、配布 e856d8e3-a87a-4c81-90d9-e27216d5e84b。標準配布510ファイル照合成功。実モデル回答の由来保持は未確認。
+
+2026年12月22日、DEV-223の再開で経過時間欠測を拒否し、時計逆行時も予算消費を停止する。対象86件成功。Windows通常3,828成功・6スキップ、リンク・GUI非表示・実表示・一時配布成功。記録は通常 92af367a-400c-4bf8-a4ea-c3c94cb30beb、リンク dac61ca3-9218-4e0d-9af7-f5fc883a5939、GUI 874e9135-4c16-4a21-8ce0-40977d6f5093、実表示 a9b70349-4fbc-45a6-b902-e45e0982700b、配布 4622a70e-ee00-4ad8-9ac6-c460f854117a。標準配布510ファイル照合成功。実モデルでの使用量照合は未確認。
+
+2026年12月22日、DEV-223の初回セッション名生成と再試行を依頼予算に計上し、使用量を段階再開へ引き継ぐ。実ロール実行器の合成通信で上限後のCore要求を拒否し、保存・再開後の累積を確認した。対象110件成功。Windows通常3,831成功・6スキップ、リンク・GUI非表示・実表示・一時配布成功。記録は通常 08877c26-53f1-4295-a334-1dbbc3b3404f、リンク 3613bf82-5ea2-4929-b31a-80b5fecfccf9、GUI 5688141d-f0b4-4b9c-a2ed-35ebf4729cff、実表示 5f0317b7-c09e-40fe-bf7d-5553d60b162b、配布 7c581ce1-1d59-423c-a26b-4ba7a093eee1。標準配布510ファイル照合成功。実モデル使用量は未確認。
+
+2026年12月22日、DEV-239の反例評価を小数境界へ拡張した。隣接するIEEE 754表現可能値を検査し、負数・符号付きゼロ・非有限境界を区別する。固定合成5例は通常検査で不具合0件、生成検査で5件検出、正常対照の誤検出0、追加18検査。対象6件、Windows通常全件成功。記録 1151fbac-068e-447e-a747-1723247a9281。製品実行経路は変更していない。DEV-120の公式Goal累積は06時26分22秒UTCに10,679,581、06時28分15秒に10,694,143トークン。期間差14,562は調査・実装・検証を含む同一会話の値で、方式別の削減効果へ帰属できない。共有週間枠は両観測15%。実課題の独立比較は未確認。
+
+2026年12月22日、DEV-238の合成評価で全観測を使う基準と予算付き判断を同じ4例で交互順に実行した。両方式の期待結果と検査数・時間を別々に測定する。基準7検査、予算内6検査、結果一致3例・変化1例、誤結論は両方式0。時間は逐次の単回測定で外部負荷を統制せず、モデル利用量は欠測。対象4件成功。実課題での通常調査との品質・費用比較は未確認。
+2026-12-22にDEV-208の空の条件名、比較値欠落、非配列の遷移、無効な動的項目を実行前に拒否する検証を追加した。モデル・変更確定が呼ばれない回帰を含む関連111件が成功。Windows x64で通常3,844成功・7スキップ、リンク7成功、GUI 1,263成功、非表示・実表示・配布スモーク成功。通常記録は 3411bb22-bfd9-4c0b-9109-7346acca5f0e、リンクは 93b889ec-ea24-4302-b96e-640971c40ec0、非表示は a265243d-c365-4364-8a83-59ea49779c2e。標準配布版を更新し510ファイルの照合に成功。Routerの実モデル比較は未実施のためDEV-208は実施中を維持する。
+2026-12-22にDEV-235の容量観測をWindowsのstatfsへ接続し、明示実行の容量診断を追加した。実領域で確認し、欠測・取消・許可不足のテストを実施。接続・ツール・許可の実観測は未接続のため未確認。通常3,848成功・7スキップ、リンク成功、GUI全件・非表示・実表示・配布スモーク成功。通常記録55c01535-a010-435a-a407-6005cbe5b200。標準Windows x64配布511ファイル照合成功。DEV-135の公式共有枠は同じ10080分期間で開始時と終了時とも15%。丸めと共有利用のため個別作業の消費量や削減効果は確定できない。
+2026-12-22にDEV-235の明示診断へコマンド承認指紋の照合を追加した。標準入力の設定時点で判定し、許可は変更しない。合成入力と方針変更後の拒否、実CLI出力に承認内容がないことを確認した。接続・ツールの実観測は未確認。Windows通常3,850成功・7スキップ、リンク、GUI全件・非表示・実表示・配布スモーク成功。通常記録fd2a66e9-2c75-4216-a28b-52ea7c346f91。標準Windows x64配布511ファイル照合成功。
+2026-12-22のDEV-135再測定で、失効していた実表示スモークの固定URL監査指紋を再照合した。変更時の全件復帰検査を保持した。失敗時に未起動バッチまで集計必須としていた不具合を修正し、実行済みバッチ数と計画数を出力する。部分成功は成功扱いしない。最終版で小変更は全件中央値13,610 ms・選択5,631 ms（610対125ファイル）、GUI変更は13,595 ms・5,185 ms（610対99ファイル）だった。GUI変更の3反復中1回は高負荷のため時間効果を保留する。失敗調査の未読検索変異は3反復すべてで同じ2件を検出し、中央値10,218 ms対5,377 ms。対象範囲全体の検出同等性と個別利用量は未証明。Windows通常3,851成功・7スキップ、リンク・GUI全件・非表示成功。通常記録b4b22f5a-9cde-4031-b5d9-879d4ca74aee。変更はテスト基盤のみで配布実行物のソースは変更していない。
+2026-12-22のDEV-135で共有コマンド承認の旧指紋変異を3反復比較した。全件と選択は全て同じ5件を検出し、中央値は10,140 msと10,747 ms。選択は安全のため全件へ復帰した。これは後続のDEV-235変更前の観測であり、利用量と全範囲の検出同等性は未証明。DEV-235では指定ツールファイルの存在・アクセス診断を追加し、Windows実環境で起動せず確認した。通常3,853成功・7スキップ、リンク・GUI・実表示成功。配布スモークは初回失敗、詳細未取得のため原因不明。診断付き再実行は成功。標準Windows x64配布511ファイル照合成功。通常記録bac4c8f9-c471-4017-9302-c3fc85c87e7e。モデル接続と実行可能性は未確認。
+
+<a id="plan-evidence--2026年12月22日-vite比較の判定"></a>
+### 2026年12月22日 Vite比較の判定
+
+2026年12月23日、ユーザーは Vite と React の取得を明示的に許可した。公開 npm レジストリからの取得は許可済みとし、同じ範囲で再承認を求めない。取得許可は Vite 開発サーバーの採用決定を変更しない。
+
+2026年12月22日、ユーザーはViteとReactの取得を改めて明示的に許可した。公開npmレジストリからのViteの取得・比較とReact・React DOMの取得・段階導入は許可済みとし、同じ取得範囲で再承認を求めない。Vite開発サーバーの採否はDEV-256の測定結果に従い、React移行はDEV-259以降の受け入れ条件に従う。2026年12月23日、ユーザーがViteとReactの取得許可を再確認した。公開npmレジストリからの取得は許可済みであり、同じ範囲の再承認は不要。
+
+DEV-256はVite開発サーバーを不採用とした。DEV-259ではReactの本番依存とローカル配布を実装し、実アプリの逐次比較とWindows配布検証を完了した。詳細は現在の進捗表を参照する。
+
+2026年12月23日、DEV-258のWeb依頼実行を確認した。更新APIは認証・Origin・JSONを検査し、実行は既存の会話経路へ接続する。再送IDと所有セッションを照合し、許可経路のない変更とコマンドを拒否する。モデル接続は数値ループバックに限定した。Edge接続を開いたまま待受終了すると終了待ちが残ったため、終了時に接続を閉じるよう修正した。配布スモーク初回はZIP取得待ちで期限を超え、照合済みローカルZIP指定後に成功した。
+
+<a id="plan-evidence--2026年12月23日-gui検証の追加証拠"></a>
+### 2026年12月23日 GUI検証の追加証拠
+
+DEV-205では実表示の背景パネルをぼかし有無で交互に3回、各24間隔測定した。中央値はぼかし有効18.0、17.55、17.7 ms、無効18.0、17.6、17.65 msだった。初回有効時は最大89.4 msで20 ms超が2回あった。外部負荷とGPU使用量は統制・測定していないため、負荷差の確定は保留する。
+
+DEV-104の英語検査は翻訳テンプレートを参照し、保存・取消・警告の表示を確認した。DEV-105に関連する画面検証では、表示前の操作対象を一度だけ測定して失敗を固定する経路を修正した。非表示検証のWindows長パス問題に対応して所有マーカー付き短縮パスを使用し、Electron側の所有確認と一致させた。以前のEPERMの原因を長パスだけに確定したわけではない。
+
+最終Windows x64検証は通常3,993成功・7スキップ（c7502a8d-4f6a-4ccd-a5c3-e454a4b8130b）、リンク7成功（2036ab35-af7f-498a-af97-c736e417ddf6）、GUI 1,351成功（44daa5f8-d520-4feb-9cae-a4e7c0cd7407）、非表示成功（c8120ee5-b814-4ac7-a7db-e26f8df96caf）。日英表示と配布スモーク成功。標準配布563ファイルを照合し、アーカイブSHA-256は 3b3fe454fd2796ccd105fdf04d60c500f4956d74210454ebf1d525d0e4224043。DEV-105の全画面の状態別操作証拠は引き続き未完了。
+
+<a id="plan-evidence--2026年12月24日-loopback-workflow-再生成契約"></a>
+### 2026年12月24日 loopback workflow 再生成契約
+
+DEV-202のNode CLI loopbackスモークで、再生成時のAPIロール列が「Reporterのみ」という古い期待と、仕様上の「候補snapshot復元後に現在のCore設定からworkflowを再実行」が食い違っていた。期待をCore・Researcher・Reporterへ更新し、Core合成応答に必須の`clarification_questions`を補った。合成応答のスキーマ診断とパスを伏せた失敗メッセージも証跡へ追加。127.0.0.1限定の実経路は52要求、候補切替、rollback、所有領域の清掃まで成功（`node-cli-workflow-loopback-2026-12-24T02-03-54.975Z-b452148de78244328b8e7dac910d5c27.json`）。Windows通常4,134成功・7スキップ（`f49efd1f-4927-4994-b375-81c3d092db14`）、リンク7成功（`fcdbf99a-b1bc-401f-8f12-259aa311109f`）。DEV-202の通常suite全体における副作用と実中断経路の照合は継続する。
+
+<a id="plan-evidence--2026年12月24日-gui状態待機の追加証拠"></a>
+### 2026年12月24日 GUI状態待機の追加証拠
+
+DEV-136の待機棚卸しで、`runGuiSmoke`内のJSON修復にあるキャンセルdialog、確認dialog、修復完了の3条件を20 ms周期の再読取から既存のDOM変化通知待機へ移した。続けてテーマ保存失敗、設定パネルの開閉、保存状態、プロジェクト行・作成dialogの確定、フォーカス復帰の7条件を、20/25 ms周期の再読取から既存のDOM状態通知待機へ移した。期限と最終状態判定を維持し、フォーカス移動は `focusin` も購読する。待機移行後の実時間短縮量は未測定。最新棚卸しは直接267・間接411・未分類および動的証拠不足678、指紋 `1aab529ed44dde491b8dd2b3c8110bb18f502aee9eb77b185a83e7a696bb6195`。固定待機検査の違反0件。GUI契約133件成功、Windows通常4,136成功・7スキップ（`81ec900e-06e2-40d0-9d0b-0de9cfbca0c3`）、GUI 1,393成功・非表示Electron全検査成功（92,055 ms、`369383f4-3222-47e8-a4bf-356123fb5d10`）、リンク検査7件成功（`42589bf4-ddaf-4181-8c9f-2aa12d4ea8b89`）。通常権限での非表示起動は環境コード2147483651で失敗したため、許可済み昇格検証の成功と区別して記録する。標準Windows x64配布を更新し、`app.asar`内の `src/electron/main.js` と `src/electron/gui-smoke-state-wait.js` がソースとSHA-256一致することを確認。Electron 45.6.1は既存node_modulesランタイムから一時ZIPを作成し、外部取得なしで使用した。一時ZIPは所有マーカー照合後に清掃済み。残る直接候補と間接候補の個別経路、動的証拠、標準配布の起動スモークは未確認。
+
+<a id="plan-evidence--2026年12月24日-依存選択の設定検索変異"></a>
+### 2026年12月24日 依存選択の設定検索変異
+
+DEV-196の設定検索で英語の最大Web検索結果数の検索先を誤った設定へ変える変異を比較した。全件と選択実行は各3回、いずれも同じ1件の失敗を検出した。全件10,852〜12,006 ms、選択5,478〜5,630 ms。全件のシステム負荷率は0.85を超え、時間差を高速化効果とは認定しない。広範な順位反転では失敗名の要約が欠け照合不能だったため、完全な失敗証拠を取得できる限定変異を採用した。
+
+同日最終検証はWindows x64 / Node v22.15.0で通常4,173成功・7スキップ（記録43230e6e-bcb2-4296-8d0e-ecf6187bfc72）、リンク専用7成功（記録beec1c87-7b4a-41d5-b0fa-8669aff20dc9）。依存選択の重要変異全範囲の照合は継続する。
+
+<a id="plan-evidence--2026年12月24日-プロジェクト操作待機と配布gui検証"></a>
+### 2026年12月24日 プロジェクト操作待機と配布GUI検証
+
+DEV-136・197のプロジェクト名変更、再生成、削除、アーカイブ、知識メモ、クイック依頼の待機を共通のDOM通知・低頻度再読取へ移した。成立値、8秒の期限、失敗診断を維持した。非表示GUIは1,407件、実表示は422項目成功。待機時間の短縮率は外部負荷を統制していないため未認定。
+
+配布GUIの改名でEPERMが再現した。Windows名前空間形式と通常形式の再試行を検証する回帰を追加した。隔離領域と起動方式の比較では、所有マーカー付きシステム一時領域で成功したため、Windows配布GUIの合成データを同領域へ配置する。OS側の詳細原因は未確定。標準Windows x64配布ビルドと独立配布スモークは成功した。
+
+DEV-203の配布スモークは全操作証拠の検査を維持し、成功時の詳細配列を件数に集約する。最終出力の結果JSONは3,466文字、配布GUI422項目成功。Windows通常4,177成功・7スキップ（a774473b-c84f-46b4-8a69-9d795a7d369e）、リンク7成功（4fd13c35-ba70-486c-b3f5-73959616a991）。GUI全件は修正後に成功（fde307ee-2fe4-4446-9f14-01bbae4a6702）。
+
+<a id="plan-evidence--2026年12月24日-会話操作待機と検査の照合"></a>
+### 2026年12月24日 会話操作待機と検査の照合
+
+DEV-136・197で会話切替、メディア、プリセット操作の7つの真偽待機をDOM通知と100 msの補助再読取へ移した。従来の5秒・6秒の期限と未達時のfalseを保持する。通知成立・期限・例外時の購読解除を検査した。最新棚卸しは直接244、間接415、未判定・動的証拠不足659、指紋a08617d0a1a719980e6c6eeeef3a4700fee26bbaf69eaf7a70a524e1444fc087。実測短縮率は未認定。
+
+DEV-177の安全境界候補9箇所を入力と検出対象で照合し、観測根拠、GUI接続、表示寸法、グラフ破損時の復帰、期限計算、マイク権限の構造検査として保持した。判定済み84、残り単一行1,587・複数行649、古い指紋0。表記一致群の未判定0。その他の個別判定は継続する。
+
+Windows x64で通常4,178成功・7スキップ（da3c3108-fd9c-4bf8-9590-4e88ab246f38）、リンク7成功（059fd3de-d5a0-4680-b915-ac8cfa9398e6）、GUI1,409成功・非表示（52929ca7-ae47-4df6-9d02-2f41c3cfa7dd）、実表示422項目、標準配布ビルド・配布GUI422項目成功。
+
+DEV-136のSessionロック失効待ちは、実際の更新時刻が変化せず失効時間を超えたことと単調時計の待機時間を記録する。専用スモークで意図したSIGKILLを異常終了として拒否する問題を修正し、指定した子のSIGKILLだけを許容する回帰検査を追加した。Windows実測は予定2,848 ms、実際2,863 ms、観測したロック年齢2,266 ms（失効2,000 ms）。回復と清掃は成功した。待機棚卸しは直接244・間接415、指紋 `fa1e054542b0f1ec753554f4b88bfe2902e17122b74488b5b28b235a859ede11`。残る経路の動的証拠は未取得。DEV-203関連のWindows通常4,179成功・7スキップ（5809efee-50fb-47e6-8e8e-0185de26fe06）、リンク7成功（a7fd57a6-6470-4647-8d09-f16344bfe66e）、GUI1,409成功・非表示成功（ca228a64-4e28-417f-82b8-25c5aabc03c9）。
+
+<a id="plan-evidence--windows-ui-automationの操作到達性"></a>
+### Windows UI Automationの操作到達性
+
+DEV-107では実UI Automationの名前・種類に加えて、表示、有効、キーボード到達性と操作パターンを確認する。初回はボタンをInvokeのみに限定して失敗したため、Toggle・ExpandCollapseも照合する。メイン画面の設定ボタン・依頼欄と設定画面の検索欄はすべて条件を満たした。Windows通常4,179成功・7スキップ（3f8a878a-c9c7-4ae5-86e6-4a4505ec160c）、リンク7成功（f0c172d3-e491-42f5-89c2-1fe3e91ec014）、GUI1,409成功・非表示成功（b138f915-30d2-4b24-95b6-48c3aa7326bc）。実スクリーンリーダーの読み上げ・操作とOS強制色は未確認のためDEV-107・108は保留を維持する。
+
+設定検索欄をUI AutomationのValuePatternで変更し、空欄への復元まで検証した。設定ボタンのExpandCollapseは状態取得後の操作がChromiumで成立せず、操作成功とは判定しなかった。検索値変更に伴う動的な結果要素は既存の操作監査後に生成し、監査対象の混入を防ぐ。検証前に設定ボタンを表示位置へ戻す。Windows通常4,180成功・7スキップ（f1238b3e-97e7-4e04-bdad-4471bfe8398d）、リンク7成功（795b4a69-cc92-43eb-aa30-f9543ea63f87）、GUI1,410成功・非表示成功（1554455d-229e-4285-8ac4-8a2399b53b1b）。表示版・配布版各422項目成功。標準Windows x64配布ビルド成功。実スクリーンリーダーとOS強制色は引き続き未確認。
+
+UIAの検索値変更が実際の入力イベント、検索結果表示、クリア後の状態復元を引き起こすことを検証した。Windows通常4,180成功・7スキップ（8850594b-f671-4d9e-bc5a-8c8b7d9de43c）、リンク7成功（4cff7191-a7e7-4877-a0bf-8fd5e2e0c02b）、GUI1,410成功・非表示成功（a3bfa125-b88b-49d0-ae95-36e70747b7c7）。表示版・配布版各422項目と標準Windows x64配布ビルドが成功。実スクリーンリーダーとOS強制色は未確認。
+
+DEV-203の責務表を選択・計画・起動・集計・証跡整理に分離し、Electron Node実行器を追加した。版確認・バッチ・証跡整理の終了未確認で125を伝播し、所有領域を保持する。合成失敗注入で3経路を検査した。Node 24の既定レポーターが変異検出のTAP解析と不一致だったためTAPを明示した。GUI全件で長い入れ子パスのrenameがEPERMとなり、Windowsでは短い所有一時領域を使うよう修正した。短縮後のGUIは成功したがEPERMの原因をパス長だけに確定はできない。Windows通常4,181成功・7スキップ（91d536d1-3b37-4075-aded-765b09a739e7）、リンク7成功（de39ab57-2b13-4dce-bd01-d8b5c0c03d3d）、GUI1,410成功・非表示成功（691680d2-1593-44fe-8def-9590df58c8ed）、Electron Node4,181成功・7スキップ。全実行器の分割前後の同条件時間比較は未確認。
+
+DEV-201の会話・索引の重要経路で `snapshot-before-cancel`、`snapshot-after-cancel`、`conversation-read-route`、`conversation-write-route`、`index-write-cancel` を `--compare-stages` で各1回逐次比較した。全件・選択とも各3,325件で同じ失敗証拠を検出し、5件の照合が一致した。共有変更のため選択は全件へ復帰しており、短縮効果や全GUI経路の同等性は未認定。
+
+DEV-177では英語GUI契約84箇所を、翻訳参照、実操作結果、拒否・復元、アクセシブル名、再読込後の操作台帳など18群に分け、構造保持の理由を記録した。実行器契約の再確認で古い指紋1ファイルを更新した。判定済み168、残り単一行1,550・複数行603、古い指紋0。表記一致群の未判定は0。その他の個別判定は未完了。
+
+DEV-177ではセッション操作契約75箇所を照合し、既存2箇所を除く73箇所を19群で保持した。削除契約も警告・取消・信頼経路・フォーカス復帰・一時通知監視の検出対象を照合し、25箇所を6群で保持した。残る個別判定は未完了。
+
+2026年12月24日最終確認ではWindows x64、Node v22.15.0で通常4,181成功・7スキップ（0fefe7f2-a836-48e1-9db6-891e97b445e3）、リンク7成功（c99f9cb4-0774-4a70-be9c-027a01a098cb）、GUI1,410成功・非表示実操作成功（d13863c3-eb9a-4cc3-9b7f-3aa5b4f8ada3）。UI Automationの検索入力・検索結果・解除も成功。実スクリーンリーダーとOS強制色の対話確認は未実施。
+
+DEV-203では5実行器をGit HEADの実行器と現行依存を固定して逐次比較した。通常・Electron Node・GUI全件とNode CLIスモーク・隔離コンソールはいずれも両版成功。時間・指紋・測定範囲は docs/TEST_BOUNDARY_COVERAGE.md を参照。単回測定で外部負荷未統制のため速度改善は未認定。
+
+2026年12月24日、DEV-196・201の変異比較でElectron Node実行器の固定ローダー監査指紋が古く、全差分が全件へ復帰する回帰を検出した。固定electron参照とGit引数を再監査して指紋を更新し、変更時に再監査へ戻る検査を追加した。GUIケース選択側の依存指紋も更新した。設定検索のspecificity・未読・日付変異は全件と選択で失敗が一致し、選択は770・962・962件、全件は各3,325件だった。単回の外部負荷は未統制のため速度改善率は認定しない。Windows通常4,181成功・7スキップ（af60acb7-5019-4c3a-b463-c423c0e0f67b）、リンク7成功（dae62622-5ade-4225-bb4c-706dd2dde1b8）、GUI1,410成功・非表示成功（a0309d42-a379-4fb9-9fb8-12e819bfc69e）。初回の通常検証は依存指紋の古さで失敗し、更新後に成功した。
+
+DEV-196・201の監査指紋修正後、GUIサムネイル3変異、確認質問2変異、UI契約2変異を全件・差分で逐次比較した。失敗は全7件一致し、差分は772・775・538テストを選択した。証跡所有・参照・リンク・評価成功根拠の4変異も一致し、差分は89・42テストを選択した。コマンド許可3変異と再試行取消・遅延応答の2変異は全件復帰し、各失敗が一致した。各1回の測定で外部負荷の影響があるため、速度改善率は未認定。
+
+2026年12月24日、DEV-136・197でMCP OAuth解除のstatusとフォーカス待機をDOM変更・focusin通知へ移行した。期限8秒・2秒と最終状態判定は維持。待機候補は直接242・間接415、動的証拠不足657、指紋62827f916dd783f99f7e9d7af7344866fca742d5e5238af56ca80e5b9af06de1。全経路の動的証拠は未取得。Windows通常4,182成功・7スキップ（9844041d-af3a-4f13-80d8-3c827e7b01a7）、リンク7成功（0c17c680-ee17-486a-967c-80cedb086659）、GUI1,410成功・非表示成功（e4eec2b6-2f67-4e73-b8ea-b483eaa5f732）。
+表示スモークのProject名称変更でEPERMと子孫パス285文字を観測したため、Windows表示スモークも所有付き短縮一時領域へ移した。再実行は422項目成功。EPERMの原因をパス長だけには確定できない。Windows x64配布ビルド成功。配布スモークは設定検索・モデル保存・フォーカスで一度失敗し、次回は検査名のない例外、標準配布物直接実行と再度の配布スモークは422項目成功。失敗分類で通常のstartupログを原因と誤認しないよう修正した。間欠失敗の原因は未確定。
+
+DEV-136・197ではモデル設定保存、個人プリセットの各保存・削除・フォーカス、取込操作の固定間隔pollをDOM・focusin通知待機へ移した。各期限5秒・2秒・8秒と状態判定を維持。表示・非表示・機能別の呼出しに同じ待機関数を渡す。待機候補は直接238・間接415、動的証拠不足653、指紋f94bc6db44cd6822dca02e580d373a361f338433b57c790d7488a27f567cb671。Windows通常4,182成功・7スキップ（1739b4ff-4d82-4db8-a652-01021ab82ec8）、リンク7成功（88402c91-f4c5-4352-bffb-3ee2f4425142）、GUI1,411成功・非表示成功（9a9bdff1-ef29-4884-b9b5-829b502bb20a）、表示版・配布版各422項目とWindows x64配布ビルド成功。前回の間欠失敗の原因が解消したとは未認定。
+
+DEV-136・197の設定検索では、局所検索と解除後の復元をDOM通知待機へ移し、高倍率の位置安定は描画フレームを観測する。フレーム停止時の25 msは再読取の代替期限とし、従来の5秒期限と3回の安定観測を維持した。待機候補は直接234・間接415、動的証拠不足649、指紋464e2d70b5f14fa9cbbe22bc2d49ce8fd95df71808ecb631e00b94a6037172d2。Windows通常4,182成功・7スキップ（9ce11876-3654-4c25-bec4-d6f1922a5a97）、リンク7成功（87bf2395-9573-4532-be65-893424d1af30）、GUI1,411成功・非表示成功（d6bbbb78-b9f0-44e6-8a42-a0e233616297）。表示・配布版422項目とWindows x64配布ビルド成功。
+
+DEV-136の明示診断にNodeタイマーの候補位置別集計を追加した。node scripts/trace-test-waits.js --file tests-node/platform/koboldcpp-process-port.test.js は成功し、1プロセス・1実行文脈、観測12位置、未観測637位置、破棄0。候補指紋464e2d70b5f14fa9cbbe22bc2d49ce8fd95df71808ecb631e00b94a6037172d2。呼出し位置間の時間は重複し、タイマー存続時間は待機時間を直接表さない。GUIレンダラーと未実行経路は未観測であり、全候補の分類は未完了。
+
+待機診断の追加後、テスト分類、ファイルシステム境界の検証先、再監査指紋とその依存指紋を更新した。Windows通常4,186成功・7スキップ（cc4917ad-9e23-471e-8e05-6e885af597a3）、リンク7成功（2b40de66-f24b-491e-8ebe-64e745e50631）。診断は明示実行に限定し、GUI製品ソースは変更していない。
+
+DEV-177ではProject操作ダイアログ53箇所と高倍率スモーク42箇所を追加照合した。再試行条件、保存参照、共有層、閉じた表示、操作証跡、実測対象と復元を分類台帳へ記録した。残りの個別判定は監査コマンドで集計する。
+DEV-107はユーザーがOS設定の変更を許可しないと回答したため、Windows全体の強制色とナレーターの有効化は実施しない。既存のウィンドウ内強制色とUI Automationの証拠を維持し、実支援技術・OS強制色は未確認として保留する。DEV-108もこの条件が未達の間は完了にしない。
+
+DEV-177では設定検索の追加42箇所も分類した。安全なテキスト描画、固定欄の寸法、高倍率の状態待機、実コントロールの配置・フォーカス、詳細グループの網羅と復元を照合した。監査時点で判定済み403、残り単一行1,419・複数行512、古い指紋0。同一表記群の未判定0は全個別判定の完了を意味しない。
+
+DEV-177ではProject行、GUI操作補助、GUI証跡契約の310箇所を追加分類した。所有対象の限定、操作結果の伝播、描画・復元・診断経路を照合した。監査の判定済み713、残り単一行1,218・複数行403、古い指紋0。関連190検査が成功した。
+
+DEV-177ではGUI証跡、設定ナビ、操作行、配置、入力、翻訳、取込、復帰点などの追加782箇所を照合した。入力・表示状態・失敗条件と検査の接続を台帳に記録した。判定済み1,185、残り単一行895・複数行254、古い指紋0。Windows通常4,186成功・7スキップ（ff1fb973-0203-407a-9a1e-812d7f742cec）、リンク7成功（b6dfe6e2-821f-4f45-b0ac-c78199b72f77）。
+
+DEV-136では待機診断の集計に候補ファイル・計測器・実行テストの指紋照合を追加した。成功した記録の観測位置を重複排除し、失敗・欠測・古い記録を拒否する。KoboldCppプロセス接続テストは649位置中12位置を観測し、637位置は未観測。GUIレンダラーと依存先全体の同一性は未検証。待機の用途分類は継続する。設定参照定義の変更時に対象テストを選択できなかったため、選択表に専用のApplicationテストを登録した。Windows通常4,188成功・7スキップ（3dea256e-c91b-46da-97cc-5e36f24fcd54）、リンク7成功（8d803beb-644e-4932-8818-f63d917cfcac）。
+
+DEV-136ではGUIの同名待機20位置とプロセス準備・終了17位置を個別に照合した。描画遷移、通知、永続状態、製品APIの期限と注入時計を区別し、指紋変更時は再判定する。静的照合は実行時の観測を保証せず、残りの候補と動的経路は未判定。Windows通常4,190成功・7スキップ（206c1ddf-2e93-46f1-9ac5-482ce6dba1d9）、リンク7成功（8e9ec1c5-357e-49f1-88df-1f56eb8c1df7）。
+
+DEV-197ではキーボード操作の破棄確認とSession選択をDOM・フォーカス通知待機へ移し、保存確認は通知と250msの再取得を併用した。実表示のSessionホバーは別対象の準備完了を拾って失敗したため、対象行のホバーと期待内容が同時に成立するまで待つ。最終ソースのWindows通常4,190成功・7スキップ（dda2afc8-fbf5-4bd6-ae81-722718458443）、リンク7成功（a27767ee-136c-4a84-8ffd-2ee55981d030）、非表示GUI成功（a296d27a-6883-4d6f-92c1-5eb0762535fc）、実表示422項目成功。通常権限での非表示起動は開始前に失敗し、権限付き専用実行で成功した。Windows x64標準配布ビルドと独立した配布スモーク422項目が成功。標準app.asarのSHA256はD9F7715FBD83B2E571C466E8473E56B01B00BB288D8FD07830D4C6D0029994EA。DEV-136の候補は直接228・間接417、指紋97e1091145801e83e718e92a6b27e755d175597543021faf694b23ee4f64c3f7。プロセス接続テストで12位置を観測し633位置は未観測。
+
+DEV-197では会話切替と順番待ちの編集・取消・削除をDOM・フォーカス通知と状態再取得に変更した。進行表示の一時的な描画判定は通知待機で不安定になったため、既存の描画条件付き待機を維持した。旧ループ構文に依存した契約検査は期限とフォーカス条件を確認する形に変更した。Windows通常4,190成功・7スキップ（0ee74aee-dded-4da3-a45f-cf3c015bef36）、リンク7成功（128f1011-8092-47e8-9093-7fab4abc6f43）、非表示GUI成功（fa5be384-3603-4c59-bed3-e3ae2e785f58）、実表示・独立配布スモーク各422項目成功。Windows x64標準配布ビルド成功。標準app.asarのSHA256は6CA9BCD73DF3EEBC70E90B275F4F8D494C084942D8F3D2F1F7AAEFF8D4E975AC。DEV-136の候補は直接216・間接418、指紋de272db1c5177744ca088aa7a468c2b347c67fb70f28ce1c00e74bf25283ae4c。
+
+DEV-136の `--review-status` は静的判定37位置と未判定の直接216・間接381候補を区別する。動的証拠はこの集計へ入力していないため不足634候補と報告する。Windows通常4,191成功・7スキップ（bfc42fc0-bdbe-4dd7-a4e3-a8b0a7089cc1）、リンク7成功（0f498a87-a9a8-4c00-b54d-a54f90db7d87）。
+
+DEV-136の `--review-contexts` はGUI待機229候補から構文木で220呼出しを取得した。局所束縛202件、注入引数18件で、引数の実体は呼出し元の照合を要する。埋め込みRendererコード内の9候補は未解析として報告する。構文上の取得を用途判定や動的観測の完了には数えない。Windows通常4,192成功・7スキップ（7cf10625-046c-4130-81e8-8924e90bc555）、リンク7成功（02108550-b32b-45fd-8946-e9bf6825c872）。
+
+Project検索配置スモークの埋め込み20msポーリング3箇所をDOM通知待機へ変更した。検索結果・解除後の状態と5秒期限を維持する。最新候補は直接213・間接418、指紋b11efd9f559bb3344dc311a3c8e233efc246e6e62b8f9a4bd7d17c66b229473d。Windows通常4,192成功・7スキップ（c8ef92d9-c10c-4b5b-8989-6c2f2be29b7d）、リンク7成功（1e469a22-c516-4390-bcfe-980d8da02d01）、GUI1,411成功。通常権限の非表示起動は開始前に失敗し、専用の許可付き実行は成功（c5dc3367-ded5-4f85-a7b3-40b50fab12f2）。表示版は設定ホバー検査で一度失敗し、再実行422項目成功。間欠失敗の原因は未確定。Windows x64標準配布ビルドと独立配布スモーク422項目成功。app.asarのSHA-256は27EDCE4E0C41D6133A5DA18CF331A459C9826E08BBA5ED12F0A2F463853AB2DF。
+
+設定ホバーの再発診断にタブ識別子と最初の矩形差分を追加した。許容差と欠測の判定は維持する。Windows通常4,193成功・7スキップ（514bf6db-145d-49d6-84f6-a289451a8748）、リンク7成功（6371c45b-1fe2-4851-8732-65462a98d1d8）、GUI1,412成功。通常権限の非表示起動は失敗し、許可付き実行もUI Automation検索操作または復元で一度失敗した。再実行は成功（78c04607-5544-455f-a390-1c6f6c166493）。原因は未確定。表示・独立配布スモーク各422項目、Windows x64標準配布ビルド成功。app.asarのSHA-256はA0E45F5FBB09816B8E0DA2DAD180B8412B5B611CC2632DC42E8CA99F977BCCC5。
+
+UI Automation検索検証は変更と復元の成否を個別に報告する。失敗を成功へ変換せず、検索値は記録しない。合成検査で両失敗を確認し、Windows通常4,193成功・7スキップ（5b90eab2-9e26-449f-afc4-72d98d6ea3a0）、リンク7成功（b0c6750b-06a9-4106-a1c5-d754ab387b30）、非表示GUI成功（27a392f9-112d-40de-a6ab-2e8b1a11fbfb）。検証ランナーのみの変更で標準配布内容は変わらない。
+
+DEV-201のセッション切替で古い履歴を描画する変異と、取消時に世代を更新しない変異を全件・差分で各1回比較した。失敗集合はそれぞれ2件・1件で一致し、差分は安全側の全件復帰となった。時間短縮は認定しない。監査指紋の更新時に通常検査が一度失敗し、依存する再利用指紋を照合して修正した。最終Windows通常4,193成功・7スキップ（d0227bd2-8494-4813-ae45-2f0f4008513c）、リンク7成功（78955e8b-3239-48f5-af21-82c202cf1533）。
+
+DEV-197では追加質問、回答継続、履歴ページング、待機タイムラインの4検査をDOM通知待機に移した。表示・非表示の両呼出しに共通待機を渡し、5秒・8秒期限を維持する。DEV-136の最新候補は直接209・間接418、指紋00360818289b5adf7617ca730b593f87b389609e4ed4403d5a25edb87256c4de。静的判定37位置、動的証拠不足627候補。Windows通常4,193成功・7スキップ（36982ddd-2bef-4e7e-b6bd-9cb55a23094c）、リンク7成功（40d49630-7fd4-4459-8c8c-65694b107887）、GUI1,412成功。通常権限の非表示起動は失敗し、許可付き非表示は成功（125e2b0f-26f5-4d11-9618-2e68179876ab）。表示・独立配布スモーク各422項目とWindows x64標準配布ビルド成功。app.asarのSHA-256はBB8970288A4882294D196612BB1E2CB04DD9F03476C4951FDD52892761209875。時間短縮率は未測定。
+
+DEV-143の性能レポートに失敗率、期限超過、親CPU・終了時RSS・全体負荷の分布と欠測数を追加した。実記録で成功・失敗・スキップと資源値の集計を確認。子のピークメモリは未計測。Windows通常4,194成功・7スキップ（fd22f70e-83f8-4a65-b717-7679e665843b）、リンク7成功（268ea1d7-bf90-498d-9892-ac82efdda14d）。比較条件不足の時間差は保留する。
+
+DEV-197の操作別実測をWindows x64非表示Electronで取得した。設定は検索52 ms、表示設定279 ms、構成1439 ms、モデルプリセット1164 ms。会話はプロジェクト作成36 ms、セッション作成54 ms、応答交換369 ms、分岐100 ms。両実行とも成功しフォーカス取得0回。記録は設定 e032f4c2-bb03-45be-97e6-fbfffb7371ad、会話 00d1796c-ce67-49df-84b0-dd8edfae9bf3。同一UI指紋での単回測定であり、外部負荷を分離した短縮率は認定しない。
+
+Windows x64非表示GUI全件が成功した（955b3404-be4a-4032-8bf3-7d83fc7697c4）。設定レイアウト9753 ms、設定検索12586 msのうちスクロール待機6999 ms、配置読取1 ms、参照IPC 10 ms。日英レイアウト、検索配置45件・翻訳経路30件、表示・状態・副作用・フォーカス監査を含む。単回の経過時間で外部負荷の寄与は不明。
+
+DEV-197は既存の表示・配布検証と今回の非表示全件・操作別記録を照合して完了とした。状態成立・期限・復元の関連18検査も成功。短縮率の認定は行わない。
+
+DEV-201のセッション検索、設定検索、ホバー、保存取消の担当を `TEST_BOUNDARY_COVERAGE.md` に追記した。関連7ファイル59検査が成功。接続契約と実描画の証拠を区別し、重要変異全範囲の照合は未完了のまま維持する。
+
+DEV-201の検索責務についてWindowsで設定検索の対象取り違え、セッション検索の未読反転・日時制約欠落を比較した。各正常基準は成功し、全件と選択でそれぞれ1・2・1件の同じ失敗を検出した。各1組の比較であり、時間短縮や未比較経路の検出一致は認定しない。
+
+セッション履歴の旧応答描画・取消世代更新の変異は全件と選択で2件・1件の同じ失敗を検出した。初回は全件復帰を期待する古い評価条件が失敗した。現行の逆依存選択103ファイルで必要な検査と失敗集合が一致することを確認し、評価条件を修正して再比較した。Windows通常4194成功・7スキップ（1a09ddc4-14c3-4352-b2b6-f1441a40af68）、リンク7成功（98c016b3-e75e-495b-bab8-49efa013e40e）。
+
+DEV-201のパス逸脱拒否をメモリ内の変異で比較した。正常基準成功、共有変更の全件復帰を確認し、全件・選択で同じ1件の失敗を検出した。評価の期待値を修正後、Windows通常4194成功・7スキップ（52b17924-2810-4ae9-9e8e-976bf42167cd）、リンク7成功（b940fffc-6474-4d72-8397-d19930e302e6）。製品実装は変更していない。
+
+保存準備前後の取消と索引書込み取消の3変異も正常基準が成功し、全件と選択は各1件の同じ失敗を検出した。共有変更は全件復帰を維持した。DEV-200の境界対応、GUI責務表、共有部品と報告経路の既存回帰証拠を照合した。比較は各1組で、速度効果は認定しない。
+
+DEV-196のグラフ比較器で検索未読変異を検証した。グラフ正常基準119ファイル962検査が成功し、全件・通常選択・グラフ選択は同じ2件の失敗を検出した。各1組の比較で、外部負荷に帰属する時間差は認定しない。
+
+複合GUI依存の合成グラフにHTML・CSS・動的import・IPC・翻訳・設定・ロール契約を接続した。CSS変更後の差分と全再構築の全辺一致、および各依存からの対象テスト選択を確認した。グラフ関連4検査が成功。実際の共有CSS・翻訳・IPC変更の全件復帰方針は維持する。
+
+DEV-196は実ソースの全グラフ一致、追加・削除・改名・破損時の再構築、共有変更の全件復帰、検索・所有確認などの変異検出を既存記録と照合して完了とした。グラフ選択の本番既定への拡大や全体の時間短縮率は認定しない。
+
+DEV-136の実行記録集計に静的判定との重なりを追加した。所有領域の指定テストを実行し、観測0位置・未観測627位置を区別して報告することを確認。未観測と用途未判定は残す。Windows通常4196成功・7スキップ（494672b6-0238-4b57-8844-aad2bdbe1ac0）、リンク7成功（ccfbfbc8-95be-432a-846c-97dfdd899589）。
+
+DEV-143の同条件性能比較に親CPU・終了時RSSの基準／比較分布と欠測数を追加した。子プロセスの消費量には帰属させず、資源値の欠測をゼロにしない。関連31検査が成功。実記録の比較条件不足は引き続き保留する。
+
+資源比較追加後のWindows通常4197成功・7スキップ（6262975b-3bcf-4911-9eca-8d49a1071a32）、リンク7成功（050cd0f9-f5d1-4d0a-9fa5-974393c917c2）。
+
+モデル比較画面の選択・ダイアログ・フォーカス待機をDOM通知へ移し、永続化結果の非同期確認は保持した。Windows通常4197成功・7スキップ（c88a5347-2879-4249-a04f-b5e6c1b996d1）、リンク7成功（f84913f5-bf48-4841-a38f-ad9853f47bdc）。非表示GUIは許可済み昇格で成功（701860a3-8e23-4e43-80b9-67152f9651de）、可視422検査、標準配布ビルドと配布スモーク成功。既存ZIPの73ファイルをインストール済みElectronと照合した。待機候補は623、静的判定37、未分類586、動的証拠不足623。変更ファイルの静的判定指紋を更新し、関連28検査が成功した。短縮量は未認定。
+
+Session操作の表示状態・検索処理完了・選択後のフォーカスと操作部品をDOM通知で待つよう変更した。保存結果の非同期取得は維持した。Windows通常4197成功・7スキップ（fb3ec76b-1fbd-4771-a02a-f3fd4a74a02a）、リンク7成功（53e679ba-a87c-4c89-bb16-2a45f3957544）、非表示GUI成功（231efffe-534e-4544-9a62-b95e687d833e）、可視422検査、標準配布ビルドと配布スモーク成功。待機候補620、静的判定37、未分類583、動的証拠不足620。指紋4206795069cf48e5890a92d31b19d4edc8be60fe2b791fdecb43a1c2c4324435。実時間の短縮量は未認定。
+
+ダイアログ・ボタン・ポップオーバーの29箇所をDOM通知待機へ移した。連続プロフィール取込では保存後の再有効化を待ち、保存未完了を即座に検出する。表示版で無効な保存ボタンを操作していた失敗を修正した。資料統合後のUI指紋は設計方針の正本を参照する。Windows通常4197成功・7スキップ（777f9668-65a9-49b6-ba7c-6774a4201033）、リンク7成功（a121e3c4-f7d3-46a3-b63d-59cd8739db3f）、非表示GUI成功（e480fa0e-c29d-41aa-82dd-83ed8f09d771）、可視422検査、標準配布ビルドと配布スモーク成功。待機候補593、静的判定37、未分類556、動的証拠不足593。指紋45fb3c69fa3e81b0d63995f10fbffaff2e39b5f9716e5e519ae8a0f9bc8ebc54。短縮量は未認定。
+
+
+## 完了した計画と過去の判断
+
+独立したCodex実行に同一課題を送る比較計画はユーザー指示により廃棄した。DEV-132・135は通常作業の既存記録から判断する。利用量が作業単位に帰属できない場合は削減量を認定せず、指示・証拠・未達条件の保持と検証結果を優先する。以下の過去の比較記録は履歴として保持する。
+
+2026年12月24日の通常作業でDEV-132・135を判定した。資料の識別子指定取得はDEV-132・135・143の各2件を切り詰めず取得し、関連する文脈・作業測定の検査を確認した。通常の変更では全件検証と必要な専用検証を維持し、Windows通常4197成功・7スキップ（6262975b-3bcf-4911-9eca-8d49a1071a32）、リンク7成功（050cd0f9-f5d1-4d0a-9fa5-974393c917c2）を確認した。検証済みの選択取得・差分検証を継続利用する判断とし、個別のCodex利用量削減率は認定しない。独立実行は完了条件に含めない。
+
+## DEV-195〜DEV-199 ホスト検証の性能改善計画
+
+- 基準測定と移行後も使える改善を先行する。画面固有の最適化はDEV-265後に再評価する。
+- 目的: Windows実機での開発中の待ち時間と最終GUI検証の所要時間を減らし、検出能力と失敗時の安全性を維持する。
+- 対象: ホストの通常・リンク専用・GUI単体・非表示Electron検証。差分選択、GUI待機、独立した非表示検証の並列化、静的監査を扱う。
+- 対象外: WSBの通常運用への復帰、可視操作の並列実行、製品要求・設計方針の変更、必須検証の省略。
+- 関連: REQ-009、REQ-010、POL-008、POL-015、POL-016。共有ホバーの代表検証と全件監査は既存のDEV-152・DEV-153と調整する。
+
+### 基準と優先順位
+
+2026-12-20のWindows x64、Node v22.15.0、Core i9-9900K、論理CPU 16、メモリ約64 GiBの記録では、通常全件のNode実行は約11.4秒、GUI単体は約3.5秒、非表示Electron全件は約91.8秒だった。非表示の段階別時間は会話45.8秒、設定20.0秒、監査9.3秒、プロジェクト4.2秒、媒体1.0秒、統合0.4秒だった。会話のセッション・知識操作は約11.4秒、設定レイアウト約9.0秒、設定検索約6.8秒だった。詳細は親段階に含まれる。
+
+媒体用の明示変更パスではGUIを媒体に絞れた一方、未確定の動的依存と共有依存によりNode側は556ファイルへ拡大した。単発の観測のため短縮率は未判定とする。日常の差分待ち時間、非表示全件の待機、並列化、静的監査の順に改善を評価する。DEV-195を各比較の前提とし、独立した調査は先行できる。並列化の採否はDEV-197の段階別測定後に判断する。
+
+### 作業と受け入れ
+
+| 項目 | 作業と依存関係 | 受け入れ条件・検証 |
+|---|---|---|
+| DEV-195 | 最初に既存の性能記録と実行器を照合する。通常全件、リンク専用、GUI全件、媒体などの差分を測る。対象指紋、Node・OS・CPU・メモリ、キャッシュ状態、実行環境、成功・失敗・スキップ、期限、時間・資源を記録する。 | 同一条件で各5回以上を目安に中央値・90百分位・範囲を比較する。初回と温まった実行を分け、欠測・失敗・条件不一致を明示する。比較器の合成テストと実ホスト記録を照合する。 |
+| DEV-196 | DEV-195後、`findUnboundedRuntimeImports` と `findSharedChangedDependencies` の拡大理由を分けて確認する。動的読取の監査済み境界と変更ごとの実依存を調べ、証明できる機能別変更だけ選択を狭める。 | 媒体・設定・会話・共有・未知・削除の合成変更で選択結果を検証する。検出対象を意図的に壊す変異を差分検証が検出し、未知・共有変更は全件へ戻る。差分と全件の対象・時間を比較する。 |
+| DEV-197 | DEV-195後、会話、設定検索、設定レイアウトの待機を操作ごとに測る。固定待機、IPC、描画、実際の状態遷移を区別する。既存の測定で不足する箇所だけ計測を追加し、成立条件を確認できる待機へ置き換える。 | 正常、遅延、失敗、取消、期限超過で終了と清掃を検証する。Windowsの非表示GUI全件で同じ表示・状態・副作用・フォーカス監査を通す。DEV-152・DEV-153の代表化は既存の検出能力比較を満たす場合だけ適用する。 |
+| DEV-198 | DEV-197後、独立性を確認できた非表示GUI群を合成データとプロセスごとの作業領域に分け、直列と2並列を比較する。共有状態を使う監査と可視操作は分離する。 | 全件の検査項目・結果・失敗伝播・清掃・フォーカス監査が直列と一致する。子プロセスを含む最大メモリ、CPU、時間を測る。異常終了や資源不足では残存を防ぎ、直列に戻せる。 |
+| DEV-199 | DEV-195後、逆依存検査、旧テスト台帳、分類監査の重複読取・解析を測る。同一実行内の一覧や解析結果を共有し、変更時の無効化境界を確認する。 | 正常・追加・変更・削除・未追跡・リンク・読取失敗の監査結果が従来と一致する。変異検出と全件検証を維持し、全件の壁時計時間と対象ファイル時間の両方で効果を確認する。 |
+
+### 実行環境と判断
+
+Windows x64ホストで通常検証を行う。受け入れ時は `npm run test:all`、許可条件を満たした `npm run test:all:links`、`npm run test:ui` を実行する。局所比較には `npm.cmd run test:ui:changed -- --changed-path <相対パス>` を使う。可視・配布操作に影響する場合だけ対応スモークを追加する。
+
+短縮の採否は同じ定義・成功条件で比較する。候補の目安は対象経路の中央値20%以上の短縮とし、90百分位、失敗率、最大メモリ、診断可能性の悪化も併記する。目安に届かない局所的な改善も根拠を記録して判断する。時間だけの改善を理由に検査範囲を減らさない。
+
+リスクは依存の見落とし、画面状態の競合、待機の不安定化、解析結果の陳腐化である。検出能力の低下、未回収のプロセス、期限を超える処理、再現不能な失敗が見つかった場合は該当変更を停止し、全件または直列へ戻して原因を調べる。外部通信や既存ユーザーデータは使わない。
+
+### DEV-136 会話取込の状態待機とWindows保存の追加証拠
+
+2026年12月22日、会話取込とZIP取込の15箇所をDOM通知待機へ移し、保存一覧と候補選択は非同期状態確認を保持した。表示版と非表示版の待機引数の欠落を回帰検査する。初回の非表示検証で引数欠落を検出して修正した。配布検証ではプロフィール取込の待機が表示文言に依存していたため、ダイアログ閉鎖と結果通知で待機を終了し、期待文言の判定は保持した。複数行の待機条件も診断に記録できるようにした。
+
+可視検証でWindowsのPNG置換が一時的な `EPERM` となった。プロフィール更新を既存の原子的バイト書込みへ移し、Windowsの `EPERM` と `EBUSY` に限り上限付きで再試行する。失敗注入テストで再試行を確認した。最終Windows通常3,786成功・6スキップ、リンク6成功、GUI非表示・可視・配布スモーク成功。標準配布版win32 x64を更新し506ファイルを照合した。残る間接待機と実時間仕様の分類は継続する。
+
+### DEV-136 MCPとKoboldCppの状態待機の追加証拠
+
+2026年12月22日、MCP資源・プロンプト・ツール、モデル接続profile、KoboldCpp起動・停止・障害・モデル解除の周期待機をDOM通知へ移した。フォーカス通知と入力・変更通知も必要箇所で購読する。Windows通常3,780成功・5スキップ、リンク5成功、GUI 1,253成功、非表示・可視418検査成功。配布スモークは初回失敗し、失敗時の詳細診断を回収できなかった。再実行は成功したが初回原因は未確定で、安定性の追加確認が必要。照合済みローカルZIPで標準配布を更新し、Windows x64の506ファイルが一致した。時間短縮量は未測定。
+
+### DEV-136 設定と背景の状態待機の追加証拠
+
+2026年12月22日、設定保存・最近のセッション表示・背景設定の25 ms周期待機をDOM通知と入力・変更通知による再評価へ移した。通知されない保存状態は250 ms間隔で再取得し、期限と購読解除を維持する。Windows通常3,780成功・5スキップ、リンク5成功、GUI 1,253成功。通常権限の非表示起動は2147483651で失敗し、許可済み昇格実行で成功した。非表示、可視418検査、配布スモーク成功。照合済みローカルZIPで標準配布を更新し、Windows x64の506ファイルが一致した。実時間の短縮量は未測定。残る間接待機は継続確認する。
+
+### DEV-136 GUI証跡読取の追加証拠
+
+2026年12月22日、GUI再起動証跡の100 ms周期読取をディレクトリ変更通知へ移した。通知が読取中に届く競合を検出し、通知欠落時は最大1秒ごとに再読取する。失敗・成功時に購読を解除する。Windows可視GUIスモーク418検査、通常3,778成功・5スキップ。可視スモークは153,373 msで、短縮量は比較していない。別の間接待機の確認は継続する。
+
+### DEV-136 Electronランタイム準備待機の追加証拠
+
+2026年12月22日、Electronランタイムスモークの50 ms周期出力走査を標準出力の準備通知へ変更した。分割行、別ロール、早期終了のコードとsignal、期限超過、購読解除を検査する。初回の通常権限スモークは準備前に終了コード2147483651で失敗した。許可済みの昇格実行では3プロセスの正常終了、二重起動通知、独立起動、合成領域清掃を確認した。テスト台帳の接続漏れと所属違反を修正し、Windows通常3,775成功・5スキップ。ほかの間接待機の呼出し先確認は継続する。
+
+## DEV-212〜DEV-219 UI/UXの改善
+
+承認済みの範囲を維持し、未着手分と実施中の残作業はDEV-265完了まで保留する。2026-12-20のユーザー指示により提案を統合した。実行状況を理解し、安全に復旧・変更確認・依頼入力できることを優先する。既存の画面・操作を活用し、全面刷新は対象外とする。
+
+### 対象と優先順位
+
+- REQ-012〜014、REQ-016、POL-012〜014、POL-018〜020を維持する。既存のワークフロー詳細、会話マップ、依頼の順番待ち、添付・設定検索、変更検証と保存経路を調べ、重複する操作を増やさない。
+- 高優先はDEV-212〜215とする。実行中の理解と復旧、安全な変更確認、入力時の誤操作低減に直接関わる。中優先のDEV-216〜219は既存機能と測定可能な不足を照合して進める。
+- DEV-206〜211の再計画と連携する。先に現行の確定状態で表示できる範囲を実装し、新しい再計画情報の表示は対応する実行記録が整った後に接続する。
+- 全操作への確認ダイアログ追加、常時アニメーション、利用者入力本文の計測は対象外とする。変更確認は既存の許可・検証を保持し、追加承認が必要な操作と自動実行可能な操作を区別する。
+
+### 作業と受け入れ条件
+
+| 項目 | 作業と依存関係 | 受け入れ条件 |
+|---|---|---|
+| DEV-212 | 既存の実行履歴を使い、現在・完了・待機・失敗をタイムラインで表示する。詳細に所要時間、再試行理由、取得可能な再計画回数を示す。 | 実状態と表示が一致し、未取得値を推測しない。セッション切替・取消・再開・直接回答でも古い状態が混ざらない。詳細の折りたたみとキーボード操作を確認する。 |
+| DEV-213 | DEV-212の状態表示と連携し、失敗理由、確定済みの変更、未完了の検証を区別する。実行状態から利用可能な再開・再試行・依頼編集を提示する。 | 保存失敗、検証失敗、取消、権限拒否で適切な案内を表示する。再開不可時に操作を出さず、再試行で確定済み変更を重複適用しない。 |
+| DEV-214 | 差分、対象ファイル、予定コマンド、理由を既存の検証・許可経路に結び付けて確認できるようにする。承認が必要な場合は対象と操作を明示する。 | 差分の変更・期限切れ・取消・拒否時に未承認操作が起きない。許可済み操作に不要な確認を追加しない。秘密情報と任意のコマンド出力を表示しない。 |
+| DEV-215 | 依頼入力の添付・検索・メモリ等を用途別に整理し、選択中の入力源と解除操作を表示する。既存の補助操作行を活用する。 | 追加・解除・取消・送信・セッション切替で対象と表示が一致する。狭幅、拡大表示、キーボードで操作順を維持する。 |
+| DEV-216 | モデル入力の容量と使用量、添付量、文脈圧縮の発生を表示する。既存のトークン計測を利用し、取得できない値は未計測と示す。 | 実測値と推定値を区別し、圧縮・設定変更・計測失敗で表示を更新する。本文を診断へ追加しない。 |
+| DEV-217 | セッション検索に実行状態、未読、更新日時の絞り込みを追加し、選択状態の復元を確認する。既存検索と併用する。 | 条件の組合せ、該当なし、解除、更新中の選択、別プロジェクトへの切替で誤選択しない。 |
+| DEV-218 | 初回利用時にモデル接続、作業対象、初回依頼を順に案内する。既存設定と接続状態を参照し、後から再表示可能にする。 | 設定済み項目を再入力させず、接続失敗・取消・再開で入力を失わない。案内を閉じても通常操作できる。 |
+| DEV-219 | 設定画面で現在値・初期値・変更の適用範囲を確認できるようにする。保存と初期化の既存経路を利用する。 | 変更前後と適用時点が分かり、取消で保存されない。保存失敗と初期化後に実値と表示が一致する。 |
+
+### 検証と停止条件
+
+- Windows x64で失敗するDOM・状態テストを先に追加する。操作から表示、アクセシブルな名前、フォーカス復帰、IPC・保存・拒否後の副作用まで確認する。日本語・英語、ライト・ダーク、狭幅・拡大表示、共有部品の利用先を検査する。
+- `npm run test:all`、`npm run test:all:links`、`npm run test:ui` を実施する。実フォーカス、ネイティブ操作、表示と配布に影響する経路は対応スモークで確認する。必須テスト成功後に `npm run package:desktop` でWindows x64配布先を更新する。
+- 操作不能、誤った対象への配送、未承認の副作用、状態の混同があれば該当変更を停止する。実画面・支援技術・配布の未確認は理由と再開条件を記録する。既存のDEV-101〜108の監査証拠を活用し、未検証を適合に変更しない。
+
+## DEV-235〜DEV-240 実行の再現性と判断の改善
+
+2026-12-21のユーザー指示により追加案を統合した。DEV-236の成果と既存の合成評価を維持する。DEV-235・239・240の効果と費用の評価を含め、残る統合と本格評価は「承認済みの開発順と並行作業」の第8段階で実施する。
+
+### 作業と受け入れ
+
+| 項目 | 依存と作業 | 受け入れ条件 |
+|---|---|---|
+| DEV-235 | 実行前にモデル接続、必要ツール、許可、空き容量を確認する方法を評価する。 | 必須条件の不足と未確認を区別し、機密情報を取得せずに案内する。事前確認後の状態変化も実行時に再検査する。 |
+| DEV-236 | DEV-227・228の診断と連携し、合成実行記録から判断・遷移を再生する。 | モデル呼び出し、ファイル変更、コマンド実行なしで結果を比較できる。記録形式の不一致と欠測を検出し、秘密情報を保存しない。 |
+| DEV-237 | 検証済み手順を、タスク側の定義として再利用できるか評価する。DEV-209・225の確定履歴と出典を利用する。 | 対象環境、入力、権限、手順の版が一致する場合だけ候補にする。不一致時は再確認し、過去の成功を操作許可として扱わない。 |
+| DEV-238 | DEV-229・223の読取経路と予算を利用し、原因候補を小さな検証で比較する。 | 対立する仮説の支持・反証・未確認を記録し、証拠不足では結論を保留する。検証の時間と費用を含め、通常調査との成果を比較する。 |
+| DEV-239 | DEV-224・231に関連し、成果物の境界値や失敗条件から反例を生成する方法を評価する。 | 合成課題で既知の不具合を検出し、誤検出と追加費用を測る。生成した検証は許可された隔離範囲で実行する。 |
+| DEV-240 | DEV-224・226の評価を使い、判断の確信度と実際の正誤を照合する。 | 未参照の合成課題で追加調査の判断を比較する。確信度だけで安全境界を緩めず、標本不足を明示する。 |
+
+### 実施順と停止条件
+
+DEV-236で再生可能な証拠を整え、DEV-237・238を独立に評価する。候補項目は既存経路の不足と測定根拠を確認してから着手する。DEV-211で依頼達成率、時間、生成量、安全性を比較する。記録漏えい、権限逸脱、古い手順の誤適用があれば該当変更を停止する。実モデルの未測定範囲を明示し、最終検証は既存の条件に従う。
+
+
+## 廃止要求の記録
+
+2026-11-28に廃止された要求の旧本文を保存する。有効な要求は [要求正本](REQUIREMENTS.md) を参照する。
+
+| ID | 優先度 | 状態 | 宣言的要求 | 受け入れ条件 | 起源 |
+|---|---|---|---|---|---|
+| REQ-001 | 必須 | 廃止 | Ataraxiaは、共通実行基盤に特定の分野、成果物、ワークフローを前提とさせずに、複数分野の作業を支援する。 | 新しい分野のタスクを、タスク単位の目標、制約、ロール、スキーマ、ワークフロー宣言で表現・実行でき、共通ランナーに分野固有の分岐を追加する必要がない。 | ユーザー指示、2026-11-28 |
+| REQ-002 | 必須 | 廃止 | ユーザーは個々のタスクで使うロール、ワークフロー段階、遷移を定義・変更できる。 | タスクは独自のロールや遷移を追加・変更・削除でき、有効なタスク固有ワークフローを共有定義の変更なしに実行できる。 | ユーザー指示、2026-11-28 |
+| REQ-006 | 必須 | 廃止 | モデルが生成した構造化結果は、タスク状態や作業対象の変更に影響する前に、実行中ロールの出力スキーマに照らして検証する。 | 不正なJSONやスキーマ不一致は拒否され、状態更新や作業対象への変更を引き起こさない。 | ユーザー指示、2026-11-28 |
+| REQ-007 | 重要 | 廃止 | GUIとCLIは同じタスク実行規則を使い、同じ安全境界を保つ。 | どちらの入口から実行しても、同じワークフロー、出力検証、作業対象制限、コマンドポリシーに従う。 | ユーザー指示、2026-11-28 |
+
+### DEV-136・143 待機監査と全件比較の完了記録
+
+待機位置の静的照合548、未分類0、古い指紋0。Node専用スモーク3件、GUIスモーク、単体テストの記録と、表示・非表示GUIの記録を照合した。観測473、未観測75（直接31、間接44）。条件評価73位置は待機成功を示さない。未観測は `runtime/dev136-unobserved-75d78899-c923-4d82-a782-5492d36ed70f.json` に未判定として記録し、対象経路・待機実装変更時または関連障害時に再確認する。
+Node記録は `runtime/test-wait-traces/` の ff9dcda5、73c436e2、3c2618ad、5ea7c0f1、cede7865、7d582b21。GUI記録は `runtime/gui-wait-traces/` の a77a0558、2ab854ab。記録の指紋は集計時に現行ソースと照合した。
+全件比較では23b37310以前の直接読取を隔離コピーで再現し、読取初期化と対応する監査指紋2箇所だけを正規化した。その他の検証入力1,170件の指紋は一致。通常685ファイル、リンク5ファイルを各5回、初回を除いて直列交互測定した。両側の通常4,263件（4,256成功、7スキップ）、リンク7件が一致し、失敗・期限切れは0。Job外CPU推定差とばらつきの判定は正常。キャッシュ状態は未確認。
+Windows x64、Node v22.15.0、Electron 45.6.1。通常・リンク・GUI・配布スモークを検証した。配布先は `dist/electron-windows-x64/Ataraxia-win32-x64`。通常権限のGUI起動は0x80000003で失敗し、承認済みの通常Windows実行環境で再実行して成功した。
+
+移動前の進捗記録を以下に保存する。残条件の記述は当時の状態を示す。
+
+| DEV-136 待機箇所の棚卸し | 実施中 | 製品開発を優先し、再開時は「効率化作業の終了条件」に従い、直接・間接待機の母数を固定し、未分類と動的証拠の不足を集計する。`node scripts/audit-test-waits.js --details` で位置と用途候補を列挙する。JavaScriptの文字列と行末コメントを除外し、補間を含むテンプレートは候補に残す。現行89ファイルでタイマー89、待機式368、待機ヘルパー67、間隔1、同期・シェル待機2の候補。直接遅延の条件付き候補342、単独候補2。OpenAPIの0ms待機はイベントループへの移行、ロック専用試験の待機は実リース失効の確認であり、後者は実時間仕様を保持する。固定待機混入検査は違反0件。条件付き候補の呼出し元・間接経路・観測条件の個別確認が残る。対象12テストとWindows通常全件・リンク専用は成功。 2026年12月24日、--population で直接・間接候補の母数と指紋、未分類、動的証拠不足を集計する。初回計測は直接277・間接411、未分類688・動的証拠不足688、指紋6c0940bc1881ba247786b43dbe722768f2a4954e201db3ac72bb06c3c37a4a13。再実行一致と変更・不正種別の合成検査、Windows通常4,127成功・7スキップ。その後7箇所を状態通知へ移行し、最新は直接267・間接411、未分類・動的証拠不足678、指紋1aab529ed44dde491b8dd2b3c8110bb18f502aee9eb77b185a83e7a696bb6195。構文候補の母数であり動的別名の完全列挙は未保証。追加検証は末尾の「2026年12月24日 GUI状態待機の追加証拠」を参照。 2026年12月24日、設定スモークの一覧・保存・ビルド選択・取消の25msポーリングをDOM状態通知へ移した。直接候補251、間接候補411、未分類・動的証拠不足662。指紋8025b8bd4adfb27108ee8bcdbf81edd88d88ee2ab69b60dfa807d1cab07be824。実時間仕様の残る単独待機は異常終了後のロック失効を確認するため保持する。 |
+| DEV-143 全体の回帰と監査 | 実施中 | 通常テストとGUIスモークの固定待機API・同期待機の実行文を検出する検査を追加。期限タイマーや説明文字列は除外。一般の待機式の意味と同条件の性能比較は継続確認する。 2026年12月24日、単独の直接遅延を通常テストとGUIスモークで検出する検査を追加した。実ロック失効の1箇所だけを周辺条件付きで許容し、重複・別ファイルは拒否する。条件ループ内の待機は引き続き個別確認を要する。Windows通常4,159成功・7スキップ（ead8bcdd-5955-48a9-8cd6-5b87eb977f23）、リンク7成功（7826bc01-d379-4342-b7c0-ca8d93e2cbcb）。 |
+
+## 固定時間待機から状態条件付き待機への移行
+
+目的は、テストと開発時の不要な待ち時間と不安定さを減らし、検査能力を維持することである。REQ-008〜010、POL-013〜014を基準とし、Windows x64で検証する。既存のDEV-035、036、084の成果を利用する。調査では `src`、`tests-node`、`scripts` にタイマー関連の参照がある103ファイルを検出した。これは固定待機の件数ではなく、期限や製品の時間仕様を含む調査対象の概数である。
+
+### 推奨事項
+
+| 作業 | 依存 | 内容と受け入れ条件 |
+|---|---|---|
+| DEV-136 | なし | `setTimeout`、`setInterval`、待機ヘルパー、外部コマンド、間接呼出しを棚卸しする。固定待機、条件付きポーリング、失敗期限、デバウンス等の製品仕様、実時間検査に分類し、場所・目的・観測可能な条件・現行時間・移行可否を記録する。動的経路は実行記録で補う。 |
+| DEV-137 | DEV-136 | 既存ヘルパーを調べ、複数利用箇所がある場合に条件待機を共通化する。即時評価、イベント購読と初期状態の競合防止、期限、取消、例外伝播、購読・タイマー解除を検証する。タイムアウト時は最後の状態と対象を示す。期限は成功を保証する待ち時間に使わない。 |
+| DEV-138 | DEV-137 | GUIのDOM出現・可視性・有効状態、描画、スクロール、テーマとタブ遷移を対象にする。実状態、必要な描画フレーム、アニメーション完了を観測する。遷移なし、動きの軽減設定、要素差替え、非表示Windowを検査する。固定フレーム数だけで完了を仮定しない。 |
+| DEV-139 | DEV-137 | GUIの送信、保存、再表示、ダイアログ、フォーカス、IPC応答を、対応する操作結果・保存完了・表示状態で待つ。成功、取消、失敗、連続操作、古い応答の混入を検証する。保存は画面表示だけで完了としない。 |
+| DEV-140 | DEV-137 | 子プロセスの起動・終了、標準出力、接続準備、ローカル通信応答をイベントまたは明示的な状態で待つ。起動失敗、早期終了、応答なし、後始末を検証する。実通信は既存の専用suiteと許可境界を維持する。 |
+| DEV-141 | DEV-136 | デバウンス、再試行間隔、期限、Toast、フォーカス等の単体テストを仮想時計または注入した完了通知へ移す。境界直前・直後、取消、例外、タイマー解除を検証する。実時間が意味を持つ統合検査は残す。 |
+| DEV-142 | DEV-136 | 録音時間、遅延発火の抑制、連打抑制、実タイムアウトなど時間自体が条件の検査を残す。理由、許容範囲、時計の選択を記録し、必要なら実時間と仮想時計の検査を分離する。期限・監視用途のタイマーも保持する。 |
+| DEV-143 | DEV-138〜142 | 全対象を再棚卸しし、未分類の固定待機と新規混入を検出する。許容例には理由と再確認条件を付ける。同一条件で時間、失敗率、タイムアウト、検査件数、CPU・メモリを比較し、全件の検出能力を維持する。 |
+
+### リスクと見送り事項
+
+状態条件が実際の完了より早い場合、検査が偽陽性になる。DEV-138〜140では遅延・失敗・状態差替えを合成し、成功条件と期限切れの双方を先にテストする。観測できない箇所は固定待機を直ちに除去せず、理由と再開条件を記録する。
+
+全タイマーの一括置換、短い固定間隔への統一、期限の無条件短縮は見送る。製品の時間仕様や遅い環境での検出能力を損ない得る。新しい汎用待機基盤は既存ヘルパーで不足する利用箇所と効果を確認した後に判断する。
+
+### 実行と停止条件
+
+失敗する回帰テストから機能単位で移行する。GUIは `npm run test:ui`、通常とリンク専用は `npm run test:all` と `npm run test:all:links` を分けて実行する。必要な可視・配布スモークと、GUI実行成果物変更時の必須テスト成功後の配布ビルドを維持する。初期状態で成立、成立しない、期限切れ直前、取消、例外、解除漏れを確認する。検査漏れ、失敗率増加、資源利用悪化が判明した範囲は保留し、原因を調査する。短縮効果は同条件の実測まで未確定とする。
+
+
+### 2026年12月25日 DEV-136・143 GUI実行証拠と資源比較
+
+実表示・非表示GUIスモークのタイマー生成時の同期スタックを原文位置と照合した。英語表示の子プロセスも計測対象に加えた。現行指紋のNode記録 `runtime/test-wait-traces/trace-99398e47-0dc6-4c47-818f-ad9f079c040e.json` は12位置、GUI記録 `runtime/gui-wait-traces/trace-a229c46f-0465-42a1-a64b-bce473bd2f6a.json` は408位置、`runtime/gui-wait-traces/trace-b22fe81b-03ea-4a6a-b039-16536fc0da87.json` は251位置を観測した。重複除外後は548位置中439位置を観測、109位置は未観測。静的判定548位置、指紋不一致0件。未観測には条件の即時成立、未実行、レンダラー外、位置対応できない経路が含まれる。タイマー生成の観測だけでは待機の妥当性は証明しない。未観測の動的経路は残条件とする。
+
+Windows通常4,225成功・7スキップ（`45681b53-d1f9-499c-af87-99f7ee61728c`）、リンク7成功（`25a081d6-1e43-448c-8dd3-50788760a2f9`）。GUI通常1,421成功、非表示・実表示、Windows x64配布ビルドと配布スモーク422項目が成功した。
+
+最終版の通常テストを直列で初回と追加5回計測した。追加分の中央値16,286 ms、CPU 129,812,500 µs、ピーク作業セット1,046,077,440バイト、外部CPU推定中央値37.8%。全体CPU使用率は約86.4〜88.8%で、キャッシュ状態も未確認。実測ログは `runtime/resource-profile-31838bad-9c56-4b71-8927-8ec0f5b6c42c.log`。同条件の短縮効果は判定保留とする。資源比較CLIは測定数、検査件数、外部負荷、ばらつき、キャッシュ申告を検証し、不足時は保留する。
+
+実測ログは `node scripts/profile-test-resources.js regular 5` の出力をUTF-8で保存し、`node scripts/compare-test-profiles.js 基準ログ 比較ログ` で照合する。`ATARAXIA_TEST_CACHE_STATE` は外部で状態を確認できた場合だけ申告する。追加5回の比較には `warm` が必要で、`cold` は初回のみを表す。実表示診断の冷起動で補助プロセスに診断設定が継承される問題を修正し、再実行で実表示422項目に成功した。
+
+
+### 2026年12月25日 DEV-136・143 待機結果と共通コーパスの最終検証
+
+待機の初回成立・再評価・期限・取消を区別して記録し、GUIの同期スタックでは最も近い対応位置に結果を帰属させた。明示した6ループの条件評価も記録する。条件の真偽は成功を意味しない。所有領域の清掃再試行には所有マーカー変更と上限到達の回帰検査を追加した。
+
+現行の548位置は静的判定済み、指紋不一致0件。タイマー生成またはGUI終了結果の動的証拠は446位置、未観測102位置。GUI結果290位置のうち終端結果287位置。条件の即時成立や未実行経路などが残り、全待機の妥当性を実行時に確認したとは扱わない。証拠は `runtime/test-wait-traces/trace-ff9687af-7d35-46d0-8780-1f8182e99bd8.json`、`runtime/gui-wait-traces/trace-4417beb9-5386-4a41-8ff2-c56f673d4c4d.json`、`runtime/gui-wait-traces/trace-f0076be9-d3a9-4926-a541-7d2f75da0675.json`。DEV-136は動的証拠の不足を残して実施中とする。
+
+Windows x64通常4,245成功・7スキップ（b04f45d2-1f9b-4cad-b4d0-4ce0815bb7d1）、リンク7成功（a7dca854-0ff2-45c7-9331-93374b4f6c87）、GUI通常1,431成功、非表示・実表示422項目、配布ビルドと配布スモーク422項目が成功した。
+
+同一テスト定義と補助入力を固定した331ファイルを、Windowsで直列交互に各5回測定した。中央値は基準30,662 ms、現行30,201 ms、外部CPU推定中央値の差は2.7ポイント。比較判定は正常。キャッシュ状態は未確認で、基準683・現行685ファイルの全件比較を保証しない。全件の同条件性能比較は保留し、DEV-143は実施中とする。記録は `runtime/resource-paired-common-7a6f9695-9744-473e-b5ba-d82b757159c0.log`。
+
+計画移動後の選択検査を現状態に対応させ、最終入力指紋 663d72490c22f495538fd3db5f82c26b4bc877aeac3afb6cbb9e0c5a37a60c75 で再測定した。通常・リンクとも交互比較は正常。最終ログは `runtime/dev143-regular-52e5b115-5d59-4489-9ecd-a5f160ea2501.log` と `runtime/dev143-links-3135c2dc-b8c7-4de2-9ad6-6e65e5cfe52a.log`。
 
 <a id="dev-320"></a>
 ### DEV-320 会話からの設定変更と復元

@@ -19,8 +19,8 @@ test('モデル比較は別セッションや描画待ちの画面で操作を�
         throw new Error('Unexpected selector: ' + selector);
       },
     };
-    await assert.rejects(runInNewContext('(' + inspectModelComparison.toString() + ')("Project", "target", {})',
-      { document, Date: { now: () => (clock += 2000) }, setTimeout: (callback) => callback() }),
+    await assert.rejects(runInNewContext('(' + inspectModelComparison.toString() + ')("Project", "target", {}, waitForDom)',
+      { document, Date: { now: () => (clock += 2000) }, waitForDom: async (predicate) => Boolean(predicate()) }),
     /Model comparison target is not ready/u);
     assert.equal(clicked, false);
   }
@@ -100,8 +100,8 @@ test('追加質問候補の挿入は下書きだけを変え会話を保存し�
       '#follow-up-options button': option })[selector] ?? null;
   }, querySelectorAll(selector) { return selector.includes('follow-up-entry-index') ? [opener] : [{}]; } };
   const window = { ataraxia: { conversation: { get: async () => ({ entries: [{ kind: 'user_query', body: 'original' }] }) } } };
-  const result = await runInNewContext('(' + inspectFollowUpInsertion.toString() + ')("P", "session-a", "candidate")',
-    { document, window, Event, Date, setTimeout });
+  const result = await runInNewContext('(' + inspectFollowUpInsertion.toString() + ')("P", "session-a", "candidate", waitForDom)',
+    { document, window, Event, waitForDom: async (predicate) => Boolean(predicate()) });
   assert.equal(result.passed, true);
   assert.equal(result.details.conversationUnchanged, true);
   assert.equal(input.value, '');
@@ -121,8 +121,8 @@ test('回答継続の共有検査は下書きによる無効化と表示・保�
   const document = { querySelector: (selector) => selector === '#conversation-request' ? input
     : selector === '#continue-reporter' ? button : selector === '#conversation-entries' ? list : null };
   const window = { ataraxia: { conversation: { get: async () => ({ entries }), canContinueReporter: async () => true } } };
-  const result = await runInNewContext('(' + inspectReporterContinuation.toString() + ')("P", "session-a", "continue")',
-    { document, window, Event, Date, setTimeout });
+  const result = await runInNewContext('(' + inspectReporterContinuation.toString() + ')("P", "session-a", "continue", waitForDom)',
+    { document, window, Event, waitForDom: async (predicate) => Boolean(predicate()) });
   assert.equal(result.passed, true);
   assert.equal(result.details.disabledForDraft, true);
   assert.equal(result.details.requestCountAfter, 2);

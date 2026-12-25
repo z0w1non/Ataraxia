@@ -1,15 +1,12 @@
-export async function inspectPromptComponentEditor(projectName, sessionId) {
+export async function inspectPromptComponentEditor(projectName, sessionId, waitForDom) {
   const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find((row) => row.dataset.projectName === projectName);
   const sessionRow = [...(projectRow?.querySelectorAll('[data-session-select]') ?? [])]
     .find((button) => button.dataset.sessionId === sessionId)?.closest('li');
   const waitFor = async (predicate) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (predicate()) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    if (!await waitForDom(predicate, { timeoutMs: 5000, events: ['toggle', 'change', 'focusin'] })) {
+      throw new Error('Prompt component editor did not reach the expected state.');
     }
-    throw new Error('Prompt component editor did not reach the expected state.');
   };
   const inspect = async (scope, target, row) => {
     const original = await window.ataraxia.promptComponents.prepareEdit({ scope, target });

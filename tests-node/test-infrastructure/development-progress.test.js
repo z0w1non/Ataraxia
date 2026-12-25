@@ -54,7 +54,7 @@ test('進捗照会の比較は同じ状態・根拠末尾・依存判定を要�
   assert.equal(compareProgressViews(full, { ...brief, selected: [{ ...brief.selected[0], state: '完了' }] }), false);
 });
 
-test('統合計画は完了・保留・対象外を区別し対象外を分母から除く', () => {
+test('開発計画は完了・保留・対象外を区別し対象外を分母から除く', () => {
   const result = parsePlanProgress(plan('| DEV-001 完了作業 | 完了 | 検証済み |\n| DEV-002 継続作業 | 保留 | 再開条件 |\n| DEV-003 対象外作業 | 対象外 | 理由 |'));
   assert.equal(result.total, 3);
   assert.equal(result.applicable, 2);
@@ -92,7 +92,8 @@ test('移行台帳は部分対応を完了に加算せず廃止と現役の分�
 });
 
 test('現行の正本から計画と移行の集計を生成する', () => {
-  const planResult = parsePlanProgress(readFileSync('docs/DEVELOPMENT_PLAN.md', 'utf8'));
+  const planResult = parsePlanProgress(readFileSync('docs/DEVELOPMENT_PLAN.md', 'utf8'),
+    readFileSync('docs/DEVELOPMENT_EXECUTION_HISTORY.md', 'utf8'));
   const migration = summarizeMigration(JSON.parse(readFileSync('tests-node/legacy-test-crosswalk.json', 'utf8')).cases);
   assert.ok(planResult.applicable > 0);
   assert.equal(migration.total, Object.values(migration.states).reduce((a, b) => a + b, 0));
@@ -104,4 +105,14 @@ test('現行の正本から計画と移行の集計を生成する', () => {
   assert.equal(migration.states.partial, 0);
   assert.equal(migration.states.unreviewed, 0);
   assert.equal(migration.dispositionPercent, 100);
+});
+
+test('完了・対象外を履歴から復元し重複と未完了の混入を拒否する', () => {
+  const current = plan('| DEV-002 次 | 実施中 | 残条件 |');
+  const history = (rows) => '### 開発計画の完了・対象外記録\n| 優先項目 | 状態 | 根拠 |\n|---|---|---|\n' + rows;
+  const result = parsePlanProgress(current, history('| DEV-001 済 | 完了 | 証拠 |'));
+  assert.equal(result.total, 2);
+  assert.equal(result.completed, 1);
+  assert.throws(() => parsePlanProgress(current, history('| DEV-002 重複 | 完了 | 証拠 |')));
+  assert.throws(() => parsePlanProgress(current, history('| DEV-003 未完 | 保留 | 条件 |')));
 });

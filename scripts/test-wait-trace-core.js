@@ -1,6 +1,72 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// 実プロセスを使う診断は既存の専用スモークに限定する。
+export function isWaitTraceSmoke(file) {
+  return ['tests-node/run-session-execution-lock-smoke.js', 'tests-node/run-command-runner-smoke.js',
+    'tests-node/run-koboldcpp-process-smoke.js', 'tests-node/run-electron-gui-smoke.js'].includes(file);
+}
+
+// 観測と静的判定は独立した証拠として数える。観測だけで用途を判定しない。
+export function summarizeReviewedWaitTrace(summary, reviews, reviewed) {
+  const observed = new Set(summary.observedKeys);
+  const reviewedAndObserved = new Set(reviews.flatMap((review) => review.entries)
+    .map(({ file, line }) => file + ':' + line).filter((key) => observed.has(key))).size;
+  return { staticallyReviewed: reviewed.staticallyReviewed, reviewedAndObserved,
+    dynamicEvidenceMissing: summary.unobservedLocations, stale: reviewed.stale,
+    reviewRequired: reviewed.stale.length > 0 || reviewedAndObserved < summary.locations };
+}
+
+// 実行が成功し候補集合が一致する記録だけを採用する。位置の観測は待機の妥当性を保証しない。
+export function summarizeWaitTraceReports(population, fingerprint, input) {
+  const reports = Array.isArray(input) ? input : [input];
+  if (!reports.length || reports.length > 1000) throw new TypeError('待機記録数が不正です。');
+  const sites = new Set(population.map(({ file, line }) => file + ':' + line));
+  const observed = new Set(), entered = new Set(), conditions = new Set(), files = new Set();
+  const indirect = new Set(population.filter(({ file, type }) => file.startsWith('tests-node/') && type === 'indirect')
+    .map(({ file, line }) => file + ':' + line));
+  const loops = new Set(population.filter(({ file, type, loop }) => file.startsWith('tests-node/') && type === 'direct' && loop)
+    .map(({ file, line }) => file + ':' + line));
+  const count = (value) => Number.isSafeInteger(value) && value >= 0;
+  const duration = (value) => Number.isFinite(value) && value >= 0;
+  for (const report of reports) {
+    if (!report || typeof report.file !== 'string'
+      || !/^tests-node\/[\w./-]+\.test\.js$/u.test(report.file) && !isWaitTraceSmoke(report.file)
+      || report.file.includes('..') || files.has(report.file) || report.populationSha256 !== fingerprint
+      || report.stable !== true || report.exitCode !== 0 || report.timedOut !== false || report.dropped !== 0
+      || !count(report.processes) || report.processes < 1 || !count(report.contexts) || report.contexts < 1
+      || !Array.isArray(report.observed)) throw new TypeError('待機記録が無効または古い状態です。');
+    files.add(report.file);
+    const local = new Set();
+    for (const entry of report.observed) {
+      if (!entry || !sites.has(entry.key) || local.has(entry.key)
+        || !['fired', 'cancelled', 'pending'].every((key) => count(entry[key]))
+        || !duration(entry.totalDelayMs) || !duration(entry.maxDelayMs)
+        || entry.fired + entry.cancelled + entry.pending === 0) throw new TypeError('待機位置の記録が不正です。');
+      local.add(entry.key);
+      observed.add(entry.key);
+    }
+    if (report.unobservedLocations !== sites.size - local.size) throw new TypeError('未観測位置の件数が一致しません。');
+    if (report.entered !== undefined) {
+      if (!Array.isArray(report.entered) || new Set(report.entered).size !== report.entered.length
+          || report.entered.some((key) => !indirect.has(key))) throw new TypeError('待機呼出しの記録が不正です。');
+      for (const key of report.entered) entered.add(key);
+    }
+    if (report.conditions !== undefined) {
+      if (!Array.isArray(report.conditions) || new Set(report.conditions).size !== report.conditions.length
+          || report.conditions.some((key) => !loops.has(key))) throw new TypeError('待機条件の記録が不正です。');
+      for (const key of report.conditions) conditions.add(key);
+    }
+  }
+  const timerObservedKeys = [...observed].sort();
+  for (const key of entered) observed.add(key);
+  for (const key of conditions) observed.add(key);
+  return { populationSha256: fingerprint, reports: reports.length, locations: sites.size,
+    observedLocations: observed.size, unobservedLocations: sites.size - observed.size,
+    observedKeys: [...observed].sort(), timerObservedKeys, enteredKeys: [...entered].sort(), conditionKeys: [...conditions].sort(),
+    scope: 'Nodeタイマー生成、待機呼出し式への到達、関連ループ条件の評価。条件評価と到達は成功を意味せず、時間の位置間加算は不可。' };
+}
+
 // スタック本文は保存せず、棚卸しに存在する相対位置だけを採用する。
 export function findWaitTraceSites(stack, root, sites) {
   const found = new Set();

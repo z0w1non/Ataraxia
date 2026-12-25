@@ -204,8 +204,45 @@ function medianAndMad(values) {
   return { median, mad: summarizeDurations(values.map((value) => Math.abs(value - median))).p50 };
 }
 
+// 欠測をゼロとみなさず、保存済みの実行結果と親プロセスの資源値を集計する。
+export function summarizePerformanceOutcomes(records) {
+  const count = (value) => Number.isSafeInteger(value) && value >= 0;
+  const counted = records.map((record) => record.counts).filter((value) => value
+    && ['tests', 'pass', 'fail', 'skipped'].every((key) => count(value[key]))
+    && value.tests === value.pass + value.fail + value.skipped);
+  const totals = counted.reduce((sum, value) => ({ tests: sum.tests + value.tests, pass: sum.pass + value.pass,
+    fail: sum.fail + value.fail, skipped: sum.skipped + value.skipped }), { tests: 0, pass: 0, fail: 0, skipped: 0 });
+  const timed = records.filter((record) => typeof record.timed_out === 'boolean');
+  const measure = (read) => {
+    const values = records.map(read).filter(validDuration);
+    return { ...summarizeDurations(values), missing: records.length - values.length };
+  };
+  const statuses = {};
+  for (const record of records) {
+    const status = ['passed', 'failed', 'timeout', 'incomplete'].includes(record.status) ? record.status : 'unknown';
+    statuses[status] = (statuses[status] ?? 0) + 1;
+  }
+  return { runs: records.length, counted_runs: counted.length, missing_counts: records.length - counted.length,
+    statuses, passed_duration_ms: summarizeDurations(records.filter((record) => record.status === 'passed'
+      && validDuration(record.elapsed_ms)).map((record) => record.elapsed_ms)),
+    counts: totals, failure_rate: totals.pass + totals.fail ? totals.fail / (totals.pass + totals.fail) : null,
+    timed_out: timed.filter((record) => record.timed_out).length, missing_timeout: records.length - timed.length,
+    parent_cpu_us: measure((record) => record.resources?.parent_cpu_us ?? record.parent_cpu_us),
+    parent_rss_end_bytes: measure((record) => record.resources?.parent_rss_end_bytes ?? record.parent_rss_bytes),
+    system_busy_fraction: measure((record) => record.system_busy_fraction) };
+}
+
+// GUIの必須検査一覧で実際に判定された件数だけを集計する。
+export function summarizeGuiCheckEvidence(checks) {
+  if (!Number.isSafeInteger(checks?.count) || checks.count < 1 || !Array.isArray(checks.failed)
+      || checks.failed.length > checks.count || checks.failed.some((name) => typeof name !== 'string')
+      || new Set(checks.failed).size !== checks.failed.length) return null;
+  return { tests: checks.count, pass: checks.count - checks.failed.length, fail: checks.failed.length, skipped: 0 };
+}
+
 export function assessPerformanceHistory(baseline, current) {
-  const hold = (reason) => ({ status: '保留', reason, regressions: [] });
+  let outcomes = null;
+  const hold = (reason) => ({ status: '保留', reason, regressions: [], outcomes });
   if (!Array.isArray(baseline) || !Array.isArray(current) || baseline.length < 5 || current.length < 5) {
     return hold('各5回以上の観測が必要です。');
   }
@@ -213,11 +250,17 @@ export function assessPerformanceHistory(baseline, current) {
   const ids = all.map((run) => run?.id).filter(Boolean);
   if (new Set(ids).size !== ids.length) return hold('基準と比較に同じ実行が含まれています。');
   const context = JSON.stringify(stable(all[0]?.context));
+  if (all[0]?.context && all.every((run) => run?.schema_version === 1 && run.context
+      && JSON.stringify(stable(run.context)) === context)) {
+    outcomes = { baseline: summarizePerformanceOutcomes(baseline), current: summarizePerformanceOutcomes(current) };
+  }
   const files = (run) => Array.isArray(run?.files) ? run.files.map((entry) => entry.file).sort() : null;
   const names = JSON.stringify(files(all[0]));
   if (!all[0]?.context || all.some((run) => run?.schema_version !== 1 || !run.context
       || JSON.stringify(stable(run.context)) !== context || !validDuration(run.elapsed_ms)
-      || run.status !== 'passed' || !Array.isArray(run.files) || !run.files.length
+      || run.status !== 'passed' || run.timed_out === true || run.output_truncated === true
+      || (run.counts && (!Number.isSafeInteger(run.counts.fail) || run.counts.fail !== 0))
+      || !Array.isArray(run.files) || !run.files.length
       || run.files.some((file) => typeof file.file !== 'string' || !validDuration(file.elapsed_ms) || file.passed !== true)
       || new Set(files(run)).size !== run.files.length || JSON.stringify(files(run)) !== names)) {
     return hold('条件・対象・成功状態または計測値が一致しません。');
@@ -246,9 +289,20 @@ export function assessPerformanceHistory(baseline, current) {
   for (const file of JSON.parse(names)) {
     if (!compare(file, beforeMaps.map((map) => map.get(file)), afterMaps.map((map) => map.get(file)))) unstable.push(file);
   }
+  // 資源値は親プロセスの観測として比較し、子やOS全体の消費に帰属させない。
+  const resources = Object.fromEntries([
+    ['parent_cpu_us', (run) => run.resources?.parent_cpu_us],
+    ['parent_rss_end_bytes', (run) => run.resources?.parent_rss_end_bytes],
+  ].map(([name, read]) => {
+    const summarize = (runs) => {
+      const values = runs.map(read).filter(validDuration);
+      return { ...summarizeDurations(values), missing: runs.length - values.length };
+    };
+    return [name, { baseline: summarize(baseline), current: summarize(current) }];
+  }));
   return { status: regressions.length ? '増加候補' : unstable.length ? '保留' : '変化なし',
     reason: unstable.length ? '一部ファイルのばらつきが大きいため判定を保留しました。' : null,
-    regressions, unstable };
+    regressions, unstable, resources, outcomes };
 }
 
 export function buildPerformanceReport(records) {
@@ -273,7 +327,7 @@ export function buildPerformanceReport(records) {
       .sort((a, b) => b.p50 - a.p50 || a.file.localeCompare(b.file)).slice(0, 20);
     const recent = entries.slice(-10);
     const durations = (items) => summarizeDurations(items.filter((entry) => entry.status === 'passed').map((entry) => entry.elapsed_ms));
-    return { context: entries[0].context, statuses, duration_ms: durations(entries),
+    return { context: entries[0].context, statuses, outcomes: summarizePerformanceOutcomes(entries), duration_ms: durations(entries),
       noise: { high_busy: entries.filter((entry) => entry.system_busy_fraction > 0.85).length,
         missing_busy: entries.filter((entry) => !Number.isFinite(entry.system_busy_fraction)).length },
       recent_windows: { previous: durations(recent.slice(0, -5)), current: durations(recent.slice(-5)) },

@@ -364,7 +364,7 @@
           "path": "tests-node/support/core-workflow-corpus.js",
           "tests": [
             "domain/core-workflow-benchmark-cli.test.js",
-        "domain/core-workflow-benchmark-arguments.test.js",
+            "domain/core-workflow-benchmark-arguments.test.js",
             "domain/core-workflow-dataset-contract.test.js"
           ]
         },
@@ -592,93 +592,6 @@
       ],
       "source_tests": [
         {
-          "path": "src/application/session-goal-model-route-application.js",
-          "tests": ["application/session-goal-model-route.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-control-execution-application.js",
-          "tests": ["application/session-goal-control-execution.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-evidence-bindings-application.js",
-          "tests": ["application/session-goal-evidence-bindings.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-instructions-application.js",
-          "tests": ["application/session-goal-instructions.test.js"]
-        },
-        {
-          "path": "src/domain/session-goal-instructions.js",
-          "tests": ["application/session-goal-instructions.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-default-plan.js",
-          "tests": ["application/session-goal-evidence-bindings.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-continuation-application.js",
-          "tests": ["application/session-goal-continuation-application.test.js", "application/session-goal-runtime-flow.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-workspace-collector.js",
-          "tests": ["application/session-goal-workspace-collector.test.js", "application/session-goal-runtime-flow.test.js"]
-        },
-        {
-          "path": "src/application/session-goal-evidence-adapter.js",
-          "tests": ["application/session-goal-evidence-adapter.test.js", "application/session-goal-runtime-flow.test.js"]
-        },
-        {
-          "path": "src/composition/media-capacity-runtime.js",
-          "tests": ["application/media-capacity-runtime.test.js", "application/approved-media-gpu-query.test.js"]
-        },
-        {
-          "path": "src/application/koboldcpp-managed-installation-inspector.js",
-          "tests": ["application/koboldcpp-managed-installation-inspector.test.js"]
-        },
-        {
-          "path": "src/application/tracked-backend-completion.js",
-          "tests": ["application/tracked-backend-completion.test.js"]
-        },
-        {
-          "path": "src/composition/koboldcpp-configured-backend-runtime.js",
-          "tests": ["application/koboldcpp-configured-backend-runtime.test.js"]
-        },
-        {
-          "path": "src/composition/koboldcpp-external-backend-runtime.js",
-          "tests": ["application/koboldcpp-external-backend-runtime.test.js"]
-        },
-        {
-          "path": "src/composition/approved-media-gpu-query.js",
-          "tests": ["application/approved-media-gpu-query.test.js"]
-        },
-        {
-          "path": "src/application/agent-mcp-operation-application.js",
-          "tests": [
-            "application/agent-external-operation-application.test.js"
-          ]
-        },
-        {
-          "path": "src/application/agent-permission-application.js",
-          "tests": [
-            "application/agent-permission-application.test.js",
-            "application/agent-external-operation-application.test.js"
-          ]
-        },
-        {
-          "path": "src/application/agent-permission-settings-application.js",
-          "tests": ["application/agent-permission-settings-application.test.js"]
-        },
-        {
-          "path": "src/application/agent-permission-audit-store.js",
-          "tests": ["application/agent-permission-settings-application.test.js"]
-        },
-        {
-          "path": "src/application/agent-permission-store.js",
-          "tests": [
-            "application/agent-permission-integration.test.js"
-          ]
-        },
-        {
           "path": "locales/configuration-setting-reference.json",
           "tests": [
             "application/configuration-setting-reference.test.js"
@@ -833,14 +746,6 @@
           ]
         },
         {
-          "path": "src/application/configuration-change-application.js",
-          "tests": ["application/configuration-change-application.test.js"]
-        },
-        {
-          "path": "src/domain/configuration-change-proposal.js",
-          "tests": ["application/configuration-change-application.test.js"]
-        },
-        {
           "path": "src/application/project-store.js",
           "tests": [
             "projects/project-store.test.js",
@@ -920,6 +825,143 @@
           "tests": [
             "application/roleplay-application.test.js"
           ]
+        },
+        {
+          "path": "src/application/agent-permission-store.js",
+          "tests": [
+            "application/agent-permission-integration.test.js"
+          ]
+        },
+        {
+          "path": "src/application/configuration-change-application.js",
+          "tests": [
+            "application/configuration-change-application.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/configuration-change-proposal.js",
+          "tests": [
+            "application/configuration-change-application.test.js"
+          ]
+        },
+        {
+          "path": "src/composition/media-capacity-runtime.js",
+          "tests": [
+            "application/media-capacity-runtime.test.js",
+            "application/approved-media-gpu-query.test.js"
+          ]
+        },
+        {
+          "path": "src/application/agent-permission-settings-application.js",
+          "tests": [
+            "application/agent-permission-settings-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/agent-permission-audit-store.js",
+          "tests": [
+            "application/agent-permission-settings-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/agent-mcp-operation-application.js",
+          "tests": [
+            "application/agent-external-operation-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/agent-permission-application.js",
+          "tests": [
+            "application/agent-permission-application.test.js",
+            "application/agent-external-operation-application.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-model-route-application.js",
+          "tests": [
+            "application/session-goal-model-route.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-control-execution-application.js",
+          "tests": [
+            "application/session-goal-control-execution.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-evidence-bindings-application.js",
+          "tests": [
+            "application/session-goal-evidence-bindings.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-default-plan.js",
+          "tests": [
+            "application/session-goal-evidence-bindings.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-continuation-application.js",
+          "tests": [
+            "application/session-goal-continuation-application.test.js",
+            "application/session-goal-runtime-flow.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-workspace-collector.js",
+          "tests": [
+            "application/session-goal-workspace-collector.test.js",
+            "application/session-goal-runtime-flow.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-evidence-adapter.js",
+          "tests": [
+            "application/session-goal-evidence-adapter.test.js",
+            "application/session-goal-runtime-flow.test.js"
+          ]
+        },
+        {
+          "path": "src/composition/approved-media-gpu-query.js",
+          "tests": [
+            "application/approved-media-gpu-query.test.js"
+          ]
+        },
+        {
+          "path": "src/application/session-goal-instructions-application.js",
+          "tests": [
+            "application/session-goal-instructions.test.js"
+          ]
+        },
+        {
+          "path": "src/domain/session-goal-instructions.js",
+          "tests": [
+            "application/session-goal-instructions.test.js"
+          ]
+        },
+        {
+          "path": "src/composition/koboldcpp-external-backend-runtime.js",
+          "tests": [
+            "application/koboldcpp-external-backend-runtime.test.js"
+          ]
+        },
+        {
+          "path": "src/composition/koboldcpp-configured-backend-runtime.js",
+          "tests": [
+            "application/koboldcpp-configured-backend-runtime.test.js"
+          ]
+        },
+        {
+          "path": "src/application/koboldcpp-managed-installation-inspector.js",
+          "tests": [
+            "application/koboldcpp-managed-installation-inspector.test.js"
+          ]
+        },
+        {
+          "path": "src/application/tracked-backend-completion.js",
+          "tests": [
+            "application/tracked-backend-completion.test.js"
+          ]
         }
       ]
     },
@@ -952,7 +994,10 @@
       "source_tests": [
         {
           "path": "src/domain/completion-endpoint.js",
-          "tests": ["platform/completion-http-adapter.test.js", "platform/completion-stream.test.js"]
+          "tests": [
+            "platform/completion-http-adapter.test.js",
+            "platform/completion-stream.test.js"
+          ]
         },
         {
           "path": "src/platform/canonical-user-data-directory.js",
@@ -962,11 +1007,15 @@
         },
         {
           "path": "src/platform/electron-media-gpu-inventory.js",
-          "tests": ["platform/media-capacity-adapter.test.js"]
+          "tests": [
+            "platform/media-capacity-adapter.test.js"
+          ]
         },
         {
           "path": "src/platform/node-media-capacity-adapter.js",
-          "tests": ["platform/media-capacity-adapter.test.js"]
+          "tests": [
+            "platform/media-capacity-adapter.test.js"
+          ]
         },
         {
           "path": "src/platform/local-web-request-api.js",
@@ -1268,7 +1317,11 @@
         "test-infrastructure/test-detection-evaluation.test.js",
         "test-infrastructure/test-detection-arguments.test.js",
         "test-infrastructure/test-wait-inventory.test.js",
-      "test-infrastructure/wait-trace.test.js",
+        "test-infrastructure/compare-test-profiles.test.js",
+        "test-infrastructure/common-profile-corpus.test.js",
+        "test-infrastructure/combined-wait-evidence.test.js",
+        "test-infrastructure/wait-trace.test.js",
+        "test-infrastructure/wait-evidence.test.js",
         "test-infrastructure/multiline-assertion-inventory.test.js",
         "test-infrastructure/validation-stage-measurement.test.js",
         "test-infrastructure/test-time-regression.test.js",
@@ -1366,11 +1419,15 @@
         },
         {
           "path": "scripts/compare-core-live-measurements.js",
-          "tests": ["test-infrastructure/core-live-comparison.test.js"]
+          "tests": [
+            "test-infrastructure/core-live-comparison.test.js"
+          ]
         },
         {
           "path": "tests-node/support/live-system-load.js",
-          "tests": ["test-infrastructure/live-system-load.test.js"]
+          "tests": [
+            "test-infrastructure/live-system-load.test.js"
+          ]
         },
         {
           "path": "scripts/backend-comparison-evidence.js",
@@ -1395,6 +1452,60 @@
           "path": "scripts/audit-test-waits.js",
           "tests": [
             "test-infrastructure/test-wait-inventory.test.js"
+          ]
+        },
+        {
+          "path": "scripts/gui-wait-trace-manifest.js",
+          "tests": [
+            "test-infrastructure/combined-wait-evidence.test.js"
+          ]
+        },
+        {
+          "path": "scripts/summarize-wait-evidence.js",
+          "tests": [
+            "test-infrastructure/combined-wait-evidence.test.js"
+          ]
+        },
+        {
+          "path": "scripts/profile-common-test-runner.js",
+          "tests": [
+            "test-infrastructure/common-profile-corpus.test.js"
+          ]
+        },
+        {
+          "path": "scripts/profile-test-resources.js",
+          "tests": [
+            "test-infrastructure/common-profile-corpus.test.js"
+          ]
+        },
+        {
+          "path": "scripts/windows-test-resource-profiler.cs",
+          "tests": [
+            "test-infrastructure/common-profile-corpus.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/common-profile-corpus.js",
+          "tests": [
+            "test-infrastructure/common-profile-corpus.test.js"
+          ]
+        },
+        {
+          "path": "scripts/node-wait-entry-instrumentation.js",
+          "tests": [
+            "test-infrastructure/wait-trace.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/full-profile-workload.js",
+          "tests": [
+            "test-infrastructure/compare-test-profiles.test.js"
+          ]
+        },
+        {
+          "path": "scripts/compare-test-profiles.js",
+          "tests": [
+            "test-infrastructure/compare-test-profiles.test.js"
           ]
         },
         {
@@ -1448,19 +1559,27 @@
         },
         {
           "path": "scripts/vite-trial-config.js",
-          "tests": ["test-infrastructure/vite-trial-config.test.js"]
+          "tests": [
+            "test-infrastructure/vite-trial-config.test.js"
+          ]
         },
         {
           "path": "scripts/evaluate-vite-trial.js",
-          "tests": ["test-infrastructure/vite-trial-evaluation.test.js"]
+          "tests": [
+            "test-infrastructure/vite-trial-evaluation.test.js"
+          ]
         },
         {
           "path": "scripts/vite-trial-protocol.js",
-          "tests": ["test-infrastructure/vite-trial-protocol.test.js"]
+          "tests": [
+            "test-infrastructure/vite-trial-protocol.test.js"
+          ]
         },
         {
           "path": "tests-node/test-infrastructure/react-migration-comparison.js",
-          "tests": ["test-infrastructure/react-migration-comparison.test.js"]
+          "tests": [
+            "test-infrastructure/react-migration-comparison.test.js"
+          ]
         },
         {
           "path": "scripts/measure-progress-output.js",
@@ -1807,7 +1926,9 @@
         },
         {
           "path": "src/electron/media-capacity-diagnostics-ipc.js",
-          "tests": ["electron/media-capacity-diagnostics-ipc.test.js"]
+          "tests": [
+            "electron/media-capacity-diagnostics-ipc.test.js"
+          ]
         },
         {
           "path": "src/electron/navigation-policy.js",
@@ -1995,19 +2116,27 @@
       "source_tests": [
         {
           "path": "src/electron/agent-permission-ui.js",
-          "tests": ["electron/agent-permission-wiring.test.js"]
+          "tests": [
+            "electron/agent-permission-wiring.test.js"
+          ]
         },
         {
           "path": "src/electron/agent-permission-ipc.js",
-          "tests": ["electron/agent-permission-wiring.test.js"]
+          "tests": [
+            "electron/agent-permission-wiring.test.js"
+          ]
         },
         {
           "path": "src/electron/settings-change-review.js",
-          "tests": ["electron/settings-change-review.test.js"]
+          "tests": [
+            "electron/settings-change-review.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-conversation-settings.js",
-          "tests": ["electron/settings-change-review.test.js"]
+          "tests": [
+            "electron/settings-change-review.test.js"
+          ]
         },
         {
           "path": "src/electron/control-accessibility.js",
@@ -2149,11 +2278,15 @@
         },
         {
           "path": "src/electron/react-text-comparison.js",
-          "tests": ["electron/text-comparison-dialog.test.js"]
+          "tests": [
+            "electron/text-comparison-dialog.test.js"
+          ]
         },
         {
           "path": "src/electron/react-model-directories.js",
-          "tests": ["electron/react-model-directories.test.js"]
+          "tests": [
+            "electron/react-model-directories.test.js"
+          ]
         },
         {
           "path": "src/electron/text-comparison-dialog.js",
@@ -2170,7 +2303,9 @@
         },
         {
           "path": "src/electron/react-roleplay-profiles.js",
-          "tests": ["electron/react-roleplay-profiles.test.js"]
+          "tests": [
+            "electron/react-roleplay-profiles.test.js"
+          ]
         },
         {
           "path": "src/electron/conversation-layout.js",
@@ -2477,8 +2612,6 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
-        "electron/session-goal-instructions-ui.test.js",
-        "electron/session-goal-bindings-ui.test.js",
         "electron/session-goal-ui.test.js",
         "electron/session-goal-gui-smoke-contract.test.js",
         "electron/structured-state-ui.test.js",
@@ -2491,6 +2624,7 @@
         "electron/media-session-race-contract.test.js",
         "electron/media-session-selection-gui-smoke-contract.test.js",
         "electron/project-delete-contract.test.js",
+        "electron/project-sidebar-no-guide.test.js",
         "electron/project-context-menu-dialog.test.js",
         "electron/project-accordion-interaction.test.js",
         "electron/project-session-create-list-refresh-failure.test.js",
@@ -2535,7 +2669,9 @@
         "electron/workflow-session-switch-contract.test.js",
         "presentation/snapshot-capacity-status.test.js",
         "electron/roleplay-ipc.test.js",
-        "electron/roleplay-crop.test.js"
+        "electron/roleplay-crop.test.js",
+        "electron/session-goal-bindings-ui.test.js",
+        "electron/session-goal-instructions-ui.test.js"
       ],
       "source_roots": [],
       "source_tests": [
@@ -2547,7 +2683,9 @@
         },
         {
           "path": "src/electron/gui-smoke-structured-state-restart.js",
-          "tests": ["electron/structured-state-ui.test.js"]
+          "tests": [
+            "electron/structured-state-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-structured-state.js",
@@ -2557,67 +2695,103 @@
         },
         {
           "path": "src/electron/conversation-action-model.js",
-          "tests": ["electron/conversation-action-model.test.js"]
+          "tests": [
+            "electron/conversation-action-model.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-row.js",
-          "tests": ["electron/react-conversation-row.test.js"]
+          "tests": [
+            "electron/react-conversation-row.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-actions.js",
-          "tests": ["electron/react-conversation-actions.test.js"]
+          "tests": [
+            "electron/react-conversation-actions.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-navigation.js",
-          "tests": ["electron/react-conversation-navigation.test.js"]
+          "tests": [
+            "electron/react-conversation-navigation.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-workflow.js",
-          "tests": ["electron/react-conversation-workflow.test.js"]
+          "tests": [
+            "electron/react-conversation-workflow.test.js"
+          ]
         },
         {
           "path": "src/electron/react-workflow-progress.js",
-          "tests": ["electron/react-workflow-progress.test.js"]
+          "tests": [
+            "electron/react-workflow-progress.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-menu.js",
-          "tests": ["electron/react-conversation-menu.test.js"]
+          "tests": [
+            "electron/react-conversation-menu.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-dialogs.js",
-          "tests": ["electron/react-conversation-dialogs.test.js"]
+          "tests": [
+            "electron/react-conversation-dialogs.test.js"
+          ]
         },
         {
           "path": "src/electron/react-composer-choices.js",
-          "tests": ["electron/react-composer-choices.test.js"]
+          "tests": [
+            "electron/react-composer-choices.test.js"
+          ]
         },
         {
           "path": "src/electron/react-operation-lists.js",
-          "tests": ["electron/react-operation-lists.test.js"]
+          "tests": [
+            "electron/react-operation-lists.test.js"
+          ]
         },
         {
           "path": "src/electron/react-rag-settings.js",
-          "tests": ["electron/react-rag-settings.test.js"]
+          "tests": [
+            "electron/react-rag-settings.test.js"
+          ]
         },
         {
           "path": "src/electron/react-checkbox-rows.js",
-          "tests": ["electron/react-checkbox-rows.test.js"]
+          "tests": [
+            "electron/react-checkbox-rows.test.js"
+          ]
         },
         {
           "path": "src/electron/react-quick-request-variables.js",
-          "tests": ["electron/react-quick-request-variables.test.js"]
+          "tests": [
+            "electron/react-quick-request-variables.test.js"
+          ]
         },
         {
           "path": "src/electron/react-project-menu.js",
-          "tests": ["electron/react-project-menu.test.js", "electron/project-context-menu-dialog.test.js"]
+          "tests": [
+            "electron/react-project-menu.test.js",
+            "electron/project-context-menu-dialog.test.js"
+          ]
         },
         {
           "path": "src/electron/react-session-menu.js",
-          "tests": ["electron/react-session-menu.test.js", "electron/project-session-list-render-race-contract.test.js"]
+          "tests": [
+            "electron/react-session-menu.test.js",
+            "electron/project-session-list-render-race-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/react-session-row.js",
-          "tests": ["electron/react-session-row.test.js", "electron/project-session-list-render-race-contract.test.js", "electron/recent-session-render-race-contract.test.js"]
+          "tests": [
+            "electron/react-session-row.test.js",
+            "electron/project-session-list-render-race-contract.test.js",
+            "electron/recent-session-render-race-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-session-snapshot.js",
@@ -2627,35 +2801,53 @@
         },
         {
           "path": "src/domain/session-goal-user-request.js",
-          "tests": ["electron/session-goal-ui.test.js"]
+          "tests": [
+            "electron/session-goal-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-session-goal.js",
-          "tests": ["electron/session-goal-gui-smoke-contract.test.js"]
+          "tests": [
+            "electron/session-goal-gui-smoke-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/session-goal-ipc.js",
-          "tests": ["electron/session-goal-ui.test.js"]
+          "tests": [
+            "electron/session-goal-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/session-goal-ui.js",
-          "tests": ["electron/session-goal-ui.test.js", "electron/session-goal-gui-smoke-contract.test.js", "electron/session-goal-bindings-ui.test.js"]
+          "tests": [
+            "electron/session-goal-ui.test.js",
+            "electron/session-goal-gui-smoke-contract.test.js",
+            "electron/session-goal-bindings-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/session-goal-bindings-ui.js",
-          "tests": ["electron/session-goal-bindings-ui.test.js"]
+          "tests": [
+            "electron/session-goal-bindings-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/session-goal-instructions-ui.js",
-          "tests": ["electron/session-goal-instructions-ui.test.js"]
+          "tests": [
+            "electron/session-goal-instructions-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/session-goal-instructions-ipc.js",
-          "tests": ["electron/session-goal-instructions-ui.test.js"]
+          "tests": [
+            "electron/session-goal-instructions-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/session-goal-evidence-bindings-ipc.js",
-          "tests": ["electron/session-goal-bindings-ui.test.js"]
+          "tests": [
+            "electron/session-goal-bindings-ui.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-orphan-cleanup.js",
@@ -2994,7 +3186,9 @@
         },
         {
           "path": "src/electron/conversation-menu-availability.js",
-          "tests": ["electron/conversation-menu-availability.test.js"]
+          "tests": [
+            "electron/conversation-menu-availability.test.js"
+          ]
         },
         {
           "path": "src/electron/react-workflow-clarification.js",
@@ -3163,63 +3357,96 @@
         },
         {
           "path": "src/electron/react-options-renderer.js",
-          "tests": ["electron/react-options-renderer.test.js"]
+          "tests": [
+            "electron/react-options-renderer.test.js"
+          ]
         },
         {
           "path": "src/electron/react-mcp-resource-fields.js",
-          "tests": ["electron/react-mcp-resource-fields.test.js"]
+          "tests": [
+            "electron/react-mcp-resource-fields.test.js"
+          ]
         },
         {
           "path": "src/electron/react-text-renderer.js",
-          "tests": ["electron/react-text-renderer.test.js"]
+          "tests": [
+            "electron/react-text-renderer.test.js"
+          ]
         },
         {
           "path": "src/electron/react-list.js",
-          "tests": ["electron/react-list.test.js"]
+          "tests": [
+            "electron/react-list.test.js"
+          ]
         },
         {
           "path": "src/electron/react-attachment-list.js",
-          "tests": ["electron/react-attachment-list.test.js"]
+          "tests": [
+            "electron/react-attachment-list.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-quote.js",
-          "tests": ["electron/react-conversation-quote.test.js"]
+          "tests": [
+            "electron/react-conversation-quote.test.js"
+          ]
         },
         {
           "path": "src/electron/react-conversation-results.js",
-          "tests": ["electron/react-conversation-results.test.js"]
+          "tests": [
+            "electron/react-conversation-results.test.js"
+          ]
         },
         {
           "path": "src/electron/react-settings-controls.js",
-          "tests": ["electron/react-settings-controls.test.js"]
+          "tests": [
+            "electron/react-settings-controls.test.js"
+          ]
         },
         {
           "path": "src/electron/react-composer.js",
-          "tests": ["electron/react-settings-controls.test.js", "electron/expanded-composer.test.js", "electron/conversation-rendering.test.js"]
+          "tests": [
+            "electron/react-settings-controls.test.js",
+            "electron/expanded-composer.test.js",
+            "electron/conversation-rendering.test.js"
+          ]
         },
         {
           "path": "src/electron/renderer-ui-ready.js",
-          "tests": ["electron/renderer-ui-ready.test.js"]
+          "tests": [
+            "electron/renderer-ui-ready.test.js"
+          ]
         },
         {
           "path": "src/electron/react-runtime-loader.js",
-          "tests": ["electron/react-text-renderer.test.js"]
+          "tests": [
+            "electron/react-text-renderer.test.js"
+          ]
         },
         {
           "path": "src/electron/react-ui-components.js",
-          "tests": ["electron/react-ui-components.test.js"]
+          "tests": [
+            "electron/react-ui-components.test.js"
+          ]
         },
         {
           "path": "src/electron/react-initial-controls.js",
-          "tests": ["electron/react-ui-components.test.js", "electron/react-text-renderer.test.js"]
+          "tests": [
+            "electron/react-ui-components.test.js",
+            "electron/react-text-renderer.test.js"
+          ]
         },
         {
           "path": "scripts/build-react-runtime.js",
-          "tests": ["electron/react-runtime-build.test.js"]
+          "tests": [
+            "electron/react-runtime-build.test.js"
+          ]
         },
         {
           "path": "scripts/react-runtime-entry.js",
-          "tests": ["electron/react-runtime-build.test.js"]
+          "tests": [
+            "electron/react-runtime-build.test.js"
+          ]
         },
         {
           "path": "src/electron/composer-keyboard-shortcut.js",
@@ -3233,7 +3460,6 @@
       "id": "gui-workflow-feedback",
       "description": "設定、theme、進捗、workflowの表示応答",
       "roots": [
-        "electron/first-use-guide.test.js",
         "electron/gui-background-ui.test.js",
         "electron/gui-background-gallery.test.js",
         "electron/react-background-gallery.test.js",
@@ -3249,10 +3475,6 @@
       ],
       "source_roots": [],
       "source_tests": [
-        {
-          "path": "src/electron/first-use-guide.js",
-          "tests": ["electron/first-use-guide.test.js"]
-        },
         {
           "path": "src/platform/electron-background-thumbnail.js",
           "tests": [
@@ -3279,7 +3501,9 @@
         },
         {
           "path": "src/electron/react-background-gallery.js",
-          "tests": ["electron/react-background-gallery.test.js"]
+          "tests": [
+            "electron/react-background-gallery.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-background-ui.js",
@@ -3295,11 +3519,16 @@
         },
         {
           "path": "src/electron/react-model-parameter-inputs.js",
-          "tests": ["electron/react-model-parameter-inputs.test.js"]
+          "tests": [
+            "electron/react-model-parameter-inputs.test.js"
+          ]
         },
         {
           "path": "src/electron/model-parameter-definition.js",
-          "tests": ["electron/dynamic-model-controls.test.js", "electron/model-parameter-fields-contract.test.js"]
+          "tests": [
+            "electron/dynamic-model-controls.test.js",
+            "electron/model-parameter-fields-contract.test.js"
+          ]
         },
         {
           "path": "src/electron/model-parameter-fields.js",
@@ -3338,7 +3567,6 @@
       "id": "gui-crosscutting",
       "description": "複数GUI領域をまたぐsmoke契約、診断、共通操作",
       "roots": [
-        "electron/gui-smoke-interaction-measurements.test.js",
         "electron/command-approval-loading-state.test.js",
         "electron/command-approval-selection-race.test.js",
         "electron/disclosure-target-size-contract.test.js",
@@ -3356,6 +3584,8 @@
         "electron/gui-smoke-startup-log-contract.test.js",
         "electron/gui-smoke-window-controller.test.js",
         "electron/gui-smoke-focus-audit.test.js",
+        "electron/gui-smoke-main-wait-trace.test.js",
+        "electron/gui-smoke-wait-trace.test.js",
         "electron/gui-smoke-viewport.test.js",
         "electron/gui-zoom-smoke-contract.test.js",
         "electron/html-operation-routing-inventory.test.js",
@@ -3376,14 +3606,11 @@
         "electron/temporary-chat-focus-return.test.js",
         "electron/window-shortcut-input-guard.test.js",
         "electron/workspace-artifact-preview-gui-smoke-contract.test.js",
-        "electron/workspace-artifact-preview-ui-contract.test.js"
+        "electron/workspace-artifact-preview-ui-contract.test.js",
+        "electron/gui-smoke-interaction-measurements.test.js"
       ],
       "source_roots": [],
       "source_tests": [
-        {
-          "path": "src/electron/gui-smoke-interaction-measurements.js",
-          "tests": ["electron/gui-smoke-interaction-measurements.test.js"]
-        },
         {
           "path": "src/electron/workspace-file-opener.js",
           "tests": [
@@ -3395,14 +3622,6 @@
           "tests": [
             "electron/gui-smoke-evidence-contract.test.js"
           ]
-        },
-        {
-          "path": "src/electron/gui-smoke-conversation-settings.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
-        },
-        {
-          "path": "src/electron/gui-smoke-agent-permissions.js",
-          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
         },
         {
           "path": "src/web/local-web-entry.js",
@@ -3436,7 +3655,9 @@
         },
         {
           "path": "src/electron/personal-memory-insertion.js",
-          "tests": ["electron/personal-memory-insertion-target.test.js"]
+          "tests": [
+            "electron/personal-memory-insertion-target.test.js"
+          ]
         },
         {
           "path": "src/electron/gui-smoke-feature-plan.js",
@@ -3572,6 +3793,18 @@
           "path": "src/electron/gui-smoke-focus-audit.js",
           "tests": [
             "electron/gui-smoke-focus-audit.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-wait-trace.js",
+          "tests": [
+            "electron/gui-smoke-wait-trace.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-main-wait-trace.js",
+          "tests": [
+            "electron/gui-smoke-main-wait-trace.test.js"
           ]
         },
         {
@@ -3726,6 +3959,24 @@
           "path": "tests-node/electron/packaged-gui-smoke-summary.js",
           "tests": [
             "electron/packaged-gui-smoke-summary.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-conversation-settings.js",
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-agent-permissions.js",
+          "tests": [
+            "electron/gui-smoke-evidence-contract.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/gui-smoke-interaction-measurements.js",
+          "tests": [
+            "electron/gui-smoke-interaction-measurements.test.js"
           ]
         }
       ]
