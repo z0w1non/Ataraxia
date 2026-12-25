@@ -44,7 +44,7 @@ import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke
 import { inspectExpandedComposerZoomLayout } from './gui-smoke-expanded-composer-layout.js';
 import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel, openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
 import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
-import { inspectAgentPermissions } from './gui-smoke-agent-permissions.js';
+import { inspectAgentPermissions, inspectAgentApprovalRoundTrip } from './gui-smoke-agent-permissions.js';
 import { inspectSessionSnapshotRoundTrip } from './gui-smoke-session-snapshot.js';
 import { inspectOrphanCleanup } from './gui-smoke-orphan-cleanup.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -721,7 +721,7 @@ async function verifySmokeConfigurationPersisted(window) {
 }
 
 async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnostic,
-  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData, agentPermissionSettings,
+  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData, agentPermissionSettings, preparePermissionSmoke,
   setSyntheticDefaultProject, uiMessages, externalDataTemplates, mediaStatusTranslations, oauthMessages, bearerMessages, profileMessages, mcpToolMessages, koboldSmokeMessages, quoteErrorMessage, guiSmokeLiteralMessages } = {}) {
   if (process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) return runGuiConfigResetSmoke(guiSmokeLiteralMessages);
   if (process.argv.includes('--ataraxia-cold-start-smoke')) return runGuiColdStartSmoke(guiSmokeLiteralMessages);
@@ -5973,6 +5973,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const permissionSmoke = await mainWindow.webContents.executeJavaScript(
       `(${inspectAgentPermissions.toString()})(${waitForGuiDomState.toString()}, ${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
     if (!permissionSmoke.passed) throw new Error('Agent permission smoke failed: ' + JSON.stringify(permissionSmoke));
+    const releasePermissionSmoke = await preparePermissionSmoke({ projectName: renamedSmokeName, sessionId: sessionResult.sessionId });
+    try {
+      const approvalSmoke = await mainWindow.webContents.executeJavaScript(
+        `(${inspectAgentApprovalRoundTrip.toString()})(${waitForGuiDomState.toString()}, ${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
+      if (!approvalSmoke.passed) throw new Error('Agent approval smoke failed: ' + JSON.stringify(approvalSmoke));
+    } finally { await releasePermissionSmoke(); }
     const accessibleNameAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
       const inspect = (visibleOnly) => {
         const controls = [...document.querySelectorAll('button, input, select, textarea, summary, a, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=option], [role=treeitem]')];
@@ -11520,6 +11526,29 @@ async function start() {
   const agentPermissionSettings = createAgentPermissionSettingsApplication({
     store: agentPermissionStore, permissions: agentPermissions, hashText: hashUtf8Sha256, auditStore: permissionAuditStore,
   });
+  const preparePermissionSmoke = async ({ projectName, sessionId }) => {
+    const smokeId = process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1];
+    if (!isGuiSmokeMode() || !['HiddenSmoke', createGuiSmokeProjectName(smokeId, true)].includes(projectName)
+        || typeof sessionId !== 'string' || !sessionId) throw new Error('Invalid synthetic permission fixture.');
+    getGuiSmokeDirectory();
+    const requests = ['approval', 'denial'].map(kind => ({ project: projectName, session: sessionId,
+      requestId: `synthetic-permission-${kind}-${randomUUID()}`, operation: 'file.delete',
+      target: { path: `synthetic-permission-${kind}.txt` } }));
+    const cleanup = async () => {
+      const { pending, grants } = agentPermissions.listApprovals({ project: projectName, session: sessionId });
+      const ids = new Set(requests.map(request => request.requestId));
+      for (const item of pending) if (ids.has(item.requestId)) await agentPermissions.dismissPending(item.id);
+      for (const item of grants) if (requests.some(request => request.operation === item.operation
+          && request.target.path === item.target.path)) await agentPermissions.revokeApproval(item.id);
+    };
+    try {
+      for (const request of requests) {
+        try { await agentPermissions.preflight(request); throw new Error('Synthetic confirmation was not required.'); }
+        catch (error) { if (error.code !== 'AGENT_PERMISSION_CONFIRM') throw error; }
+      }
+    } catch (error) { await cleanup(); throw error; }
+    return cleanup;
+  };
   const disposeAgentPermissionIpc = registerAgentPermissionIpc({
     ipcMain, settings: agentPermissionSettings, getMainWindow: () => mainWindow,
   });
@@ -12182,28 +12211,7 @@ async function start() {
         if (feature) {
           const result = await runFocusedGuiSmoke(feature, createFocusedGuiPort(mainWindow, {
             verifyConfiguration: verifySmokeConfigurationPersisted,
-            preparePermissionSmoke: async ({ projectName, sessionId }) => {
-              if (!isGuiSmokeMode() || projectName !== 'HiddenSmoke' || typeof sessionId !== 'string') {
-                throw new Error('Invalid synthetic permission fixture.');
-              }
-              const requests = ['approval', 'denial'].map(kind => ({ project: projectName, session: sessionId,
-                requestId: `synthetic-permission-${kind}-${randomUUID()}`, operation: 'file.delete',
-                target: { path: `synthetic-permission-${kind}.txt` } }));
-              const cleanup = async () => {
-                const { pending, grants } = agentPermissions.listApprovals({ project: projectName, session: sessionId });
-                const ids = new Set(requests.map(request => request.requestId));
-                for (const item of pending) if (ids.has(item.requestId)) await agentPermissions.dismissPending(item.id);
-                for (const item of grants) if (requests.some(request => request.operation === item.operation
-                    && request.target.path === item.target.path)) await agentPermissions.revokeApproval(item.id);
-              };
-              try {
-                for (const request of requests) {
-                  try { await agentPermissions.preflight(request); throw new Error('Synthetic confirmation was not required.'); }
-                  catch (error) { if (error.code !== 'AGENT_PERMISSION_CONFIRM') throw error; }
-                }
-              } catch (error) { await cleanup(); throw error; }
-              return cleanup;
-            },
+            preparePermissionSmoke,
             conversationMessages: conversationCheckTranslations(interfaceLocale),
             mcpToolMessages,
             guiSmokeLiteralMessages, profileMessages, mediaStatusTranslations: createGuiSmokeMediaStatusTranslations(interfaceLocaleName, interfaceLiteralTranslations),
@@ -13082,7 +13090,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
       mediaStatusTranslations: createGuiSmokeMediaStatusTranslations(interfaceLocaleName, interfaceLiteralTranslations),
       setSyntheticDefaultProject: (name) => configurationSettings.set('project_name', name),
       getExecutionData: sessionExecutionStore.getExecutionData,
-      agentPermissionSettings,
+      agentPermissionSettings, preparePermissionSmoke,
       setSyntheticSystemAppearance: (isDark) => {
         syntheticSystemDarkOverride = isDark;
         nativeTheme.emit('updated');
