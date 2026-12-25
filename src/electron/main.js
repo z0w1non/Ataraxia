@@ -42,6 +42,7 @@ import { inspectProjectAccordion, inspectProjectRename, inspectLongProjectLabel,
 import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke-keyboard-shortcuts.js';
 import { inspectExpandedComposerZoomLayout } from './gui-smoke-expanded-composer-layout.js';
 import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel, openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
+import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
 import { inspectSessionSnapshotRoundTrip } from './gui-smoke-session-snapshot.js';
 import { inspectOrphanCleanup } from './gui-smoke-orphan-cleanup.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -67,6 +68,8 @@ import { createSessionApplication } from '../application/session-application.js'
 import { createSessionSearchApplication } from '../application/session-search-application.js';
 import { createRelatedConversationSearchApplication } from '../application/related-conversation-search-application.js';
 import { createSessionSummaryApplication } from '../application/session-summary-application.js';
+import { createSessionGoalApplication } from '../application/session-goal-application.js';
+import { createSessionGoalIntentAuthority, registerSessionGoalIpc } from './session-goal-ipc.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
@@ -11432,6 +11435,16 @@ async function start() {
     ipcMain, settings: agentPermissionSettings, getMainWindow: () => mainWindow,
   });
   app.once('will-quit', disposeAgentPermissionIpc);
+  const goalIntentAuthority = createSessionGoalIntentAuthority({ createId: randomUUID });
+  const sessionGoalApplication = createSessionGoalApplication({
+    getSession: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSession: (...args) => sessionStore.mutateSessionGoal(...args),
+    agentPermissions, hashText: hashUtf8Sha256, verifyUserIntent: goalIntentAuthority.verify,
+  });
+  const disposeSessionGoalIpc = registerSessionGoalIpc({
+    ipcMain, application: sessionGoalApplication, authority: goalIntentAuthority, getMainWindow: () => mainWindow,
+  });
+  app.once('will-quit', disposeSessionGoalIpc);
   const workspaceExecution = createWorkspaceExecutionApplication({
     agentPermissions,
     monotonicNow,
@@ -12402,6 +12415,8 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         hiddenMeasurements.checkpoint('session-and-knowledge');
         result.sessionSummary = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionSummaryRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true);
+        result.sessionGoal = await mainWindow.webContents.executeJavaScript(
+          `(${inspectSessionGoalRoundTrip.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
         result.sessionManagement = await mainWindow.webContents.executeJavaScript(
           `(${inspectSessionManagement.toString()})('HiddenSmoke', ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()}, ${JSON.stringify(guiSmokeLiteralMessages)})`, true);
         result.knowledgeNotes = await mainWindow.webContents.executeJavaScript(
@@ -12616,6 +12631,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           ['sessionSummary-68', () => !result.sessionSummary.generatedUnsaved],
           ['sessionSummary-69', () => !result.sessionSummary.saved],
           ['sessionSummary-70', () => !result.sessionSummary.restored],
+          ['sessionGoal', () => !result.sessionGoal?.saved || !result.sessionGoal.edited || !result.sessionGoal.enabled || !result.sessionGoal.cleared],
           ['knowledgeNotes-71', () => !result.knowledgeNotes],
           ['knowledgeNotes-72', () => !result.knowledgeNotes.cancelPreserved],
           ['knowledgeNotes-73', () => !result.knowledgeNotes.invalidRejected],

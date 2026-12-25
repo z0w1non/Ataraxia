@@ -2398,6 +2398,8 @@
       "id": "gui-project-session",
       "description": "Project、Session、履歴、選択、snapshotの操作",
       "roots": [
+        "electron/session-goal-ui.test.js",
+        "electron/session-goal-gui-smoke-contract.test.js",
         "electron/structured-state-ui.test.js",
         "electron/catalog-save-cancellation.test.js",
         "electron/prompt-component-save-cancellation.test.js",

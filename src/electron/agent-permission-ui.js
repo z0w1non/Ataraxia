@@ -6,6 +6,7 @@ const labels = Object.fromEntries(AGENT_PERMISSION_OPERATIONS.map((operation, in
   'コマンド実行', 'プロセス起動', 'プロセス停止', '外部取得', '外部送信', 'API呼び出し', 'MCP呼び出し',
   'セッション参照', 'セッション作成', 'セッション削除', 'プロジェクト作成', 'プロジェクト削除',
   'モデル変更', 'ツール変更', '並列実行', '自律実行', '設定変更', '権限変更',
+  '目標設定', '目標変更', '目標解除', '目標達成モード有効化', '目標達成モード無効化', '目標上限変更', '目標の自動依頼送信',
 ][index]]));
 const decisions = { allow: '許可', confirm: '確認', deny: '拒否', inherit: '継承' };
 const presetLabels = { conversation: '会話専用', 'read-only': '読み取り専用', cautious: '慎重',

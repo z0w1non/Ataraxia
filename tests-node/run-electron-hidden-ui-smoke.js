@@ -193,6 +193,7 @@ try {
       || !result.sessionManagement.unreadSaved || !result.sessionManagement.classificationRestored
       || !result.sessionSummary || !result.sessionSummary.cancelPreserved || !result.sessionSummary.generatedUnsaved
       || !result.sessionSummary.saved || !result.sessionSummary.restored
+      || !result.sessionGoal?.saved || !result.sessionGoal.edited || !result.sessionGoal.enabled || !result.sessionGoal.cleared
       || !result.knowledgeNotes || !result.knowledgeNotes.cancelPreserved || !result.knowledgeNotes.invalidRejected
       || !result.knowledgeNotes.imported || !result.knowledgeNotes.edited
       || !result.knowledgeNotes.knowledgeEditPreviewShown || !result.knowledgeNotes.knowledgeNoteSavedInUi
