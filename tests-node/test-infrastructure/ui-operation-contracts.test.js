@@ -11,6 +11,30 @@ const contract = () => ({ id: 'UIOP-001', surface: 'settings', task: '設定を�
   steps: ['入力する', '保存する'], expected: ['保存値を表示する'], effects: ['設定を永続化する'],
   tests: ['electron/settings-tab-layout.test.js'], smoke: ['settingsLayoutVariants'], smokeMode: 'hidden' });
 
+test('入力操作は各入口と結果の合否判定へ個別に対応する', () => {
+  const contracts = JSON.parse(uiContractsSource);
+  const expected = {
+    'UIOP-048': ['markdownKeyboardShortcuts'],
+    'UIOP-049': ['ctrlEnterKeyboardSubmit'],
+    'UIOP-050': ['emojiPickerAccessibleAndNonSending', 'emojiPickerClosePreservesDraftAndFocus'],
+    'UIOP-051': ['expandedComposerOperation', 'expandedComposerZoomCloseRestoresFocusAndDraft'],
+    'UIOP-052': ['sessionDraftIsolation'],
+    'UIOP-053': ['explicitReferenceSelected', 'explicitReferencePersisted', 'explicitReferenceRendered',
+      'explicitReferenceComposerCleared', 'explicitReferenceReachedRole'],
+    'UIOP-054': ['workspaceAudioSelectionAndRemoval', 'workspaceMediaSelected', 'workspaceMediaPersisted',
+      'workspaceMediaRendered', 'workspaceMediaComposerCleared', 'workspaceMediaReachedRole'],
+    'UIOP-055': ['promptAutocompleteOperation', 'promptAutocompleteRequestSafe'],
+    'UIOP-056': ['promptInspectionOperation'],
+  };
+  const gates = collectUiSmokeGateChecks(guiMainSource);
+  for (const [id, checks] of Object.entries(expected)) {
+    const item = contracts.find((entry) => entry.id === id);
+    assert.equal(item?.surface, 'input');
+    assert.deepEqual(item.smokeChecks, checks);
+    assert.ok(checks.every((check) => gates.has(check)), id);
+  }
+});
+
 test('共有スモークの重複候補は画面固有の契約を保持して列挙する', () => {
   const first = contract();
   const second = { ...contract(), id: 'UIOP-002', surface: 'projects', task: '別の保存を確認する' };
@@ -72,7 +96,9 @@ test('現行のUI操作契約は実在するテストとスモーク結果へ対
     testFiles.add(file);
   }
   const main = (await read('src/electron/main.js')) + '\n' + (await read('tests-node/run-electron-gui-smoke.js'));
-  const smokeKeys = new Set(contracts.flatMap((item) => item.smoke).filter((key) => main.includes('result.' + key) || main.includes('checks.' + key)));
+  const gateChecks = collectUiSmokeGateChecks(main);
+  const smokeKeys = new Set(contracts.flatMap((item) => item.smoke).filter((key) =>
+    main.includes('result.' + key) || main.includes('checks.' + key) || gateChecks.has(key)));
   const port = await read('src/electron/gui-smoke-feature-port.js');
   const focusedChecks = await collectFocusedUiSmokeChecks(contracts.flatMap((item) =>
     (item.focusedSmoke ?? []).map((key) => key.split(':')[0])), port);

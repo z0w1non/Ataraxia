@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runFocusedGuiSmoke } from '../src/electron/gui-smoke-feature-plan.js';
 
-const surfaces = new Set(['projects', 'conversation', 'settings', 'dialogs', 'menus']);
+const surfaces = new Set(['projects', 'conversation', 'input', 'settings', 'dialogs', 'menus']);
 const text = (value) => typeof value === 'string' && value.trim().length > 0;
 
 // 専用検証の実行順と操作ポートの両方に存在する段階だけを参照可能にする。
@@ -78,9 +78,11 @@ export async function readUiOperationContractAudit(root) {
   }
   const main = await readFile(path.join(root, 'src/electron/main.js'), 'utf8');
   const visibleRunner = await readFile(path.join(root, 'tests-node/run-electron-gui-smoke.js'), 'utf8');
+  const smokeChecks = new Set([...collectUiSmokeGateChecks(main), ...collectUiSmokeGateChecks(visibleRunner)]);
+  // checks オブジェクトの直接の合否項目も、結果プロパティ経由の項目と同様に参照できる。
   const smokeKeys = new Set([...main.matchAll(/\b(?:result|checks)\.([A-Za-z][A-Za-z0-9]*)/gu),
     ...visibleRunner.matchAll(/\bresult\.([A-Za-z][A-Za-z0-9]*)/gu)].map((match) => match[1]));
-  const smokeChecks = new Set([...collectUiSmokeGateChecks(main), ...collectUiSmokeGateChecks(visibleRunner)]);
+  for (const check of smokeChecks) if (!check.includes('.')) smokeKeys.add(check);
   const port = await readFile(path.join(root, 'src/electron/gui-smoke-feature-port.js'), 'utf8');
   const timingSource = await readFile(path.join(root, 'src/electron/gui-smoke-interaction-measurements.js'), 'utf8');
   const timingChecks = collectInteractionTimingChecks(timingSource);

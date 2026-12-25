@@ -488,5 +488,91 @@
     "smoke": ["settingsLayoutVariants"],
     "smokeChecks": ["settingsLayoutVariants"],
     "interactionTimings": ["settings-open", "settings-background", "settings-display", "settings-close"]
+  },
+  {
+    "id": "UIOP-048", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼入力の選択文字をMarkdownで装飾する",
+    "steps": ["依頼入力へフォーカスする", "文字を選択して太字とインラインコードを切り替える"],
+    "expected": ["装飾記号と選択範囲が一致する"],
+    "effects": ["編集中の依頼だけを変更し送信しない"],
+    "tests": ["electron/composer-keyboard-shortcut.test.js"],
+    "smoke": ["markdownKeyboardShortcuts"], "smokeChecks": ["markdownKeyboardShortcuts"]
+  },
+  {
+    "id": "UIOP-049", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼入力をキーボードで送信する",
+    "steps": ["依頼欄にフォーカスする", "Ctrl+Enterで送信操作を起動する", "通常のEnterと修飾キーの違いを確認する"],
+    "expected": ["送信イベントが発生し、通常の改行は送信しない"],
+    "effects": ["送信操作を起動する。会話の保存結果は UIOP-007 で確認する"],
+    "tests": ["electron/composer-keyboard-shortcut.test.js"],
+    "smoke": ["ctrlEnterKeyboardSubmit"], "smokeChecks": ["ctrlEnterKeyboardSubmit"]
+  },
+  {
+    "id": "UIOP-050", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼入力へ絵文字を挿入する",
+    "steps": ["絵文字選択を開いて取り消す", "選択範囲へ絵文字を挿入する"],
+    "expected": ["取消では下書きとフォーカスを保持し、挿入後は選択位置とフォーカスを戻す"],
+    "effects": ["選択時だけ下書きを変更し、会話は送信しない"],
+    "tests": ["electron/emoji-picker-close-gui-smoke-contract.test.js", "electron/emoji-picker-dialog.test.js"],
+    "smoke": ["emojiPickerAccessibleAndNonSending", "emojiPickerClosePreservesDraftAndFocus"],
+    "smokeChecks": ["emojiPickerAccessibleAndNonSending", "emojiPickerClosePreservesDraftAndFocus"]
+  },
+  {
+    "id": "UIOP-051", "surface": "input", "smokeMode": "hidden",
+    "task": "複数行の依頼を展開して編集する",
+    "steps": ["複数行を入力して展開する", "展開欄を編集して閉じる", "単一行へ戻す"],
+    "expected": ["編集内容とフォーカスを保持し、単一行では展開操作を隠す"],
+    "effects": ["下書きへ編集を同期し、送信しない"],
+    "tests": ["electron/expanded-composer.test.js"],
+    "smoke": ["expandedComposerOperation", "expandedComposerZoomCloseRestoresFocusAndDraft"],
+    "smokeChecks": ["expandedComposerOperation", "expandedComposerZoomCloseRestoresFocusAndDraft"]
+  },
+  {
+    "id": "UIOP-052", "surface": "input", "smokeMode": "hidden",
+    "task": "セッションごとの未送信下書きを切り替える",
+    "steps": ["一方のセッションへ入力する", "別のセッションへ入力する", "元のセッションへ戻る"],
+    "expected": ["各セッションの下書きを復元し、会話履歴は変わらない"],
+    "effects": ["未送信下書きはセッションごとに分離する"],
+    "tests": ["electron/session-draft-gui-smoke-contract.test.js", "electron/session-draft-store.test.js"],
+    "smoke": ["sessionDraftIsolation"], "smokeChecks": ["sessionDraftIsolation"]
+  },
+  {
+    "id": "UIOP-053", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼へ参考文書を添付する",
+    "steps": ["作業領域の参考文書を選ぶ", "依頼を送信して保存内容を確認する"],
+    "expected": ["参考文書名と指紋を保存し、会話表示とロール入力へ渡す"],
+    "effects": ["送信後に入力欄の参考文書一覧を空にする"],
+    "tests": ["electron/gui-smoke-evidence-contract.test.js", "application/conversation-workflow-application.test.js"],
+    "smoke": ["explicitReferenceSelected", "explicitReferencePersisted", "explicitReferenceRendered", "explicitReferenceComposerCleared", "explicitReferenceReachedRole"],
+    "smokeChecks": ["explicitReferenceSelected", "explicitReferencePersisted", "explicitReferenceRendered", "explicitReferenceComposerCleared", "explicitReferenceReachedRole"]
+  },
+  {
+    "id": "UIOP-054", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼へ画像や音声を選択して取り除く",
+    "steps": ["画像と音声を選択する", "音声を取り除く", "画像を添付して送信する"],
+    "expected": ["削除した音声は送信せず、画像の表示・保存・ロール入力を確認する"],
+    "effects": ["送信後に添付一覧を空にする"],
+    "tests": ["electron/gui-smoke-evidence-contract.test.js", "electron/media-session-selection-gui-smoke-contract.test.js"],
+    "smoke": ["workspaceAudioSelectionAndRemoval", "workspaceMediaSelected", "workspaceMediaPersisted", "workspaceMediaRendered", "workspaceMediaComposerCleared", "workspaceMediaReachedRole"],
+    "smokeChecks": ["workspaceAudioSelectionAndRemoval", "workspaceMediaSelected", "workspaceMediaPersisted", "workspaceMediaRendered", "workspaceMediaComposerCleared", "workspaceMediaReachedRole"]
+  },
+  {
+    "id": "UIOP-055", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼の補完候補を確認して挿入する",
+    "steps": ["下書きから補完を開く", "取消と古い候補の拒否を確認する", "候補を編集して挿入する"],
+    "expected": ["取消では下書きを保持し、挿入後も自動送信しない"],
+    "effects": ["明示的に採用した候補だけ下書きへ反映する"],
+    "tests": ["electron/gui-smoke-bound-operations.test.js", "electron/project-ipc.test.js"],
+    "smoke": ["promptAutocompleteOperation", "promptAutocompleteRequestSafe"],
+    "smokeChecks": ["promptAutocompleteOperation", "promptAutocompleteRequestSafe"]
+  },
+  {
+    "id": "UIOP-056", "surface": "input", "smokeMode": "hidden",
+    "task": "依頼のプロンプト検査を開く",
+    "steps": ["検査を有効にして依頼する", "検査画面で要求内容を確認して閉じる"],
+    "expected": ["要求内容を読み取り専用で表示する"],
+    "effects": ["検査画面の表示は保存済みの依頼を変更しない"],
+    "tests": ["electron/prompt-inspection-ui-contract.test.js"],
+    "smoke": ["promptInspectionOperation"], "smokeChecks": ["promptInspectionOperation"]
   }
 ]
