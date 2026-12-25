@@ -66,6 +66,16 @@ function makeApp({ initial = settings, save = async () => undefined, onEmbedding
   return { application, saves };
 }
 
+test('登録済み接続だけを選択し他の設定と生成条件を保持する', async () => {
+  const { application, saves } = makeApp();
+  await assert.rejects(application.selectConnectionProfile('missing'), /does not exist/u);
+  assert.equal(saves.length, 0);
+  await application.selectConnectionProfile('local-b');
+  assert.equal(application.getSettings().active_connection_profile_id, 'local-b');
+  assert.deepEqual(saves[0].request_parameters, settings.request_parameters);
+  assert.deepEqual(saves[0].connection_profiles, settings.connection_profiles);
+});
+
 test('探索先追加時に旧相対パスの選択先を維持する', async () => {
   const first = path.join(os.tmpdir(), 'synthetic-first');
   const second = path.join(os.tmpdir(), 'synthetic-second');

@@ -417,6 +417,17 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     });
   }
 
+  function selectConnectionProfile(profileId) {
+    if (typeof profileId !== 'string') throw new TypeError('Model profile ID is required.');
+    return commit(candidate => {
+      if (!normalizeProfiles(candidate).some(profile => profile.id === profileId)) {
+        throw new RangeError('Model profile does not exist.');
+      }
+      candidate.active_connection_profile_id = profileId;
+      return candidate;
+    });
+  }
+
   function createProfile(input) {
     const requested = structuredClone(input);
     return commit((candidate) => {
@@ -464,6 +475,6 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   }
 
   resolveState(current);
-  return Object.freeze({ getSettings, getCompletionConfig, updateSettings, createProfile, updateProfile, deleteProfile, testConnection,
+  return Object.freeze({ getSettings, getCompletionConfig, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
     selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, removeModelDirectory });
 }
