@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversationWorkflowApplication as createWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
 
-const createConversationWorkflowApplication = (options = {}) => createWorkflowApplication({ now: () => 0, ...options });
+const createConversationWorkflowApplication = (options = {}) => createWorkflowApplication({ now: () => 0,
+  takeGoalBudget: async () => ({ config: { workflow_budget: { max_model_calls: 10 } },
+    initialBudgetUsage: { model_calls: 1, charged_generated_tokens: 20, missing_usage: 0, elapsed_ms: 1 } }), ...options });
 
 test('目標依頼は内部入口で再確認し停止後に実行しない', async () => {
   const events = [];
@@ -202,8 +204,12 @@ test('自動依頼の設定・構造化状態提案を適用せず回答にも�
     acquireSessionExecutionLock: async () => () => {},
     authorizeGoalDispatch: async () => true,
     applyStructuredState: async () => { applied++; },
-    executeWorkflow: async () => ({ response_text: 'done', structured_state_proposal: { update: true },
-      configuration_change_proposal: { permission: 'change' } }),
+    executeWorkflow: async (_input, lockHeld, handoff) => {
+      assert.equal(lockHeld, true);
+      assert.equal(handoff.initialBudgetUsage.model_calls, 1);
+      return { response_text: 'done', structured_state_proposal: { update: true },
+        configuration_change_proposal: { permission: 'change' } };
+    },
   });
   const result = await workflow.runGoalRequest({ projectName: 'P', sessionId: 'S', request: 'goal',
     requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', goalRevision: 2, controlRevision: 3,
