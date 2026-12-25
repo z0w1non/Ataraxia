@@ -55,6 +55,17 @@ test('既存の準備・診断・拒否の契約を保持する', async () => {
   assert.deepEqual(failed.events, ['start', 'stop']);
 });
 
+test('実行中のバックエンド検査は準備確認の失敗を伝え、再起動しない', async () => {
+  let probes = 0;
+  const { app, events } = fixture({ ready: async () => {
+    if (++probes > 1) throw Object.assign(new Error('unavailable'), { code: 'KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN' });
+  } });
+  await app.start();
+  await assert.rejects(app.inspect(), { code: 'KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN' });
+  assert.deepEqual(events, ['start']);
+  await app.stop();
+});
+
 test('起動中の停止は既存サービスへ伝播し、所有プロセスを一度だけ停止する', async () => {
   let entered;
   const waiting = new Promise((resolve) => { entered = resolve; });

@@ -36,6 +36,41 @@ function fixture({ ready = true, onStatusChanged, readiness } = {}) {
   return { app, events, logs, exit: (...args) => exits?.(...args) };
 }
 
+test('実行中の読取検査は所有プロセスの準備確認を再実行し停止中は拒否する', async () => {
+  let probes = 0;
+  const { app, events } = fixture({ readiness: async () => {
+    probes++;
+    return { probes: [{ route: '/api/extra/version', elapsedMs: 2, statusCode: 200, outcome: 'ready' }] };
+  } });
+  await assert.rejects(app.inspectRunning(), { code: 'BACKEND_NOT_RUNNING' });
+  await app.start();
+  const result = await app.inspectRunning();
+  assert.equal(result.pid, 42);
+  assert.equal(result.port, 5001);
+  assert.equal(result.probes[0].outcome, 'ready');
+  assert.equal(probes, 2);
+  assert.equal(events.filter(([event]) => event === 'start').length, 1);
+  await app.stop();
+  await assert.rejects(app.inspectRunning(), { code: 'BACKEND_NOT_RUNNING' });
+});
+
+test('検査中に停止した場合は古い応答を成功として返さない', async () => {
+  let finish, entered;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  let probes = 0;
+  const { app } = fixture({ readiness: async () => {
+    if (++probes === 1) return {};
+    entered();
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  await app.start();
+  const inspection = app.inspectRunning();
+  await waiting;
+  await app.stop();
+  finish({});
+  await assert.rejects(inspection, { code: 'BACKEND_CHANGED' });
+});
+
 test('起動失敗の診断は終了後の出力収集を待ってから記録する', async () => {
   const logs = [];
   let drained = false;

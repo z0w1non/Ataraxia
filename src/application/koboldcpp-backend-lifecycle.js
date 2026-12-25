@@ -9,8 +9,14 @@ export function createKoboldCppBackendLifecycle({ processApplication, inspectIns
   }
   const service = {
     getStatus: () => processApplication.getStatus(),
-    inspect: async () => {
+    inspect: async (_descriptor, { signal } = {}) => {
+      signal?.throwIfAborted();
       const installation = await inspectInstallation();
+      if (installation && processApplication.getStatus().state === 'running') {
+        if (typeof processApplication.inspectRunning !== 'function') throw new Error('Backend inspection is unavailable.');
+        await processApplication.inspectRunning({ signal });
+      }
+      signal?.throwIfAborted();
       return { condition: installation ? 'available' : 'uninstalled',
         version: typeof installation?.releaseTag === 'string' ? installation.releaseTag : null,
         storageRef: 'koboldcpp-installation' };

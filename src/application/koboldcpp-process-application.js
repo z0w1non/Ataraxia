@@ -40,6 +40,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
   if (onStatusChanged !== undefined && typeof onStatusChanged !== 'function') throw new TypeError('Status listener must be a function.');
   if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('KoboldCpp process application requires the platform path adapter.');
   let active = null;
+  let activeEndpoint = null;
   let startup = null;
   let transition = Promise.resolve();
   const serialize = (operation) => {
@@ -66,6 +67,22 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
   return Object.freeze({
     getStatus: () => startup ? { state: 'starting', pid: startup.child?.pid ?? null }
       : active ? { state: 'running', pid: active.pid } : { state: 'stopped' },
+    // 再起動や接続先の推測を行わず、所有中の実行物だけを既存の準備確認で検査する。
+    inspectRunning: async ({ signal } = {}) => {
+      signal?.throwIfAborted();
+      const endpoint = activeEndpoint;
+      if (startup || !endpoint || active !== endpoint.child) {
+        throw Object.assign(new Error('KoboldCpp is not running.'), { code: 'BACKEND_NOT_RUNNING' });
+      }
+      const readiness = await waitUntilReady({ host: endpoint.host, port: endpoint.port,
+        child: endpoint.child, timeoutMs: 5000, signal });
+      signal?.throwIfAborted();
+      if (activeEndpoint !== endpoint || active !== endpoint.child || startup) {
+        throw Object.assign(new Error('KoboldCpp changed during inspection.'), { code: 'BACKEND_CHANGED' });
+      }
+      return { state: 'running', pid: endpoint.child.pid, port: endpoint.port,
+        probes: sanitizeKoboldCppReadinessProbes(readiness?.probes) };
+    },
     start: () => {
       if (startup) return startup.operation;
       if (active) return Promise.resolve({ state: 'running', pid: active.pid });
@@ -108,6 +125,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           child.onExit?.((code, signal) => {
             if (active === child) {
               active = null;
+              activeEndpoint = null;
               if (!startup) {
                 try { onStatusChanged?.({ state: 'stopped' }); } catch { /* Observers cannot change process state. */ }
               }
@@ -124,6 +142,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
             ...(probes.length ? { readinessProbes: probes } : {}) });
           child.clearStartupDiagnostics?.();
           if (request.controller.signal.aborted) return await cancelStartup();
+          activeEndpoint = { child, host: plan.host, port: plan.port };
           return { state: 'running', pid: child.pid, port: plan.port };
         } catch (error) {
           if (request.stopRequested || request.controller.signal.aborted) return await cancelStartup();
@@ -162,7 +181,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
       const child = active;
       try {
         await stopProcess(child);
-        if (active === child) active = null;
+        if (active === child) { active = null; activeEndpoint = null; }
         await writeLog({ event: 'koboldcpp-stopped', pid: child.pid });
         return { state: 'stopped' };
       } catch (error) {
