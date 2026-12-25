@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createAgentPermissionApplication } from '../../src/application/agent-permission-application.js';
+import { AGENT_PERMISSION_OPERATIONS, evaluateAgentPermission } from '../../src/domain/agent-permission.js';
 
 const request = { operation: 'file.edit', project: 'p', session: 's', requestId: 'r', target: { path: 'a.txt' } };
 function fixture() {
@@ -77,4 +78,28 @@ test('search filtering honors path-specific search and read restrictions', async
     { operation: 'file.read', decision: 'deny', pathPrefix: 'secret' },
   ] }]);
   assert.deepEqual(await f.app.readablePaths(request, ['public/a', 'private/a', 'secret/a']), ['public/a']);
+});
+
+test('every registered operation denies execution before side effects under a deny policy', async () => {
+  const targets = {
+    'command.run': { commandId: 'test', arguments: ['--check'] },
+    'process.start': { id: 'test', owner: 'workspace' }, 'process.stop': { id: 'test', owner: 'workspace' },
+    'network.fetch': { endpoint: 'https://example.invalid/', dataType: 'document' },
+    'network.send': { endpoint: 'https://example.invalid/', dataType: 'document', payloadHash: 'a'.repeat(64) },
+    'api.call': { endpoint: 'https://example.invalid/', server: 'test', tool: 'read', payloadHash: 'a'.repeat(64) },
+    'mcp.invoke': { server: 'test', tool: 'read', payloadHash: 'a'.repeat(64) },
+  };
+  for (const operation of AGENT_PERMISSION_OPERATIONS) {
+    const target = targets[operation] ?? (operation.startsWith('file.')
+      ? { path: 'a.txt', ...(operation === 'file.move' ? { destination: 'b.txt' } : {}) } : { id: 'test' });
+    const input = { ...request, operation, target };
+    const allow = [{ rules: [{ operation, decision: 'allow' }] }];
+    assert.equal(evaluateAgentPermission(input, allow).decision, operation === 'permissions.change' ? 'deny' : 'allow', operation);
+    const f = fixture();
+    f.setPolicy([{ rules: [{ operation, decision: 'deny' }] }]);
+    let effects = 0;
+    await assert.rejects(f.app.run(input, async () => { effects++; }), { code: 'AGENT_PERMISSION_DENIED' }, operation);
+    assert.equal(effects, 0, operation);
+    assert.ok(f.events.some((event) => event.phase === 'denied'), operation);
+  }
 });
