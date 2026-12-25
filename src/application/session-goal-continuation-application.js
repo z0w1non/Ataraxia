@@ -21,9 +21,9 @@ function requestForWork(goal, evidence, selection, assessment) {
 
 // All ports are trusted composition ports. Model responses are proposals only.
 export function createSessionGoalContinuationApplication({ getGoal, getHead, refreshEvidence, loadEvidence, verifyEvidence,
-  recordAssessment, proposeRole, runConversation, createId, control } = {}) {
+  recordAssessment, proposeRole, runConversation, createId, control, closeRequest = async () => {} } = {}) {
   if ([getGoal, getHead, refreshEvidence, loadEvidence, verifyEvidence, recordAssessment, proposeRole,
-    runConversation, createId].some(port => typeof port !== 'function')
+    runConversation, createId, closeRequest].some(port => typeof port !== 'function')
       || ['get', 'beginRequest', 'finishRequest', 'pause'].some(name => typeof control?.[name] !== 'function')) throw fail('INVALID');
   const active = new Map();
   function cancel(project, session) { active.get(key(project, session))?.controller.abort(fail('STOPPED')); }
@@ -62,6 +62,7 @@ export function createSessionGoalContinuationApplication({ getGoal, getHead, ref
         const head = await getHead(project, session);
         const requestId = createId();
         if (typeof head !== 'string' || !head || typeof requestId !== 'string' || !requestId) throw fail('INVALID');
+        try {
         await refreshEvidence(project, session, revision, { signal });
         const evidence = await loadEvidence(project, session, revision, signal);
         if (evidence.project !== project || evidence.session !== session || evidence.goalRevision !== revision) throw fail('STALE');
@@ -120,6 +121,7 @@ export function createSessionGoalContinuationApplication({ getGoal, getHead, ref
           await finish(false, 'workflow_failed').catch(() => {});
           throw error;
         }
+        } finally { await closeRequest({ project, session, requestId, goalRevision: revision }); }
       }
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'SESSION_GOAL_CONTROL_STOPPED') throw error;
