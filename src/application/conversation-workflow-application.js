@@ -11,8 +11,23 @@ function classifyRecoveryReason(error, { stopped, executionFailed, terminationUn
   return 'execution';
 }
 
+async function waitForGoalRun(done, signal) {
+  signal?.throwIfAborted();
+  if (!signal) return done;
+  let onAbort;
+  try {
+    await Promise.race([done, new Promise((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) onAbort();
+    })]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  canContinueReporter, applyStructuredState, authorizeGoalDispatch,
+  canContinueReporter, applyStructuredState, authorizeGoalDispatch, onUserRequest,
   captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
   hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
   activeSessionRegistry = new Set(), now, wallNow = Date.now } = {}) {
@@ -25,6 +40,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (typeof now !== 'function') throw new TypeError('Conversation workflow requires a monotonic clock.');
   if (typeof wallNow !== 'function') throw new TypeError('Conversation workflow requires a wall clock.');
   if (authorizeGoalDispatch !== undefined && typeof authorizeGoalDispatch !== 'function') throw new TypeError('Goal dispatch authorization must be a function.');
+  if (onUserRequest !== undefined && typeof onUserRequest !== 'function') throw new TypeError('User request hook must be a function.');
   if (applyStructuredState !== undefined && typeof applyStructuredState !== 'function') throw new TypeError('Structured state update hook must be a function.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
@@ -39,6 +55,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (!(activeSessionRegistry instanceof Set)) throw new TypeError('Conversation workflow requires a shared active-session registry.');
 
   const activeSessions = activeSessionRegistry;
+  const activeGoalRuns = new Map();
   const projectsBeingMutated = new Set();
   const runInternal = async function runInternal({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
     referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
@@ -114,8 +131,26 @@ export function createConversationWorkflowApplication({ conversationApplication,
     if (projectsBeingMutated.has(projectName.toLowerCase())) {
       throw Object.assign(new Error('A project operation is in progress.'), { code: 'PROJECT_BUSY' });
     }
+    if (!goal && onUserRequest) {
+      const kind = regenerate ? 'regenerate' : retryRequest ? 'retry' : continueReporter ? 'continue_reporter' : resume ? 'resume' : 'request';
+      let currentGoal = activeGoalRuns.get(key);
+      await onUserRequest({ projectName, sessionId, kind });
+      signal?.throwIfAborted();
+      while (currentGoal || activeGoalRuns.has(key)) {
+        const latest = activeGoalRuns.get(key);
+        if (!latest) break;
+        if (latest !== currentGoal) await onUserRequest({ projectName, sessionId, kind });
+        await waitForGoalRun(latest, signal);
+        currentGoal = null;
+      }
+      if (projectsBeingMutated.has(projectName.toLowerCase())) {
+        throw Object.assign(new Error('A project operation is in progress.'), { code: 'PROJECT_BUSY' });
+      }
+    }
     if (activeSessions.has(key)) throw Object.assign(new Error('A workflow is already running for this session.'), { code: 'WORKFLOW_ALREADY_RUNNING' });
     activeSessions.add(key);
+    let finishGoalRun;
+    if (goal) activeGoalRuns.set(key, new Promise((resolve) => { finishGoalRun = resolve; }));
     let requestId;
     let requestIndex = -1;
     let reportSaved = false;
@@ -336,6 +371,11 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       const elapsed = Math.round(now() - workflowStartedAt);
       const generationMetadata = { elapsed_ms: Number.isFinite(elapsed) ? Math.max(0, Math.min(604_800_000, elapsed)) : 0 };
+      // 自動依頼では明示的なユーザー操作を要する設定提案を適用・公開しない。
+      if (goal) {
+        delete result.structured_state_proposal;
+        delete result.configuration_change_proposal;
+      }
       let conversation = await conversationApplication.addAssistantReport(
         projectName, sessionId, requestId, result.response_text,
         { task: result.task, state: result.state,
@@ -410,7 +450,13 @@ export function createConversationWorkflowApplication({ conversationApplication,
       throw error;
     } finally {
       try { if (typeof releaseSessionExecutionLock === 'function') await releaseSessionExecutionLock(); }
-      finally { activeSessions.delete(key); }
+      finally {
+        activeSessions.delete(key);
+        if (goal) {
+          activeGoalRuns.delete(key);
+          finishGoalRun();
+        }
+      }
     }
   };
   const runConversationWorkflow = async (input) => runInternal(input);
