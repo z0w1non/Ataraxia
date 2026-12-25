@@ -298,5 +298,15 @@
 | 作業・目的 | `resolve-worktree-20261225-91e4` のGUI変更を検証 |
 | 観測結果 | GUI単体1,468件成功。非表示検証とcold-start smokeは起動時に終了コード2147483651で失敗。操作段階には未到達 |
 | 原因 | 標準出力・標準エラーに原因の記載なし。権限不足を含め原因は未確定 |
-| 経緯 | 通常権限の結果を保持。GUIの昇格再実行は実施していない |
-| 証拠 | `runtime/resolve-91e4-ui.log`、`runtime/resolve-91e4-smoke.log` |
+| 経緯 | ユーザーが所有合成領域のElectron検証を初回から権限付きで行うよう指示。既存承認機構で許可された `test:ui` は非表示操作を含め成功。通常権限での失敗原因の詳細は未特定 |
+| 証拠 | `runtime/resolve-91e4-ui.log`、`runtime/resolve-91e4-smoke.log`、`runtime/resolve-91e4-ui-authorized.log` |
+
+### CMD-BLOCK-0018: 配布ビルドの取得先と作業領域の失敗
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `npm run package:desktop` |
+| 観測結果 | 通常権限では `github.com` の名前解決が `ENOTFOUND`。専用 worktree の権限付き実行はローカルの `node_modules/electron/package.json` 不在で終了 |
+| 経緯 | 依存関係があるルートで専用の新規出力先を使い、既存承認機構の許可後に Windows x64 ビルド成功 |
+| 証拠 | `runtime/resolve-91e4-package.log`、`runtime/resolve-91e4-package-approved.log`、`runtime/resolve-91e4-package-main.log`、`runtime/resolve-91e4-package-main-approved.log` |
