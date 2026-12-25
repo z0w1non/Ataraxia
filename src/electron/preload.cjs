@@ -365,6 +365,7 @@ contextBridge.exposeInMainWorld(
     }),
     diagnostics: Object.freeze({
       openLogDirectory: () => ipcRenderer.invoke('ataraxia:diagnostics:open-log-directory'),
+      getMediaCapacity: () => ipcRenderer.invoke('ataraxia:diagnostics:media-capacity'),
     }),
     promptAutocomplete: Object.freeze({
       suggest: (operationId, draft) => ipcRenderer.invoke('ataraxia:conversation:suggest-prompt-autocomplete', operationId, draft),
