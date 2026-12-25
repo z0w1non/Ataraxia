@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createKoboldCppProcessApplication } from '../../src/application/koboldcpp-process-application.js';
+import { createKoboldCppBackendLifecycle } from '../../src/application/koboldcpp-backend-lifecycle.js';
+
+function fixture({ ready = async () => {}, authorize = () => true, installed = true } = {}) {
+  const events = [];
+  let exit;
+  const service = createKoboldCppProcessApplication({
+    pathApi: path.win32,
+    getInstallation: async () => installed ? { executablePath: 'C:/runtime/koboldcpp.exe' } : null,
+    ensureInstallation: async () => { events.push('existing preparation'); return { executablePath: 'C:/runtime/koboldcpp.exe' }; },
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+      request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getModelDirectory: async () => 'C:/models',
+    startProcess: async () => { events.push('start'); return { pid: 42, onExit: (handler) => { exit = handler; } }; },
+    waitUntilReady: ready,
+    stopProcess: async () => { events.push('stop'); },
+    writeLog: async () => {},
+  });
+  const app = createKoboldCppBackendLifecycle({ processApplication: service,
+    inspectInstallation: async () => installed ? {} : null, authorize });
+  return { app, service, events, exit: (...args) => exit?.(...args) };
+}
+
+test('既存KoboldCppサービスを唯一のプロセス所有者として起動・停止する', async () => {
+  const { app, service, events, exit } = fixture();
+  assert.equal((await app.inspect()).condition, 'available');
+  const [first, second] = await Promise.all([app.start(), app.start()]);
+  assert.deepEqual(first, { state: 'running', pid: 42, port: 5001 });
+  assert.deepEqual(second, first);
+  assert.deepEqual(app.getStatus(), service.getStatus());
+  assert.equal(app.getLifecycleStatus().state, 'waiting');
+  assert.equal(app.getLifecycleStatus().owned, true);
+  exit(17, null);
+  assert.equal(app.getStatus().state, 'stopped');
+  await app.start();
+  assert.deepEqual(await app.stop(), { state: 'stopped' });
+  assert.deepEqual(events, ['start', 'start', 'stop']);
+});
+
+test('既存の準備・診断・拒否の契約を保持する', async () => {
+  const missing = fixture({ installed: false });
+  assert.equal((await missing.app.inspect()).condition, 'uninstalled');
+  await missing.app.start();
+  await missing.app.stop();
+  assert.deepEqual(missing.events, ['existing preparation', 'start', 'stop']);
+  const denied = fixture({ authorize: () => false });
+  await assert.rejects(denied.app.start(), { code: 'BACKEND_APPROVAL_REQUIRED' });
+  assert.deepEqual(denied.events, []);
+  const failed = fixture({ ready: async () => { throw new Error('synthetic failure'); } });
+  await assert.rejects(failed.app.start(), (error) => error.startupFailure?.reason === 'unknown');
+  assert.equal(failed.app.getLifecycleStatus().state, 'failed');
+  assert.deepEqual(failed.events, ['start', 'stop']);
+});
+
+test('起動中の停止は既存サービスへ伝播し、所有プロセスを一度だけ停止する', async () => {
+  let entered;
+  const waiting = new Promise((resolve) => { entered = resolve; });
+  const { app, events } = fixture({ ready: ({ signal }) => new Promise((_, reject) => {
+    entered();
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }) });
+  const starting = app.start();
+  await waiting;
+  assert.equal(app.getLifecycleStatus().state, 'starting');
+  const stopped = app.stop();
+  assert.equal((await starting).cancelled, true);
+  assert.deepEqual(await stopped, { state: 'stopped' });
+  assert.deepEqual(events, ['start', 'stop']);
+});

@@ -204,6 +204,7 @@ import { createKoboldCppDownloadPort } from '../platform/koboldcpp-download-port
 import { createModelFileSystemAdapter } from '../platform/model-file-system-adapter.js';
 import { resolveModelsDirectory } from '../platform/models-directory.js';
 import { createKoboldCppProcessApplication } from '../application/koboldcpp-process-application.js';
+import { createKoboldCppBackendLifecycle } from '../application/koboldcpp-backend-lifecycle.js';
 import { findKoboldCppExecutable, resolveKoboldCppRuntimePaths } from '../composition/koboldcpp-runtime-paths.js';
 import { createKoboldCppProcessPort } from '../platform/koboldcpp-process-port.js';
 import { createPlatformBackgroundSpawn } from '../platform/background-process-spawn.js';
@@ -11278,29 +11279,30 @@ async function start() {
           'runtime', 'windows', 'hidden-console-launcher.exe') }),
     }),
   });
-  koboldcppProcessApplication = createKoboldCppProcessApplication({
+  const inspectKoboldCppInstallation = async () => {
+    if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') };
+    let manifest;
+    try { manifest = await fileSystem.readJson(nodePaths.join(userDataRoot, 'koboldcpp-installation.json')); }
+    catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      const runtimePaths = resolveKoboldCppRuntimePaths({ configurationRoot,
+        settings: appConfig.koboldcpp, assetName: 'koboldcpp.exe', pathApi: nodePaths });
+      const executablePath = await findKoboldCppExecutable({ runtimePaths,
+        inspectPath: (filePath) => fileSystem.inspectPath(filePath) });
+      return executablePath ? { assetName: nodePaths.basename(executablePath), executablePath } : null;
+    }
+    const allowedAssets = new Set(['koboldcpp.exe', 'koboldcpp-nocuda.exe', 'koboldcpp-oldpc.exe',
+      'koboldcpp-linux-x64', 'koboldcpp-linux-x64-nocuda', 'koboldcpp-linux-x64-oldpc', 'koboldcpp-mac-arm64']);
+    if (!allowedAssets.has(manifest.assetName)) throw new Error('KoboldCpp installation manifest is invalid.');
+    const executablePath = await resolveInstalledKoboldCppExecutable(manifest.assetName);
+    return executablePath ? { ...manifest, executablePath } : null;
+  };
+  const koboldcppProcessService = createKoboldCppProcessApplication({
     pathApi: paths.pathApi,
     onStatusChanged: (status) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:models:koboldcpp-status-changed', status);
     },
-    getInstallation: async () => {
-      if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') };
-      let manifest;
-      try { manifest = await fileSystem.readJson(nodePaths.join(userDataRoot, 'koboldcpp-installation.json')); }
-      catch (error) {
-        if (error?.code !== 'ENOENT') throw error;
-        const runtimePaths = resolveKoboldCppRuntimePaths({ configurationRoot,
-          settings: appConfig.koboldcpp, assetName: 'koboldcpp.exe', pathApi: nodePaths });
-        const executablePath = await findKoboldCppExecutable({ runtimePaths,
-          inspectPath: (filePath) => fileSystem.inspectPath(filePath) });
-        return executablePath ? { assetName: nodePaths.basename(executablePath), executablePath } : null;
-      }
-      const allowedAssets = new Set(['koboldcpp.exe', 'koboldcpp-nocuda.exe', 'koboldcpp-oldpc.exe',
-        'koboldcpp-linux-x64', 'koboldcpp-linux-x64-nocuda', 'koboldcpp-linux-x64-oldpc', 'koboldcpp-mac-arm64']);
-      if (!allowedAssets.has(manifest.assetName)) throw new Error('KoboldCpp installation manifest is invalid.');
-      const executablePath = await resolveInstalledKoboldCppExecutable(manifest.assetName);
-      return executablePath ? { ...manifest, executablePath } : null;
-    },
+    getInstallation: inspectKoboldCppInstallation,
     ensureInstallation: async ({ signal } = {}) => {
       if (isGuiSmokeMode()) return { assetName: 'synthetic-koboldcpp.exe', executablePath: nodePaths.join(userDataRoot, 'synthetic-koboldcpp.exe') };
       await koboldcppReleaseApplication.installLatest('auto', { signal });
@@ -11339,6 +11341,11 @@ async function start() {
     stopProcess: isGuiSmokeMode() ? async () => { guiSmokeKoboldCppExitHandler?.(null, 'SIGTERM'); }
       : koboldcppProcessPorts.stopProcess,
     writeLog: async (entry) => { if (!isGuiSmokeMode()) logger.write('koboldcpp-process', entry); },
+  });
+  koboldcppProcessApplication = createKoboldCppBackendLifecycle({
+    processApplication: koboldcppProcessService, inspectInstallation: inspectKoboldCppInstallation,
+    // 既存の信頼済みIPCとアプリ終了経路の許可境界を保持する。
+    authorize: () => true,
   });
   const ragSettingsApplication = createRagSettingsApplication({ defaults: harnessSettings.workspace,
     getProject: async (name) => (await projectStore.getProjectSettings(name)).rag_settings,
