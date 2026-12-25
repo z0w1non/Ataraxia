@@ -3,26 +3,29 @@ import assert from 'node:assert/strict';
 import { classifyKoboldCppPortOwnership, createKoboldCppPortOwnershipInspector } from '../../src/platform/koboldcpp-port-ownership.js';
 import { createKoboldCppProcessPort } from '../../src/platform/koboldcpp-process-port.js';
 
-const created = (second) => `2026-12-25T00:00:${String(second).padStart(2, '0')}.000Z`;
-const processes = [{ pid: 10, parentPid: 1, created: created(1) }, { pid: 11, parentPid: 10, created: created(2) },
-  { pid: 12, parentPid: 11, created: created(3) }, { pid: 20, parentPid: 1, created: created(2) }];
+const row = (address, state, pid) => `  TCP    ${address}    0.0.0.0:0    ${state}    ${pid}`;
+const unrelated = row('127.0.0.1:1234', 'LISTENING', 1);
 
-test('待受 PID は起動したプロセスと生成時刻の整合する子孫だけを所有とする', () => {
-  const classify = (listeners, rows = processes, pid = 10) => classifyKoboldCppPortOwnership({ listeners, processes: rows }, pid);
-  assert.equal(classify([]), 'unbound');
-  assert.equal(classify([10, 12]), 'owned');
-  assert.equal(classify([12, 20]), 'foreign');
-  assert.equal(classify([12], processes.map((row) => row.pid === 11 ? { ...row, created: created(4) } : row)), 'foreign');
-  assert.equal(classify([12], processes.filter((row) => row.pid !== 10)), 'unknown');
-  assert.equal(classify([0]), 'unknown');
+test('待受 PID が起動ハンドルと一致する場合だけ所有を認める', () => {
+  const classify = (output, pid = 10) => classifyKoboldCppPortOwnership(output, 5001, pid);
+  assert.equal(classify(unrelated), 'unbound');
+  assert.equal(classify(row('127.0.0.1:5001', 'LISTENING', 10)), 'owned');
+  assert.equal(classify(row('0.0.0.0:5001', 'LISTENING', 11)), 'foreign');
+  assert.equal(classify(row('[::]:5001', 'LISTENING', 11)), 'foreign');
+  assert.equal(classify([row('127.0.0.1:5001', 'LISTENING', 10), row('[::]:5001', 'LISTENING', 11)].join('\n')), 'foreign');
+  assert.equal(classify(row('127.0.0.1:5001', 'ESTABLISHED', 10)), 'unbound');
+  assert.equal(classify(row('127.0.0.1:5001', 'UNKNOWN', 10)), 'unknown');
+  assert.equal(classify('unexpected output'), 'unknown');
+  assert.equal(classifyKoboldCppPortOwnership(row('127.0.0.1:5001', 'LISTENING', 10), 5001), 'foreign');
 });
 
-test('OS 検査は検証済み整数だけを使用し、失敗・非対応環境では不明を返す', async () => {
+test('OS 検査は固定の netstat 引数を使用し、失敗・非対応環境では不明を返す', async () => {
   const calls = [];
   const inspect = createKoboldCppPortOwnershipInspector({ platform: 'win32', systemRoot: 'C:\\Windows',
-    run: (exe, args, options, done) => { calls.push({ exe, args, options }); done(null, JSON.stringify({ listeners: [12], processes })); } });
+    run: (exe, args, options, done) => { calls.push({ exe, args, options }); done(null, row('127.0.0.1:5001', 'LISTENING', 10)); } });
   assert.equal(await inspect({ port: 5001, pid: 10 }), 'owned');
-  assert.equal(calls[0].exe, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  assert.equal(calls[0].exe, 'C:\\Windows\\System32\\netstat.exe');
+  assert.deepEqual(calls[0].args, ['-ano']);
   assert.equal(calls[0].options.windowsHide, true);
   await assert.rejects(inspect({ port: '5001; anything', pid: 10 }), TypeError);
   assert.equal(calls.length, 1);
