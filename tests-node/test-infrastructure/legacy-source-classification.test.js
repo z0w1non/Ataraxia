@@ -242,6 +242,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/migrate-desktop-data.js', 'platform/migrate-desktop-data', '旧保存先を一度だけ移行し、既存データとリンクを保護する'],
     ['src/platform/model-file-system-adapter.js', 'platform/model-file-system-adapter', 'model filesystem adapter lists supported files recursively, sorts paths, and skips symbolic links'],
     ['src/platform/node-file-system-adapter.js', 'platform/node-file-system-adapter', 'session directory deletion is restricted to valid direct children and refuses active markers'],
+    ['src/platform/node-media-capacity-adapter.js', 'platform/media-capacity-adapter', 'observes parent volume for missing paths and preserves unknown on access failure'],
     ['src/platform/node-project-mutation-lock.js', 'platform/node-project-mutation-lock', 'リンクまたは通常ファイルのProjectルートにはロックを作成しない'],
     ['src/platform/node-workflow-preflight-adapter.js', 'platform/node-workflow-preflight-adapter', '実行前の容量は指定領域の利用可能ブロックから判定する'],
   ];
