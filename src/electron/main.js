@@ -11526,6 +11526,7 @@ async function start() {
     onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
   });
   const runSessionWorkflow = createAgentWorkflowRuntime({
+    configurationSettingReferenceApplication,
     resolveSystemPrompt,
     sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale: interfaceLocale }),
     sessionExecutionStore,

@@ -31,6 +31,7 @@ export async function inspectConversationSettings(waitForDom) {
   field('cancel').click();
   if (!await wait(() => !review.open)) return { passed: false, phase: 'cancel' };
   const cancelled = await config() === initial;
+  if (!await wait(() => button() && !button().disabled)) return { passed: false, phase: 'cancel' };
   button().click();
   if (!await wait(() => review.open)) return { passed: false, phase: 'review-again' };
   field('edit').value = String(initial + 20);

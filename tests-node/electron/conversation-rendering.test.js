@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createConversationApplication } from '../../src/application/conversation-application.js';
 import { createConversationWorkflowApplication } from '../../src/application/conversation-workflow-application.js';
 import { appendAssistantReport, createRequestConversation, setConversationRequestStatus } from '../../src/domain/conversation-model.js';
-import { projectPendingConversationRequest, getConversationDisplayPage, projectConversationRoleHistory, projectWorkflowTimeline, renderConversationEntries as projectConversationEntries, setConversationNarrationState } from '../../src/electron/conversation-entry-renderer.js';
+import { projectPendingConversationRequest, projectConversationRows, getConversationDisplayPage, projectConversationRoleHistory, projectWorkflowTimeline, renderConversationEntries as projectConversationEntries, setConversationNarrationState } from '../../src/electron/conversation-entry-renderer.js';
 import { createUiDialog } from '../../src/electron/ui-control-catalog.js';
 import { inspectConversationExchange } from '../../src/electron/gui-smoke-conversation-checks.js';
 import { getConversationMenuAvailability } from '../../src/electron/conversation-menu-availability.js';
@@ -15,6 +15,20 @@ import { getConversationMenuAvailability } from '../../src/electron/conversation
 const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const electronMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+
+test('完了した最新回答だけに設定変更案を表示する', () => {
+  const proposal = { changes: [{ path: 'gui.font_scale', current: 100, value: 110 }] };
+  const conversation = { entries: [{ kind: 'user_query', body: '文字を大きくして' },
+    { kind: 'assistant_report', body: '確認してください', workflow_result: { configuration_change_proposal: proposal } }] };
+  const options = { conversation, translate: String, formatUi: String.raw };
+  assert.deepEqual(projectConversationRows({ ...options, workflowActive: false })[1].settingsProposal, proposal);
+  assert.equal(projectConversationRows({ ...options, workflowActive: true })[1].settingsProposal, undefined);
+  assert.match(projectUiSource, /workflowActive: Boolean\(selectedSession[\s\S]{0,180}presentationPending !== false/u);
+});
+
+test('Electronの会話実行に設定参照を接続する', () => {
+  assert.match(electronMainSource, /createAgentWorkflowRuntime\(\{\s*configurationSettingReferenceApplication,/u);
+});
 
 test('目標由来の依頼だけを自動依頼として表示する', () => {
   const view = createView({ entries: [

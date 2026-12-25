@@ -113,6 +113,7 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
     const title = el('h2', 'エージェント権限');
     title.id = 'agent-permission-title';
     const identity = el('p');
+    identity.dataset.permissionScope = scope.level;
     identity.textContent = [translate(sources[scope.level]), scope.project, scope.session].filter(Boolean).join(' / ');
     const search = el('input', null, 'ui-input');
     search.type = 'search';
@@ -227,6 +228,7 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
     });
     save.dataset.permissionAction = 'review';
     const approval = button('承認と監査', () => void showApprovals());
+    approval.dataset.permissionAction = 'approvals';
     dialog.replaceChildren(title, identity, field('検索', search), field('変更項目のみ', changed), field('プリセット', preset),
       rows, field('対象別例外（JSON）', exceptions), targetDetails, field('独自プリセット名', presetName), presetSave,
       preview, status, reset, inherit, save, approval, button('再読込', () => void open(scope, opener)), button('閉じる', close));

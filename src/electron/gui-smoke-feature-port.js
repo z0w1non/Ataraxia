@@ -195,10 +195,16 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
             .every((key) => result[key] === true) };
         }
         case 'conversation-exchange': return call(submitSmokeConversation, projectName, sessionId, inspectConversationExchange, waitForGuiSmokeState);
-        case 'conversation-settings-change': return { passed: (await call(inspectConversationSettings, waitForGuiDomState)).passed };
+        case 'conversation-settings-change': {
+          const result = await call(inspectConversationSettings, waitForGuiDomState);
+          const checks = ['proposal', 'review', 'cancel', 'review-again', 'save', 'history', 'restore-review', 'restore-save',
+            'notAutomaticallySaved', 'values', 'reset', 'cancelled', 'saved', 'hasHistory', 'restored'];
+          return { passed: result.passed, failedChecks: checks.filter(key => result.phase === key || result[key] === false)
+            .map(key => 'settingsChange-' + key) };
+        }
         case 'agent-permission-settings': {
           const result = await call(inspectAgentPermissions, waitForGuiDomState, projectName, sessionId);
-          return { passed: result.passed };
+          return { passed: result.passed, failedChecks: result.phase ? ['permission-' + result.phase] : [] };
         }
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})

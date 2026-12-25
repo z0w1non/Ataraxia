@@ -260,8 +260,9 @@ const removeGoalResultListener = window.ataraxia.sessions.goal.onResult(({ proje
 });
 window.addEventListener('pagehide', removeGoalResultListener, { once: true });
 const agentPermissionUi = createAgentPermissionUi({ document, api: window.ataraxia.agentPermissions, translate, layer: dialogLayer });
-document.querySelector('#application-agent-permissions').addEventListener('click', event => {
-  void agentPermissionUi.open({ level: 'application' }, event.currentTarget);
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('#application-agent-permissions');
+  if (button) void agentPermissionUi.open({ level: 'application' }, button);
 });
 document.addEventListener('click', event => {
   const button = event.target.closest?.('#conversation-agent-permissions');
@@ -2397,7 +2398,8 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
     narratingEntryIndex: activeNarration && activeNarration.session === (selectedSession && sessionKey(selectedSession)) ? activeNarration.index : undefined,
     reduceMotion: guiDisplaySettings.reduceMotion,
     roleplayIcons: conversationRoleplayIcons,
-    workflowActive: Boolean(selectedSession && isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)),
+    workflowActive: Boolean(selectedSession && isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)
+      && activeWorkflowOperations.get(sessionKey(selectedSession))?.presentationPending !== false),
     displayOptions: {
       showRequestTime: applicationConfig.gui?.show_request_time,
       showAnswerTime: applicationConfig.gui?.show_answer_time,

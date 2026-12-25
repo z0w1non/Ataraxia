@@ -19,6 +19,22 @@ export async function inspectAgentPermissions(waitForDom, project, session) {
     } while (Date.now() < end);
     return false;
   };
+  const closeScope = async level => {
+    if (!await wait(() => dialog()?.querySelector('[data-permission-scope="' + level + '"]'))) return false;
+    dialog().querySelector(':scope > button:last-child').click();
+    return Boolean(await wait(() => !dialog()));
+  };
+  document.querySelector('#settings-view-toggle').click();
+  document.querySelector('#settings-tab-application').click();
+  document.querySelector('#application-agent-permissions').click();
+  if (!await closeScope('application')) return { passed: false, phase: 'application-scope' };
+  document.querySelector('#settings-close').click();
+  const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
+    .find(row => row.dataset.projectName === project);
+  if (!projectRow) return { passed: false, phase: 'project-row' };
+  projectRow.querySelector('[data-project-actions-trigger]').click();
+  projectRow.querySelector('[data-project-menu-action="permissions"]').click();
+  if (!await closeScope('project')) return { passed: false, phase: 'project-scope' };
   const opener = document.querySelector('#conversation-agent-permissions');
   if (!await wait(() => opener && !opener.disabled)) return { passed: false, phase: 'opener-disabled' };
   const pendingApprovals = opener.dataset.pending === 'true';
@@ -29,6 +45,11 @@ export async function inspectAgentPermissions(waitForDom, project, session) {
     approvals().querySelector(':scope > button:last-child').click();
     if (!await wait(() => !approvals())) return { passed: false, phase: 'approvals-close' };
   }
+  if (!dialog().querySelector('[data-permission-scope="session"]')) return { passed: false, phase: 'session-scope' };
+  dialog().querySelector('[data-permission-action="approvals"]').click();
+  if (!await wait(approvals)) return { passed: false, phase: 'audit-open' };
+  approvals().querySelector(':scope > button:last-child').click();
+  if (!await wait(() => !approvals())) return { passed: false, phase: 'audit-close' };
   const choice = dialog().querySelector('[data-permission-decision="file.edit"]');
   if (!choice || choice.disabled) return { passed: false, phase: 'decision' };
   choice.value = 'deny';
