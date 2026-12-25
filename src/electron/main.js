@@ -75,8 +75,9 @@ import { createSessionGoalWorkspaceCollector } from '../application/session-goal
 import { createSessionGoalEvaluationApplication } from '../application/session-goal-evaluation-application.js';
 import { createSessionGoalControlExecutionApplication } from '../application/session-goal-control-execution-application.js';
 import { createSessionGoalContinuationApplication } from '../application/session-goal-continuation-application.js';
-import { createSessionGoalDefaultPlan } from '../application/session-goal-default-plan.js';
+import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
 import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
+import { registerSessionGoalEvidenceBindingsIpc } from './session-goal-evidence-bindings-ipc.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
 import { createSessionGoalIntentAuthority, registerSessionGoalIpc } from './session-goal-ipc.js';
 import { createSessionStore } from '../application/session-store.js';
@@ -11449,6 +11450,7 @@ async function start() {
   const goalIntentAuthority = createSessionGoalIntentAuthority({ createId: randomUUID });
   let sessionGoalContinuation;
   const goalModelRoute = createSessionGoalModelRouteApplication({
+    getWorkflowBudgetSettings: () => structuredClone(appConfig.workflow_budget),
     async getCompletionConfig({ project, session, signal }) {
       signal?.throwIfAborted();
       const config = { ...modelSettingsApplication.getCompletionConfig(), core_workflow_enabled: appConfig.core_workflow_enabled !== false };
@@ -11533,6 +11535,7 @@ async function start() {
     onUserRequest: ({ projectName, sessionId }) => sessionGoalContinuation?.cancelAndWait(projectName, sessionId),
     authorizeGoalDispatch: ({ projectName: project, sessionId: session, requestId, goalRevision, controlRevision, signal }) =>
       sessionGoalControl.authorizeDispatch({ project, session, requestId, goalRevision, controlRevision, signal }),
+    takeGoalBudget: goalModelRoute.takeWorkflowBudgetUsage,
     executeWorkflow: (input, lockHeld, handoff) => {
       if (isGuiSmokeMode()) guiSmokeWorkflowExecutionCount += 1;
       if (handoff) {
@@ -11654,10 +11657,25 @@ async function start() {
     },
     activeSessionRegistry,
   });
+  const goalBindings = createSessionGoalEvidenceBindingsApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
+    async beforeChange(project, session) {
+      await sessionGoalContinuation.cancelAndWait(project, session);
+      const current = await sessionGoalControl.get(project, session);
+      if (current && ['ready', 'running'].includes(current.status)) {
+        await sessionGoalControl.stop(project, session, { goalRevision: current.goal_revision, controlRevision: current.revision });
+      }
+    },
+  });
+  const disposeGoalBindingsIpc = registerSessionGoalEvidenceBindingsIpc({
+    ipcMain, application: goalBindings, getMainWindow: () => mainWindow,
+  });
+  app.once('will-quit', disposeGoalBindingsIpc);
   const goalCollector = createSessionGoalWorkspaceCollector({
     getGoal: (...args) => sessionStore.getSessionGoal(...args),
     getExecutionData: (...args) => sessionExecutionStore.getExecutionData(...args),
-    loadBindings: createSessionGoalDefaultPlan,
+    loadBindings: goalBindings.loadBindings,
     resolveWorkspace, workspaceChanges, agentPermissions, hashText: hashUtf8Sha256, createRequestId: randomUUID,
   });
   const goalEvidence = createSessionGoalEvidenceAdapter({
@@ -11683,13 +11701,7 @@ async function start() {
     refreshEvidence: goalEvidence.refreshEvidence, loadEvidence: goalEvidence.loadEvidence,
     verifyEvidence: goalEvidence.verifyEvidence, recordAssessment: goalEvaluation.record,
     proposeRole: goalRoleExecution.propose,
-    runConversation: async (input) => {
-      const identity = { project: input.projectName, session: input.sessionId, requestId: input.requestId,
-        goalRevision: input.goalRevision };
-      const handoff = await goalModelRoute.takeWorkflowBudgetUsage({ ...identity, signal: input.signal });
-      try { return await conversationWorkflowApplication.runGoalRequest(input, handoff); }
-      finally { goalModelRoute.closeRequest(identity); }
-    },
+    runConversation: conversationWorkflowApplication.runGoalRequest, closeRequest: goalModelRoute.closeRequest,
     createId: randomUUID, control: sessionGoalControl,
   });
   const runningGoals = new Map();

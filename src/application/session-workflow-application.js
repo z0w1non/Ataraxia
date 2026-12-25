@@ -68,7 +68,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
 
   const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments, permissionRequestId,
     mediaAttachments, resume = false, maxSteps, continueReporter = false, clarification, clarificationResponse,
-    onPromptInspectionEvent, onWorkflowProgress, signal } = {}, executionLockHeld = false) {
+    onPromptInspectionEvent, onWorkflowProgress, signal } = {}, executionLockHeld = false, goalBudget) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new TypeError('Session workflow requires a project and session identity.');
@@ -117,6 +117,14 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         if (selection) Object.assign(executionConfig, applySessionModelParameterPreset(executionConfig, selection,
           { validateParameters: workflowDependencies.validateModelParameters }));
       }
+      if (goalBudget !== undefined) {
+        if (!goalBudget?.config?.workflow_budget || !goalBudget.initialBudgetUsage
+            || Object.entries(goalBudget.config).some(([key, value]) => JSON.stringify(executionConfig[key]) !== JSON.stringify(value))) {
+          throw Object.assign(new Error('Goal workflow model configuration has changed.'), { code: 'GOAL_WORKFLOW_BUDGET_STALE' });
+        }
+        // Validate persisted usage against the same limits before any model call.
+        createWorkflowRequestBudget(executionConfig.workflow_budget, workflowDependencies.monotonicNow, goalBudget.initialBudgetUsage);
+      }
       let task = sessionTaskRoleDefinitions === undefined ? structuredClone(current.task)
         : migrateSessionTaskForCore(current.task, sessionTaskRoleDefinitions).task;
       let state = structuredClone(current.state);
@@ -131,7 +139,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         }
         const namer = task.roles.find((role) => role.id === 'session_namer');
         if (!namingState.title_generated && namer) {
-          namingBudget = createWorkflowRequestBudget(executionConfig.workflow_budget, workflowDependencies.monotonicNow);
+          namingBudget = createWorkflowRequestBudget(executionConfig.workflow_budget, workflowDependencies.monotonicNow, goalBudget?.initialBudgetUsage);
           const named = await workflowDependencies.executeRole({ role: structuredClone(namer),
             availableRoles: structuredClone(task.roles), input: { first_prompt: request },
             config: structuredClone(executionConfig), ...(namingBudget ? { modelBudget: namingBudget } : {}),
@@ -204,7 +212,8 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         request,
         ...(permissionRequestId ? { permissionRequestId } : {}),
         config: executionConfig,
-        ...(namingBudget ? { initialBudgetUsage: namingBudget.snapshot() } : {}),
+        ...(namingBudget ? { initialBudgetUsage: namingBudget.snapshot() }
+          : goalBudget ? { initialBudgetUsage: structuredClone(goalBudget.initialBudgetUsage) } : {}),
         ...(resume ? { resume: true } : {}),
         ...(clarification === undefined ? {} : { clarification: structuredClone(clarification) }),
         ...(clarificationResponse === undefined ? {} : { clarificationResponse: structuredClone(clarificationResponse) }),
@@ -235,6 +244,15 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
   };
 
   runSessionWorkflow.withExecutionLockHeld = (input) => runSessionWorkflow(input, true);
+  // Trusted goal continuation only. Ordinary workflow input cannot supply a handoff.
+  runSessionWorkflow.withGoalBudget = (input, handoff) => {
+    if (!handoff) throw new TypeError('Goal workflow budget handoff is required.');
+    return runSessionWorkflow(input, false, structuredClone(handoff));
+  };
+  runSessionWorkflow.withGoalBudgetWithExecutionLockHeld = (input, handoff) => {
+    if (!handoff) throw new TypeError('Goal workflow budget handoff is required.');
+    return runSessionWorkflow(input, true, structuredClone(handoff));
+  };
 
   runSessionWorkflow.getCommandApprovals = async ({ projectName, sessionId } = {}) => {
     const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);

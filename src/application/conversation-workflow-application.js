@@ -27,7 +27,7 @@ async function waitForGoalRun(done, signal) {
 }
 
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  canContinueReporter, applyStructuredState, authorizeGoalDispatch, onUserRequest,
+  canContinueReporter, applyStructuredState, authorizeGoalDispatch, takeGoalBudget, onUserRequest,
   captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
   hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
   activeSessionRegistry = new Set(), now, wallNow = Date.now } = {}) {
@@ -40,6 +40,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (typeof now !== 'function') throw new TypeError('Conversation workflow requires a monotonic clock.');
   if (typeof wallNow !== 'function') throw new TypeError('Conversation workflow requires a wall clock.');
   if (authorizeGoalDispatch !== undefined && typeof authorizeGoalDispatch !== 'function') throw new TypeError('Goal dispatch authorization must be a function.');
+  if (takeGoalBudget !== undefined && typeof takeGoalBudget !== 'function') throw new TypeError('Goal budget handoff must be a function.');
   if (onUserRequest !== undefined && typeof onUserRequest !== 'function') throw new TypeError('User request hook must be a function.');
   if (applyStructuredState !== undefined && typeof applyStructuredState !== 'function') throw new TypeError('Structured state update hook must be a function.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
@@ -335,6 +336,12 @@ export function createConversationWorkflowApplication({ conversationApplication,
       try {
         signal?.throwIfAborted();
         if (goal) await authorizeGoal('before-execute');
+        const handoff = goal ? await takeGoalBudget({ project: projectName, session: sessionId,
+          requestId: goal.requestId, goalRevision: goal.goalRevision, signal }) : undefined;
+        if (goal && (!handoff?.config?.workflow_budget || !handoff.initialBudgetUsage)) {
+          throw Object.assign(new Error('Goal workflow budget is unavailable.'), { code: 'GOAL_DISPATCH_BUDGET' });
+        }
+        signal?.throwIfAborted();
         result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
           ...(answerOnly ? { answerOnly: true } : {}),
           ...(signal ? { signal } : {}),
@@ -347,7 +354,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
           ...(onWorkflowProgress ? { onWorkflowProgress } : {}),
           ...(referenceAttachments === undefined ? {} : { referenceAttachments: {
             paths: structuredClone(referenceAttachments), expectedSourceHashes: structuredClone(referenceAttachmentHashes ?? {}),
-          } }) }, Boolean(releaseSessionExecutionLock), goal?.handoff);
+          } }) }, Boolean(releaseSessionExecutionLock), handoff);
         signal?.throwIfAborted();
       } catch (error) {
         workflowExecutionError = error;
@@ -460,23 +467,19 @@ export function createConversationWorkflowApplication({ conversationApplication,
     }
   };
   const runConversationWorkflow = async (input) => runInternal(input);
-  runConversationWorkflow.runGoalRequest = async (input, handoff) => {
+  runConversationWorkflow.runGoalRequest = async (input) => {
     const keys = ['projectName', 'sessionId', 'request', 'requestId', 'goalRevision', 'controlRevision', 'expectedHead', 'signal'];
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some((key) => !keys.includes(key))
         || !Number.isSafeInteger(input.controlRevision) || input.controlRevision < 0 || !(input.signal instanceof AbortSignal)) {
       throw Object.assign(new TypeError('Goal dispatch input is invalid.'), { code: 'GOAL_REQUEST_INVALID' });
     }
     const identity = validateGoalRequestIdentity(input);
-    if (!handoff || typeof handoff.config !== 'object' || !handoff.config?.workflow_budget
-        || !handoff.initialBudgetUsage || typeof handoff.revision !== 'string' || !/^[a-f0-9]{64}$/u.test(handoff.revision)) {
-      throw Object.assign(new TypeError('Goal dispatch requires a trusted budget handoff.'), { code: 'GOAL_BUDGET_REQUIRED' });
-    }
-    if (typeof authorizeGoalDispatch !== 'function' || typeof acquireSessionExecutionLock !== 'function'
+    if (typeof authorizeGoalDispatch !== 'function' || typeof takeGoalBudget !== 'function' || typeof acquireSessionExecutionLock !== 'function'
         || typeof conversationApplication.submitGoalRequest !== 'function') {
       throw Object.assign(new Error('Goal dispatch requires authorization, persistence and a session lock.'), { code: 'GOAL_DISPATCH_UNAVAILABLE' });
     }
     return runInternal({ projectName: input.projectName, sessionId: input.sessionId, request: input.request, signal: input.signal },
-      { ...identity, controlRevision: input.controlRevision, handoff: structuredClone(handoff) });
+      { ...identity, controlRevision: input.controlRevision });
   };
   if (typeof getCommandApprovals === 'function') runConversationWorkflow.getCommandApprovals = getCommandApprovals;
   if (typeof updateCommandApprovals === 'function') runConversationWorkflow.updateCommandApprovals = async (input = {}) => {
