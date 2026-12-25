@@ -1993,6 +1993,10 @@
           ]
         },
         {
+          "path": "src/electron/conversation-menu-availability.js",
+          "tests": ["electron/conversation-menu-availability.test.js"]
+        },
+        {
           "path": "src/electron/project-ui.js",
           "tests": [
             "electron/session-pin-icon.test.js",
