@@ -161,7 +161,7 @@
 | 経緯 | 別担当の昇格再実行は開始後に指示で中断。成功証拠なし。以後の昇格再実行は行わない |
 | 既存の承認機構・適用範囲 | 昇格実行の許可詳細は未記録。GUIの昇格を一般化しない |
 | 再実行結果 | 未確認 |
-| 証拠 | runtime/goal-final-ui.log、runtime/goal275-ui-integrated.log、runtime/goal-integration/goal-instructions-ui.log、runtime/goal-integration/dev281-ui.log、runtime/goal-integration/gpu-query-ui.log、DEV-320のローカル証拠 e3f58e83-70a6-474f-86ad-280796eea9ae |
+| 証拠 | runtime/goal-final-ui.log、runtime/goal275-ui-integrated.log、runtime/goal-integration/goal-instructions-ui.log、runtime/goal-integration/dev281-ui.log、runtime/goal-integration/gpu-query-ui.log、runtime/goal-integration/dev281-frame-ui.log、runtime/goal-integration/dev275-instruction-smoke-ui.log、DEV-320のローカル証拠 e3f58e83-70a6-474f-86ad-280796eea9ae |
 
 ### CMD-BLOCK-0011: 統合済みworktreeの削除残り
 
