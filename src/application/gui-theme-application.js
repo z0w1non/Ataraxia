@@ -13,6 +13,18 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
   resolveGuiTheme(catalog, currentSelection, Boolean(isSystemDark()));
   applyNativeThemeSelection(currentSelection);
   return Object.freeze({
+    synchronizeConfiguration(gui) {
+      const selection = gui.theme ?? 'system';
+      resolveGuiTheme(catalog, selection, Boolean(isSystemDark()));
+      const display = normalizeDisplaySettings({
+        fontScalePercent: gui.font_scale ?? 100, conversationWidthPercent: gui.conversation_width ?? 100,
+        roleplayIconSize: gui.roleplay_icon_size ?? 32, reduceMotion: gui.reduce_motion ?? false, autoScroll: gui.auto_scroll ?? true,
+        panelSurface: { opacityPercent: gui.panel_opacity ?? 80, blurPixels: gui.panel_blur ?? 0, blurDisabled: gui.panel_blur_disabled ?? false },
+      });
+      if (selection !== currentSelection) applyNativeThemeSelection(selection);
+      currentSelection = selection;
+      currentDisplay = display;
+    },
     getTheme() {
       return resolveGuiTheme(catalog, currentSelection, Boolean(isSystemDark()));
     },

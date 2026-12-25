@@ -1,4 +1,4 @@
-import { createElement as element } from 'react';
+import { createElement as element, useState } from 'react';
 import { ConversationActions } from './react-conversation-actions.js';
 import { CandidateNavigationControls } from './react-conversation-navigation.js';
 import { WorkflowDetailsContents } from './react-conversation-workflow.js';
@@ -12,11 +12,29 @@ function Quote({ quote, mountQuote, translate }) {
   return element(ConversationQuote, { quote, mountQuote, label: translate('選択箇所を引用') });
 }
 
-export function ConversationRow({ model, translate, mountQuote }) {
+function SettingsProposal({ proposal, review, openHistory, translate }) {
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  return element('div', { className: 'conversation-settings-proposal' },
+    element('button', { type: 'button', className: 'ui-button', disabled: busy || status === 'saved',
+      onClick: async () => {
+        setBusy(true);
+        try { if (await review(proposal)) setStatus('saved'); }
+        catch { setStatus('error'); }
+        finally { setBusy(false); }
+      } }, translate('設定変更案を確認')),
+    element('button', { type: 'button', className: 'ui-button', onClick: openHistory }, translate('設定変更履歴を開く')),
+    element('p', { role: 'status' }, status === 'saved' ? translate('設定を保存しました。')
+      : status === 'error' ? translate('設定が変更されたか、保存できませんでした。') : ''));
+}
+
+export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory }) {
   const { index, kind, label, avatar, workflow, quote, actions, navigation, timestamp, duration, attachments } = model;
   const message = kind === 'user_query' || kind === 'assistant_report';
   const content = [
     quote ? element(Quote, { key: 'quote', quote, mountQuote, translate }) : element('p', { key: 'body' }, model.body),
+    model.settingsProposal && reviewSettingsProposal ? element(SettingsProposal, { key: 'settings-proposal',
+      proposal: model.settingsProposal, review: reviewSettingsProposal, openHistory: openSettingsHistory, translate }) : null,
     navigation ? element('div', { key: 'navigation', className: 'conversation-candidate-navigation', role: 'group' },
       element(CandidateNavigationControls, { ...navigation, translate })) : null,
     actions.length ? element('div', { key: 'actions', className: 'conversation-actions' }, element(ConversationActions, { actions, translate })) : null,

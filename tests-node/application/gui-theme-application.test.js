@@ -157,3 +157,18 @@ test('同時の表示設定更新は直前の保存結果を基準に部分変�
     assert.deepEqual(writes[1], saved);
   }
 });
+test('確認済み設定の同期は再保存せずテーマと表示値を更新する', () => {
+  let saves = 0;
+  const selections = [];
+  const app = createGuiThemeApplication({ catalog, selection: 'system',
+    isSystemDark: () => false, saveSelection: async () => { saves++; },
+    saveDisplaySettings: async () => { saves++; }, applyNativeThemeSelection: value => selections.push(value) });
+  app.synchronizeConfiguration({ theme: 'dark', font_scale: 110, conversation_width: 90,
+    roleplay_icon_size: 40, reduce_motion: true, auto_scroll: false, panel_opacity: 70,
+    panel_blur: 4, panel_blur_disabled: true });
+  assert.equal(app.getTheme().selection, 'dark');
+  assert.equal(app.getDisplaySettings().fontScalePercent, 110);
+  assert.equal(app.getDisplaySettings().panelSurface.opacityPercent, 70);
+  assert.deepEqual(selections, ['system', 'dark']);
+  assert.equal(saves, 0);
+});

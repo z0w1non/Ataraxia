@@ -710,6 +710,7 @@
             <input id="settings-search" type="search" maxlength="256" autocomplete="off" aria-label="設定を検索" placeholder="設定を検索"  class="ui-input"/>
           </div>
           <p id="settings-search-status" data-persistent-status="true" role="status" aria-live="polite"></p>
+          <button id="settings-change-history-open" type="button" class="ui-button">設定変更履歴を開く</button>
         </div>
         <section id="settings-reference-results" aria-labelledby="settings-reference-results-title" hidden>
           <h3 id="settings-reference-results-title" data-i18n="gui_settings_reference_heading">設定の参照情報</h3>
@@ -725,11 +726,26 @@
               <dt data-i18n="gui_review_next">変更後</dt><dd data-settings-review="next"></dd>
               <dt data-i18n="gui_review_default">初期値</dt><dd data-settings-review="default"></dd>
             </dl>
+            <label class="ui-field" data-settings-review="edit-field" hidden>
+              <span data-i18n="gui_review_next">変更後</span>
+              <input class="ui-input" data-settings-review="edit" type="text" />
+            </label>
             <p id="settings-review-scope" data-settings-review="scope"></p>
             <div class="dialog-actions">
               <button type="button" class="ui-button" data-settings-review="reset" data-i18n="gui_review_reset">初期値を選ぶ</button>
               <button type="button" class="ui-button" data-settings-review="cancel" data-i18n="gui_review_cancel" autofocus>キャンセル</button>
               <button type="button" class="ui-button" data-settings-review="save" data-i18n="gui_review_save">保存する</button>
+            </div>
+          </dialog>
+          <dialog id="settings-change-history" class="ui-dialog" aria-labelledby="settings-change-history-title">
+            <h2 id="settings-change-history-title">設定変更履歴</h2>
+            <label class="ui-field">復元する変更
+              <select id="settings-change-history-list" class="ui-select"></select>
+            </label>
+            <p id="settings-change-history-status" role="status" aria-live="polite"></p>
+            <div class="dialog-actions">
+              <button id="settings-change-history-cancel" type="button" class="ui-button">キャンセル</button>
+              <button id="settings-change-history-restore" type="button" class="ui-button">復元する</button>
             </div>
           </dialog>
       <section id="settings-page-display" role="tabpanel" aria-labelledby="settings-tab-display" data-settings-content="display">

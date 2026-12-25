@@ -317,7 +317,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
       const generationMetadata = { elapsed_ms: Number.isFinite(elapsed) ? Math.max(0, Math.min(604_800_000, elapsed)) : 0 };
       let conversation = await conversationApplication.addAssistantReport(
         projectName, sessionId, requestId, result.response_text,
-        { task: result.task, state: result.state }, generationMetadata,
+        { task: result.task, state: result.state,
+          ...(result.configuration_change_proposal ? { configuration_change_proposal: result.configuration_change_proposal } : {}) }, generationMetadata,
       );
       reportSaved = true;
       let structuredStateUpdate;

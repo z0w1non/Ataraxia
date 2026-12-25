@@ -1438,6 +1438,70 @@ const reviewApplicationConfigChange = connectSettingsChangeReview({
   getDefault: (path) => window.ataraxia.configuration.getDefault(path),
   translateKey: (key) => formatUiTranslation(localeData.targetLocale, key),
 });
+async function refreshConfigurationAfterConversationChange() {
+  applicationConfig = await window.ataraxia.configuration.get();
+  for (const control of applicationConfigControls) {
+    const value = control.dataset.configPath.split('.').reduce((current, key) => current?.[key], applicationConfig);
+    setApplicationConfigControlValue(control, value);
+  }
+    await loadGuiTheme();
+    await refreshRecentSessions();
+}
+async function reviewConversationSettingsProposal(proposal) {
+  if (!Array.isArray(proposal?.changes) || !proposal.changes.length || proposal.changes.length > 8) throw new TypeError();
+  const changes = [];
+  for (const [index, change] of proposal.changes.entries()) {
+      const label = String(index + 1) + '/' + proposal.changes.length + ' ' + change.label + ' (' + change.path + ') — ' + change.reason;
+      const review = await reviewApplicationConfigChange(change.path, change.current, change.value, label,
+        { editable: true, appliesAt: change.appliesAt });
+    if (!review.accepted) return false;
+    if (JSON.stringify(review.value) !== JSON.stringify(change.current)) changes.push({
+      path: change.path, current: change.current, value: review.value, reason: change.reason,
+    });
+  }
+  if (!changes.length) return false;
+  await window.ataraxia.configuration.applyChanges(changes);
+  await refreshConfigurationAfterConversationChange();
+  return true;
+}
+const settingsHistoryDialog = document.querySelector('#settings-change-history');
+const settingsHistoryList = document.querySelector('#settings-change-history-list');
+const settingsHistoryStatus = document.querySelector('#settings-change-history-status');
+const settingsHistoryRestore = document.querySelector('#settings-change-history-restore');
+let settingsHistoryEntries = [];
+async function openConversationSettingsHistory() {
+  try {
+    settingsHistoryEntries = await window.ataraxia.configuration.changeHistory();
+    settingsHistoryList.replaceChildren();
+    for (const entry of [...settingsHistoryEntries].reverse()) {
+      const option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = entry.timestamp + ' · ' + entry.changes.map(change => change.path).join(', ');
+      settingsHistoryList.append(option);
+    }
+    settingsHistoryStatus.textContent = settingsHistoryEntries.length ? '' : translate('設定変更履歴はありません。');
+    settingsHistoryRestore.disabled = !settingsHistoryEntries.length;
+    settingsHistoryDialog.showModal();
+  } catch { applicationConfigStatus.textContent = translate('設定変更履歴を読み込めませんでした。'); }
+}
+document.querySelector('#settings-change-history-open').addEventListener('click', () => void openConversationSettingsHistory());
+document.querySelector('#settings-change-history-cancel').addEventListener('click', () => settingsHistoryDialog.close());
+settingsHistoryRestore.addEventListener('click', async () => {
+  const entry = settingsHistoryEntries.find(item => item.id === settingsHistoryList.value);
+  if (!entry) return;
+  settingsHistoryDialog.close();
+  try {
+    for (const change of entry.changes) {
+      const review = await reviewApplicationConfigChange(change.path, change.after, change.before, change.path, { allowReset: false });
+      if (!review.accepted) return;
+    }
+    await window.ataraxia.configuration.restoreChanges(entry.id);
+    await refreshConfigurationAfterConversationChange();
+  } catch {
+    settingsHistoryStatus.textContent = translate('設定が変更されたか、保存できませんでした。');
+    settingsHistoryDialog.showModal();
+  }
+});
 function setApplicationConfigControlValue(control, value) {
   if (control.type === 'checkbox') control.checked = value === true;
   else if (control.dataset.configFormat === 'json') control.value = JSON.stringify(value ?? [], null, 2);
@@ -2274,6 +2338,8 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
       renderReactElements(conversationList, rows.map((model) => reactRuntime.createElement(reactRuntime.ConversationRow, {
         key: revision + ':' + model.index, model, translate,
         mountQuote: connectConversationQuoteSource,
+        reviewSettingsProposal: reviewConversationSettingsProposal,
+        openSettingsHistory: openConversationSettingsHistory,
       })));
     },
     visibleCount: page.visibleCount, autoScroll: false,

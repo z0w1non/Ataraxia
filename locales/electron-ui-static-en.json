@@ -1,4 +1,13 @@
 {
+  "設定変更案を確認": "Review settings proposal",
+  "設定変更履歴を開く": "Open settings change history",
+  "設定変更履歴": "Settings change history",
+  "復元する変更": "Change to restore",
+  "復元する": "Restore",
+  "設定変更履歴はありません。": "No settings change history.",
+  "設定変更履歴を読み込めませんでした。": "Could not load settings change history.",
+  "設定が変更されたか、保存できませんでした。": "Settings changed or could not be saved.",
+  "設定を保存しました。": "Settings saved.",
   "予定コマンド": "Planned commands",
   "確認期限": "Review expires",
   "サイドチャット": "Side chat",

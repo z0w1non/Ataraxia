@@ -59,6 +59,7 @@ import { inspectDesktopConversation } from './gui-smoke-local-web-comparison.js'
 import { createProjectApplication } from '../application/project-application.js';
 import { createConfigurationSettings } from '../application/configuration-settings.js';
 import { createConfigurationSettingReferenceApplication } from '../application/configuration-setting-reference.js';
+import { createConfigurationChangeApplication } from '../application/configuration-change-application.js';
 import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
 import { getRoleContracts } from '../composition/role-contract-loader.js';
 import { createProjectStore } from '../application/project-store.js';
@@ -649,6 +650,11 @@ function createGuiSmokeRole() {
       const id = config.structured_state.definitions[0].id;
       result.structured_state_changes = JSON.stringify({ [id]: id === 'progress'
         ? (config.structured_state.values.progress === 42 ? 43 : 42) : 'friendly' });
+    }
+    if (outputSchema?.properties?.configuration_changes) {
+      const font = config.configuration_setting_references?.find(entry => entry.path === 'gui.font_scale');
+      result.configuration_changes = JSON.stringify({ changes: font && font.current < font.constraints.maximum
+        ? [{ path: font.path, value: font.current + font.constraints.step, reason: '文字を読みやすくする' }] : [] });
     }
     return result;
   };
@@ -10328,6 +10334,16 @@ async function start() {
     getCurrent: () => configurationSettings.get(),
     getDefaults: () => jsonRepairTemplateSeeds.config,
   });
+  const configurationChangeHistoryPath = nodePaths.join(userDataRoot, 'configuration-change-history.json');
+  const configurationChangeApplication = createConfigurationChangeApplication({
+    settings: configurationSettings, references: configurationSettingReferenceApplication,
+    createId: randomUUID, now: () => new Date().toISOString(),
+    loadHistory: async () => {
+      try { return await fileSystem.readJson(configurationChangeHistoryPath); }
+      catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+    },
+    saveHistory: value => fileSystem.writeJsonAtomically(configurationChangeHistoryPath, value),
+  });
   const sourceInterfaceLocale = interfaceLocaleName === 'ja'
     ? interfaceLocale : await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', 'ja.json'));
   const interfaceLiteralTranslations = interfaceLocaleName === 'en'
@@ -11616,6 +11632,7 @@ async function start() {
     guiThemeApplication,
     configurationSettings,
     configurationSettingReferenceApplication,
+    configurationChangeApplication,
     coreWorkflowPreference: {
       get: () => appConfig.core_workflow_enabled !== false,
       set: async (enabled) => {

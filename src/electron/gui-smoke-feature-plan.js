@@ -35,6 +35,7 @@ const stages = Object.freeze({
     'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation'],
   project: ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete'],
   conversation: ['create-project', 'create-session', 'conversation-exchange', 'conversation-branch'],
+  'settings-change': ['create-project', 'create-session', 'conversation-settings-change'],
   media: ['create-project', 'create-session', 'media-tools'],
   knowledge: ['create-project', 'knowledge-notes'],
   mcp: ['mcp-tools'],
