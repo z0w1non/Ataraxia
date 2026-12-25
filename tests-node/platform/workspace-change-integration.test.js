@@ -107,7 +107,7 @@ test('applies validated create, modify, and delete changes in an owned synthetic
   assert.equal(await lstat(directory).then(() => true, () => false), false);
 });
 
-test('recovers an interrupted file batch from its persisted journal before the next snapshot', async () => {
+test('requires explicit recovery of an interrupted file batch before the next snapshot', async () => {
   const ownerId = randomUUID().replaceAll('-', '');
   const tempRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(tempRoot, `ataraxia-workspace-recovery-${ownerId}-`));
@@ -136,6 +136,12 @@ test('recovers an interrupted file batch from its persisted journal before the n
     const newProcessAdapter = createWorkspaceChangeAdapter({
       fileSystem: createNodeFileSystemAdapter(), paths: createNodePathAdapter(),
     });
+    await assert.rejects(newProcessAdapter.readWorkspaceFiles(workspace), { code: 'WORKSPACE_RECOVERY_REQUIRED' });
+    assert.equal(await readFile(file, 'utf8'), 'after');
+    assert.equal(await readFile(createdFile, 'utf8'), 'created by interrupted batch');
+    assert.ok(await readFile(journal, 'utf8'));
+    const recovery = await newProcessAdapter.recoverChanges(workspace);
+    assert.equal(recovery.recovered, true);
     const snapshot = await newProcessAdapter.readWorkspaceFiles(workspace);
     assert.deepEqual(snapshot.map((entry) => entry.path), ['note.txt']);
     assert.equal(snapshot[0].content, 'before');
