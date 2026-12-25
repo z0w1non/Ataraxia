@@ -25,10 +25,6 @@
       ],
       "source_tests": [
         {
-          "path": "src/domain/session-goal-control-roles.js",
-          "tests": ["domain/session-goal-control-comparison.test.js"]
-        },
-        {
           "path": "scripts/compare-role-model-selections.js",
           "tests": [
             "domain/role-model-selection-evaluation.test.js"
@@ -596,6 +592,14 @@
       ],
       "source_tests": [
         {
+          "path": "src/application/session-goal-control-execution-application.js",
+          "tests": ["application/session-goal-control-execution.test.js"]
+        },
+        {
+          "path": "src/application/session-goal-default-plan.js",
+          "tests": ["application/session-goal-workspace-collector.test.js"]
+        },
+        {
           "path": "src/composition/media-capacity-runtime.js",
           "tests": ["application/media-capacity-runtime.test.js"]
         },
@@ -859,7 +863,8 @@
         {
           "path": "src/composition/node-agent-runtime.js",
           "tests": [
-            "composition/agent-workflow-runtime.test.js"
+            "composition/agent-workflow-runtime.test.js",
+            "application/local-web-request-runtime.test.js"
           ]
         },
         {
