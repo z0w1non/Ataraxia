@@ -170,6 +170,10 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
       let probes = [];
       let firstAttempt = Number.isFinite(timeoutMs) && timeoutMs > 0;
       async function probe(route, options, isValid) {
+        // 各応答の直前に待受 PID を確認し、切替後の別プロセスへ照会しない。
+        if (child.raw.exitCode !== null || child.raw.signalCode !== null
+            || await inspect(port, child.pid ?? child.raw.pid, signal) !== 'owned'
+            || child.raw.exitCode !== null || child.raw.signalCode !== null) return false;
         const started = now();
         let statusCode = null;
         let outcome = 'connection_error';
@@ -196,12 +200,6 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
         if (child.raw.exitCode !== null || child.raw.signalCode !== null) {
           throw Object.assign(new Error('KoboldCpp exited before the local port became ready.'), { probes });
         }
-        if (await inspect(port, child.pid ?? child.raw.pid, signal) !== 'owned') {
-          const remaining = end - now();
-          if (remaining > 0) await delay(Math.min(250, remaining));
-          continue;
-        }
-        if (child.raw.exitCode !== null || child.raw.signalCode !== null) throw new Error('KoboldCpp exited before ownership was confirmed.');
         probes = [];
         let ready = false;
         try {
@@ -217,6 +215,7 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
           }
         } catch (error) {
           if (signal?.aborted) throw error;
+          if (['EADDRINUSE', 'KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN'].includes(error?.code)) throw error;
           if (findSocketPermissionDenial(error)) {
             throw Object.assign(new Error('KoboldCpp readiness probe was denied local socket permissions.'),
               { code: 'LOCAL_SOCKET_PERMISSION_DENIED', probes });
