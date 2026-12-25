@@ -98,7 +98,11 @@ test('目標・権限・会話設定は実行可能な専用検証段階へ対�
   assert.throws(() => assessUiOperationContracts([{ ...item, focusedSmoke: undefined }], references));
   assert.ok(!(await collectFocusedUiSmokeChecks(['settings-change'], '')).has('settings-change:conversation-settings-change'));
   assert.match(port, /inspectAgentApprovalRoundTrip/u);
-  assert.match(port, /passed: approval\.passed/u);
+  assert.match(port, /if \(!approval\.passed\) return \{ passed: false/u);
+  assert.match(port, /if \(!proposal\.passed\) return \{ passed: false/u);
+  assert.match(port, /if \(!switched\.passed\) return \{ passed: false/u);
+  assert.match(port, /if \(!await boundary\.checkRevoked\(\)\) return \{ passed: false/u);
+  assert.match(port, /if \(!await boundary\.checkUpper\(\)\) return \{ passed: false/u);
 });
 
 test('計測した画面遷移と行メニューの操作を契約へ対応付ける', async () => {
