@@ -17,6 +17,13 @@ export function classifyGpuVendor(device) {
   if (/^Qualcomm(?:\s|$)/iu.test(name)) return 'qualcomm';
   return 'unknown';
 }
+
+// Windows WARP and SwiftShader do not provide hardware VRAM for media work.
+export function isSoftwareGpu(device) {
+  return (device?.vendorId === 0x1414 && device?.deviceId === 0x008c)
+    || (typeof device?.deviceString === 'string'
+      && /^(?:Google )?SwiftShader(?: Device(?: \([^\r\n]*\))?)?$/iu.test(device.deviceString.trim()));
+}
 export const nvidiaCapacityQueryArguments = Object.freeze([
   '--query-gpu=uuid,name,memory.total,memory.free', '--format=csv,noheader,nounits'
 ]);
@@ -87,11 +94,11 @@ export function createElectronMediaGpuInventory({ getGPUInfo, queryNvidia } = {}
   }
   return async function readGpuInventory({ signal } = {}) {
     signal?.throwIfAborted();
-    let info, measured;
+    let info, measured, queryFailed = false;
     try { info = await getGPUInfo('complete'); } catch { signal?.throwIfAborted(); }
     if (queryNvidia) {
       try { measured = parseNvidiaCapacityQuery(await queryNvidia([...nvidiaCapacityQueryArguments], { signal })); }
-      catch { signal?.throwIfAborted(); }
+      catch { signal?.throwIfAborted(); queryFailed = true; }
     }
     signal?.throwIfAborted();
     if (!Array.isArray(info?.gpuDevice) || !info.gpuDevice.length) return { status: 'unknown', devices: measured ?? [] };
@@ -100,12 +107,13 @@ export function createElectronMediaGpuInventory({ getGPUInfo, queryNvidia } = {}
       if (!entry || typeof entry !== 'object') return { status: 'unknown', devices };
       const name = typeof entry.deviceString === 'string' ? entry.deviceString.trim() : '';
       if (!name) return { status: 'unknown', devices };
+      if (isSoftwareGpu(entry)) continue;
       const match = devices.find((device) => !matched.has(device.id) && device.name.toLowerCase() === name.toLowerCase());
       if (match) { matched.add(match.id); continue; }
       const id = 'electron-' + index;
       devices.push({ id, name, vendor: classifyGpuVendor(entry), total_bytes: null, free_bytes: null });
       matched.add(id);
     }
-    return { status: 'complete', devices };
+    return { status: queryFailed && !devices.length ? 'unknown' : 'complete', devices };
   };
 }

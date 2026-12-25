@@ -4,7 +4,26 @@ import { resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createNodeMediaCapacityAdapter } from '../../src/platform/node-media-capacity-adapter.js';
 import { createApprovedNvidiaCapacityQuery, createElectronMediaGpuInventory, parseNvidiaCapacityQuery,
-  nvidiaCapacityQueryArguments, classifyGpuVendor } from '../../src/platform/electron-media-gpu-inventory.js';
+  nvidiaCapacityQueryArguments, classifyGpuVendor, isSoftwareGpu } from '../../src/platform/electron-media-gpu-inventory.js';
+
+test('software renderers do not count as hardware GPUs for media capacity', async () => {
+  const warp = { vendorId: 0x1414, deviceId: 0x008c, deviceString: 'Microsoft Basic Render Driver' };
+  const swift = { deviceString: 'Google SwiftShader Device (LLVM 15)' };
+  const hardware = { vendorId: 0x1414, deviceId: 0x1234, deviceString: 'Microsoft display adapter' };
+  assert.equal(isSoftwareGpu(warp), true);
+  assert.equal(isSoftwareGpu(swift), true);
+  assert.equal(isSoftwareGpu(hardware), false);
+  assert.equal(isSoftwareGpu({ deviceString: 'SwiftShader-compatible hardware' }), false);
+  const read = (gpuDevice, queryNvidia) => createElectronMediaGpuInventory({
+    getGPUInfo: async () => ({ gpuDevice }), queryNvidia
+  })();
+  assert.deepEqual(await read([warp, swift]), { status: 'complete', devices: [] });
+  assert.equal((await read([warp, hardware])).devices.length, 1);
+  assert.equal((await read([warp], async () => { throw new Error('unavailable'); })).status, 'unknown');
+  const measured = await read([warp], async () => 'GPU-123, NVIDIA A, 8, 4');
+  assert.equal(measured.status, 'complete');
+  assert.equal(measured.devices[0].id, 'GPU-123');
+});
 
 test('GPU vendors use reported PCI IDs and leave unknown hardware unclassified', async () => {
   assert.equal(classifyGpuVendor({ vendorId: 0x10de, vendorString: 'Intel' }), 'nvidia');
