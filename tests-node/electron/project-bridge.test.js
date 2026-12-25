@@ -402,7 +402,10 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.deepEqual(Object.keys(bridge.agentPermissions), ['onPending', 'get', 'preview', 'previewTarget', 'save', 'savePreset', 'approvals', 'approve', 'dismiss', 'revoke']);
+  await bridge.agentPermissions.previewTarget({ level: 'project', project: 'Research' }, { rules: [] }, 'file.read', { path: 'sample.txt' });
+  assert.deepEqual(calls.at(-1), ['ataraxia:agent-permissions:previewTarget', { level: 'project', project: 'Research' }, { rules: [] }, 'file.read', { path: 'sample.txt' }]);
   assert.deepEqual(Object.keys(bridge.structuredState), ['catalog', 'get', 'saveCatalog', 'configure']);
   await bridge.structuredState.configure('Research', 'session-a', ['progress'], { progress: 2 }, 1);
   assert.deepEqual(calls.at(-1), ['ataraxia:structured-state:configure', 'Research', 'session-a', ['progress'], { progress: 2 }, 1]);
@@ -424,7 +427,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
   assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
   assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
-  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'set', 'reset', 'openDataDirectory']);
+  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'applyChanges', 'changeHistory', 'restoreChanges', 'set', 'reset', 'openDataDirectory']);
   assert.equal(await bridge.configuration.searchReferences('font size', 3), 'font size');
   assert.deepEqual(calls.at(-1), ['ataraxia:application-config:search-references', 'font size', 3]);
   assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory']);

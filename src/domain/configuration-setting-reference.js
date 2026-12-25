@@ -115,7 +115,8 @@ export function searchConfigurationSettingReferences({ catalog, query, current, 
   const text = normalized(query.trim());
   if (!text) return [];
   const validated = validateCatalog(catalog);
-  if (validated.some(entry => !entry.referenceable && [entry.path, entry.label].some(value => normalized(value) === text))) return [];
+  if (validated.some(entry => (!entry.referenceable || entry.path.split('.').some(isNonReferenceablePathPart))
+      && [entry.path, entry.label].some(value => normalized(value) === text))) return [];
   const matches = validated.filter((entry) => entry.referenceable
       && !entry.path.split('.').some(isNonReferenceablePathPart))
     .map((entry) => ({ entry, score: rank(entry, text) }))
