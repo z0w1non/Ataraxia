@@ -93,6 +93,7 @@
 |---|---|
 | [`GUI_OPERATION_VERIFICATION.md`](GUI_OPERATION_VERIFICATION.md) | GUI操作経路、検証対象、実施結果と未確認範囲の記録。 |
 | [`GUI_OPERATION_VERIFICATION_HISTORY.md`](GUI_OPERATION_VERIFICATION_HISTORY.md) | GUI操作検証の日時別の結果と再確認記録。 |
+| [`UI_DYNAMIC_MENU_CONTRACTS.md`](UI_DYNAMIC_MENU_CONTRACTS.md) | 動的メニューの表示条件、操作対象、権限境界と保存・取消の対応。 |
 | [`STARTUP_FAILURE_REPORT.md`](STARTUP_FAILURE_REPORT.md) | GUI起動障害の観測、原因調査、修正、再確認の履歴。 |
 | [`COMMAND_EXECUTION_BLOCKS.md`](COMMAND_EXECUTION_BLOCKS.md) | 実行を阻害されたコマンドについて、観測事実と制約を記録する台帳。 |
 | [`RAG_RETRIEVAL_REVIEW.md`](RAG_RETRIEVAL_REVIEW.md) | RAG検索集合の読取レビューと評価上の制約。 |
