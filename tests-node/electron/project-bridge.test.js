@@ -451,7 +451,13 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
   assert.deepEqual(Object.keys(bridge.media), ['pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['goal', 'list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
-  assert.deepEqual(Object.keys(bridge.sessions.goal), ['bindings', 'control', 'get', 'set', 'edit', 'clear', 'mode', 'request']);
+  assert.deepEqual(Object.keys(bridge.sessions.goal), ['onResult', 'bindings', 'control', 'get', 'set', 'edit', 'clear', 'mode', 'request']);
+  const goalResults = [];
+  const unsubscribeGoal = bridge.sessions.goal.onResult(result => goalResults.push(result));
+  listeners.get('ataraxia:session-goal:result')({}, { project: 'Research', session: 'session-a', status: 'complete' });
+  assert.deepEqual(goalResults, [{ project: 'Research', session: 'session-a', status: 'complete' }]);
+  unsubscribeGoal();
+  assert.equal(listeners.has('ataraxia:session-goal:result'), false);
   assert.deepEqual(Object.keys(bridge.sessions.goal.control), ['get', 'configure', 'stop', 'resume']);
   await bridge.sessions.goal.control.configure('Research', 'session-a', { restart_auto_resume: true },
     { goalRevision: 1, controlRevision: 2 });
