@@ -1,4 +1,4 @@
-export function registerMediaCapacityDiagnosticsIpc({ ipcMain, getMainWindow, observe, getPaths }) {
+export function registerMediaCapacityDiagnosticsIpc({ ipcMain, getMainWindow, observe, observeSession, getPaths }) {
   if (![getMainWindow, observe, getPaths].every(port => typeof port === 'function')) {
     throw new TypeError('Media capacity diagnostic ports are required.');
   }
@@ -8,6 +8,11 @@ export function registerMediaCapacityDiagnosticsIpc({ ipcMain, getMainWindow, ob
     if (!window || event?.sender?.id !== window.webContents.id || event?.senderFrame?.parent !== null
         || event.senderFrame.url !== window.webContents.getURL()) {
       throw Object.assign(new Error('Untrusted diagnostic sender.'), { code: 'IPC_UNTRUSTED_SENDER' });
+    }
+    if (args.length === 1 && observeSession && args[0] && typeof args[0] === 'object'
+        && !Array.isArray(args[0]) && Object.keys(args[0]).length === 2
+        && Object.hasOwn(args[0], 'projectName') && Object.hasOwn(args[0], 'sessionId')) {
+      return observeSession(args[0], getPaths());
     }
     if (args.length) throw new TypeError('Diagnostic paths are determined by the application.');
     return observe(getPaths());

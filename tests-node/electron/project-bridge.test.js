@@ -156,6 +156,10 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   await bridge.diagnostics.openLogDirectory();
   await bridge.diagnostics.getMediaCapacity();
   assert.deepEqual(calls.at(-1), ['ataraxia:diagnostics:media-capacity']);
+  await bridge.diagnostics.getSessionMediaCapacity('Project', 'session-test');
+  assert.equal(calls.at(-1)[0], 'ataraxia:diagnostics:media-capacity');
+  assert.equal(calls.at(-1)[1].projectName, 'Project');
+  assert.equal(calls.at(-1)[1].sessionId, 'session-test');
   await bridge.models.addKoboldCppModelDirectory('transcription');
   await bridge.models.removeKoboldCppModelDirectory('embedding', 'C:\\models');
   await bridge.models.listKoboldCppModelFiles('main');
@@ -340,6 +344,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:models:koboldcpp-status'],
     ['ataraxia:diagnostics:open-log-directory'],
     ['ataraxia:diagnostics:media-capacity'],
+    ['ataraxia:diagnostics:media-capacity', calls.find(call => call[1]?.sessionId === 'session-test')?.[1]],
     ['ataraxia:models:add-koboldcpp-model-directory', 'transcription'],
     ['ataraxia:models:remove-koboldcpp-model-directory', 'embedding', 'C:\\models'],
     ['ataraxia:models:list-koboldcpp-model-files', 'main'],
@@ -433,7 +438,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'applyChanges', 'changeHistory', 'restoreChanges', 'set', 'reset', 'openDataDirectory']);
   assert.equal(await bridge.configuration.searchReferences('font size', 3), 'font size');
   assert.deepEqual(calls.at(-1), ['ataraxia:application-config:search-references', 'font size', 3]);
-  assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory', 'getMediaCapacity']);
+  assert.deepEqual(Object.keys(bridge.diagnostics), ['openLogDirectory', 'getMediaCapacity', 'getSessionMediaCapacity']);
   assert.deepEqual(Object.keys(bridge.promptAutocomplete), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.followUpSuggestions), ['suggest', 'cancel']);
   assert.deepEqual(Object.keys(bridge.jsonRepair), ['onRequest', 'respond', 'onCompleted']);

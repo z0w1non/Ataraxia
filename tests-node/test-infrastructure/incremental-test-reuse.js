@@ -109,7 +109,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
     // GUI検査補助の共有利用元判定を更新した。GUI実行器が使う依存探索関数は変更していない。
     for (const [source, expected] of [
       ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'c9fb57f5512cb2e4bf7a68b70f0907a3a27ca647e2c792a0c65a7b8bb400d2c4'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'cd4afd7551448c1e2871ae778e5a6842e1849f9c40dfd639e807305decb9b9e6'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'fd854a6f14f8a3b947f76c2b69b4a4e728ddff7aba9a9c2e4cf3ae8f489bd8b0'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

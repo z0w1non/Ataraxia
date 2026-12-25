@@ -224,6 +224,7 @@ import { createKoboldCppBuildSelectionApplication } from '../application/koboldc
 import { createKoboldCppReleaseApplication } from '../application/koboldcpp-release-application.js';
 import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adapter.js';
 import { createMediaCapacityObservation } from '../composition/media-capacity-runtime.js';
+import { createSessionMediaCapacityObservation } from '../composition/approved-media-gpu-query.js';
 import { registerMediaCapacityDiagnosticsIpc } from './media-capacity-diagnostics-ipc.js';
 import { createKoboldCppReleaseHttpPort } from '../platform/koboldcpp-release-http-port.js';
 import { createKoboldCppDownloadPort } from '../platform/koboldcpp-download-port.js';
@@ -11883,6 +11884,10 @@ async function start() {
   const disposeMediaCapacityDiagnostics = registerMediaCapacityDiagnosticsIpc({
     ipcMain, getMainWindow: () => mainWindow,
     observe: createMediaCapacityObservation({ getGPUInfo: (kind) => app.getGPUInfo(kind) }),
+    observeSession: createSessionMediaCapacityObservation({ getGPUInfo: (kind) => app.getGPUInfo(kind),
+      getTask: async (name, id) => (await sessionExecutionStore.getExecutionData(name, id)).task,
+      getCommandSettings: () => commandSettings, resolveWorkspace, testCommandRegex: createNodeCommandRegexMatcher(),
+      hashText: hashUtf8Sha256, agentPermissions, processRunner: createNodeProcessRunner(), createId: randomUUID }),
     getPaths: () => ({ destination: resolveApplicationModelsDirectory(), temporary: app.getPath('temp') }),
   });
   app.once('will-quit', disposeMediaCapacityDiagnostics);
