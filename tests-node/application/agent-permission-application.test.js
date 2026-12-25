@@ -103,3 +103,80 @@ test('every registered operation denies execution before side effects under a de
     assert.ok(f.events.some((event) => event.phase === 'denied'), operation);
   }
 });
+
+test('compound operations deny before dispatch or consuming an earlier approval', async () => {
+  const f = fixture();
+  f.setPolicy([{ rules: [{ operation: 'file.edit', decision: 'confirm' }, { operation: 'file.delete', decision: 'deny' }] }]);
+  const grant = await f.app.grant(request, { scope: 'once', expiresAt: 200 });
+  const deletion = { ...request, operation: 'file.delete', target: { path: 'b.txt' } };
+  await assert.rejects(f.app.runAll([request, deletion], async () => assert.fail('dispatched')), { code: 'AGENT_PERMISSION_DENIED' });
+  assert.equal(await f.app.run(request, async () => 'still valid', { grant }), 'still valid');
+});
+
+test('compound operations bind one context and snapshot targets before asynchronous checks', async () => {
+  const f = fixture();
+  f.setPolicy([{ rules: [{ operation: 'file.edit', decision: 'allow' }] }]);
+  await assert.rejects(f.app.runAll([request, { ...request, session: 'other' }], async () => assert.fail()),
+    { code: 'AGENT_PERMISSION_DENIED' });
+  const inputs = [structuredClone(request), { ...request, target: { path: 'b.txt' } }];
+  const running = f.app.runAll(inputs, async () => 'done');
+  inputs[1].target.path = 'changed.txt';
+  assert.equal(await running, 'done');
+  assert.ok(!f.events.some(event => JSON.stringify(event).includes('changed.txt')));
+});
+
+test('compound operations propagate revocation during execution', async () => {
+  const f = fixture();
+  f.setPolicy([{ rules: [{ operation: 'file.edit', decision: 'confirm' }, { operation: 'file.read', decision: 'allow' }] }]);
+  const grant = await f.app.grant(request, { scope: 'session', expiresAt: 200 });
+  let started;
+  const ready = new Promise(resolve => { started = resolve; });
+  const running = f.app.runAll([{ ...request, operation: 'file.read' }, request], signal => new Promise((resolve, reject) => {
+    started();
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  await ready;
+  f.app.revoke(grant);
+  await assert.rejects(running, { code: 'AGENT_PERMISSION_REVOKED' });
+});
+
+test('compound operations recheck earlier permissions before dispatch', async () => {
+  let reads = 0;
+  const app = createAgentPermissionApplication({
+    loadPolicies: async () => [{ rules: [
+      { operation: 'file.edit', decision: ++reads >= 5 ? 'deny' : 'allow' },
+      { operation: 'file.read', decision: 'allow' },
+    ] }],
+    now: () => 100, createId: () => 'id',
+    hashText: text => createHash('sha256').update(text).digest('hex'), audit: async () => {},
+  });
+  await assert.rejects(app.runAll([request, { ...request, operation: 'file.read' }], async () => assert.fail('dispatched')),
+    error => ['AGENT_PERMISSION_REVOKED', 'AGENT_PERMISSION_DENIED'].includes(error.code));
+});
+
+test('compound operations list all required confirmations without executing', async () => {
+  const f = fixture();
+  const other = { ...request, target: { path: 'b.txt' } };
+  await assert.rejects(f.app.runAll([request, other], async () => assert.fail()), { code: 'AGENT_PERMISSION_CONFIRM' });
+  assert.deepEqual(f.app.listApprovals().pending.map(item => item.target.path).sort(), ['a.txt', 'b.txt']);
+});
+
+test('compound operations stop when an approval expires during execution', async () => {
+  const app = createAgentPermissionApplication({
+    loadPolicies: async () => [{ rules: [
+      { operation: 'file.edit', decision: 'confirm' }, { operation: 'file.read', decision: 'allow' },
+    ] }],
+    now: Date.now, createId: () => 'approval',
+    hashText: text => createHash('sha256').update(text).digest('hex'), audit: async () => {},
+  });
+  const grant = await app.grant(request, { scope: 'session', expiresAt: Date.now() + 100 });
+  assert.ok(grant);
+  let watchdog;
+  try {
+    await assert.rejects(app.runAll([{ ...request, operation: 'file.read' }, request], signal =>
+      new Promise((resolve, reject) => {
+        watchdog = setTimeout(() => reject(new Error('approval did not expire')), 2000);
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      })), { code: 'AGENT_PERMISSION_REVOKED' });
+  } finally { clearTimeout(watchdog); }
+});

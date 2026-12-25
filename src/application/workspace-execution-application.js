@@ -55,7 +55,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   }
   if (typeof getReferenceSettings !== 'function') throw new TypeError('Workspace reference settings port is invalid.');
   const referenceResultCache = new Map();
-  if (agentPermissions !== undefined && (typeof agentPermissions?.run !== 'function'
+  if (agentPermissions !== undefined && (typeof agentPermissions?.runAll !== 'function'
       || typeof agentPermissions?.readablePaths !== 'function')) throw new TypeError('Invalid agent permission port.');
   const permissionContext = ({ projectName, sessionId, workflowRunId, permissionRequestId }) => ({
     project: projectName, session: sessionId, requestId: permissionRequestId ?? workflowRunId,
@@ -65,17 +65,8 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   }
   async function withPermissions(context, operations, execute, signal) {
     if (!agentPermissions || operations.length === 0) return execute(signal);
-    // 全件の確認が揃うまで単発承認を消費しない。実行直前の run でも再検証する。
-    if (agentPermissions.preflight) {
-      for (const operation of operations) await agentPermissions.preflight(permissionRequest(context, operation.operation, operation.target));
-    }
-    const runNext = (index, currentSignal) => {
-      if (index === operations.length) return execute(currentSignal);
-      const operation = operations[index];
-      return agentPermissions.run(permissionRequest(context, operation.operation, operation.target),
-        nextSignal => runNext(index + 1, nextSignal), { signal: currentSignal });
-    };
-    return runNext(0, signal);
+    return agentPermissions.runAll(operations.map(operation =>
+      permissionRequest(context, operation.operation, operation.target)), execute, { signal });
   }
   function readOptions(context) {
     return agentPermissions ? { filterReadablePaths: (pathsToRead) =>
