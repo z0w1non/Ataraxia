@@ -4588,7 +4588,7 @@
         },
         {
           "path": "tests-node/electron/conversation-rendering.test.js",
-          "title": "会話コンテキストメニューは最新完了依頼の回答snapshotがある場合だけ再生成を実行する"
+          "title": "会話コンテキストメニューは最新完了依頼の回答をsnapshotの有無によらず再生成する"
         }
       ],
       "smoke_refs": [

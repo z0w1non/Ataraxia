@@ -3268,6 +3268,10 @@
           "tests": ["electron/gui-smoke-evidence-contract.test.js"]
         },
         {
+          "path": "src/electron/gui-smoke-agent-permissions.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
           "path": "src/web/local-web-entry.js",
           "tests": [
             "electron/gui-smoke-evidence-contract.test.js"
