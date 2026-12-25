@@ -40,6 +40,42 @@ test('既存KoboldCppサービスを唯一のプロセス所有者として起�
   assert.deepEqual(events, ['start', 'start', 'stop']);
 });
 
+test('所有中の生成数は同時実行と停止で更新され、停止前の解放は次の起動に影響しない', async () => {
+  const { app } = fixture();
+  assert.equal(app.getOwnedEndpoint(), null);
+  await app.start();
+  assert.deepEqual(app.getOwnedEndpoint(), { host: '127.0.0.1', port: 5001 });
+  const first = app.beginGeneration();
+  const second = app.beginGeneration();
+  assert.equal(app.getLifecycleStatus().state, 'generating');
+  assert.equal(app.getLifecycleStatus().activeGenerations, 2);
+  first(); first();
+  assert.equal(app.getLifecycleStatus().activeGenerations, 1);
+  await app.stop();
+  assert.equal(app.getOwnedEndpoint(), null);
+  await app.start();
+  const third = app.beginGeneration();
+  second();
+  assert.equal(app.getLifecycleStatus().activeGenerations, 1);
+  third();
+  assert.equal(app.getLifecycleStatus().state, 'waiting');
+  await app.stop();
+});
+
+test('異常終了後の再起動は旧生成の解放を新しいプロセスに反映しない', async () => {
+  const { app, exit } = fixture();
+  await app.start();
+  const oldRelease = app.beginGeneration();
+  exit(17, null);
+  assert.equal(app.getOwnedEndpoint(), null);
+  await app.recover();
+  const release = app.beginGeneration();
+  oldRelease();
+  assert.equal(app.getLifecycleStatus().activeGenerations, 1);
+  release();
+  await app.stop();
+});
+
 test('既存の準備・診断・拒否の契約を保持する', async () => {
   const missing = fixture({ installed: false });
   assert.equal((await missing.app.inspect()).condition, 'uninstalled');

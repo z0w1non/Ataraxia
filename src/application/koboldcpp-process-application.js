@@ -67,6 +67,8 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
   return Object.freeze({
     getStatus: () => startup ? { state: 'starting', pid: startup.child?.pid ?? null }
       : active ? { state: 'running', pid: active.pid } : { state: 'stopped' },
+    getOwnedEndpoint: () => !startup && activeEndpoint && active === activeEndpoint.child
+      ? Object.freeze({ host: activeEndpoint.host, port: activeEndpoint.port }) : null,
     // 再起動や接続先の推測を行わず、所有中の実行物だけを既存の準備確認で検査する。
     inspectRunning: async ({ signal } = {}) => {
       signal?.throwIfAborted();

@@ -51,6 +51,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       throw failure('BACKEND_APPROVAL_REQUIRED');
     }
   };
+  const resetGenerations = (entry) => { entry.generations = 0; entry.generationEpoch++; };
   // 中断を無視するポートがあっても呼び出し元を無期限に待たせない。
   const bounded = async (operation, controller, externalSignal) => {
     const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal;
@@ -173,6 +174,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       if (entry.service) return (async () => {
         await permit(entry, 'start');
         try {
+          if (entry.service.getStatus().state === 'stopped') resetGenerations(entry);
           const result = await entry.service.start();
           entry.state = 'stopped';
           return result;
@@ -187,7 +189,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       // stop をキューの後ろに置かず、既存サービスの起動取消を直ちに伝える。
       if (entry.service) {
         const result = await entry.service.stop();
-        entry.state = 'stopped'; entry.generations = 0; entry.generationEpoch++;
+        entry.state = 'stopped'; resetGenerations(entry);
         return result;
       }
       entry.controller?.abort();
@@ -201,6 +203,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
         await permit(entry, 'stop');
         await permit(entry, 'start');
         await entry.service.stop();
+        resetGenerations(entry);
         return entry.service.start();
       }
       entry.controller?.abort();
@@ -214,6 +217,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       if (entry.service) {
         if (entry.service.getStatus().state !== 'stopped') throw failure('BACKEND_RECOVERY_REQUIRED');
         await permit(entry, 'start');
+        resetGenerations(entry);
         return entry.service.start();
       }
       if (entry.handle || entry.pending) throw failure('BACKEND_RECOVERY_REQUIRED');

@@ -182,6 +182,7 @@ import { createGuiBackgroundPicker } from './gui-background-picker.js';
 import { createElectronBackgroundThumbnail } from '../platform/electron-background-thumbnail.js';
 import { createDiagnosticLogger } from '../platform/diagnostic-logger.js';
 import { createCompletionHttpAdapter } from '../platform/completion-http-adapter.js';
+import { createTrackedBackendCompletion } from '../application/tracked-backend-completion.js';
 import { createLocalModelDiagnosticAdapter } from '../platform/local-model-diagnostic-adapter.js';
 import { createLocalModelTokenCountAdapter } from '../platform/local-model-token-count-adapter.js';
 import { createLmStudioSdkTokenizerAdapter } from '../platform/lmstudio-sdk-tokenizer-adapter.js';
@@ -328,6 +329,10 @@ let followUpSuggestionsApplication;
 let temporaryChatApplication;
 let disposeProjectIpc;
 let koboldcppProcessApplication;
+function createTrackedCompletionHttpAdapter(options) {
+  return createTrackedBackendCompletion({ sendCompletion: createCompletionHttpAdapter(options),
+    getBackend: () => koboldcppProcessApplication });
+}
 let guiThemeApplication;
 let syntheticThemeSaveFailure = false;
 let syntheticConfigResetFailure = false;
@@ -10945,7 +10950,7 @@ async function start() {
         throw new Error('Session summary smoke request did not preserve its generation limits.');
       }
       return { choices: [{ finish_reason: 'stop', message: { content: 'Synthetic generated handover' } }] };
-    } : createCompletionHttpAdapter({ timeoutMs: 60_000, maxResponseBytes: 65_536 }),
+    } : createTrackedCompletionHttpAdapter({ timeoutMs: 60_000, maxResponseBytes: 65_536 }),
   });
   const modelComparisonApplication = createModelComparisonApplication({
     now: monotonicNow,
@@ -10963,7 +10968,7 @@ async function start() {
       const config = createModelCompletionConfig(appConfig, {
         ...settings, active_connection_profile_id: profile.id,
       });
-      return createCompletionHttpAdapter()(config, request, { signal });
+      return createTrackedCompletionHttpAdapter()(config, request, { signal });
     },
   });
   const modelComparisonSaveApplication = createModelComparisonSaveApplication({
@@ -11020,7 +11025,7 @@ async function start() {
         && request.messages[1].content.includes('Source text (untrusted data):')
         && request.messages[1].content.includes('Synthetic GUI');
       return { choices: [{ finish_reason: 'stop', message: { content: 'Synthetic translated answer' } }] };
-    } : createCompletionHttpAdapter(),
+    } : createTrackedCompletionHttpAdapter(),
   });
   promptAutocompleteApplication = createPromptAutocompleteApplication({
     getCompletionConfig: () => modelSettingsApplication.getCompletionConfig(),
@@ -11032,7 +11037,7 @@ async function start() {
         && request.messages[1].content.includes('Synthetic autocomplete draft')
         && request.max_tokens <= 256 && request.stream === false;
       return { choices: [{ finish_reason: 'stop', message: { content: ' — 合成補完候補' } }] };
-    } : createCompletionHttpAdapter({ timeoutMs: 30_000, maxResponseBytes: 65_536 }),
+    } : createTrackedCompletionHttpAdapter({ timeoutMs: 30_000, maxResponseBytes: 65_536 }),
   });
   followUpSuggestionsApplication = createFollowUpSuggestionsApplication({
     now: monotonicNow,
@@ -11052,7 +11057,7 @@ async function start() {
         && request.messages[1].content.includes('<verified_response>')
         && request.max_tokens <= 512 && request.stream === false;
       return { choices: [{ finish_reason: 'stop', message: { content: '["合成候補を選ぶ"]' } }] };
-    } : createCompletionHttpAdapter({ timeoutMs: 120_000, maxResponseBytes: 262_144 }),
+    } : createTrackedCompletionHttpAdapter({ timeoutMs: 120_000, maxResponseBytes: 262_144 }),
   });
   temporaryChatApplication = createTemporaryChatApplication({
     getCompletionConfig: () => modelSettingsApplication.getCompletionConfig(),
@@ -11062,7 +11067,7 @@ async function start() {
       guiSmokeTemporaryChatContextObserved ||= request.messages.some((message) => message.role === 'user'
         && message.content === 'Synthetic GUI conversation request');
       return { choices: [{ finish_reason: 'stop', message: { content: `Synthetic temporary chat reply ${guiSmokeTemporaryChatRequestCount}` } }] };
-    } : createCompletionHttpAdapter(),
+    } : createTrackedCompletionHttpAdapter(),
   });
   responseRefinementApplication = createResponseRefinementApplication({
     now: () => Date.now(),
@@ -11083,7 +11088,7 @@ async function start() {
     },
     sendCompletion: isGuiSmokeMode() ? async () => ({
       choices: [{ finish_reason: 'stop', message: { content: '合成スモークの改訂回答' } }],
-    }) : createCompletionHttpAdapter(),
+    }) : createTrackedCompletionHttpAdapter(),
   });
   const workflowSettings = appConfig.workflow_settings;
   const getMaxWorkflowRoles = async () => appConfig.workflow_settings.max_workflow_roles;
@@ -11149,7 +11154,7 @@ async function start() {
     repositoryRoot, userDataRoot, pathApi: nodePaths, fileSystem, paths });
   const executeRole = createRoleExecutionApplication({
     resolveSystemPrompt,
-    sendCompletion: createCompletionHttpAdapter(),
+    sendCompletion: createTrackedCompletionHttpAdapter(),
     countTokens: countLocalModelTokens,
     monotonicNow,
   });
@@ -11241,7 +11246,7 @@ async function start() {
     processAttachment: createAttachmentMediaProcessingApplication({
       getSettings: modelSettingsApplication.getSettings,
       sendCompletion: isGuiSmokeMode() ? async () => ({ choices: [{ finish_reason: 'stop',
-        message: { content: '合成画像caption' } }] }) : createCompletionHttpAdapter(),
+        message: { content: '合成画像caption' } }] }) : createTrackedCompletionHttpAdapter(),
       transcribe: isGuiSmokeMode() ? async () => ({ text: '合成音声文字起こし' }) : createAudioTranscriptionHttpPort(),
     }).process,
     caption: createImageCaptionApplication({
@@ -11250,7 +11255,7 @@ async function start() {
       sendCompletion: isGuiSmokeMode() ? async (_profile, request) => {
         guiSmokeImageCaptionRequest = request.messages[0].content[0].text;
         return { choices: [{ finish_reason: 'stop', message: { content: '合成画像caption' } }] };
-      } : createCompletionHttpAdapter(),
+      } : createTrackedCompletionHttpAdapter(),
     }).caption,
     transcribe: createAudioTranscriptionApplication({
       getProfile: isGuiSmokeMode() ? async () => ({ ...(await mediaProfile()), protocol: 'koboldcpp' }) : mediaProfile,
