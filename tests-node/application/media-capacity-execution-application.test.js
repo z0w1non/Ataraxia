@@ -51,7 +51,7 @@ test('request mutations during observation cannot change the executed input', as
   const execute = createMediaCapacityExecutionApplication({
     checkCapacity: async () => {
       input.paths.destination = 'changed'; input.requirements.ram_bytes = 1000;
-      return { status: 'available' };
+      return { status: 'available', gpu_ids: ['gpu'] };
     },
     operations: { generation: { prepare: (value) => ({ ...value, input: value }), execute: (checked) => checked } }
   });
@@ -72,5 +72,31 @@ test('capacity requirements come from the trusted operation, not the request', a
   });
   await assert.rejects(execute({ phase: 'generation', requirements: { ...requirements, ram_bytes: 0 } }),
     { code: 'MEDIA_CAPACITY_UNAVAILABLE' });
+  assert.equal(called, false);
+});
+
+test('execution receives the GPU approved by the fresh capacity assessment', async () => {
+  const execute = createMediaCapacityExecutionApplication({
+    checkCapacity: createMediaCapacityApplication({ observe: async () => snapshot() }),
+    operations: { generation: {
+      prepare: () => ({ ...request('generation'), requirements: { ...requirements, gpu_id: 'gpu' }, input: 'plan' }),
+      execute: (input, { gpuId }) => ({ input, gpuId })
+    } }
+  });
+  assert.deepEqual(await execute(request('generation')), { input: 'plan', gpuId: 'gpu' });
+});
+
+test('execution refuses a missing or mismatched GPU approval', async () => {
+  let called = false;
+  for (const gpu_ids of [undefined, ['other']]) {
+    const execute = createMediaCapacityExecutionApplication({
+      checkCapacity: async () => ({ status: 'available', gpu_ids }),
+      operations: { generation: {
+        prepare: () => ({ ...request('generation'), requirements: { ...requirements, gpu_id: 'gpu' }, input: 'plan' }),
+        execute: () => { called = true; }
+      } }
+    });
+    await assert.rejects(execute(request('generation')), TypeError);
+  }
   assert.equal(called, false);
 });

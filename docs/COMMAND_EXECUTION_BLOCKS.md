@@ -310,3 +310,75 @@
 | 観測結果 | 通常権限では `github.com` の名前解決が `ENOTFOUND`。専用 worktree の権限付き実行はローカルの `node_modules/electron/package.json` 不在で終了 |
 | 経緯 | 依存関係があるルートで専用の新規出力先を使い、既存承認機構の許可後に Windows x64 ビルド成功 |
 | 証拠 | `runtime/resolve-91e4-package.log`、`runtime/resolve-91e4-package-approved.log`、`runtime/resolve-91e4-package-main.log`、`runtime/resolve-91e4-package-main-approved.log` |
+
+### CMD-BLOCK-0019: DEV-293 専用 worktree の参照書き込み拒否
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `git worktree add -b codex/01a2acae-dev293-capacity runtime/worktrees/01a2acae-dev293-capacity b417df83` |
+| 作業・観測結果 | 通常実行は Git ref ロック作成で Permission denied |
+| 経緯 | 既存の承認機構で同じコマンドを実行し作成成功 |
+| 証拠 | Codex のコマンド実行結果 |
+
+### CMD-BLOCK-0020: DEV-277 の worktree 作成要求中断
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `git worktree add -b codex/dev277-invalidation-01a2acae runtime/worktrees/dev277-invalidation-01a2acae b417df83` |
+| 観測結果 | 通常実行は ref ロック作成で Permission denied。権限付き実行はユーザー中断で終了 |
+| 経緯 | 再要求と書き込みは未実施 |
+| 証拠 | 担当の実行報告 |
+
+### CMD-BLOCK-0021: DEV-275 の worktree 作成要求中断
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `git worktree add -b codex/dev275-multi-request-01a2acae runtime/worktrees/dev275-multi-request-01a2acae b417df83` |
+| 観測結果 | 権限付き実行はユーザー中断で終了。対象ブランチと worktree は再確認時に存在しなかった |
+| 経緯 | 再要求と書き込みは未実施 |
+| 証拠 | 担当の実行報告 |
+
+### CMD-BLOCK-0022: DEV-292 の worktree 作成要求中断
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `git worktree add -b codex/dev292-listener-01a2acae runtime/worktrees/dev292-listener-01a2acae b417df83` |
+| 観測結果 | 通常実行は ref ロック作成で Permission denied。権限付き実行はユーザー中断で終了 |
+| 経緯 | 対象ブランチと worktree は再確認時に存在せず、再要求していない |
+| 証拠 | 担当の実行報告 |
+
+### CMD-BLOCK-0023: 容量表示の非表示 Electron 起動失敗
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `npm run test:ui` |
+| 観測結果 | GUI 単体1,446件成功。非表示 Electron は startup で終了コード2147483651、画面操作未到達 |
+| 原因 | 標準出力・標準エラーからは未特定 |
+| 経緯 | 昇格や別経路での再試行は行っていない |
+| 証拠 | `GUI_HIDDEN_EVIDENCE` 記録 `15e9b6e2-f238-409e-b642-658613703624` |
+
+### CMD-BLOCK-0024: 検証用 worktree の Git index 書き込み拒否
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | `git restore --source=10c10bf --worktree` による DEV-293 の7ファイルの復元 |
+| 観測結果 | worktree の `index.lock` 作成が Permission denied |
+| 経緯 | 既存の権限機構で同じ復元を実行し成功 |
+| 証拠 | Codex のコマンド実行結果 |
+
+### CMD-BLOCK-0025: 通常権限のプロセス起動失敗
+
+| 項目 | 記録 |
+|---|---|
+| 発生日時 | 2026-12-25 JST |
+| コマンド | DEV-293 の Git 状態確認と関連 Node テスト |
+| 観測結果 | 2回、MXC launcher が `CreateProcessSecurityEnvironment 0x800705AA` で起動失敗 |
+| 原因 | プロセスのセキュリティ環境作成失敗。詳細原因は未特定 |
+| 経緯 | 既存の権限機構で同じ検証を実行し27件成功 |
+| 証拠 | Codex のコマンド実行結果 |

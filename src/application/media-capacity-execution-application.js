@@ -31,6 +31,12 @@ export function createMediaCapacityExecutionApplication({ checkCapacity, operati
       error.assessment = assessment;
       throw error;
     }
-    return operation.execute(prepared.input, { signal });
+    const gpuId = prepared.requirements.vram_bytes > 0 ? assessment.gpu_ids?.[0] : null;
+    if (prepared.requirements.vram_bytes > 0 && (typeof gpuId !== 'string' || !gpuId
+        || (prepared.requirements.gpu_id !== undefined && gpuId !== prepared.requirements.gpu_id))) {
+      throw new TypeError('Capacity assessment did not approve the requested GPU.');
+    }
+    // Trusted executors must use this device for GPU work.
+    return operation.execute(prepared.input, { signal, gpuId });
   };
 }
