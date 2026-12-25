@@ -10,6 +10,7 @@ import { appendAssistantReport, createRequestConversation, setConversationReques
 import { projectPendingConversationRequest, getConversationDisplayPage, projectConversationRoleHistory, projectWorkflowTimeline, renderConversationEntries as projectConversationEntries, setConversationNarrationState } from '../../src/electron/conversation-entry-renderer.js';
 import { createUiDialog } from '../../src/electron/ui-control-catalog.js';
 import { inspectConversationExchange } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { getConversationMenuAvailability } from '../../src/electron/conversation-menu-availability.js';
 
 const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
@@ -485,7 +486,10 @@ test('取り込み回答候補は会話項目のコンテキストメニュー�
   const start = ui.indexOf('function openConversationEntryContextMenu');
   const end = ui.indexOf('function openConversationUserQueryEditor', start);
   const menu = ui.slice(start, end);
-  assert.match(menu, /entry\?\.imported === true/u);
+  const conversation = { entries: [{ kind: 'assistant_report', imported: true, response_candidates: [{ id: 'a', response_text: '回答' }] }] };
+  assert.equal(getConversationMenuAvailability({ kind: 'assistant_report', conversation, index: 0 }).candidates, true);
+  assert.equal(getConversationMenuAvailability({ kind: 'assistant_report', conversation: { entries: [{ ...conversation.entries[0], imported: false }] }, index: 0 }).candidates, false);
+  assert.match(menu, /if \(available\.candidates\)/u);
   assert.match(menu, /'data-select-candidate-id': candidate\.id/u);
   assert.match(menu, /'data-select-candidate-request-id': entry\.entry_id/u);
   assert.match(menu, /reactRuntime\.ConversationMenuItems/u);
@@ -627,11 +631,16 @@ test('展開したロール結果は個別のUTC保存時刻を端末timezoneで
     '保存されたロール結果時刻を変更しない');
 });
 
-test('会話コンテキストメニューは最新完了依頼の回答snapshotがある場合だけ再生成を実行する', () => {
-  const menuStart = projectUiSource.indexOf('const latestQueryIndex = currentConversation.entries.findLastIndex');
+test('会話コンテキストメニューは最新完了依頼の回答をsnapshotの有無によらず再生成する', () => {
+  const menuStart = projectUiSource.indexOf('function openConversationEntryContextMenu');
   const menuEnd = projectUiSource.indexOf('function confirmConversationDeletion(', menuStart);
   const menu = projectUiSource.slice(menuStart, menuEnd);
-  assert.ok(/index === latestQueryIndex && lastEntry\?\.kind === 'assistant_report'/u.test(menu), '最後が回答の最新依頼に再生成を出す');
+  const entries = [{ kind: 'user_query', entry_id: 'q', turn_status: 'completed' }, { kind: 'assistant_report', parent_entry_id: 'q' }];
+  const check = (index) => getConversationMenuAvailability({ kind: 'user_query', conversation: { entries }, index, selected: 'session' }).regenerate;
+  assert.equal(check(0), true, '最後が回答の最新依頼に再生成を出す');
+  entries.push({ kind: 'user_query', entry_id: 'new' });
+  assert.equal(check(0), false);
+  assert.match(menu, /if \(available\.regenerate\)/u);
   assert.ok(!menu.includes('activeCandidate?.manifest'), 'snapshotがない旧回答も再生成できる');
   assert.ok(menu.includes('pendingConversationRegeneration = { entryIndex: index, requestId: entry.entry_id')
     && menu.includes('conversationForm.requestSubmit()'), '同じ依頼IDを指定して再生成する');
@@ -740,8 +749,12 @@ test('会話項目メニューから開く依頼編集dialogは保存済み本�
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   const editor = ui.slice(ui.indexOf('function openConversationUserQueryEditor('), ui.indexOf('let messageTokenCountBusy'));
   const menu = ui.slice(ui.indexOf('function openConversationEntryContextMenu('), ui.indexOf('function openConversationUserQueryEditor('));
-  assert.match(menu, /entryKind === 'user_query' && !currentConversation\?\.import_metadata/u,
-    '通常のuser queryだけをmenuから編集可能にしてください');
+  const conversation = { entries: [{ kind: 'user_query' }] };
+  const check = () => getConversationMenuAvailability({ kind: 'user_query', conversation, index: 0, selected: 'session' }).edit;
+  assert.equal(check(), true);
+  conversation.import_metadata = {};
+  assert.equal(check(), false, '取り込み会話は編集しない');
+  assert.match(menu, /if \(available\.edit\)/u);
   assert.match(menu, /openConversationUserQueryEditor\(item, index, item\.dataset\.tokenCountBody \?\? '', button\)/u,
     '編集操作に実対象と読み込み時の本文を渡してください');
   assert.ok(editor.indexOf('dialogLayer.append(dialog)') >= 0
