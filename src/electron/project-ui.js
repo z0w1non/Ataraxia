@@ -42,6 +42,7 @@ import { getConversationMenuAvailability } from './conversation-menu-availabilit
 import { getEmojiCategories, insertCatalogEmoji } from '../domain/emoji-picker.js';
 import { connectEmojiPickerDialog } from './emoji-picker-dialog.js';
 import { createLocalizedTemplateTag, localizeStaticDocument, resolveUiTranslationKeys, formatUiTranslation } from './ui-localization.js';
+import { connectMediaCapacityDiagnostics } from './media-capacity-diagnostics-ui.js';
 import { formatSessionSearchStatus } from './session-search-status.js';
 import { setSessionSearchResultsBusy } from './session-search-results-state.js';
 import { createSessionDraftStore } from './session-draft-store.js';
@@ -7012,5 +7013,17 @@ await loadCommandPolicy();
 await loadModelSettings();
 const disposeMcpUi = await initializeMcpSettingsUi(document, window.ataraxia, localizedUi.translate, reactRuntime);
 const disposeOpenApiUi = await initializeOpenApiUi(document, window.ataraxia, localizedUi.translate, reactRuntime);
+const capacityNumberFormat = new Intl.NumberFormat(localeData.language, { maximumFractionDigits: 2 });
+const mediaCapacityCheck = document.querySelector('#media-capacity-check');
+const mediaCapacityUi = connectMediaCapacityDiagnostics({
+  button: mediaCapacityCheck, list: document.querySelector('#media-capacity-results'), document,
+  getIdentity: () => selectedSession ? { projectName: selectedSession.projectName, sessionId: selectedSession.id } : null,
+  read: identity => identity ? window.ataraxia.diagnostics.getSessionMediaCapacity(identity.projectName, identity.sessionId)
+    : window.ataraxia.diagnostics.getMediaCapacity(),
+  format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args),
+  formatBytes: value => capacityNumberFormat.format(value / 1024 ** 3) + ' GiB'
+});
+mediaCapacityCheck.addEventListener('click', () => { void mediaCapacityUi.refresh(); });
+window.addEventListener('pagehide', mediaCapacityUi.dispose, { once: true });
 window.addEventListener('pagehide', () => { disposeMcpUi(); disposeOpenApiUi(); }, { once: true });
 markRendererUiReady();

@@ -41,6 +41,18 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   document.querySelector('#settings-tab-model-connection')?.click();
   const modelSettingsDetails = document.querySelector('#model-settings-details');
   if (modelSettingsDetails && !modelSettingsDetails.open) modelSettingsDetails.open = true;
+  const capacityButton = document.querySelector('#media-capacity-check');
+  const capacityResults = document.querySelector('#media-capacity-results');
+  if (!capacityButton || !capacityResults || !capacityButton.checkVisibility()) throw new Error('Capacity diagnostics are unavailable.');
+  capacityButton.click();
+  await waitUntil(() => !capacityButton.disabled && capacityResults.children.length >= 3, Date.now() + 5000);
+  const capacityText = capacityResults.textContent;
+  if (capacityResults.getAttribute('role') !== 'status'
+      || !capacityText.includes(targetLocale.gui_capacity_ram.split('{0}')[0])
+      || !capacityText.includes(targetLocale.gui_capacity_destination.split('{0}')[0])
+      || !capacityText.includes(targetLocale.gui_capacity_temporary.split('{0}')[0])) {
+    throw new Error('Capacity diagnostics did not display the expected observations.');
+  }
   const editorForm = document.querySelector('#model-profile-editor-form');
   const managerSelect = document.querySelector('#model-profile-manage-select');
   const profileName = document.querySelector('#model-profile-name');

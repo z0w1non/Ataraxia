@@ -862,6 +862,11 @@
         </details>
         <details id="model-settings-details" open class="ui-disclosure">
           <summary id="model-settings-title" class="ui-disclosure-trigger">モデル接続</summary>
+          <fieldset class="settings-group ui-group">
+            <legend data-i18n="gui_capacity_title">ハードウェアと容量</legend>
+            <button id="media-capacity-check" type="button" class="ui-button" data-i18n="gui_capacity_check">容量を確認する</button>
+            <ul id="media-capacity-results" role="status" aria-live="polite"></ul>
+          </fieldset>
           <form id="model-settings-form">
             <fieldset id="koboldcpp-model-file-selection" class="settings-group ui-group">
               <legend>KoboldCppモデル</legend>

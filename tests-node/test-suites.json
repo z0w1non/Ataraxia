@@ -2032,6 +2032,7 @@
       "id": "gui-foundation",
       "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
       "roots": [
+        "electron/media-capacity-diagnostics-ui.test.js",
         "electron/agent-permission-wiring.test.js",
         "electron/settings-change-review.test.js",
         "electron/application-config-ui-coverage.test.js",
@@ -2453,6 +2454,10 @@
             "electron/session-search-query-gui-smoke-contract.test.js",
             "electron/search-accessibility.test.js"
           ]
+        },
+        {
+          "path": "src/electron/media-capacity-diagnostics-ui.js",
+          "tests": ["electron/media-capacity-diagnostics-ui.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-session-search.js",
