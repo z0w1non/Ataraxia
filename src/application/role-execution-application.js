@@ -601,6 +601,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         + 'Use only editable references and their constraints. Never claim a change was saved. '
         + 'For one step larger or smaller, add or subtract the reference step from its current value. '
         + 'At a limit return no change. If multiple settings could match, ask the user to clarify. '
+        + 'Ask the user to clarify ambiguous change requests before proposing any change. '
         + 'If the request is ambiguous, asks only for information, or needs no change, return {"changes":[]}. '
         + 'Never propose changes to credentials, startup arguments, or external connections.';
     }

@@ -194,6 +194,28 @@ test('共有設定参照を読み取り専用の事実としてシステム指�
   assert.doesNotMatch(JSON.stringify(request.messages), /secret|api_key/u);
 });
 
+test('最終回答ロールは設定の上限と曖昧な依頼を確認し変更を提案しないよう指示される', async () => {
+  const reference = { path: 'gui.font_scale', label: '文字サイズ', current: 140,
+    constraints: { minimum: 80, maximum: 140, step: 10 }, editable: true };
+  for (const id of ['reporter', 'charactor']) {
+    let request;
+    const stop = new Error('synthetic transport stop');
+    const execute = createRoleExecutionApplication(dependencies(async (_config, value) => { request = value; throw stop; }));
+    const definition = role({ id });
+    definition.output_schema.properties.configuration_changes = { type: 'string' };
+    definition.output_schema.required.push('configuration_changes');
+    await assert.rejects(execute({ role: definition, input: { goal: '文字を大きくして',
+      user_output_language: 'Japanese', internal_language: 'Japanese' },
+    config: { configuration_setting_references: [reference] } }), (error) => error === stop);
+    const prompt = request.messages[0].content;
+    assert.match(prompt, /At a limit return no change/u);
+    assert.match(prompt, /If multiple settings could match, ask the user to clarify/u);
+    assert.match(prompt, /Ask the user to clarify ambiguous change requests before proposing any change/u);
+    assert.match(prompt, /If the request is ambiguous, asks only for information, or needs no change/u);
+    assert.match(prompt, /propose changes for confirmation only/u);
+  }
+});
+
 function dependencies(sendCompletion, options = {}) {
   return {
     resolveSystemPrompt: async (definition) => `Prompt for ${definition.id}`,

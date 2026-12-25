@@ -72,3 +72,19 @@ test('保存失敗は保留を解消し、確定後の履歴保存失敗は次�
   assert.equal((await recovered.app.list()).length, 1);
   assert.equal(recovered.journal().pending, null);
 });
+
+test('同じ基準値の同時確定は先行分だけ保存し、復元時も後続値を保持する', async () => {
+  const f = fixture();
+  const [first, second] = await Promise.allSettled([
+    f.app.apply([font()]),
+    f.app.apply([change('gui.font_scale', 100, 120)]),
+  ]);
+  assert.equal(first.status, 'fulfilled');
+  assert.equal(second.status, 'rejected');
+  assert.equal(second.reason.code, 'CONFIGURATION_CHANGE_STALE');
+  assert.equal(f.saves.length, 1);
+  await f.settings.set('gui.font_scale', 130);
+  await assert.rejects(f.app.restore(first.value.id), { code: 'CONFIGURATION_CHANGE_STALE' });
+  assert.equal(f.settings.get().gui.font_scale, 130);
+  assert.equal((await f.app.list()).length, 1);
+});

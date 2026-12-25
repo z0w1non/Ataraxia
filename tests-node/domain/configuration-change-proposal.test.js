@@ -29,6 +29,17 @@ test('範囲外・刻み違反・重複・秘密・未登録の変更を拒否�
   assert.throws(() => readConfigurationChangeProposal('{', references));
 });
 
+test('上限では空の提案だけを変更なしとして扱い、上限超過と同値を拒否する', () => {
+  const atLimit = references.map(reference => reference.path === 'gui.font_scale'
+    ? { ...reference, current: reference.constraints.maximum } : reference);
+  const parse = changes => readConfigurationChangeProposal(JSON.stringify({ changes }), atLimit);
+  assert.equal(parse([]), null);
+  for (const value of [140, 150]) {
+    assert.throws(() => parse([change(value)]), { code: 'CONFIGURATION_PROPOSAL_INVALID' });
+  }
+  assert.equal(parse([change(130)]).changes[0].current, 140);
+});
+
 test('自然文から関連する許可設定を検索する', () => {
   const catalog = [{ path: 'gui.font_scale', label: '会話文字サイズ', purpose: '文字を拡大します。',
     keywords: ['文字', 'フォント', '大きく'], constraints: { minimum: 80, maximum: 140, step: 10 },
