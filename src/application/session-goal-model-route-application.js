@@ -1,5 +1,5 @@
 import { resolveCompletionEndpoint } from '../domain/completion-endpoint.js';
-import { createWorkflowRequestBudget } from '../domain/workflow-request-budget.js';
+import { createWorkflowRequestBudget, validateWorkflowBudgetSettings } from '../domain/workflow-request-budget.js';
 import { getSessionGoalControlRoles } from '../domain/session-goal-control-roles.js';
 
 const fail = code => Object.assign(new Error('Goal model route is unavailable.'), { code: 'GOAL_MODEL_ROUTE_' + code });
@@ -9,8 +9,8 @@ const roles = new Set(getSessionGoalControlRoles().map(role => role.id));
 
 // The configuration port must return the same effective configuration used by
 // the session workflow, including any selected session generation preset.
-export function createSessionGoalModelRouteApplication({ getCompletionConfig, monotonicNow, hashText } = {}) {
-  if (![getCompletionConfig, monotonicNow, hashText].every(port => typeof port === 'function')) throw fail('INVALID');
+export function createSessionGoalModelRouteApplication({ getCompletionConfig, getWorkflowBudgetSettings, monotonicNow, hashText } = {}) {
+  if (![getCompletionConfig, getWorkflowBudgetSettings, monotonicNow, hashText].every(port => typeof port === 'function')) throw fail('INVALID');
   const scopes = new Map();
   let disposed = false;
   const keyFor = input => {
@@ -23,16 +23,23 @@ export function createSessionGoalModelRouteApplication({ getCompletionConfig, mo
   async function scopeFor(input) {
     const key = keyFor(input);
     if (disposed) throw fail('CLOSED');
-    const config = structuredClone(await getCompletionConfig({ project: input.project, session: input.session, signal: input.signal }));
+    const context = { project: input.project, session: input.session, signal: input.signal };
+    const config = structuredClone(await getCompletionConfig(context));
+    const settings = structuredClone(await getWorkflowBudgetSettings(context));
     input.signal?.throwIfAborted();
     if (disposed) throw fail('CLOSED');
     const endpoint = resolveCompletionEndpoint(config);
-    // The resolved configuration omits workflow_budget when disabled. No
-    // unbounded control calls or automatic requests are permitted in that case.
-    const limits = config.workflow_budget;
-    if (!limits || !['max_model_calls', 'max_generated_tokens', 'max_elapsed_ms']
-      .every(name => Number.isSafeInteger(limits[name]) && limits[name] > 0)) throw fail('BUDGET');
-    const revision = hashText(JSON.stringify(config));
+    let validated;
+    try { validated = validateWorkflowBudgetSettings(settings); }
+    catch { throw fail('BUDGET'); }
+    const limits = { max_model_calls: validated.max_model_calls, max_generated_tokens: validated.max_generated_tokens,
+      max_elapsed_ms: validated.max_elapsed_ms };
+    if (config.workflow_budget !== undefined && JSON.stringify(config.workflow_budget) !== JSON.stringify(limits)) throw fail('STALE');
+    if (validated.enabled && config.workflow_budget === undefined) throw fail('STALE');
+    // Goal continuation always has a request budget. Apply the saved limits
+    // only to this cloned configuration, leaving ordinary workflows unchanged.
+    config.workflow_budget = limits;
+    const revision = hashText(JSON.stringify([config, validated]));
     if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/u.test(revision)) throw fail('INVALID');
     let scope = scopes.get(key);
     if (!scope) {
