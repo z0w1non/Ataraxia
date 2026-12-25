@@ -1,4 +1,5 @@
 import { createMediaCapacityApplication } from '../application/media-capacity-application.js';
+import { createMediaCapacityExecutionApplication } from '../application/media-capacity-execution-application.js';
 import { createNodeMediaCapacityAdapter } from '../platform/node-media-capacity-adapter.js';
 import { createElectronMediaGpuInventory, createApprovedNvidiaCapacityQuery } from '../platform/electron-media-gpu-inventory.js';
 
@@ -13,5 +14,11 @@ export function createMediaCapacityObservation({ getGPUInfo, nvidiaQuery, queryN
 export function createMediaCapacityRuntime(options = {}) {
   return createMediaCapacityApplication({
     observe: createMediaCapacityObservation(options)
+  });
+}
+
+export function createMediaCapacityExecutionRuntime({ operations, ...options } = {}) {
+  return createMediaCapacityExecutionApplication({
+    checkCapacity: createMediaCapacityRuntime(options), operations
   });
 }
