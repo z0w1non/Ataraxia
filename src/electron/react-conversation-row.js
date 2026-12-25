@@ -56,6 +56,8 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
       element('div', { className: 'conversation-answer-content' }, content))
       : [
         kind === 'user_query' ? element(Avatar, { key: 'avatar', source: avatar, kind: 'persona' }) : element('strong', { key: 'kind' }, kind),
+        model.goalRequest ? element('small', { key: 'goal-origin', className: 'conversation-generation-duration',
+          'data-request-origin': 'goal' }, translate('目標達成モードからの自動依頼') + ' · ' + model.goalRequest.revision) : null,
         ...content.slice(0, 1),
         ...attachments.map((group) => element('ul', { key: group.label, 'aria-label': group.label },
           group.items.map((text, index) => element('li', { key: index }, text)))),

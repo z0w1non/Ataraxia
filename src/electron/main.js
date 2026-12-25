@@ -69,6 +69,7 @@ import { createSessionSearchApplication } from '../application/session-search-ap
 import { createRelatedConversationSearchApplication } from '../application/related-conversation-search-application.js';
 import { createSessionSummaryApplication } from '../application/session-summary-application.js';
 import { createSessionGoalApplication } from '../application/session-goal-application.js';
+import { createSessionGoalControlApplication } from '../application/session-goal-control-application.js';
 import { createSessionGoalIntentAuthority, registerSessionGoalIpc } from './session-goal-ipc.js';
 import { createSessionStore } from '../application/session-store.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
@@ -11436,13 +11437,21 @@ async function start() {
   });
   app.once('will-quit', disposeAgentPermissionIpc);
   const goalIntentAuthority = createSessionGoalIntentAuthority({ createId: randomUUID });
+  const sessionGoalControl = createSessionGoalControlApplication({
+    getSession: (...args) => sessionStore.getSessionGoalControl(...args),
+    mutateSession: (...args) => sessionStore.mutateSessionGoalControl(...args),
+    agentPermissions, now: () => Date.now(), hashText: hashUtf8Sha256,
+    checkRequestBudget: async () => false,
+  });
   const sessionGoalApplication = createSessionGoalApplication({
     getSession: (...args) => sessionStore.getSessionGoal(...args),
     mutateSession: (...args) => sessionStore.mutateSessionGoal(...args),
     agentPermissions, hashText: hashUtf8Sha256, verifyUserIntent: goalIntentAuthority.verify,
+    onGoalChanged: (...args) => sessionGoalControl.cancel(...args),
   });
   const disposeSessionGoalIpc = registerSessionGoalIpc({
-    ipcMain, application: sessionGoalApplication, authority: goalIntentAuthority, getMainWindow: () => mainWindow,
+    ipcMain, application: sessionGoalApplication, control: sessionGoalControl,
+    authority: goalIntentAuthority, getMainWindow: () => mainWindow,
   });
   app.once('will-quit', disposeSessionGoalIpc);
   const workspaceExecution = createWorkspaceExecutionApplication({

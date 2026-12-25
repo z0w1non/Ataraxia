@@ -162,6 +162,9 @@ export function projectConversationRows(options) {
     const actions = projectConversationActions({ entry, index, entries, latestRequestIndex, latestAnswerIndex, lastMessageIndex,
       workflowActive: options.workflowActive, narratingEntryIndex: options.narratingEntryIndex, translate, formatUi });
     rows.push({ index, kind, label: label + ' ' + (index + 1), body: entry.body,
+      ...(kind === 'user_query' && entry.metadata?.request_origin === 'goal'
+        && Number.isSafeInteger(entry.metadata.goal_revision) && entry.metadata.goal_revision >= 0
+        ? { goalRequest: { revision: entry.metadata.goal_revision } } : {}),
       avatar: kind === 'user_query' ? options.roleplayIcons?.persona : kind === 'assistant_report' ? options.roleplayIcons?.character : null,
       workflow, quote, navigation, actions, attachments, ...(settingsProposal ? { settingsProposal } : {}),
       ...(permissionProposal ? { permissionProposal } : {}),

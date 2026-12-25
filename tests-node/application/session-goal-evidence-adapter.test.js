@@ -78,3 +78,15 @@ test('同時検証は先に保存された証拠版を上書きせず、別対�
   const invalid = fixture(async input => ({ ...receipt(input), session: 'other' }));
   await assert.rejects(invalid.adapter.refreshEvidence('p', 's', 1), { code: 'SESSION_GOAL_EVIDENCE_INVALID' });
 });
+
+test('判定履歴は新しい順に上限を設け証拠更新後も保持する', async () => {
+  const f = fixture(async input => receipt(input));
+  await f.adapter.refreshEvidence('p', 's', 1);
+  for (let i = 0; i < 12; i++) await f.app.record({ project: 'p', session: 's', requestId: 'r' + i, proposal });
+  const history = (await f.getGoal()).progress.goal_assessment_history;
+  assert.equal(history.length, 8);
+  assert.equal(history[0].assessment.status, 'complete');
+  assert.equal(history[0].assessment.criteria[0].evidence_ids[0], 'e1');
+  await f.adapter.refreshEvidence('p', 's', 1);
+  assert.deepEqual((await f.getGoal()).progress.goal_assessment_history, history);
+});

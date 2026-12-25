@@ -40,7 +40,121 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   const approvals = button('session-goal-approvals', '権限の承認を確認', () => onPermissionRequired(target, approvals));
   approvals.hidden = true;
   actions.append(close, clear, mode, approvals, save);
-  dialog.append(title, description, original.wrapper, conditions.wrapper, constraints.wrapper, status, actions);
+  let control, controlDirty = false;
+  const controlPanel = el('details', null, 'ui-disclosure');
+  controlPanel.id = 'session-goal-control';
+  const controlHeading = el('summary', '目標達成の制御と進捗');
+  controlPanel.append(controlHeading);
+  const controlStatus = el('p'); controlStatus.setAttribute('role', 'status');
+  const limitFields = {};
+  const limits = [['requests', '自動依頼回数'], ['elapsed_minutes', '累積実行時間（分）'],
+    ['no_progress', '進捗なしの連続回数'], ['same_failure', '同一失敗の連続回数']];
+  for (const [key, label] of limits) {
+    const wrapper = el('div', null, 'ui-field');
+    const enabled = el('input', null, 'ui-input'); enabled.type = 'checkbox'; enabled.id = 'session-goal-limit-' + key;
+    const name = el('label', label, 'ui-label'); name.htmlFor = enabled.id;
+    const value = el('input', null, 'ui-input'); value.type = 'number'; value.min = '1'; value.max = '1000000';
+    value.id = enabled.id + '-value'; value.setAttribute('aria-label', translate(label));
+    enabled.addEventListener('change', () => { controlDirty = true; });
+    value.addEventListener('input', () => { controlDirty = true; });
+    wrapper.append(name, enabled, value); controlPanel.append(wrapper); limitFields[key] = { enabled, value };
+  }
+  const restart = el('input', null, 'ui-input'); restart.type = 'checkbox'; restart.id = 'session-goal-restart';
+  restart.addEventListener('change', () => { controlDirty = true; });
+  const restartLabel = el('label', '再起動後に自動再開する', 'ui-label'); restartLabel.htmlFor = restart.id;
+  const restartField = el('div', null, 'ui-field'); restartField.append(restartLabel, restart);
+  const configure = button('session-goal-control-save', '上限と再開設定を保存', () => void controlAction('configure'));
+  const stop = button('session-goal-stop', '一時停止', () => void controlAction('stop'));
+  const resume = button('session-goal-resume', '再開', () => void controlAction('resume'));
+  const refresh = button('session-goal-refresh', '進捗を更新', () => void controlAction('refresh'));
+  const progress = el('div'); progress.id = 'session-goal-progress';
+  controlPanel.append(restartField, configure, stop, resume, refresh, controlStatus, progress);
+  controlPanel.hidden = true;
+  dialog.append(title, description, original.wrapper, conditions.wrapper, constraints.wrapper, controlPanel, status, actions);
+  function renderControl(preserveDraft = false) {
+    controlPanel.hidden = !state?.goal || Boolean(request) || !control;
+    if (controlPanel.hidden) return;
+    if (!preserveDraft) {
+      for (const [key] of limits) {
+        limitFields[key].enabled.checked = control.limits[key].enabled;
+        limitFields[key].value.value = String(control.limits[key].value);
+      }
+      restart.checked = control.restart_auto_resume;
+      controlDirty = false;
+    }
+    const labels = { ready: '実行待ち', running: '実行中', paused: '一時停止', stopped: '手動停止' };
+    const reasons = { not_started: '未開始', manual_stop: '利用者による停止', mode_disabled: 'モード無効',
+      goal_changed: '目標変更', restart: '再起動', interrupted: '中断', requests_limit: '依頼回数の上限',
+      elapsed_minutes_limit: '実行時間の上限', no_progress_limit: '進捗なしの上限', same_failure_limit: '同一失敗の上限' };
+    controlStatus.textContent = [translate(labels[control.status] ?? control.status),
+      control.reason && translate(reasons[control.reason] ?? control.reason),
+      ...limits.map(([key, label]) => translate(label) + ' ' + (key === 'elapsed_minutes' ? Math.floor(control.usage.elapsed_ms / 60000) : control.usage[key])
+        + ' / ' + (control.limits[key].enabled ? control.limits[key].value : '—'))].filter(Boolean).join(' · ');
+    stop.disabled = control.status === 'stopped';
+    resume.disabled = !state.mode_enabled || control.status === 'running' || control.status === 'ready';
+    progress.replaceChildren();
+    const history = state.progress?.goal_assessment_history
+      ?? (state.progress?.goal_assessment ? [state.progress.goal_assessment] : []);
+    if (!history.length) progress.append(el('p', '判定履歴はまだありません。'));
+    for (const entry of history) {
+      const assessment = entry.assessment;
+      if (!assessment) continue;
+      const detail = el('details', null, 'ui-disclosure');
+      detail.append(el('summary', '判定') );
+      const line = text => { const node = el('p'); node.textContent = text; detail.append(node); };
+      line(translate('状態') + ' · ' + translate(({ complete: '完了', continue: '継続', paused: '一時停止' })[assessment.status] ?? assessment.status));
+      for (const item of assessment.criteria ?? []) {
+        line(item.text + ' · ' + translate(item.status === 'satisfied' ? '達成' : '未達')
+          + (item.evidence_ids?.length ? ' · ' + translate('根拠') + ' ' + item.evidence_ids.join(', ') : ''));
+      }
+      if (assessment.remaining?.length) line(translate('残作業') + ' · ' + assessment.remaining.join(', '));
+      for (const blocker of assessment.blockers ?? []) line([blocker.criterion_id, blocker.reason, blocker.resume_condition].join(' · '));
+      progress.append(detail);
+    }
+  }
+  async function controlAction(kind) {
+    if (!target || !control || busy) return;
+    if (kind === 'refresh' && (dirty || controlDirty)) {
+      controlStatus.textContent = translate('変更を保存してから進捗を更新してください。'); return;
+    }
+    let settings;
+    if (kind === 'configure') {
+      const values = {};
+      for (const [key] of limits) {
+        const raw = limitFields[key].value.value, value = Number(raw);
+        if (!/^\d+$/u.test(raw) || !Number.isSafeInteger(value) || value < 1 || value > 1000000) {
+          controlStatus.textContent = translate('上限には1から1000000の整数を入力してください。'); return;
+        }
+        values[key] = { enabled: Boolean(limitFields[key].enabled.checked), value };
+      }
+      settings = { limits: values, restart_auto_resume: Boolean(restart.checked) };
+    }
+    const { project, session } = target, token = generation;
+    const expected = { goalRevision: control.goal_revision, controlRevision: control.revision };
+    busy = true;
+    for (const node of [configure, stop, resume, refresh]) node.disabled = true;
+    try {
+      let next;
+      if (kind === 'refresh') {
+        const latest = await api.get(project, session);
+        if (latest.revision !== state.revision) throw new Error('stale');
+        next = await api.control.get(project, session);
+        if (token !== generation) return;
+        state = latest;
+      } else if (kind === 'configure') next = await api.control.configure(project, session, settings, expected);
+      else next = await api.control[kind](project, session, expected);
+      if (token !== generation) return;
+      control = next; renderControl(controlDirty && kind !== 'configure');
+    } catch {
+      if (token === generation) controlStatus.textContent = translate('制御状態を更新できませんでした。最新の状態を読み直してください。');
+    } finally {
+      if (token === generation) {
+        busy = false; configure.disabled = refresh.disabled = false;
+        stop.disabled = control.status === 'stopped';
+        resume.disabled = !state.mode_enabled || control.status === 'running' || control.status === 'ready';
+      }
+    }
+  }
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   dialog.addEventListener('close', () => { generation++; target = state = request = undefined; busy = false; opener?.focus(); });
   const goalValue = () => ({ original: original.input.value.trim(), conditions: goalLines(conditions.input.value),
@@ -59,12 +173,18 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   }
   async function open(project, session, trigger, draft) {
     const token = ++generation;
-    target = { project, session }; opener = trigger; request = undefined; state = undefined; confirmingClear = dirty = false;
+    target = { project, session }; opener = trigger; request = undefined; state = control = undefined;
+    confirmingClear = dirty = controlDirty = false; controlPanel.hidden = true; controlPanel.open = false;
     approvals.hidden = true;
     try {
       const result = await api.get(project, session);
       if (token !== generation) return;
       state = result;
+      if (state.goal && api.control && !draft) {
+        try { control = await api.control.get(project, session); }
+        catch { control = undefined; }
+        if (token !== generation) return;
+      }
       if (draft) request = { original: draft, parsed: parseSessionGoalUserRequest(draft) };
       if (request && !request.parsed) { target = undefined; return; }
       const goal = state.goal;
@@ -74,13 +194,14 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       constraints.input.value = (reuseClauses ? goal?.constraints ?? [] : []).join('\n');
       description.textContent = translate(request ? '依頼内容を確認してから実行します。' : '目標を保存しても目標達成モードは自動で有効になりません。');
       if (request) description.textContent += ' ' + request.original.split(/\r?\n/u)[0];
-      status.textContent = ''; clear.textContent = translate('目標を解除'); setControls();
+      status.textContent = ''; clear.textContent = translate('目標を解除'); setControls(); renderControl();
       if (!dialog.open) dialog.showModal();
       if (!original.wrapper.hidden) original.input.focus(); else save.focus();
     } catch { if (token === generation) notify(translate('目標を読み込めませんでした。')); }
   }
   async function perform(kind) {
     if (!target || !state || busy) return;
+    if (controlDirty) { status.textContent = translate('上限と再開設定を保存してから目標を変更してください。'); return; }
     if (kind === 'mode' && dirty) { status.textContent = translate('目標の変更を保存してからモードを切り替えてください。'); return; }
     if (kind === 'clear' && !confirmingClear) {
       confirmingClear = true; clear.textContent = translate('解除を確定');

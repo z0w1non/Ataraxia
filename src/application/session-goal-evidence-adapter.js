@@ -99,9 +99,15 @@ export function createSessionGoalEvidenceAdapter({ getGoal, mutateSessionGoal, h
         });
         if (!same(expected, proposed)) throw fail('INVALID');
         signal?.throwIfAborted();
-        return { state: validateSessionGoalState({ ...state, progress: { ...state.progress, goal_assessment: {
-          evidence_version: evidenceVersion, assessment: expected,
-        } } }) };
+        const entry = { evidence_version: evidenceVersion, assessment: expected };
+        const previous = Array.isArray(state.progress?.goal_assessment_history) ? state.progress.goal_assessment_history : [];
+        const progress = { ...state.progress, goal_assessment: entry,
+          goal_assessment_history: [entry, ...previous].slice(0, 8) };
+        // Keep the complete current assessment even when history would exceed the state limit.
+        while (progress.goal_assessment_history.length && JSON.stringify(progress).length > 65536) {
+          progress.goal_assessment_history.pop();
+        }
+        return { state: validateSessionGoalState({ ...state, progress }) };
       }, { workflow: true });
     },
   });
