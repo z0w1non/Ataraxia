@@ -4,6 +4,23 @@ import process from 'node:process';
 
 const connectedStates = new Set(['ESTABLISHED', 'TIME_WAIT', 'CLOSE_WAIT', 'FIN_WAIT_1', 'FIN_WAIT_2', 'CLOSING', 'LAST_ACK', 'CLOSED', 'SYN_SENT', 'SYN_RECEIVED']);
 
+function decodeNetstat(output) {
+  if (typeof output === 'string') return output;
+  if (!Buffer.isBuffer(output)) return null;
+  for (const encoding of ['utf-8', 'shift_jis']) {
+    try { return new TextDecoder(encoding, { fatal: true }).decode(output); } catch { /* Try the Windows Japanese code page. */ }
+  }
+  return null;
+}
+
+function isEmptyConnectionListing(output) {
+  const lines = output.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+  if (lines.length < 2) return false;
+  const english = lines[0] === 'Active Connections' && /^Proto\s+Local Address\s+Foreign Address\s+State\s+PID$/u.test(lines[1]);
+  const japanese = lines[0] === 'アクティブな接続' && /^プロトコル\s+ローカル アドレス\s+外部アドレス\s+状態\s+PID$/u.test(lines[1]);
+  return (english || japanese) && lines.slice(2).every(line => /^UDP\s+\S+:\d+\s+\S+\s+\d+$/iu.test(line));
+}
+
 // netstat の待受 PID だけを照合する。子孫や名前から所有権を推測しない。
 export function classifyKoboldCppPortOwnership(output, port, rootPid) {
   if (typeof output !== 'string' || !Number.isSafeInteger(port) || port < 1 || port > 65535) return 'unknown';
@@ -24,7 +41,7 @@ export function classifyKoboldCppPortOwnership(output, port, rootPid) {
     if (!Number.isSafeInteger(pid) || pid < 1) return 'unknown';
     listeners.push(pid);
   }
-  if (!tcpRows) return 'unknown';
+  if (!tcpRows) return isEmptyConnectionListing(output) ? 'unbound' : 'unknown';
   if (!listeners.length) return 'unbound';
   if (!Number.isSafeInteger(rootPid) || rootPid < 1) return 'foreign';
   return listeners.every((pid) => pid === rootPid) ? 'owned' : 'foreign';
@@ -40,10 +57,10 @@ export function createKoboldCppPortOwnershipInspector({ platform = process.platf
     if (platform !== 'win32' || typeof systemRoot !== 'string' || !/^[A-Za-z]:[\\/]/u.test(systemRoot)) return 'unknown';
     try {
       const output = await new Promise((resolve, reject) => run(windowsPath.join(systemRoot, 'System32', 'netstat.exe'),
-        ['-ano'], { windowsHide: true, timeout: 5000, maxBuffer: 8 * 1024 * 1024, signal },
+        ['-ano'], { windowsHide: true, encoding: 'buffer', timeout: 5000, maxBuffer: 8 * 1024 * 1024, signal },
         (error, stdout) => error ? reject(error) : resolve(stdout)));
       signal?.throwIfAborted();
-      return classifyKoboldCppPortOwnership(output, port, pid);
+      return classifyKoboldCppPortOwnership(decodeNetstat(output), port, pid);
     } catch {
       signal?.throwIfAborted();
       return 'unknown';
