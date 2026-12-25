@@ -618,6 +618,23 @@ test('session goal metadata persists independently and failed mutations do not w
   assert.deepEqual(await reopened.getSessionGoal('Alpha', session.id), state);
 });
 
+test('goal control updates preserve evidence and assessment in the same metadata queue', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const session = await store.createSession('Alpha', 'Goal control');
+  const goal = { schema_version: 1, revision: 1, goal: { original: 'Report', conditions: [], constraints: [] },
+    mode_enabled: true, progress: { goal_evidence: { version: 'v1' }, goal_assessment: { status: 'paused' } } };
+  await store.mutateSessionGoal('Alpha', session.id, () => ({ state: goal }));
+  await store.mutateSessionGoalControl('Alpha', session.id, ({ goal: current, control }) => {
+    assert.equal(current.revision, 1); assert.equal(control, null);
+    return { control: { revision: 0 } };
+  });
+  const stored = await createTestStore(dependencies).getSessionGoalControl('Alpha', session.id);
+  assert.deepEqual(stored.goal.progress.goal_evidence, { version: 'v1' });
+  assert.deepEqual(stored.goal.progress.goal_assessment, { status: 'paused' });
+  assert.deepEqual(stored.control, { revision: 0 });
+});
+
 test('updates Session tags atomically and preserves unrelated metadata', async () => {
   const dependencies = createSessionDependencies();
   const store = createTestStore(dependencies);
