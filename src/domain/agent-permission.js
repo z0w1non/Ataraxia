@@ -5,6 +5,7 @@ export const AGENT_PERMISSION_OPERATIONS = Object.freeze([
   'api.call', 'mcp.invoke', 'session.read', 'session.create', 'session.delete',
   'project.create', 'project.delete', 'model.change', 'tool.change', 'agent.parallel', 'agent.autonomous',
   'settings.change', 'permissions.change',
+  'goal.set', 'goal.change', 'goal.clear', 'goal.mode.enable', 'goal.mode.disable', 'goal.limits.change', 'goal.request.send',
 ]);
 const operations = new Set(AGENT_PERMISSION_OPERATIONS);
 const decisions = ['allow', 'confirm', 'deny'];
@@ -64,6 +65,8 @@ export function evaluateAgentPermission(request, policies) {
       'session.read': ['id'], 'session.create': ['id'], 'session.delete': ['id'],
       'project.create': ['id'], 'project.delete': ['id'], 'model.change': ['id'], 'tool.change': ['id'],
       'settings.change': ['id'], 'permissions.change': ['id'],
+      'goal.set': ['id'], 'goal.change': ['id'], 'goal.clear': ['id'], 'goal.mode.enable': ['id'],
+      'goal.mode.disable': ['id'], 'goal.limits.change': ['id'], 'goal.request.send': ['id'],
     }[request.operation] ?? [];
     if (required.some((key) => !Object.hasOwn(request.target, key))) return denied;
     // Permission administration is reserved for the trusted settings interface.

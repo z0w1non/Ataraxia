@@ -602,6 +602,22 @@ test('同じSession IDでも分類の保存と実行中の拒否をProjectごと
   assert.equal((await guarded.listSessions('Beta'))[0].priority, 'high');
 });
 
+test('session goal metadata persists independently and failed mutations do not write', async () => {
+  const dependencies = createSessionDependencies();
+  const store = createTestStore(dependencies);
+  const session = await store.createSession('Alpha', 'Goal');
+  const state = { schema_version: 1, revision: 1, goal: { original: 'Report', conditions: [], constraints: [] },
+    mode_enabled: false, progress: null };
+  assert.equal(await store.getSessionGoal('Alpha', session.id), null);
+  await store.mutateSessionGoal('Alpha', session.id, () => ({ state }));
+  const reopened = createTestStore(dependencies);
+  assert.deepEqual(await reopened.getSessionGoal('Alpha', session.id), state);
+  const writes = dependencies.calls.length;
+  await assert.rejects(store.mutateSessionGoal('Alpha', session.id, () => { throw new Error('stale'); }));
+  assert.equal(dependencies.calls.length, writes);
+  assert.deepEqual(await reopened.getSessionGoal('Alpha', session.id), state);
+});
+
 test('updates Session tags atomically and preserves unrelated metadata', async () => {
   const dependencies = createSessionDependencies();
   const store = createTestStore(dependencies);
