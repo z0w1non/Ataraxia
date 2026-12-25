@@ -74,3 +74,43 @@ test('cancelling installation aborts the binary download and never saves an inst
   await assert.rejects(installing, (error) => error === reason);
   assert.equal(saves, 0);
 });
+
+test('取得ポートの複合処理と導入記録の保存を区別して状態を通知する', async () => {
+  const statuses = [];
+  let app;
+  app = createKoboldCppReleaseApplication({
+    onStatusChanged: status => { statuses.push(status); throw new Error('observer failure'); },
+    getLatestRelease: async () => {
+      assert.equal(app.getStatus().phase, 'release_metadata');
+      return release;
+    },
+    downloadAndVerify: async () => {
+      assert.deepEqual(app.getStatus(), { state: 'acquiring', phase: 'download_verify_install', reason: null });
+      return digest;
+    },
+    saveInstallation: async () => { assert.deepEqual(app.getStatus(), { state: 'installing', phase: 'save_manifest', reason: null }); },
+  });
+  assert.deepEqual(app.getStatus(), { state: 'idle', phase: null, reason: null });
+  await app.installLatest({ platform: 'win32', arch: 'x64', build: 'cuda', destinationDirectory: 'target' });
+  assert.deepEqual(statuses.map(({ state, phase }) => [state, phase]), [
+    ['acquiring', 'release_metadata'], ['acquiring', 'download_verify_install'],
+    ['verifying', 'validate_checksum'], ['installing', 'save_manifest'], ['available', null],
+  ]);
+  assert.equal(Object.isFrozen(app.getStatus()), true);
+});
+
+test('取消と失敗を区別し、次の取得で状態を更新する', async () => {
+  const controller = new AbortController();
+  const options = { platform: 'win32', arch: 'x64', build: 'cuda', destinationDirectory: 'target' };
+  let failing = true;
+  const app = createKoboldCppReleaseApplication({ getLatestRelease: async () => release,
+    downloadAndVerify: async () => { if (failing) return 'b'.repeat(64); return digest; }, saveInstallation: async () => {} });
+  await assert.rejects(app.installLatest(options));
+  assert.deepEqual(app.getStatus(), { state: 'failed', phase: null, reason: 'installation_failed' });
+  controller.abort(new Error('cancelled'));
+  await assert.rejects(app.installLatest({ ...options, signal: controller.signal }));
+  assert.deepEqual(app.getStatus(), { state: 'failed', phase: null, reason: 'cancelled' });
+  failing = false;
+  await app.installLatest(options);
+  assert.deepEqual(app.getStatus(), { state: 'available', phase: null, reason: null });
+});
