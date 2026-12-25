@@ -632,6 +632,10 @@
           "tests": ["application/media-capacity-runtime.test.js", "application/approved-media-gpu-query.test.js"]
         },
         {
+          "path": "src/application/koboldcpp-managed-installation-inspector.js",
+          "tests": ["application/koboldcpp-managed-installation-inspector.test.js"]
+        },
+        {
           "path": "src/composition/koboldcpp-configured-backend-runtime.js",
           "tests": ["application/koboldcpp-configured-backend-runtime.test.js"]
         },

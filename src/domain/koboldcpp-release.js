@@ -5,6 +5,10 @@ const assetsByTarget = Object.freeze({
 });
 const sha256Pattern = /^sha256:([a-f\d]{64})$/iu;
 
+export function isKoboldCppReleaseAssetName(name) {
+  return typeof name === 'string' && Object.values(assetsByTarget).some(target => Object.values(target).includes(name));
+}
+
 export function resolveKoboldCppReleaseAsset(release, { platform, arch, build } = {}) {
   if (!release || typeof release !== 'object' || typeof release.tag_name !== 'string' || !release.tag_name.trim()
       || !Array.isArray(release.assets) || typeof platform !== 'string' || typeof arch !== 'string'
