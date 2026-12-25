@@ -55,6 +55,11 @@ test('Web依頼は合成応答で実際の会話ワークフローを完了し�
             : { result: 'findings', role_text: '調査', findings: ['確認'], workspace_sources: [], open_questions: [] };
           return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], ...value } : value) } }] };
         } });
+      const head = await agent.conversationApplication.getConversationHead(created.project, created.session_id);
+      assert.match(head, /^[a-f0-9]{64}$/u);
+      assert.equal(await agent.sessionGoalControlApplication.get(created.project, created.session_id), null);
+      await assert.rejects(agent.resumeGoal(created.project, created.session_id, {}),
+        { code: 'GOAL_RESOURCE_UNAVAILABLE' });
       return { ...agent, conversationWorkflowApplication: (input) => {
         execution = agent.conversationWorkflowApplication(input); return execution;
       } };

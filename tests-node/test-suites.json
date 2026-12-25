@@ -592,10 +592,6 @@
       ],
       "source_tests": [
         {
-          "path": "src/domain/completion-endpoint.js",
-          "tests": ["application/session-goal-model-route.test.js"]
-        },
-        {
           "path": "src/application/session-goal-model-route-application.js",
           "tests": ["application/session-goal-model-route.test.js"]
         },
@@ -887,7 +883,8 @@
         {
           "path": "src/composition/node-agent-runtime.js",
           "tests": [
-            "composition/agent-workflow-runtime.test.js"
+            "composition/agent-workflow-runtime.test.js",
+            "application/local-web-request-runtime.test.js"
           ]
         },
         {
@@ -925,6 +922,10 @@
         }
       ],
       "source_tests": [
+        {
+          "path": "src/domain/completion-endpoint.js",
+          "tests": ["platform/completion-http-adapter.test.js", "platform/completion-stream.test.js"]
+        },
         {
           "path": "src/platform/canonical-user-data-directory.js",
           "tests": [

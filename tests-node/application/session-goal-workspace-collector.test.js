@@ -1,8 +1,18 @@
 import test from 'node:test';
+import { createSessionGoalDefaultPlan } from '../../src/application/session-goal-default-plan.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createSessionGoalWorkspaceCollector } from '../../src/application/session-goal-workspace-collector.js';
 import { createAgentPermissionApplication } from '../../src/application/agent-permission-application.js';
+
+test('既定計画は利用者の目標と条件だけを作業にし根拠や制約の作業を作らない', () => {
+  const plan = createSessionGoalDefaultPlan({ project: 'P', session: 'S', revision: 2,
+    goal: { original: 'Goal', conditions: ['A', 'B'], constraints: ['Do not publish'] } });
+  assert.deepEqual(plan.work.map(item => item.criterion_id), ['goal:original', 'condition:0', 'condition:1']);
+  assert.ok(plan.work.every(item => item.available));
+  assert.deepEqual(plan.bindings, []);
+  assert.throws(() => createSessionGoalDefaultPlan({ project: 'P', session: 'S', revision: -1, goal: {} }));
+});
 
 const sha = text => createHash('sha256').update(text).digest('hex');
 const goal = () => ({ schema_version: 1, revision: 2, mode_enabled: true, progress: null,

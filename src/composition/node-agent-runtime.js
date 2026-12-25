@@ -28,6 +28,15 @@ import { createConfigurationSettingReferenceApplication } from '../application/c
 import { createStructuredStateApplication } from '../application/structured-state-application.js';
 import { createSessionGoalApplication } from '../application/session-goal-application.js';
 import { createSessionGoalControlApplication } from '../application/session-goal-control-application.js';
+import { createSessionGoalEvidenceAdapter } from '../application/session-goal-evidence-adapter.js';
+import { createSessionGoalWorkspaceCollector } from '../application/session-goal-workspace-collector.js';
+import { createSessionGoalEvaluationApplication } from '../application/session-goal-evaluation-application.js';
+import { createSessionGoalControlExecutionApplication } from '../application/session-goal-control-execution-application.js';
+import { createSessionGoalContinuationApplication } from '../application/session-goal-continuation-application.js';
+import { createSessionGoalEvidenceBindingsApplication } from '../application/session-goal-evidence-bindings-application.js';
+import { createSessionGoalModelRouteApplication } from '../application/session-goal-model-route-application.js';
+import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
+import { validateWorkflowBudgetSettings } from '../domain/workflow-request-budget.js';
 import { createStructuredStateStore } from '../application/structured-state-store.js';
 import { createAgentPermissionApplication } from '../application/agent-permission-application.js';
 import { createAgentPermissionStore } from '../application/agent-permission-store.js';
@@ -73,7 +82,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   sendCompletion = createCompletionHttpAdapter(), tokenizeWithSdk, countTokens: countTokensAdapter,
   getMaxWorkflowRoles: getMaxWorkflowRolesAdapter, resolveCoreGenerationConfig,
   now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID, restrictedLocalWeb = false,
-  verifyUserIntent, verifyGoalControlIntent, checkRequestBudget = async () => false } = {}) {
+  verifyUserIntent, verifyGoalControlIntent } = {}) {
   if (typeof userDataRoot !== 'string' || !userDataRoot || typeof repositoryRoot !== 'string' || !repositoryRoot
       || typeof configurationPath !== 'string' || !configurationPath
       || !applicationConfig || typeof applicationConfig !== 'object' || Array.isArray(applicationConfig)
@@ -130,7 +139,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const sessionApplication = createSessionApplication(observeReferenceIndexLifetime(sessionStore, () => conversationReferenceBackground, () => workspaceIndexManagement),
     { createBranchId: randomUUID });
   const sessionExecutionStore = createSessionExecutionStore({ root: projectRoot, fileSystem, paths });
-  const conversationStore = createConversationStore({ root: projectRoot, fileSystem, paths, now, createId });
+  const conversationStore = createConversationStore({ root: projectRoot, fileSystem, paths, now, createId, hashText: hashUtf8Sha256 });
   const observedConversationStore = observeConversationReferenceChanges(conversationStore, () => conversationReferenceBackground);
   const conversationApplication = createConversationApplication(observedConversationStore, {
     activeSessionRegistry, acquireSessionExecutionLock,
@@ -301,17 +310,48 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     now: () => now().getTime(), createId, hashText: hashUtf8Sha256,
     audit: (event) => workflowLogger.write('agent-permission', event),
   });
+  let sessionGoalContinuation;
+  const unavailableGoalPort = async () => {
+    throw Object.assign(new Error('Trusted goal execution resources are unavailable.'), { code: 'GOAL_RESOURCE_UNAVAILABLE' });
+  };
+  const goalModelRoute = createSessionGoalModelRouteApplication({
+    monotonicNow, hashText: hashUtf8Sha256,
+    getWorkflowBudgetSettings: () => applicationConfig.workflow_budget,
+    async getCompletionConfig({ project, session, signal }) {
+      signal?.throwIfAborted();
+      if (restrictedLocalWeb) return unavailableGoalPort();
+      const config = { ...modelSettingsApplication.getCompletionConfig(),
+        core_workflow_enabled: applicationConfig.core_workflow_enabled !== false };
+      const selection = await sessionModelParameterPresetApplication.getSnapshot(project, session);
+      signal?.throwIfAborted();
+      return applySessionModelParameterPreset(config, selection, { validateParameters: validateModelRequestParameters });
+    },
+  });
   const sessionGoalControlApplication = createSessionGoalControlApplication({
     getSession: (...args) => sessionStore.getSessionGoalControl(...args),
     mutateSession: (...args) => sessionStore.mutateSessionGoalControl(...args),
     agentPermissions, now: () => now().getTime(), hashText: hashUtf8Sha256,
-    checkRequestBudget, verifyUserIntent: verifyGoalControlIntent,
+    checkRequestBudget: goalModelRoute.checkRequestBudget, verifyUserIntent: verifyGoalControlIntent,
+    onCancel: (project, session) => sessionGoalContinuation?.cancel(project, session),
   });
   const sessionGoalApplication = createSessionGoalApplication({
     getSession: (...args) => sessionStore.getSessionGoal(...args),
     mutateSession: (...args) => sessionStore.mutateSessionGoal(...args),
     agentPermissions, verifyUserIntent, hashText: hashUtf8Sha256,
     onGoalChanged: (...args) => sessionGoalControlApplication.cancel(...args),
+  });
+  const goalEvidenceBindings = createSessionGoalEvidenceBindingsApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args), hashText: hashUtf8Sha256,
+    async beforeChange(project, session) {
+      if (restrictedLocalWeb) return unavailableGoalPort();
+      await sessionGoalContinuation?.cancelAndWait(project, session);
+      const current = await sessionGoalControlApplication.get(project, session);
+      if (current && ['ready', 'running'].includes(current.status)) {
+        await sessionGoalControlApplication.stop(project, session,
+          { goalRevision: current.goal_revision, controlRevision: current.revision });
+      }
+    },
   });
   const workspaceExecution = createWorkspaceExecutionApplication({
     agentPermissions,
@@ -335,6 +375,31 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     onUnsupportedReferenceExtensions: (event) => logger.write('workspace-reference-unsupported-formats', event),
     onReferenceExtractionFailures: (event) => logger.write('workspace-reference-extraction-failed', event),
     onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
+  });
+  const goalCollector = createSessionGoalWorkspaceCollector({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    getExecutionData: (...args) => sessionExecutionStore.getExecutionData(...args),
+    loadBindings: restrictedLocalWeb ? unavailableGoalPort : goalEvidenceBindings.loadBindings,
+    resolveWorkspace: workspaceResolver, workspaceChanges, agentPermissions, hashText: hashUtf8Sha256, createRequestId: createId,
+  });
+  const goalEvidence = createSessionGoalEvidenceAdapter({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    mutateSessionGoal: (...args) => sessionStore.mutateSessionGoal(...args),
+    hashText: hashUtf8Sha256, collectVerifiedEvidence: goalCollector.collect, verifyCollectedEvidence: goalCollector.verifyCurrent,
+  });
+  const goalEvaluation = createSessionGoalEvaluationApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args), loadEvidence: goalEvidence.loadEvidence,
+    commitAssessment: goalEvidence.commitAssessment, agentPermissions,
+  });
+  const goalRoleExecution = createSessionGoalControlExecutionApplication({
+    executeRole, agentPermissions, hashText: hashUtf8Sha256,
+    async loadSnapshot(project, session, signal) {
+      const goalState = await sessionStore.getSessionGoal(project, session);
+      if (!goalState?.goal) throw new Error('Session goal is required.');
+      const evidence = await goalEvidence.loadEvidence(project, session, goalState.revision, signal);
+      return { ...evidence, goalState };
+    },
+    resolveModel: goalModelRoute.resolveModel,
   });
   const webGuard = restrictedLocalWeb ? createLocalWebExecutionGuard(workspaceExecution) : null;
   const workflowSettings = applicationConfig.workflow_settings;
@@ -375,11 +440,21 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     applyStructuredState: (...args) => structuredStateApplication.applyWorkflow(...args),
     now: monotonicNow,
     conversationApplication,
+    takeGoalBudget: goalModelRoute.takeWorkflowBudgetUsage,
+    onUserRequest: ({ projectName, sessionId }) => sessionGoalContinuation?.cancelAndWait(projectName, sessionId),
+    authorizeGoalDispatch: ({ projectName: project, sessionId: session, requestId, goalRevision, controlRevision, signal }) =>
+      sessionGoalControlApplication.authorizeDispatch({ project, session, requestId, goalRevision, controlRevision, signal }),
     acquireSessionExecutionLock,
-    executeWorkflow: (input, lockHeld) => (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({
-      ...input, config: { ...getCompletionConfig(),
-        core_workflow_enabled: input.answerOnly ? false : applicationConfig.core_workflow_enabled !== false },
-    }),
+    executeWorkflow: (input, lockHeld, handoff) => {
+      if (handoff) {
+        if (!lockHeld) throw new Error('Goal workflow requires the session execution lock.');
+        return workflowApplication.withGoalBudgetWithExecutionLockHeld({ ...input, config: handoff.config }, handoff);
+      }
+      return (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({
+        ...input, config: { ...getCompletionConfig(),
+          core_workflow_enabled: input.answerOnly ? false : applicationConfig.core_workflow_enabled !== false },
+      });
+    },
     canContinueReporter: workflowApplication.canContinueReporter,
     captureBaseSnapshot: restrictedLocalWeb ? undefined : ({ projectName, sessionId, request, requestIndex }) => snapshotStore.saveTurnSnapshot({
       sessionPath: resolveSessionPath(projectName, sessionId), stage: 'base', queryBody: request, queryEntryIndex: requestIndex,
@@ -416,12 +491,72 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     },
     activeSessionRegistry: conversationWorkflowRegistry,
   });
+  sessionGoalContinuation = createSessionGoalContinuationApplication({
+    getGoal: (...args) => sessionStore.getSessionGoal(...args),
+    getHead: (...args) => conversationApplication.getConversationHead(...args),
+    refreshEvidence: goalEvidence.refreshEvidence, loadEvidence: goalEvidence.loadEvidence,
+    verifyEvidence: goalEvidence.verifyEvidence, recordAssessment: goalEvaluation.record,
+    proposeRole: goalRoleExecution.propose, runConversation: conversationWorkflowApplication.runGoalRequest,
+    createId, control: sessionGoalControlApplication, closeRequest: goalModelRoute.closeRequest,
+  });
+  const runningGoals = new Map();
+  const goalLocation = (project, session) => JSON.stringify([project, session]);
+  function runGoal(project, session) {
+    const location = goalLocation(project, session);
+    if (runningGoals.has(location)) return runningGoals.get(location);
+    const execution = sessionGoalContinuation.run({ project, session }).finally(() => {
+      if (runningGoals.get(location) === execution) runningGoals.delete(location);
+    });
+    runningGoals.set(location, execution);
+    return execution;
+  }
+  function hasGoalBudgetSettings() {
+    try { validateWorkflowBudgetSettings(applicationConfig.workflow_budget); return true; }
+    catch { return false; }
+  }
+  async function resumeGoal(project, session, expected) {
+    if (restrictedLocalWeb || !hasGoalBudgetSettings()) return unavailableGoalPort();
+    await sessionGoalControlApplication.resume(project, session, expected);
+    return runGoal(project, session);
+  }
+  // Restart only explicitly configured goal runtimes. Hold the session lock
+  // while updating persisted state so another process cannot be interrupted.
+  if (!restrictedLocalWeb && hasGoalBudgetSettings()) {
+    for (const project of await projectStore.listProjectNames()) {
+      for (const { id: session } of await sessionStore.listSessions(project)) {
+        const goal = await sessionStore.getSessionGoal(project, session);
+        if (!goal?.goal || !goal.progress?.goal_control) continue;
+        let release;
+        try {
+          release = await acquireSessionExecutionLock({ projectName: project, sessionId: session });
+          const current = await sessionGoalControlApplication.get(project, session);
+          const restarted = await sessionGoalControlApplication.onRestart(project, session,
+            { goalRevision: current.goal_revision, controlRevision: current.revision });
+          if (restarted.status === 'ready') {
+            // The workflow acquires its own lock after this restart check.
+            await release(); release = undefined;
+            void runGoal(project, session).catch(error => {
+              try { Promise.resolve(logger.write('session-goal-restart-failed', { code: error?.code ?? 'FAILED' })).catch(() => {}); } catch {}
+            });
+          }
+        } catch (error) {
+          if (error?.code !== 'WORKFLOW_ALREADY_RUNNING') {
+            try { await logger.write('session-goal-restart-failed', { code: error?.code ?? 'FAILED' }); } catch {}
+          }
+        } finally { if (release) await release(); }
+      }
+    }
+  }
   return Object.freeze({ projectStore, sessionStore, sessionApplication, conversationApplication, sessionExecutionStore,
     snapshotManagementApplication, sessionRecoveryApplication, workflowApplication, conversationWorkflowApplication,
     conversationReferenceBackground, workspaceIndexManagement, agentPermissions, agentPermissionStore, sessionGoalApplication,
-    sessionGoalControlApplication,
+    sessionGoalControlApplication, goalEvidenceBindings, resumeGoal,
     getCompletionConfig, dispose: async () => {
+      const goals = [...runningGoals.entries()];
+      await Promise.all(goals.map(([location]) => sessionGoalContinuation.cancelAndWait(...JSON.parse(location))));
+      await Promise.allSettled(goals.map(([, execution]) => execution));
       await sessionGoalControlApplication.dispose();
+      goalModelRoute.dispose();
       agentPermissions.invalidate();
       await workspaceIndexManagement.dispose();
       await conversationReferenceBackground.dispose();
