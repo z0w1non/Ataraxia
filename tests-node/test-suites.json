@@ -621,7 +621,11 @@
         },
         {
           "path": "src/composition/media-capacity-runtime.js",
-          "tests": ["application/media-capacity-runtime.test.js"]
+          "tests": ["application/media-capacity-runtime.test.js", "application/approved-media-gpu-query.test.js"]
+        },
+        {
+          "path": "src/composition/approved-media-gpu-query.js",
+          "tests": ["application/approved-media-gpu-query.test.js"]
         },
         {
           "path": "src/application/agent-mcp-operation-application.js",
@@ -1698,6 +1702,7 @@
         "electron/package-entrypoint.test.js",
         "electron/pending-queue-close-confirmation.test.js",
         "electron/project-bridge.test.js",
+        "electron/media-capacity-diagnostics-ipc.test.js",
         "electron/project-ipc.test.js",
         "electron/single-instance-lock.test.js",
         "electron/smoke-electron-executable.test.js",
@@ -1772,8 +1777,13 @@
           "path": "src/electron/main.js",
           "tests": [
             "electron/main-composition.test.js",
-            "electron/package-entrypoint.test.js"
+            "electron/package-entrypoint.test.js",
+            "electron/media-capacity-diagnostics-ipc.test.js"
           ]
+        },
+        {
+          "path": "src/electron/media-capacity-diagnostics-ipc.js",
+          "tests": ["electron/media-capacity-diagnostics-ipc.test.js"]
         },
         {
           "path": "src/electron/navigation-policy.js",

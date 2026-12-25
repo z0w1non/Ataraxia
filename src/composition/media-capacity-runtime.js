@@ -3,10 +3,15 @@ import { createNodeMediaCapacityAdapter } from '../platform/node-media-capacity-
 import { createElectronMediaGpuInventory, createApprovedNvidiaCapacityQuery } from '../platform/electron-media-gpu-inventory.js';
 
 // Query execution is optional and must be explicitly supplied through the approved runner.
-export function createMediaCapacityRuntime({ getGPUInfo, nvidiaQuery, observationPorts = {} } = {}) {
-  const queryNvidia = nvidiaQuery === undefined ? undefined : createApprovedNvidiaCapacityQuery(nvidiaQuery);
+export function createMediaCapacityObservation({ getGPUInfo, nvidiaQuery, queryNvidia, observationPorts = {} } = {}) {
+  if (nvidiaQuery !== undefined && queryNvidia !== undefined) throw new TypeError('Specify one GPU query port.');
+  if (nvidiaQuery !== undefined) queryNvidia = createApprovedNvidiaCapacityQuery(nvidiaQuery);
   const readGpuInventory = createElectronMediaGpuInventory({ getGPUInfo, queryNvidia });
+  return createNodeMediaCapacityAdapter({ ...observationPorts, readGpuInventory });
+}
+
+export function createMediaCapacityRuntime(options = {}) {
   return createMediaCapacityApplication({
-    observe: createNodeMediaCapacityAdapter({ ...observationPorts, readGpuInventory })
+    observe: createMediaCapacityObservation(options)
   });
 }

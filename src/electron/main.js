@@ -218,6 +218,8 @@ import { createAudioTranscriptionApplication, createImageCaptionApplication } fr
 import { createKoboldCppBuildSelectionApplication } from '../application/koboldcpp-build-selection-application.js';
 import { createKoboldCppReleaseApplication } from '../application/koboldcpp-release-application.js';
 import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adapter.js';
+import { createMediaCapacityObservation } from '../composition/media-capacity-runtime.js';
+import { registerMediaCapacityDiagnosticsIpc } from './media-capacity-diagnostics-ipc.js';
 import { createKoboldCppReleaseHttpPort } from '../platform/koboldcpp-release-http-port.js';
 import { createKoboldCppDownloadPort } from '../platform/koboldcpp-download-port.js';
 import { createModelFileSystemAdapter } from '../platform/model-file-system-adapter.js';
@@ -11823,6 +11825,12 @@ async function start() {
     },
   });
   registerGuiBackgroundIpc({ ipcMain, getMainWindow: () => mainWindow, application: guiBackgroundApplication });
+  const disposeMediaCapacityDiagnostics = registerMediaCapacityDiagnosticsIpc({
+    ipcMain, getMainWindow: () => mainWindow,
+    observe: createMediaCapacityObservation({ getGPUInfo: (kind) => app.getGPUInfo(kind) }),
+    getPaths: () => ({ destination: resolveApplicationModelsDirectory(), temporary: app.getPath('temp') }),
+  });
+  app.once('will-quit', disposeMediaCapacityDiagnostics);
   disposeProjectIpc = registerProjectIpc({
     structuredStateApplication,
     ipcMain,
