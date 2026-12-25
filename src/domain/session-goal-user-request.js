@@ -1,24 +1,40 @@
-// Recognize only an explicit instruction at the start of a user draft.
-// Quoted text, code blocks and additional instructions are never interpreted as commands.
+// Only direct requests at the beginning of a user draft can open the confirmation UI.
+// Quoted instructions, reported speech and negation remain ordinary conversation.
 export function parseSessionGoalUserRequest(value) {
   if (typeof value !== 'string' || value.length > 32768) return null;
   const lines = value.trim().split(/\r?\n/u);
-  const command = lines.shift()?.trim().replace(/[。.!！]$/u, '').replace(/ください$/u, '')
-    .replace(/^please\s+/iu, '').replace(/\s+please$/iu, '');
-  const actions = new Map([
-    ['目標を設定して', 'set'], ['このセッションの目標を設定して', 'set'],
-    ['セッションの目標を設定して', 'set'], ['目標設定をお願いします', 'set'],
-    ['目標を変更して', 'edit'], ['目標を解除して', 'clear'],
-    ['このセッションの目標を変更して', 'edit'], ['このセッションの目標を解除して', 'clear'],
-    ['目標達成モードを有効にして', 'enable'], ['目標達成モードを無効にして', 'disable'],
-    ['目標を設定して目標達成モードを有効にして', 'set-and-enable'],
-    ['set the session goal', 'set'], ['edit the session goal', 'edit'], ['clear the session goal', 'clear'],
-    ['enable goal mode', 'enable'], ['disable goal mode', 'disable'],
-    ['set the session goal and enable goal mode', 'set-and-enable'],
-  ]);
-  const action = actions.get(command?.toLowerCase());
-  if (!action || (lines.length && !['set', 'edit', 'set-and-enable'].includes(action))) return null;
-  const goalText = lines.join('\n').trim();
+  let command = lines.shift()?.trim().replace(/[。.!！]$/u, '').replace(/ください$/u, '')
+    .replace(/^please\s+/iu, '').replace(/\s+please$/iu, '').trim();
+  if (!command) return null;
+  let action, inline = '';
+  const prefix = '(?:(?:この|現在の)?セッションの)?';
+  const direct = [
+    [new RegExp('^' + prefix + '目標を(?:設定|決定)して$|^' + prefix + '目標を決めて$', 'u'), 'set'],
+    [/^(?:目標設定をお願いします|目標を設定お願いします)$/u, 'set'],
+    [new RegExp('^' + prefix + '目標を(?:変更|編集)して$', 'u'), 'edit'],
+    [new RegExp('^' + prefix + '目標を(?:解除|削除)して$', 'u'), 'clear'],
+    [/^目標達成モードを(?:有効|オン)にして$/u, 'enable'],
+    [/^目標達成モードを(?:無効|オフ)にして$/u, 'disable'],
+    [/^目標を設定して目標達成モードを有効にして$/u, 'set-and-enable'],
+    [/^set (?:the |my |this session's )?session goal$|^set (?:the |my |a )?goal$/iu, 'set'],
+    [/^edit (?:the |my |this )?(?:session )?goal$/iu, 'edit'],
+    [/^(?:clear|remove) (?:the |my |this )?(?:session )?goal$/iu, 'clear'],
+    [/^(?:enable|turn on|activate) (?:the )?goal (?:achievement )?mode$/iu, 'enable'],
+    [/^(?:disable|turn off|deactivate) (?:the )?goal (?:achievement )?mode$/iu, 'disable'],
+    [/^set the session goal and enable goal mode$/iu, 'set-and-enable'],
+  ];
+  action = direct.find(([pattern]) => pattern.test(command))?.[1];
+  if (!action) {
+    const quoted = /^(?:(?:この|現在の)?セッションの)?目標を「([^」\r\n]+)」に(?:設定|変更|編集)して$/u.exec(command);
+    const reversed = /^「([^」\r\n]+)」を目標に設定して$/u.exec(command);
+    const english = /^set (?:the |my |a |the session's )?(?:session )?goal to (.+)$/iu.exec(command);
+    if (quoted || reversed || english) {
+      inline = (quoted ?? reversed ?? english)[1].trim();
+      action = quoted && /に(?:変更|編集)して$/u.test(command) ? 'edit' : 'set';
+    }
+  }
+  if (!action || (lines.length && !['set', 'edit', 'set-and-enable'].includes(action)) || (inline && lines.length)) return null;
+  const goalText = inline || lines.join('\n').trim();
   if (goalText && (/^[>```「『“"']/u.test(goalText) || goalText.includes('```'))) return null;
   return { action, goalText };
 }
