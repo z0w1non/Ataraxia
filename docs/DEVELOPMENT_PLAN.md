@@ -150,7 +150,7 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-264": {"priority":2,"requires":[{"id":"DEV-263","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-264 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"入力と順番待ちの移行"},
   "DEV-265": {"priority":2,"requires":[{"id":"DEV-262","complete":true},{"id":"DEV-264","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"DEV-265 の進捗表と受け入れ条件を照合する","environment":"Windows・GUI","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"旧描画の撤去"},
   "DEV-267": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"なし","environment":"Windows・GUI","resume":"受け入れ条件に影響する変更時に対象検証を再実行","scope":"構造化状態の設定とセッション管理"},
-  "DEV-281": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"現行操作の移設先と比較基準を確定する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"操作と画面の棚卸し"},
+  "DEV-281": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"動的操作と権限を照合し、GUIで状態別項目数・手数・表示時間を測る","environment":"Windows・GUI","resume":"残る実表示と操作契約の照合後に完了する","scope":"操作と画面の棚卸し"},
   "DEV-282": {"priority":4,"requires":[{"id":"DEV-281","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"複数の入口で対象・権限・実行結果を一致させる","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"共通操作定義とメニュー"},
   "DEV-283": {"priority":4,"requires":[{"id":"DEV-282","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"第1階層を短縮し、既存操作への到達性を確認する","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"コンテキストメニューの再編"},
   "DEV-284": {"priority":4,"requires":[{"id":"DEV-281","complete":true}],"parallel":false,"resources":["Windows GUI"],"remaining":"テーマと表示倍率を変えても操作位置と可読性を保つ","environment":"Windows・GUI","resume":"実施承認と先行条件の充足後に着手","scope":"共通デザインと表示密度"},
@@ -176,8 +176,8 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-275": {"priority":8,"requires":[{"id":"DEV-276","complete":true},{"id":"DEV-265","complete":true},{"id":"DEV-223","evidence":"呼出し数・生成量・経過時間の任意制限を追加"},{"id":"DEV-224","evidence":"固定した合成採点票"}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"目標の保存、依頼による操作、制御4候補と三つの判定、個別設定と権限に従う自動実行を順に検証する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"セッション目標と目標達成モード"},
   "DEV-279": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"品質・判断・文脈管理の5候補の比較"},
   "DEV-280": {"priority":90,"requires":[{"id":"DEV-207","complete":true}],"parallel":false,"resources":["開発検証","モデル評価"],"remaining":"既存の評価証拠を保持し、再開条件を満たした後に残条件を確認する","environment":"Windows・許可済み評価環境","resume":"他の優先作業後、対象ロールの契約と比較条件を確認して再開する。","scope":"残る12候補の独立化の要否判定"},
-  "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"導入状態と所有者を識別し、起動・停止・復旧を検証する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"汎用バックエンド管理"},
-  "DEV-293": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"GPU・VRAM・RAMと保存先の余力を判定する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"ハードウェアと容量の判定"},
+  "DEV-292": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"非表示GUIの起動失敗を診断し、所有境界と実プロセスの受け入れを確認する","environment":"Windows","resume":"実行環境の阻害を確認し、残条件を検証する","scope":"汎用バックエンド管理"},
+  "DEV-293": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"承認済みGPU照会と生成経路への接続を確認し、実環境の容量判定を検証する","environment":"Windows","resume":"許可済み観測経路と対象環境が揃ったら残条件を確認する","scope":"ハードウェアと容量の判定"},
   "DEV-294": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true},{"id":"DEV-276","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"取得許可から検証済み環境への切替と復旧を確認する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"自動取得・導入・修復"},
   "DEV-295": {"priority":8,"requires":[{"id":"DEV-292","complete":true},{"id":"DEV-293","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"適合モデルと取得対象を選び、共有・再利用を検証する","environment":"Windows","resume":"実施承認と先行条件の充足後に着手","scope":"モデルカタログと自動選択"},
   "DEV-296": {"priority":8,"requires":[{"id":"DEV-294","complete":true},{"id":"DEV-295","complete":true},{"id":"DEV-265","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"未導入から試験生成と再利用まで確認する","environment":"Windows・GUI・許可済み評価環境","resume":"実施承認と先行条件の充足後に着手","scope":"ComfyUIとFFmpegの自動準備"},
@@ -680,7 +680,7 @@ REQ-004・013・014。再生成中は旧回答を隠して途中出力を表示�
 | DEV-107 実支援技術と強制色 | 保留 | DEV-265完了に加え従来の再開条件を維持。Windows対話環境での実支援技術・強制色の実施と証拠取得で再開。実利用者レビューは指示により廃止 2026-12-24 WindowsのElectron検証ウィンドウ内だけで強制色を再現し、メイン画面と設定の可視性・自動色調整を確認。失敗時の解除も単体検査した。非表示記録8eb4276b-1565-41fe-9e13-cfcdf0d0a44f、通常4167成功・7スキップ（45c31a1d-c64c-4d81-b723-be506becb186）、リンク7成功、GUI1403成功、表示あり・配布版422項目とWindows x64配布ビルド成功。実際のWindows支援技術とOSの強制色設定での確認は未実施。 Windows SystemParameters.HighContrast は false、Narratorプロセスは未起動と確認。OS設定変更や支援技術の起動は実施していない。再開には実支援技術とOS強制色を確認できる対話環境が必要。 2026-12-24 Windows UI Automation実APIで所有する非表示ウィンドウを照会。メイン画面61操作、設定20操作から設定ボタン・依頼欄・設定検索の名前と種類の一致を確認。GUI記録1cb472fe-0a90-4258-96ff-39680f9d9ddf、通常4170成功・7スキップ（fa8d9ba3-9c35-4226-9510-593984f1b13b）、リンク7成功、GUI1406成功、表示あり・配布版422項目、Windows x64配布ビルド成功。実スクリーンリーダー操作とOS強制色の対話確認は未実施。 |
 | DEV-108 UI/UX総合受け入れ | 保留 | DEV-265完了に加え従来の再開条件を維持。Windows x64配布ビルド、非表示GUI、日英表示・配布スモークが成功。DEV-104、105、107等の残条件を確認して再開する |
 | DEV-267 汎用の構造化状態 | 完了 | 共有定義の管理、セッション別選択・値、明示編集、合成LLM更新と次回実行、拒否時の保持を検証した。Windows実表示で再起動後の別セッション・別プロジェクトの値を照合。2026-12-23に通常4,017成功・7スキップ、リンク7成功、GUI 1,360成功、実表示420検査、Windows x64配布570ファイル照合と配布スモークが成功。ログは runtime/test-all-restart-final.log、runtime/test-links-restart-final.log、runtime/test-ui-restart-final.log、runtime/smoke-electron-restart.log、runtime/package-restart-final.log、runtime/smoke-packaged-restart-final.log。LLM応答は合成。 |
-| DEV-281 操作と画面の棚卸し | 候補 | 現行操作の移設先と比較基準を確定する。未実施。 |
+| DEV-281 操作と画面の棚卸し | 実施中 | 既存契約42件の対象・保存先・確認取消・代替入口候補を整理。動的操作、権限の強制箇所、状態別項目数と操作時間の実測は未確認。 |
 | DEV-282 共通操作定義とメニュー | 候補 | 複数の入口で対象・権限・実行結果を一致させる。未実施。 |
 | DEV-283 コンテキストメニューの再編 | 候補 | 第1階層を短縮し、既存操作への到達性を確認する。未実施。 |
 | DEV-284 共通デザインと表示密度 | 候補 | テーマと表示倍率を変えても操作位置と可読性を保つ。未実施。 |
@@ -872,8 +872,8 @@ REQ-004・013・014。再生成中は旧回答を隠して途中出力を表示�
 | DEV-275 セッション目標と目標達成モード | 候補 | DEV-276の権限判定を前提に、利用者の依頼による目標設定とモード有効化、制御4候補の比較、達成判定と自動依頼、各防止設定の個別無効化を段階8に登録。未実装。 |
 | DEV-279 品質と判断を支援するロール | 候補 | 品質・判断・文脈管理の5候補の比較を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
 | DEV-280 高度な自律実行を支援するロール | 候補 | 残る12候補の独立化の要否判定を段階8に登録。未評価。 2026年12月24日の指示により後回し。他の優先作業後、対象ロールの契約と比較条件を確認して再開する。 |
-| DEV-292 汎用バックエンド管理 | 候補 | 導入状態と所有者を識別し、起動・停止・復旧を検証する。未実施。 |
-| DEV-293 ハードウェアと容量の判定 | 候補 | GPU・VRAM・RAMと保存先の余力を判定する。未実施。 |
+| DEV-292 汎用バックエンド管理 | 実施中 | 管理契約と既存KoboldCpp経路を接続。関連132件、GUI純粋1411件成功。非表示Electronは起動時に終了2147483651。実プロセスと他バックエンドの受け入れは未確認。 |
+| DEV-293 ハードウェアと容量の判定 | 実施中 | 容量評価、GPU・RAM・保存先の観測ポートと再計測を実装。合成8件成功。実GPU照会と生成経路への接続は未確認。 |
 | DEV-294 自動取得・導入・修復 | 候補 | 取得許可から検証済み環境への切替と復旧を確認する。未実施。 |
 | DEV-295 モデルカタログと自動選択 | 候補 | 適合モデルと取得対象を選び、共有・再利用を検証する。未実施。 |
 | DEV-296 ComfyUIとFFmpegの自動準備 | 候補 | 未導入から試験生成と再利用まで確認する。未実施。 |

@@ -132,6 +132,37 @@
 | 再実行結果 | 成功 |
 | 証拠 | 実行結果のエラーメッセージと再実行結果 |
 
+### CMD-BLOCK-0009: 共有Electron変更の統合ガード
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | アプリケーション |
+| 発生日時 | 2026-12-25T12:45:00+09:00頃 |
+| コマンド | `node runtime/goal-integration/integrate-ready.mjs codex/integrate-dev292-01a2a292 runtime/worktrees/integrate-dev292-01a2a292 e7fade7b` |
+| 作業ディレクトリ・実行主体 | Ataraxia、Codex |
+| 目的・対象 | DEV-292をmainに統合する際の既存差分保護 |
+| 拒否・失敗結果 | 終了1、Target paths have existing changes。mainは未変更 |
+| 拒否理由と根拠 | 統合先のElectron main.jsに既存差分があった |
+| 経緯・再実行結果 | 基点・作業中・統合先の三者差分を照合し、既存差分を保持して統合。関連132件成功 |
+| 既存の承認機構・適用範囲 | 統合ガード。権限の変更なし |
+| 証拠 | runtime/goal-integration/dev292-root-tests.log |
+
+### CMD-BLOCK-0010: 非表示Electronの起動失敗
+
+| 項目 | 記録 |
+|---|---|
+| 分類 | アプリケーション |
+| 発生日時 | 2026-12-25T12:42:32+09:00〜12:42:46、別担当の試行は12:46頃 |
+| コマンド | `npm run test:ui`、別担当は `npm run smoke:electron:hidden -- settings-change` |
+| 作業ディレクトリ・実行主体 | DEV-292・DEV-320専用worktree、Codex |
+| 目的・対象 | GUI回帰と設定変更の非表示DOM検証 |
+| 拒否・失敗結果 | 純粋GUI 1411件成功。非表示Electronはstartupで2147483651、標準出力・標準エラーなし。設定変更の試行も同コード |
+| 拒否理由と根拠 | Windows子プロセスの終了コードを観測。原因は未確定 |
+| 経緯 | 別担当の昇格再実行は開始後に指示で中断。成功証拠なし。以後の昇格再実行は行わない |
+| 既存の承認機構・適用範囲 | 昇格実行の許可詳細は未記録。GUIの昇格を一般化しない |
+| 再実行結果 | 未確認 |
+| 証拠 | runtime/dev292-ui-tests.log、DEV-320のローカル証拠 e3f58e83-70a6-474f-86ad-280796eea9ae |
+
 ## 新しい記録のひな型
 
 ### CMD-BLOCK-NNNN: 簡潔な事象名
