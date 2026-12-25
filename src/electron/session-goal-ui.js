@@ -1,5 +1,6 @@
 import { parseSessionGoalUserRequest } from '../domain/session-goal-user-request.js';
 import { createUiDialog } from './ui-control-catalog.js';
+import { createSessionGoalBindingsUi } from './session-goal-bindings-ui.js';
 
 export const goalLines = text => text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
 
@@ -42,6 +43,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   actions.append(close, clear, mode, approvals, save);
   let control, controlDirty = false;
   const controlPanel = el('details', null, 'ui-disclosure');
+  const bindingsUi = createSessionGoalBindingsUi({ document, api: api.bindings, translate });
   controlPanel.id = 'session-goal-control';
   const controlHeading = el('summary', '目標達成の制御と進捗');
   controlPanel.append(controlHeading);
@@ -70,7 +72,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
   const progress = el('div'); progress.id = 'session-goal-progress';
   controlPanel.append(restartField, configure, stop, resume, refresh, controlStatus, progress);
   controlPanel.hidden = true;
-  dialog.append(title, description, original.wrapper, conditions.wrapper, constraints.wrapper, controlPanel, status, actions);
+  dialog.append(title, description, original.wrapper, conditions.wrapper, constraints.wrapper, controlPanel, bindingsUi.panel, status, actions);
   function renderControl(preserveDraft = false) {
     controlPanel.hidden = !state?.goal || Boolean(request) || !control;
     if (controlPanel.hidden) return;
@@ -164,7 +166,7 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
     }
   }
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-  dialog.addEventListener('close', () => { generation++; target = state = request = undefined; busy = false; opener?.focus(); });
+    dialog.addEventListener('close', () => { generation++; target = state = request = undefined; busy = false; void bindingsUi.load(); opener?.focus(); });
   const goalValue = () => ({ original: original.input.value.trim(), conditions: goalLines(conditions.input.value),
     constraints: goalLines(constraints.input.value) });
   for (const item of [original, conditions, constraints]) item.input.addEventListener('input', () => { dirty = true; });
@@ -196,6 +198,8 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       }
       if (draft) request = { original: draft, parsed: parseSessionGoalUserRequest(draft) };
       if (request && !request.parsed) { target = undefined; return; }
+      await bindingsUi.load(project, session, state, draft);
+      if (token !== generation) return;
       const goal = state.goal;
       original.input.value = request?.parsed.goalText || goal?.original || '';
       const reuseClauses = !request?.parsed.goalText || request.parsed.action === 'edit';
