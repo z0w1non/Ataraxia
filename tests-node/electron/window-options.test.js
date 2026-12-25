@@ -33,6 +33,12 @@ test('GUI smokeだけがpreloadへdialog配置計測フラグを渡す', () => {
   assert.deepEqual(smoke.webPreferences.additionalArguments, ['--ataraxia-gui-smoke']);
 });
 
+test('非表示スモークだけがOSウィンドウのフォーカスを無効にする', () => {
+  assert.equal(createMainWindowOptions('preload.js', { guiSmoke: true, hiddenSmoke: true }).focusable, false);
+  assert.equal(createMainWindowOptions('preload.js', { guiSmoke: true }).focusable, undefined);
+  assert.equal(createMainWindowOptions('preload.js', { hiddenSmoke: true }).focusable, undefined);
+});
+
 test('main window accepts validated display bounds while preserving minimum hit dimensions', () => {
   const options = createMainWindowOptions('/app/preload.js', {
     bounds: { x: -1200, y: 60, width: 1100, height: 760 }, minWidth: 900, minHeight: 600,

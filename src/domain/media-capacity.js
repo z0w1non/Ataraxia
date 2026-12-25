@@ -1,5 +1,6 @@
 const bytes = (value) => Number.isSafeInteger(value) && value >= 0;
 const optionalBytes = (value) => value === null || bytes(value);
+const gpuVendors = new Set(['nvidia', 'amd', 'intel', 'apple', 'qualcomm', 'unknown']);
 
 // Unknown observations never authorize an acquisition or generation.
 export function assessMediaCapacity(snapshot, requirements) {
@@ -16,6 +17,7 @@ export function assessMediaCapacity(snapshot, requirements) {
   for (const gpu of snapshot.gpus) {
     if (!gpu || typeof gpu.id !== 'string' || !gpu.id || ids.has(gpu.id)
         || typeof gpu.name !== 'string' || !optionalBytes(gpu.free_bytes)
+        || (gpu.vendor !== undefined && !gpuVendors.has(gpu.vendor))
         || !optionalBytes(gpu.total_bytes)
         || (gpu.free_bytes !== null && gpu.total_bytes !== null && gpu.free_bytes > gpu.total_bytes)) {
       throw new TypeError('Invalid GPU observation.');

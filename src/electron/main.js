@@ -12119,6 +12119,7 @@ async function start() {
   const guiSmoke = process.argv.includes('--ataraxia-gui-smoke');
   mainWindow = new BrowserWindow(createMainWindowOptions(nodePaths.join(currentDirectory, 'preload.cjs'), {
     guiSmoke,
+    hiddenSmoke: resolveGuiSmokePresentation(process.argv) === 'hidden-smoke',
     bounds: guiSmoke ? { width: windowGeometry.minWidth, height: windowGeometry.minHeight } : windowGeometry.bounds,
     minWidth: windowGeometry.minWidth,
     minHeight: windowGeometry.minHeight,

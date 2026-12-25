@@ -4,7 +4,20 @@ import { resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createNodeMediaCapacityAdapter } from '../../src/platform/node-media-capacity-adapter.js';
 import { createApprovedNvidiaCapacityQuery, createElectronMediaGpuInventory, parseNvidiaCapacityQuery,
-  nvidiaCapacityQueryArguments } from '../../src/platform/electron-media-gpu-inventory.js';
+  nvidiaCapacityQueryArguments, classifyGpuVendor } from '../../src/platform/electron-media-gpu-inventory.js';
+
+test('GPU vendors use reported PCI IDs and leave unknown hardware unclassified', async () => {
+  assert.equal(classifyGpuVendor({ vendorId: 0x10de, vendorString: 'Intel' }), 'nvidia');
+  assert.equal(classifyGpuVendor({ vendorId: 0x1002 }), 'amd');
+  assert.equal(classifyGpuVendor({ vendorId: 0x8086 }), 'intel');
+  assert.equal(classifyGpuVendor({ vendorString: 'Apple Inc.' }), 'apple');
+  assert.equal(classifyGpuVendor({ vendorId: 0x1234, vendorString: 'Intel' }), 'unknown');
+  assert.equal(classifyGpuVendor({ deviceString: 'NVIDIA' }), 'unknown');
+  assert.equal(parseNvidiaCapacityQuery('GPU-123, A, 1, 1')[0].vendor, 'nvidia');
+  const read = createElectronMediaGpuInventory({ getGPUInfo: async () => ({
+    gpuDevice: [{ deviceString: 'Radeon', vendorId: 0x1002 }] }) });
+  assert.equal((await read()).devices[0].vendor, 'amd');
+});
 
 test('GPU query preserves per-device memory and rejects malformed results', async () => {
   const output = 'GPU-123, "NVIDIA, A", 8192, 4096\nGPU-456, B, 1024, [N/A]';

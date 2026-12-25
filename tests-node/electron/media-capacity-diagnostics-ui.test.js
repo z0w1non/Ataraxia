@@ -35,6 +35,20 @@ test('capacity check displays individual GPU and storage observations as text', 
   ui.dispose();
 });
 
+test('capacity diagnostics displays the reported vendor without duplicating it', async () => {
+  const ui = fixture(async () => ({ gpus: [
+    { name: 'RTX 4090', vendor: 'nvidia', free_bytes: 1, total_bytes: 2 },
+    { name: 'Intel Graphics', vendor: 'intel', free_bytes: 1, total_bytes: 2 },
+    { name: 'Other', vendor: 'unknown', free_bytes: 1, total_bytes: 2 }
+  ], storage: [] }));
+  ui.click();
+  await tick();
+  const lines = ui.list.children.map(item => item.textContent);
+  assert.ok(lines.includes('gui_capacity_gpu|RTX 4090 (NVIDIA)|1 bytes|2 bytes'));
+  assert.ok(lines.includes('gui_capacity_gpu|Intel Graphics|1 bytes|2 bytes'));
+  assert.ok(lines.includes('gui_capacity_gpu|Other|1 bytes|2 bytes'));
+});
+
 test('a changed session discards pending results and disposal removes the listener', async () => {
   let identity = { sessionId: 'first' }, finish, calls = 0;
   const ui = fixture(() => { calls++; return new Promise(resolve => { finish = resolve; }); }, () => identity);

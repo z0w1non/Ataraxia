@@ -27,7 +27,10 @@ export function connectMediaCapacityDiagnostics({ button, list, document, read, 
       const lines = [format('gui_capacity_ram', bytes(result.ram?.free_bytes), bytes(result.ram?.total_bytes))];
       if (!result.gpus.length) lines.push(format('gui_capacity_gpu_unknown'));
       for (const gpu of result.gpus) {
-        const name = typeof gpu?.name === 'string' && gpu.name.trim() ? gpu.name.slice(0, 256) : format('gui_capacity_unknown');
+        const model = typeof gpu?.name === 'string' && gpu.name.trim() ? gpu.name.slice(0, 256) : format('gui_capacity_unknown');
+        const vendor = new Map([['nvidia', 'NVIDIA'], ['amd', 'AMD'], ['intel', 'Intel'],
+          ['apple', 'Apple'], ['qualcomm', 'Qualcomm']]).get(gpu?.vendor);
+        const name = vendor && !model.toLowerCase().includes(vendor.toLowerCase()) ? `${model} (${vendor})` : model;
         lines.push(format('gui_capacity_gpu', name, bytes(gpu?.free_bytes), bytes(gpu?.total_bytes)));
       }
       for (const kind of ['destination', 'temporary']) {

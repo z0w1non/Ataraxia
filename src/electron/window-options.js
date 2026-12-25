@@ -5,7 +5,7 @@ export function resolveGuiSmokePresentation(argv = []) {
   return argv.includes('--ataraxia-hidden-ui-smoke') ? 'hidden-smoke' : 'visible-smoke';
 }
 
-export function createMainWindowOptions(preloadPath, { guiSmoke = false, bounds,
+export function createMainWindowOptions(preloadPath, { guiSmoke = false, hiddenSmoke = false, bounds,
   minWidth = MIN_WINDOW_WIDTH, minHeight = MIN_WINDOW_HEIGHT } = {}) {
   const windowBounds = bounds ?? { width: 1280, height: 850 };
   return {
@@ -16,6 +16,7 @@ export function createMainWindowOptions(preloadPath, { guiSmoke = false, bounds,
     minWidth,
     minHeight,
     show: false,
+    ...(guiSmoke && hiddenSmoke ? { focusable: false } : {}),
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

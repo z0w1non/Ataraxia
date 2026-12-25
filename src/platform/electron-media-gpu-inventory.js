@@ -1,6 +1,22 @@
 import { isAbsolute } from 'node:path';
 
 const mib = 1024 * 1024;
+const vendorsByPciId = new Map([[0x10de, 'nvidia'], [0x1002, 'amd'], [0x8086, 'intel'],
+  [0x106b, 'apple'], [0x5143, 'qualcomm']]);
+
+// GPU names alone do not establish a vendor. Prefer the reported PCI ID.
+export function classifyGpuVendor(device) {
+  const id = device?.vendorId;
+  if (Number.isInteger(id) && vendorsByPciId.has(id)) return vendorsByPciId.get(id);
+  if (Number.isInteger(id) && id !== 0) return 'unknown';
+  const name = typeof device?.vendorString === 'string' ? device.vendorString.trim() : '';
+  if (/^NVIDIA(?:\s|$)/iu.test(name)) return 'nvidia';
+  if (/^(?:AMD|Advanced Micro Devices)(?:\s|$)/iu.test(name)) return 'amd';
+  if (/^Intel(?:\s|$)/iu.test(name)) return 'intel';
+  if (/^Apple(?:\s|$)/iu.test(name)) return 'apple';
+  if (/^Qualcomm(?:\s|$)/iu.test(name)) return 'qualcomm';
+  return 'unknown';
+}
 export const nvidiaCapacityQueryArguments = Object.freeze([
   '--query-gpu=uuid,name,memory.total,memory.free', '--format=csv,noheader,nounits'
 ]);
@@ -60,7 +76,7 @@ export function parseNvidiaCapacityQuery(output) {
     ids.add(id);
     const totalBytes = memory(total ?? ''), freeBytes = memory(free ?? '');
     if (totalBytes !== null && freeBytes !== null && freeBytes > totalBytes) throw new TypeError('Invalid GPU memory range.');
-    return { id, name, total_bytes: totalBytes, free_bytes: freeBytes };
+    return { id, name, vendor: 'nvidia', total_bytes: totalBytes, free_bytes: freeBytes };
   });
 }
 
@@ -87,7 +103,7 @@ export function createElectronMediaGpuInventory({ getGPUInfo, queryNvidia } = {}
       const match = devices.find((device) => !matched.has(device.id) && device.name.toLowerCase() === name.toLowerCase());
       if (match) { matched.add(match.id); continue; }
       const id = 'electron-' + index;
-      devices.push({ id, name, total_bytes: null, free_bytes: null });
+      devices.push({ id, name, vendor: classifyGpuVendor(entry), total_bytes: null, free_bytes: null });
       matched.add(id);
     }
     return { status: 'complete', devices };
