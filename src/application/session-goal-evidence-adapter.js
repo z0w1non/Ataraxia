@@ -8,9 +8,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // このポートは信頼済みの検証器だけに公開する。モデルの提案を証拠登録に渡さない。
 // 証拠と進捗を同じ session_goal の更新キューで比較し、保存する。
-export function createSessionGoalEvidenceAdapter({ getGoal, mutateSessionGoal, hashText, collectVerifiedEvidence } = {}) {
+export function createSessionGoalEvidenceAdapter({ getGoal, mutateSessionGoal, hashText, collectVerifiedEvidence, verifyCollectedEvidence } = {}) {
   if (![getGoal, mutateSessionGoal, hashText].every(port => typeof port === 'function')
-      || (collectVerifiedEvidence !== undefined && typeof collectVerifiedEvidence !== 'function')) throw fail('INVALID');
+      || [collectVerifiedEvidence, verifyCollectedEvidence].some(port => port !== undefined && typeof port !== 'function')) throw fail('INVALID');
   function digest(value) {
     const hash = hashText(JSON.stringify(value));
     if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/u.test(hash)) throw fail('INVALID');
@@ -50,6 +50,18 @@ export function createSessionGoalEvidenceAdapter({ getGoal, mutateSessionGoal, h
     return { ...bundle, version };
   }
   return Object.freeze({
+    async verifyEvidence(project, session, revision, version, signal) {
+      context(project, session, revision, signal);
+      if (!verifyCollectedEvidence) throw fail('VERIFIER_UNAVAILABLE');
+      const state = current(await getGoal(project, session), revision);
+      const entry = state.progress?.goal_evidence;
+      if (!entry || stored(state, project, session).version !== version) return false;
+      const valid = await verifyCollectedEvidence({ project, session, goalRevision: revision, sourceVersion: entry.source_version },
+        { project, session, goalState: copy(state), signal });
+      signal?.throwIfAborted();
+      const latest = current(await getGoal(project, session), revision);
+      return valid === true && stored(latest, project, session).version === version;
+    },
     async loadEvidence(project, session, revision, signal) {
       context(project, session, revision, signal);
       const state = current(await getGoal(project, session), revision);

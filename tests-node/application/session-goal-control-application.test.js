@@ -53,6 +53,20 @@ test('manual stop and permission revocation abort a live reservation', async () 
   }
 });
 
+test('dispatch requires the live reservation, matching signal and current revisions', async () => {
+  const f = fixture();
+  let state = await f.app.get('p', 's');
+  state = await f.app.resume('p', 's', expected(state));
+  const lease = await f.app.beginRequest({ project: 'p', session: 's', requestId: 'r', expected: expected(state) });
+  const dispatch = { project: 'p', session: 's', requestId: 'r', goalRevision: 2,
+    controlRevision: lease.control.revision, signal: lease.signal };
+  assert.equal(await f.app.authorizeDispatch(dispatch), true);
+  assert.equal(await f.app.authorizeDispatch({ ...dispatch, signal: new AbortController().signal }), false);
+  await f.app.stop('p', 's', expected(lease.control));
+  await assert.rejects(f.app.authorizeDispatch(dispatch));
+  await f.app.dispose();
+});
+
 test('virtual elapsed limits cancel the reservation and retain its accounting', async () => {
   const f = fixture();
   let state = await f.app.get('p', 's');

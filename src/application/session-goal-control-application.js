@@ -11,8 +11,8 @@ const scheduleDefault = (delay, callback) => {
 const key = (project, session) => JSON.stringify([project, session]);
 
 export function createSessionGoalControlApplication({ getSession, mutateSession, agentPermissions, now, hashText,
-  checkRequestBudget, verifyUserIntent = async () => null, schedule = scheduleDefault } = {}) {
-  if (![getSession, mutateSession, now, hashText, checkRequestBudget, verifyUserIntent, schedule].every(port => typeof port === 'function')
+  checkRequestBudget, verifyUserIntent = async () => null, schedule = scheduleDefault, onCancel = () => {} } = {}) {
+  if (![getSession, mutateSession, now, hashText, checkRequestBudget, verifyUserIntent, schedule, onCancel].every(port => typeof port === 'function')
       || typeof agentPermissions?.runAll !== 'function') throw fail('INVALID');
   const active = new Map(), initialized = new Set();
   function context(project, session) {
@@ -37,6 +37,7 @@ export function createSessionGoalControlApplication({ getSession, mutateSession,
       entry.controller.abort(fail('STOPPED'));
       entry.cancelTimer?.();
     }
+    onCancel(project, session);
   }
   async function get(project, session) {
     context(project, session);
@@ -93,6 +94,8 @@ export function createSessionGoalControlApplication({ getSession, mutateSession,
       cancel(project, session);
       return update(project, session, { type: 'stop' }, expected);
     },
+    // Trusted continuation control can only reduce execution authority.
+    pause: (project, session, reason, expected) => update(project, session, { type: 'pause', reason }, expected),
     async resume(project, session, expected) {
       const result = await update(project, session, { type: 'resume' }, expected);
       initialized.add(key(project, session));
@@ -104,6 +107,17 @@ export function createSessionGoalControlApplication({ getSession, mutateSession,
       return result;
     },
     tick,
+    async authorizeDispatch({ project, session, requestId, goalRevision, controlRevision, signal } = {}) {
+      context(project, session);
+      if (!(signal instanceof AbortSignal)) return false;
+      signal.throwIfAborted();
+      const entry = active.get(key(project, session));
+      if (!entry || entry.requestId !== requestId || entry.signal !== signal) return false;
+      const current = await get(project, session);
+      signal.throwIfAborted();
+      return Boolean(current && current.status === 'running' && current.active_request === requestId
+        && current.goal_revision === goalRevision && current.revision === controlRevision);
+    },
     async beginRequest({ project, session, requestId, expected, signal }) {
       context(project, session);
       const request = structuredClone(expected);
@@ -111,7 +125,7 @@ export function createSessionGoalControlApplication({ getSession, mutateSession,
       if (!initialized.has(location) || active.has(location)) throw fail('BLOCKED');
       const controller = new AbortController();
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-      const entry = { controller, cancelTimer: null };
+      const entry = { controller, requestId, cancelTimer: null, signal: null };
       active.set(location, entry);
       let ready, failed, reserved = false;
       const reservation = new Promise((resolve, reject) => { ready = resolve; failed = reject; });
@@ -149,6 +163,7 @@ export function createSessionGoalControlApplication({ getSession, mutateSession,
       try {
         const { control, signal: authorized } = await reservation;
         authorized.throwIfAborted();
+        entry.signal = authorized;
         entry.arm = current => {
           entry.cancelTimer?.();
           entry.cancelTimer = null;

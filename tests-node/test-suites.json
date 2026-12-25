@@ -25,6 +25,10 @@
       ],
       "source_tests": [
         {
+          "path": "src/domain/session-goal-control-roles.js",
+          "tests": ["domain/session-goal-control-comparison.test.js"]
+        },
+        {
           "path": "scripts/compare-role-model-selections.js",
           "tests": [
             "domain/role-model-selection-evaluation.test.js"
