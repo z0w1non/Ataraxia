@@ -119,3 +119,13 @@ test('session GPU confirmation cannot execute after the diagnostic request expir
   assert.deepEqual(requests, ['request-1', 'request-2']);
   assert.deepEqual(events, ['run']);
 });
+
+test('GPU query rechecks the request after asynchronous policy resolution', async () => {
+  const { ports, task, events } = fixture();
+  let reads = 0;
+  const query = createPolicyApprovedMediaGpuQuery({ ...ports, getContext: async () => ({
+    project: 'p', session: 's', requestId: ++reads < 3 ? 'r' : 'new-request', task
+  }) });
+  await assert.rejects(query([...nvidiaCapacityQueryArguments]), { code: 'COMMAND_APPROVAL_STALE' });
+  assert.deepEqual(events, [['command.run', 'process.start']]);
+});

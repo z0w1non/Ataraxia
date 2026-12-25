@@ -32,10 +32,16 @@ export function createPolicyApprovedMediaGpuQuery({ executable, workingDirectory
         if (current?.project !== context.project || current.session !== context.session || current.requestId !== context.requestId) {
           throw Object.assign(new Error('GPU query context changed.'), { code: 'COMMAND_APPROVAL_STALE' });
         }
+        const taskSnapshot = JSON.stringify(current.task);
         const latest = await resolveAllowedCommand(await getCommandSettings(), current.task,
           { command_id: commandId, arguments: command.arguments }, testCommandRegex, hashText);
         if (JSON.stringify(latest) !== JSON.stringify(resolved)) {
           throw Object.assign(new Error('GPU query policy changed.'), { code: 'COMMAND_APPROVAL_STALE' });
+        }
+        const finalContext = await getContext();
+        if (finalContext?.project !== context.project || finalContext.session !== context.session
+            || finalContext.requestId !== context.requestId || JSON.stringify(finalContext.task) !== taskSnapshot) {
+          throw Object.assign(new Error('GPU query context changed.'), { code: 'COMMAND_APPROVAL_STALE' });
         }
         authorizedSignal?.throwIfAborted();
         return processRunner.run({ ...latest, timeout_seconds: Math.min(latest.timeout_seconds, command.timeout_seconds) },
