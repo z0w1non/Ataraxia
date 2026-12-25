@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSandboxConfiguration, buildSandboxExecArguments, sandboxExecutionMode, sandboxSourcePaths, sandboxRequiredDirectories, resolveGuiSandboxCommand, parseSandboxId, hasRunningSandbox, canCleanFailedSandboxLaunch, describeSandboxProgress, describeSandboxStartFailure, sandboxRunTimeout, selectSandboxPerformanceRecords, assertSandboxGuest } from './gui-sandbox.js';
 import { resolveNodeTestSuiteTimeout } from '../node-test-execution-partitions.js';
@@ -9,6 +10,26 @@ import { createSandboxTestProgress } from './gui-sandbox-progress.js';
 import { performanceContext } from './test-performance-store.js';
 import { isTransientSandboxReadError } from './gui-sandbox.js';
 import { selectVisualTestExecution, visualTestNames } from '../../scripts/visual-test-policy.js';
+
+test('可視実行器は登録済みの入口だけを検証先へ渡す', () => {
+  const source = readFileSync(new URL('../../scripts/run-visual-test.js', import.meta.url), 'utf8');
+  assert.match(source, /selectVisualTestExecution\(name, policy\)/u);
+  assert.match(source, /resolveGuiSandboxCommand\(name\)/u);
+  assert.match(source, /if \(args.length\) throw/u);
+  for (const name of visualTestNames) assert.ok(resolveGuiSandboxCommand(name).length > 0);
+  assert.throws(() => resolveGuiSandboxCommand('integration:native-picker', ['--unexpected']));
+});
+
+test('可視Sandbox接続は表示された所有ウィンドウの最小化を確認する', () => {
+  const connector = readFileSync(new URL('../../scripts/connect-gui-sandbox-minimized.ps1', import.meta.url), 'utf8');
+  const runner = readFileSync(new URL('../../scripts/run-gui-sandbox.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(connector, /!\[AtaraxiaSandboxWindow\]::IsWindowVisible\(\$handle\)\)\s*\{\s*exit 0/u);
+  assert.match(connector, /ShowWindowAsync\(\$handle, 7\)/u);
+  assert.match(connector, /IsIconic\(\$handle\)/u);
+  assert.match(runner, /openSync\(diagnosticPath, 'wx'\)/u);
+  assert.match(runner, /stdio: \['ignore', 'ignore', diagnostic\]/u);
+  assert.match(runner, /finally \{ closeSync\(diagnostic\); \}/u);
+});
 
 test('可視テストは平日7時以上9時未満と19時以降、土日は終日Sandboxで実行する', () => {
   const select = (day, hour, minute = 0) => selectVisualTestExecution('smoke:electron',

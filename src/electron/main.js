@@ -5,6 +5,7 @@ import { inspectGuiSupplementalOperations, inspectPromptInspectionToggle, inspec
 import { createKoboldSmokeMessages, inspectKoboldCppProcessLifecycle, inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
+import { inspectWorkspacePanels } from './gui-smoke-workspace-panels.js';
 import { inspectGuiBackground } from './gui-smoke-background.js';
 import { assessGuiPanelFramePairs, measureGuiPanelFrames } from './gui-panel-frame-measurement.js';
 import { inspectGuiTargetView, assessGuiTargetAudit } from './gui-smoke-target-audit.js';
@@ -44,7 +45,8 @@ import { inspectKeyboardShortcutsDialog, inspectModalTooltip } from './gui-smoke
 import { inspectExpandedComposerZoomLayout } from './gui-smoke-expanded-composer-layout.js';
 import { inspectSessionManagement, inspectSessionSummaryRoundTrip, assessLongSessionLabel, openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
 import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
-import { inspectAgentPermissions, inspectAgentApprovalRoundTrip } from './gui-smoke-agent-permissions.js';
+import { inspectAgentPermissions, inspectAgentApprovalRoundTrip, inspectPermissionProposalCancellation,
+  inspectPermissionSessionSwitch, inspectPermissionUpperChange } from './gui-smoke-agent-permissions.js';
 import { inspectSessionSnapshotRoundTrip } from './gui-smoke-session-snapshot.js';
 import { inspectOrphanCleanup } from './gui-smoke-orphan-cleanup.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -63,6 +65,7 @@ import { createProjectApplication } from '../application/project-application.js'
 import { createConfigurationSettings } from '../application/configuration-settings.js';
 import { createConfigurationSettingReferenceApplication } from '../application/configuration-setting-reference.js';
 import { createConfigurationChangeApplication } from '../application/configuration-change-application.js';
+import { createAuthorizedConfigurationChange } from '../application/authorized-configuration-change.js';
 import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
 import { getRoleContracts } from '../composition/role-contract-loader.js';
 import { createProjectStore } from '../application/project-store.js';
@@ -379,8 +382,17 @@ async function collectContextMenuLayoutSamples(mainWindow) {
       mainWindow.webContents.setZoomFactor(zoom);
       if (zoom === 2) mainWindow.setSize(1024, 720);
       await waitForGuiSmokeViewport(mainWindow, zoom === 2 ? { width: 1024, height: 720 } : {});
-      const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
-      samples.push({ zoom, ...layout });
+      const openedNavigation = await mainWindow.webContents.executeJavaScript(`(() => {
+        const toggle = document.querySelector('#workspace-sidebar-toggle');
+        if (toggle.getAttribute('aria-expanded') === 'true') return false;
+        toggle.click(); return true;
+      })()`, true);
+      try {
+        const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
+        samples.push({ zoom, ...layout });
+      } finally {
+        if (openedNavigation) await mainWindow.webContents.executeJavaScript(`document.querySelector('#workspace-sidebar-toggle').click()`, true);
+      }
     }
   } finally {
     mainWindow.webContents.setZoomFactor(zoomFactor);
@@ -721,7 +733,7 @@ async function verifySmokeConfigurationPersisted(window) {
 }
 
 async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnostic,
-  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData, agentPermissionSettings, preparePermissionSmoke,
+  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData, agentPermissionSettings, preparePermissionSmoke, preparePermissionBoundarySmoke,
   setSyntheticDefaultProject, uiMessages, externalDataTemplates, mediaStatusTranslations, oauthMessages, bearerMessages, profileMessages, mcpToolMessages, koboldSmokeMessages, quoteErrorMessage, guiSmokeLiteralMessages } = {}) {
   if (process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) return runGuiConfigResetSmoke(guiSmokeLiteralMessages);
   if (process.argv.includes('--ataraxia-cold-start-smoke')) return runGuiColdStartSmoke(guiSmokeLiteralMessages);
@@ -2083,6 +2095,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               }
             }
             projectProfileButton = projectActionsMenu?.querySelector('[data-project-agent-profile]');
+            const profileSettingsMenu = projectProfileButton?.closest('[data-session-submenu]');
+            if (projectActionsMenu?.matches(':popover-open') && profileSettingsMenu
+                && !profileSettingsMenu.matches(':popover-open')) profileSettingsMenu.previousElementSibling.click();
             if (projectProfileButton && projectActionsMenu.matches(':popover-open')
                 && !projectProfilePlacements.some((placement) => placement.name === 'menu-action')) {
               const menuActionPlacement = await measureOverlayControl(projectProfileButton, 'menu-action', []);
@@ -2168,6 +2183,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           if (sessionActionsSummaryPlacement.reachable && !sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
           const sessionProfilePanel = profileSessionRow?.querySelector('.session-agent-profile');
           const sessionProfileTrigger = profileSessionRow?.querySelector('[data-session-submenu-trigger="agent-profile"]');
+          const openSessionProfileSettings = () => {
+            const parent = sessionProfileTrigger?.closest('[data-session-submenu]');
+            if (parent && !parent.matches(':popover-open')) parent.previousElementSibling.click();
+          };
+          openSessionProfileSettings();
           if (!sessionProfilePanel.matches(':popover-open')) {
             sessionProfileTrigger.focus();
             sessionProfileTrigger.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
@@ -2183,6 +2203,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const sessionProfileSave = sessionProfilePanel?.querySelector('button');
           const saveSessionProfileSelection = async (value, name) => {
             if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
+            openSessionProfileSettings();
             if (!sessionProfilePanel.matches(':popover-open')) {
               sessionProfileTrigger.focus();
               sessionProfileTrigger.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
@@ -3159,6 +3180,49 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         }
         await mainWindow.webContents.executeJavaScript(
           "window.__ataraxiaInteractionMeasurements.measureConversationInput('Synthetic partial workspace failure')", true);
+        const menuAccess = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const row = [...document.querySelectorAll('#conversation-entries li[data-entry-kind="user_query"]')].at(-1);
+          const trigger = row?.querySelector('[data-conversation-actions-trigger]');
+          const menu = () => row?.querySelector('.conversation-entry-context-menu');
+          const ids = () => [...(menu()?.querySelectorAll('[data-menu-operation]') ?? [])].map(button => button.dataset.menuOperation);
+          if (!row || !trigger) return false;
+          row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+          const fromContext = ids();
+          trigger.click();
+          const fromButton = ids();
+          const focused = menu()?.querySelector('button:not(:disabled)');
+          focused?.focus();
+          focused?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+          const moved = document.activeElement !== focused;
+          document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          const conversationPassed = fromContext.length > 1 && JSON.stringify(fromContext) === JSON.stringify(fromButton)
+            && moved && !menu() && document.activeElement === trigger;
+          const press = (element, key) => element?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          for (const selector of ['[data-project-actions-trigger]', '[data-session-actions-trigger]']) {
+            const opener = [...document.querySelectorAll('#project-list ' + selector)].find(element => element.checkVisibility());
+            const popup = document.getElementById(opener?.getAttribute('popovertarget'));
+            if (!opener || !popup) return false;
+            opener.focus();
+            press(opener, 'ArrowDown');
+            const first = document.activeElement;
+            if (!popup.matches(':popover-open') || !popup.contains(first)) return false;
+            press(first, 'ArrowDown');
+            if (document.activeElement === first) return false;
+            if (selector.includes('session')) {
+              const child = popup.querySelector('[data-session-submenu-trigger="export"]');
+              child?.focus();
+              press(child, 'ArrowRight');
+              const submenu = popup.querySelector('[data-session-submenu="export"]');
+              if (!submenu?.matches(':popover-open') || !submenu.contains(document.activeElement)) return false;
+              press(document.activeElement, 'ArrowLeft');
+              if (submenu.matches(':popover-open') || document.activeElement !== child) return false;
+            }
+            press(document.activeElement, 'Escape');
+            if (popup.matches(':popover-open') || document.activeElement !== opener) return false;
+          }
+          return conversationPassed;
+        })()`, true);
+        if (!menuAccess) throw new Error('Conversation menu access or keyboard navigation failed.');
         guiSmokeFailedTurnScenario = undefined;
         const retryUi = await mainWindow.webContents.executeJavaScript(`(async () => {
           const input = document.querySelector('#conversation-request');
@@ -3286,6 +3350,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             `window.__ataraxiaInteractionMeasurements.finish()`, true);
           if (!assessInteractionMeasurements(interactionMeasurements)) throw new Error('Interaction measurements are incomplete.');
           logger.write('gui-smoke-interaction-measurements', interactionMeasurements);
+          console.log('GUI_INTERACTION_MEASUREMENTS:' + JSON.stringify(interactionMeasurements));
           const afterApprovals = await conversationWorkflowApplication.getCommandApprovals(approvalIdentity);
           commandApprovalRecoveryVerified = failed?.recovery_evidence?.approval_command_id === 'git_status'
             && afterApprovals.approved_ids.includes('git_status') && Object.values(approvalUi).every(Boolean)
@@ -3675,6 +3740,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         presetPanel = row?.querySelector('.session-model-parameter-preset');
         if (presetPanel && !presetPanel.matches(':popover-open')) {
           const trigger = row.querySelector('[data-session-submenu-trigger="model-parameter-preset"]');
+          const parent = trigger?.closest('[data-session-submenu]');
+          if (parent && !parent.matches(':popover-open')) parent.previousElementSibling.click();
           trigger?.blur();
           trigger?.focus();
         }
@@ -3725,7 +3792,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const expandedProbe = await (${inspectExpandedComposer.toString()})();
       const { expansionAvailable, liveDraftSynchronized, expansionClosedWithDraftRetained,
         expansionDidNotSubmit, expansionCloseFocusState } = expandedProbe;
-      const expansionOpened = expandedProbe.expansionOpened && expandedProbe.dialogWhite;
+      const expansionOpened = expandedProbe.expansionOpened && expandedProbe.dialogSurfaceMatchesTheme;
       const expandButton = document.querySelector('#expand-composer');
       const expandedDialog = document.querySelector('#expanded-composer-dialog');
       input.value = 'Synthetic GUI conversation request';
@@ -5654,10 +5721,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           })
           .filter((control) => control.width > 0 && control.height > 0);
         const sessionActions = sessionItem.querySelector(':scope > [data-session-actions]');
-        const classificationControls = sessionActions?.querySelector('.session-management-controls');
+        const classificationMenu = sessionActions?.querySelector('[data-session-submenu="organize"]');
+        const classificationControls = classificationMenu?.querySelector('.context-submenu-items');
         const classificationStyle = classificationControls ? getComputedStyle(classificationControls) : null;
         const classificationRect = classificationControls?.getBoundingClientRect();
-        const actionsPopoverRect = sessionActions?.getBoundingClientRect();
+        const actionsPopoverRect = (classificationMenu?.matches(':popover-open') ? classificationMenu : sessionActions)?.getBoundingClientRect();
         const sessionRowStyle = getComputedStyle(sessionItem);
         elements.sessionRow = { left: sessionRect.left, right: sessionRect.right,
           top: sessionRect.top + scrollY, bottom: sessionRect.bottom + scrollY,
@@ -5807,6 +5875,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (!sessionActions || !trigger) throw new Error('Session action popover is missing from the layout sample.');
       trigger.click();
       if (!sessionActions.matches(':popover-open')) throw new Error('Session action popover did not open from its icon.');
+      sessionActions.querySelector('[data-session-submenu-trigger="organize"]')?.click();
       sessionActions.querySelectorAll('details').forEach((details) => { details.open = false; });
     })()`, true);
     await captureLayout('minimum-session-actions', 1024, 720);
@@ -6008,6 +6077,20 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         `(${inspectAgentApprovalRoundTrip.toString()})(${waitForGuiDomState.toString()}, ${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
       if (!approvalSmoke.passed) throw new Error('Agent approval smoke failed: ' + JSON.stringify(approvalSmoke));
     } finally { await releasePermissionSmoke(); }
+    const permissionProbe = async (probe) => mainWindow.webContents.executeJavaScript(
+      `(${probe.toString()})(${waitForGuiDomState.toString()}, ${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
+    const proposalSmoke = await permissionProbe(inspectPermissionProposalCancellation);
+    if (!proposalSmoke.passed) throw new Error('Permission proposal smoke failed: ' + JSON.stringify(proposalSmoke));
+    const permissionBoundary = await preparePermissionBoundarySmoke({ projectName: renamedSmokeName, sessionId: sessionResult.sessionId });
+    try {
+      const switched = await permissionProbe(inspectPermissionSessionSwitch);
+      if (!switched.passed || !await permissionBoundary.checkRevoked()) throw new Error('Permission switch smoke failed: ' + JSON.stringify(switched));
+      const upper = await permissionProbe(inspectPermissionUpperChange);
+      if (!upper.passed || !await permissionBoundary.checkUpper()) throw new Error('Permission upper scope smoke failed: ' + JSON.stringify(upper));
+    } finally { await permissionBoundary.cleanup(); }
+    const goalSmoke = await mainWindow.webContents.executeJavaScript(
+      `(${inspectSessionGoalRoundTrip.toString()})(${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${waitForGuiSmokeState.toString()}, ${openGuiSmokeSessionAction.toString()})`, true);
+    if (!Object.values(goalSmoke).every(value => value === true)) throw new Error('Session goal smoke failed: ' + JSON.stringify(goalSmoke));
     const accessibleNameAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
       const inspect = (visibleOnly) => {
         const controls = [...document.querySelectorAll('button, input, select, textarea, summary, a, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=option], [role=treeitem]')];
@@ -8984,6 +9067,8 @@ async function runGuiLocaleSmoke() {
               && document.querySelector('#project-status')?.textContent.trim() === expectedUiText['gui_display_settings_saved'] ? current : null;
         }, 8000);
       };
+      const workspacePanelInspection = await (${inspectWorkspacePanels.toString()})();
+      if (!workspacePanelInspection.passed) throw new Error('Workspace panels failed.');
       const sharedDisplayChanged = await (${inspectDisplaySettings.toString()})(changedGuiDisplaySettings);
       if (!sharedDisplayChanged.appliedAndRendered) throw new Error('Display settings change did not render.');
       const displaySettingsPersistedByReadback = await waitForDisplaySettings(changedGuiDisplaySettings);
@@ -9246,6 +9331,8 @@ async function runGuiLocaleSmoke() {
       const openEnglishProfileSubmenu = async () => {
         await waitFor(refreshEnglishProfileControls);
         if (!englishProfileActions?.matches(':popover-open')) englishProfileActionsTrigger?.click();
+        const parent = englishProfileSubmenuTrigger?.closest('[data-session-submenu]');
+        if (parent && !parent.matches(':popover-open')) parent.previousElementSibling.click();
         englishProfileSubmenuTrigger?.focus();
         englishProfileSubmenuTrigger?.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
         await waitFor(() => englishProfileSubmenu?.matches(':popover-open')
@@ -9440,9 +9527,13 @@ async function runGuiLocaleSmoke() {
       const sideChatOpenButton = [...document.querySelectorAll('[data-session-side-chat]')]
         .find((button) => button.dataset.sessionSideChat === sideChatSessionId);
       const sideChatRow = sideChatOpenButton?.closest('li');
-      if (!sideChatOpenButton?.closest('[popover]')?.matches(':popover-open')) {
+      if (!sideChatRow?.querySelector('[data-session-actions]')?.matches(':popover-open')) {
         sideChatRow?.querySelector('[data-session-actions-trigger]')?.click();
       }
+      const sideChatParents = [];
+      for (let parent = sideChatOpenButton?.closest('[data-session-submenu]'); parent;
+        parent = parent.parentElement.closest('[data-session-submenu]')) sideChatParents.unshift(parent);
+      for (const parent of sideChatParents) if (!parent.matches(':popover-open')) parent.previousElementSibling.click();
       const sideChatDetailsOpened = Boolean(sideChatOpenButton?.checkVisibility({ checkVisibilityCSS: true }));
       sideChatOpenButton?.click();
       await waitFor(() => temporaryChatDialog?.open);
@@ -9518,9 +9609,13 @@ async function runGuiLocaleSmoke() {
           if (actions?.matches(':popover-open')) row.querySelector('[data-session-actions-trigger]')?.click();
         }
       })();
+      const inputTools = document.querySelector('#composer-input-tools');
+      const inputToolsInitiallyOpen = inputTools.open;
+      if (!inputTools.open) inputTools.querySelector('summary').click();
       const referenceToolsOperated = Boolean(document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })
         && document.querySelector('#conversation-composer-tools #personal-memory-insert')?.checkVisibility({ checkVisibilityCSS: true }));
       const mediaToolsOperated = Boolean(document.querySelector('#media-tools-open')?.checkVisibility({ checkVisibilityCSS: true }));
+      if (!inputToolsInitiallyOpen) inputTools.querySelector('summary').click();
       reportLocaleSmokeStage('navigation and dialog checks completed');
       const workspaceReferenceButton = document.querySelector('#conversation-attachment-pick');
       const workspaceReferenceList = document.querySelector('#workspace-reference-list');
@@ -10941,6 +11036,7 @@ async function start() {
     catalog: guiThemeCatalog,
     selection: appConfig.gui.theme ?? 'system',
     displaySettings: {
+      density: appConfig.gui.density ?? 'standard',
       fontScalePercent: appConfig.gui.font_scale ?? 100,
       conversationWidthPercent: appConfig.gui.conversation_width ?? 100,
       roleplayIconSize: appConfig.gui.roleplay_icon_size ?? 32,
@@ -10964,6 +11060,7 @@ async function start() {
     },
     saveDisplaySettings: async (settings) => {
       await configurationSettings.update((current) => ({ ...current, gui: { ...current.gui, font_scale: settings.fontScalePercent,
+        density: settings.density,
         conversation_width: settings.conversationWidthPercent, roleplay_icon_size: settings.roleplayIconSize,
         reduce_motion: settings.reduceMotion, auto_scroll: settings.autoScroll, panel_opacity: settings.panelSurface.opacityPercent,
         panel_blur: settings.panelSurface.blurPixels, panel_blur_disabled: settings.panelSurface.blurDisabled } }));
@@ -11414,7 +11511,7 @@ async function start() {
     },
   });
   const koboldcppProcessPorts = createKoboldCppProcessPort({
-    spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform,
+    spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform, reportChildPid: true,
       resolveWindowsLauncher: () => app.isPackaged
         ? nodePaths.join(process.resourcesPath, 'hidden-console-launcher.exe')
         : buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.resolve(currentDirectory, '..', '..',
@@ -11562,6 +11659,15 @@ async function start() {
     createId: randomUUID, hashText: hashUtf8Sha256, audit: event => permissionAuditStore.append(event),
     onPending: context => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:agent-permissions:pending', context); },
   });
+  const authorizedConfigurationChange = createAuthorizedConfigurationChange({
+    permissions: agentPermissions, changes: configurationChangeApplication, hashText: hashUtf8Sha256,
+    createId: randomUUID, now: () => Date.now(),
+    async verifyContext(context) {
+      if (!context || typeof context.project !== 'string' || !context.project || typeof context.session !== 'string' || !context.session) return false;
+      try { await sessionStore.getSessionGoalControl(context.project, context.session); return true; }
+      catch { return false; }
+    },
+  });
   const agentPermissionSettings = createAgentPermissionSettingsApplication({
     store: agentPermissionStore, permissions: agentPermissions, hashText: hashUtf8Sha256, auditStore: permissionAuditStore,
   });
@@ -11589,7 +11695,9 @@ async function start() {
     return cleanup;
   };
   const preparePermissionBoundarySmoke = async ({ projectName, sessionId }) => {
-    if (!isGuiSmokeMode() || projectName !== 'HiddenSmoke' || !sessionId) throw new Error('Invalid synthetic permission boundary fixture.');
+    const smokeId = process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1];
+    if (!isGuiSmokeMode() || !['HiddenSmoke', createGuiSmokeProjectName(smokeId, true)].includes(projectName)
+        || typeof sessionId !== 'string' || !sessionId) throw new Error('Invalid synthetic permission boundary fixture.');
     getGuiSmokeDirectory();
     const scope = { level: 'project', project: projectName };
     const original = await agentPermissionSettings.get(scope);
@@ -12048,7 +12156,8 @@ async function start() {
     guiThemeApplication,
     configurationSettings,
     configurationSettingReferenceApplication,
-    configurationChangeApplication,
+    configurationChangeApplication: { ...configurationChangeApplication,
+      apply: authorizedConfigurationChange.applyReviewed, restore: authorizedConfigurationChange.restoreReviewed },
     coreWorkflowPreference: {
       get: () => appConfig.core_workflow_enabled !== false,
       set: async (enabled) => {
@@ -12373,6 +12482,8 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.settingsDrawers = await mainWindow.webContents.executeJavaScript(`(${inspectSettingsDrawers.toString()})((${assessSettingsDrawerStates.toString()}), ${waitForGuiDomState.toString()})`, true);
         hiddenMeasurements.checkpoint('display-settings');
         result.displaySettings = await mainWindow.webContents.executeJavaScript(`(${inspectDisplaySettings.toString()})()`, true);
+        result.workspacePanels = await mainWindow.webContents.executeJavaScript(`(${inspectWorkspacePanels.toString()})()`, true);
+        if (!result.workspacePanels.passed) throw new Error('Workspace panels failed.');
         result.commandPolicy = await mainWindow.webContents.executeJavaScript(`(${inspectCommandPolicy.toString()})(${waitForGuiDomState.toString()})`, true);
         hiddenMeasurements.checkpoint('configuration-operations');
         result.configurationOperations = await mainWindow.webContents.executeJavaScript(
@@ -13165,7 +13276,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
       mediaStatusTranslations: createGuiSmokeMediaStatusTranslations(interfaceLocaleName, interfaceLiteralTranslations),
       setSyntheticDefaultProject: (name) => configurationSettings.set('project_name', name),
       getExecutionData: sessionExecutionStore.getExecutionData,
-      agentPermissionSettings, preparePermissionSmoke,
+      agentPermissionSettings, preparePermissionSmoke, preparePermissionBoundarySmoke,
       setSyntheticSystemAppearance: (isDark) => {
         syntheticSystemDarkOverride = isDark;
         nativeTheme.emit('updated');

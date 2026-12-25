@@ -15,12 +15,13 @@ test('媒体の言語検索は選択値の反映を確認してから操作証�
 test('メディア操作を共通ダイアログに配置し補助情報源を表示する', async () => {
   const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
   const media = html.match(/<dialog id="media-tools-dialog"[\s\S]*?<\/dialog>/u)?.[0] ?? '';
-  const reference = html.match(/<div id="conversation-composer-tools"[\s\S]*?<\/div>/u)?.[0] ?? '';
+  const reference = html.match(/<div id="conversation-composer-tools"[\s\S]*?<\/form>/u)?.[0] ?? '';
   assert.ok(media.includes('id="media-caption-run"') && media.includes('id="media-transcription-run"')
     && media.includes('id="media-microphone-start"'));
   assert.match(html, /id="media-tools-open"/u);
   assert.ok(reference.includes('id="web-search-open"') && reference.includes('id="personal-memory-insert"'));
-  assert.doesNotMatch(media + reference, /<details|<summary/u);
+  assert.doesNotMatch(media, /<details|<summary/u);
+  assert.match(reference, /id="composer-input-tools"[\s\S]*?id="personal-memory-insert"/u);
   const css = await readFile(path.join(repositoryRoot, 'src', 'electron', 'styles.css'), 'utf8');
   assert.match(css, /\.conversation-header-actions\s*\{[^}]*display:\s*flex/u);
   const webSmoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-web-research.js'), 'utf8');

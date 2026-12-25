@@ -2,6 +2,7 @@ import { createElement as element, Fragment, useLayoutEffect, useRef, useState }
 import { UiButton } from './react-ui-components.js';
 import { resolveSessionSubmenuPosition } from './session-submenu-position.js';
 import { canSaveSessionSelection } from './session-selection-menu.js';
+import { executeMenuOperation } from './ui-menu-operation.js';
 
 const groupNames = ['identity', 'conversation', 'checkpoints', 'prompts', 'configuration', 'danger'];
 
@@ -24,7 +25,9 @@ function MenuAction({ action, trigger }) {
       const button = event.currentTarget;
       if (!action.run) return;
       if (action.busy) setBusy(true);
-      try { await action.run(button, trigger.current); }
+      try { await executeMenuOperation(action, { button, trigger: trigger.current,
+        isCurrent: (target) => button.isConnected && trigger.current?.isConnected
+          && trigger.current.dataset.sessionActionsTrigger === target.sessionId }); }
       finally { if (action.busy) setBusy(false); }
     } }, action.label);
 }
@@ -38,7 +41,7 @@ function Classification({ item }) {
     item.options.map((option) => element('option', { key: option.value, value: option.value }, option.label))));
 }
 
-function Submenu({ item, sessionId, suffix, trigger }) {
+export function MenuSubmenu({ item, sessionId, suffix = '', trigger }) {
   const button = useRef(null);
   const popup = useRef(null);
   const [expanded, setExpanded] = useState(false);
@@ -116,11 +119,11 @@ function Submenu({ item, sessionId, suffix, trigger }) {
     finally { saving.current = false; if (alive.current) setBusy(false); }
   };
   const kindClass = item.id === 'agent-profile' ? 'session-agent-profile'
-    : item.id === 'model-parameter-preset' ? 'session-model-parameter-preset' : 'session-export-menu';
+    : item.id === 'model-parameter-preset' ? 'session-model-parameter-preset' : item.id === 'export' ? 'session-export-menu' : '';
   return element(Fragment, null,
     element(UiButton, { ref: button, className: 'ui-button session-submenu-trigger',
-      icon: item.id === 'export' ? 'save-as' : 'settings', 'data-session-submenu-trigger': item.id,
-      'aria-haspopup': 'true', 'aria-expanded': String(expanded), onFocus: open, onBlur: close }, item.label),
+      icon: item.icon ?? (item.id === 'export' ? 'save-as' : 'settings'), 'data-session-submenu-trigger': item.id,
+      'aria-haspopup': 'true', 'aria-expanded': String(expanded), onClick: open, onFocus: open, onBlur: close }, item.label),
     element('div', { ref: popup, id, popover: 'auto', role: 'group', 'aria-label': item.accessible,
       className: `project-context-menu context-submenu session-submenu ${kindClass}`,
       'data-session-submenu': item.id },
@@ -131,15 +134,38 @@ function Submenu({ item, sessionId, suffix, trigger }) {
       element(UiButton, { key: 'save', icon: 'save', disabled: !canSaveSessionSelection({ options, value, loaded: loaded.current, busy }),
         onClick: save }, item.saveLabel),
       element('span', { key: 'status', role: 'status' }, status),
-    ] : item.actions.map((action) => element(MenuAction, { key: action.id, action, trigger })))));
+    ] : item.actions.map((action) => renderMenuItem(action, { sessionId, suffix, trigger })))));
 }
 
-export function SessionMenu({ id, title, suffix = '', moreLabel, accessible, groups, controller }) {
+function renderMenuItem(item, { sessionId, suffix, trigger }) {
+  if (item.type === 'classification') return element(Classification, { key: item.id + ':' + item.value, item });
+  if (item.type === 'submenu') return element(MenuSubmenu, { key: item.id, item, sessionId, suffix, trigger });
+  return element(MenuAction, { key: item.id, action: item, trigger });
+}
+
+// 操作の実体を保ったまま、常用操作と関連する操作を分ける。
+export function organizeSessionMenu(groups, labels = { organize: '整理', conversation: '会話', settings: '設定' }) {
+  const all = Object.values(groups).flat();
+  const byId = new Map(all.map(item => [item.id, item]));
+  const take = (ids) => ids.map(id => { const item = byId.get(id); byId.delete(id); return item; }).filter(Boolean);
+  const primary = take(['rename', 'pinned', 'unread']);
+  const organize = take(['status', 'priority', 'tags', 'archived']);
+  const conversation = take(['side-chat', 'related', 'summary', 'restore', 'snapshots']);
+  const exporting = take(['export']);
+  const danger = take(['delete']);
+  const group = (id, icon, actions) => ({ type: 'submenu', id, icon, label: labels[id], accessible: labels[id], actions });
+  return { identity: [...primary, ...(organize.length ? [group('organize', 'settings', organize)] : [])],
+    conversation: [...(conversation.length ? [group('conversation', 'side-chat', conversation)] : []), ...exporting],
+    checkpoints: [], prompts: [], configuration: byId.size ? [group('settings', 'settings', [...byId.values()])] : [], danger };
+}
+
+export function SessionMenu({ id, title, suffix = '', moreLabel, accessible, groups, groupLabels, controller }) {
   const trigger = useRef(null);
   const popup = useRef(null);
   const anchor = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const popupId = `session-actions-${id}${suffix}`;
+  const organized = organizeSessionMenu(groups, groupLabels);
   useLayoutEffect(() => {
     const target = popup.current;
     const toggle = (event) => {
@@ -174,8 +200,5 @@ export function SessionMenu({ id, title, suffix = '', moreLabel, accessible, gro
       if (event.target.matches('select') && !event.target.closest('.session-submenu') && popup.current.matches(':popover-open')) popup.current.hidePopover();
     } }, element('div', { className: 'session-management-controls' }, groupNames.map((name) =>
       element('div', { key: name, className: 'session-menu-group', role: 'group', 'data-session-menu-group': name },
-        (groups[name] ?? []).map((item) => item.type === 'classification'
-          ? element(Classification, { key: item.id + ':' + item.value, item }) : item.type === 'submenu'
-            ? element(Submenu, { key: item.id, item, sessionId: id, suffix, trigger })
-            : element(MenuAction, { key: item.id, action: item, trigger }))))))];
+        (organized[name] ?? []).map((item) => renderMenuItem(item, { sessionId: id, suffix, trigger }))))))];
 }

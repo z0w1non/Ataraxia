@@ -1,3 +1,5 @@
+import { connectWorkspacePanels } from './workspace-panels.js';
+import { connectWorkspaceCommandPalette } from './workspace-command-palette.js';
 import { matchesPersonalMemoryTarget } from './personal-memory-insertion.js';
 import { applyGuiTheme } from './gui-theme-renderer.js';
 import { convertNarrationText } from '../domain/narration.js';
@@ -39,6 +41,7 @@ import { executeWindowShortcut } from '../application/window-shortcut-applicatio
 import { handleComposerKeyboardShortcut } from './composer-keyboard-shortcut.js';
 import { getSavedResponseComparison } from './saved-response-comparison.js';
 import { getConversationMenuAvailability } from './conversation-menu-availability.js';
+import { createMenuOperation, isMenuOperationAvailable, resolveMenuNavigation } from './ui-menu-operation.js';
 import { getEmojiCategories, insertCatalogEmoji } from '../domain/emoji-picker.js';
 import { connectEmojiPickerDialog } from './emoji-picker-dialog.js';
 import { createLocalizedTemplateTag, localizeStaticDocument, resolveUiTranslationKeys, formatUiTranslation } from './ui-localization.js';
@@ -331,10 +334,12 @@ const projectSidebar = document.querySelector('#project-sidebar');
 const guiThemeSelect = document.querySelector('#gui-theme-select');
 const projectNameInput = document.querySelector('#project-name');
 const projectStatus = document.querySelector('#project-status');
-initializeOperationToast(projectStatus, window, {
+const operationToast = initializeOperationToast(projectStatus, window, {
   container: document.querySelector('#operation-toast-container'), copyButton: document.querySelector('#operation-toast-copy'),
+  undoButton: document.querySelector('#operation-toast-undo'),
   writeClipboard: (text) => window.ataraxia.ui.copyStatus(text),
   onCopyError: () => { projectStatus.textContent = translate('ステータスをコピーできませんでした。'); },
+  onUndoError: () => { projectStatus.textContent = translate('設定が変更されたか、保存できませんでした。'); },
 });
 const guiThemeStatus = projectStatus;
 const projectList = document.querySelector('#project-list');
@@ -349,6 +354,44 @@ document.addEventListener('pointerdown', (event) => {
     if (!menu.contains(event.target) && menu.previousElementSibling !== event.target) closeProjectContextMenu(menu);
   }
 });
+document.addEventListener('keydown', (event) => {
+  const control = event.target.closest?.('button, select');
+  if (!control) return;
+  const childMenu = control.closest('[data-session-submenu]');
+  if (childMenu && ['ArrowLeft', 'Escape'].includes(event.key)) {
+    const parent = childMenu.parentElement?.querySelector(`[data-session-submenu-trigger="${childMenu.dataset.sessionSubmenu}"]`);
+    parent?.focus();
+    if (childMenu.matches(':popover-open')) childMenu.hidePopover();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+  if (control.matches('select')) return;
+  const trigger = control.matches('[data-project-actions-trigger], [data-session-actions-trigger], [data-conversation-actions-trigger]');
+  if (trigger && event.key === 'ArrowDown') {
+    const popup = document.getElementById(control.getAttribute('popovertarget'));
+    const conversationMenu = control.closest('li[data-entry-kind]')?.querySelector('.conversation-entry-context-menu');
+    if (!popup?.matches(':popover-open') && !conversationMenu) control.click();
+    const menu = popup ?? control.closest('li[data-entry-kind]')?.querySelector('.conversation-entry-context-menu');
+    menu?.querySelector('button:not(:disabled)')?.focus();
+    event.preventDefault();
+    return;
+  }
+  const menu = control.closest('.project-context-menu, .conversation-entry-context-menu');
+  if (!menu) return;
+  if (control.matches('[data-session-submenu-trigger]') && event.key === 'ArrowRight') {
+    control.focus();
+    const submenu = control.parentElement?.querySelector(`[data-session-submenu="${control.dataset.sessionSubmenuTrigger}"]`);
+    submenu?.querySelector('button:not(:disabled), select:not(:disabled)')?.focus();
+    event.preventDefault();
+    return;
+  }
+  const buttons = [...menu.querySelectorAll('button:not(:disabled)')]
+    .filter((button) => button.closest('.project-context-menu, .conversation-entry-context-menu') === menu
+      && button.checkVisibility());
+  const next = resolveMenuNavigation(event.key, buttons.indexOf(control), buttons.length);
+  if (next !== null) { buttons[next].focus(); event.preventDefault(); }
+}, true);
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   const menu = [...projectList.querySelectorAll('.project-context-menu:popover-open')].at(-1);
@@ -421,6 +464,7 @@ const agentProfileImportSave = document.querySelector('#agent-profile-import-sav
 const projectSessionSearch = document.querySelector('#project-session-search');
 const projectSessionSearchStatus = document.querySelector('#project-session-search-status');
 const guiFontScale = document.querySelector('#gui-font-scale');
+const guiDensity = document.querySelector('#gui-density');
 const guiConversationWidth = document.querySelector('#gui-conversation-width');
 const guiRoleplayIconSize = document.querySelector('#gui-roleplay-icon-size');
 const guiPanelOpacity = document.querySelector('#gui-panel-opacity');
@@ -1419,7 +1463,7 @@ function setPrimaryView(view) {
   settingsViewToggle.setAttribute('aria-expanded', String(settingsVisible));
   if (settingsVisible) settingsSearch.focus();
   else if (!conversationRequest.disabled) conversationRequest.focus();
-  else projectSessionSearch.focus();
+  else { workspacePanels.revealSidebar(); projectSessionSearch.focus(); }
 }
 
 const settingsControls = reactRuntime.mountSettingsControls(document);
@@ -1499,6 +1543,8 @@ async function refreshConfigurationAfterConversationChange() {
 }
 async function reviewConversationSettingsProposal(proposal) {
   if (!Array.isArray(proposal?.changes) || !proposal.changes.length || proposal.changes.length > 8) throw new TypeError();
+  if (!selectedSession) return false;
+  const context = { project: selectedSession.projectName, session: selectedSession.id };
   const changes = [];
   for (const [index, change] of proposal.changes.entries()) {
       const label = String(index + 1) + '/' + proposal.changes.length + ' ' + change.label + ' (' + change.path + ') — ' + change.reason;
@@ -1510,8 +1556,14 @@ async function reviewConversationSettingsProposal(proposal) {
     });
   }
   if (!changes.length) return false;
-  await window.ataraxia.configuration.applyChanges(changes);
+  const entry = await window.ataraxia.configuration.applyChanges(changes, context);
   await refreshConfigurationAfterConversationChange();
+  operationToast.offerUndo(translate('設定を保存しました。'), async () => {
+    await openConversationSettingsHistory();
+    if (!settingsHistoryDialog.open || !settingsHistoryEntries.some(item => item.id === entry.id)) throw new Error();
+    settingsHistoryList.value = entry.id;
+    settingsHistoryRestore.click();
+  });
   return true;
 }
 const settingsHistoryDialog = document.querySelector('#settings-change-history');
@@ -1538,14 +1590,15 @@ document.querySelector('#settings-change-history-open').addEventListener('click'
 document.querySelector('#settings-change-history-cancel').addEventListener('click', () => settingsHistoryDialog.close());
 settingsHistoryRestore.addEventListener('click', async () => {
   const entry = settingsHistoryEntries.find(item => item.id === settingsHistoryList.value);
-  if (!entry) return;
+  if (!entry || !selectedSession) return;
+  const context = { project: selectedSession.projectName, session: selectedSession.id };
   settingsHistoryDialog.close();
   try {
     for (const change of entry.changes) {
       const review = await reviewApplicationConfigChange(change.path, change.after, change.before, change.path, { allowReset: false });
       if (!review.accepted) return;
     }
-    await window.ataraxia.configuration.restoreChanges(entry.id);
+    await window.ataraxia.configuration.restoreChanges(entry.id, context);
     await refreshConfigurationAfterConversationChange();
   } catch {
     settingsHistoryStatus.textContent = translate('設定が変更されたか、保存できませんでした。');
@@ -2169,6 +2222,7 @@ async function loadGuiTheme() {
   guiThemeSelection.setCommittedSelection(theme.selection);
   guiThemeStatus.textContent = '';
   guiDisplaySettings = await window.ataraxia.guiTheme.getDisplaySettings();
+  guiDensity.value = guiDisplaySettings.density;
   guiFontScale.value = String(guiDisplaySettings.fontScalePercent);
   guiConversationWidth.value = String(guiDisplaySettings.conversationWidthPercent);
   guiRoleplayIconSize.value = String(guiDisplaySettings.roleplayIconSize);
@@ -2193,6 +2247,7 @@ function readGuiPanelSurface() {
 }
 
 function applyGuiDisplaySettings() {
+  document.documentElement.dataset.density = guiDisplaySettings.density;
   const layout = getConversationReadingLayout(guiDisplaySettings);
   conversationList.style.fontSize = `${layout.fontSizePx}px`;
   conversationList.style.setProperty('--roleplay-icon-size', `${guiDisplaySettings.roleplayIconSize}px`);
@@ -2209,7 +2264,7 @@ function applyGuiDisplaySettings() {
 }
 
 async function saveGuiDisplaySettings() {
-  const candidate = { fontScalePercent: Number(guiFontScale.value), conversationWidthPercent: Number(guiConversationWidth.value),
+  const candidate = { density: guiDensity.value, fontScalePercent: Number(guiFontScale.value), conversationWidthPercent: Number(guiConversationWidth.value),
     roleplayIconSize: Number(guiRoleplayIconSize.value),
     reduceMotion: guiReduceMotion.checked, autoScroll: guiAutoScroll.checked, panelSurface: readGuiPanelSurface() };
   try {
@@ -2229,6 +2284,7 @@ for (const control of [guiFontScale, guiConversationWidth, guiRoleplayIconSize])
   applyGuiDisplaySettings();
 });
 for (const control of [guiFontScale, guiConversationWidth, guiRoleplayIconSize]) control.addEventListener('change', saveGuiDisplaySettings);
+guiDensity.addEventListener('change', saveGuiDisplaySettings);
 for (const control of [guiReduceMotion, guiAutoScroll]) control.addEventListener('change', saveGuiDisplaySettings);
 for (const control of [guiPanelOpacity, guiPanelBlur, guiPanelBlurDisabled]) {
   control.addEventListener('input', () => {
@@ -2388,6 +2444,12 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
       renderReactElements(conversationList, rows.map((model) => reactRuntime.createElement(reactRuntime.ConversationRow, {
         key: revision + ':' + model.index, model, translate,
         mountQuote: connectConversationQuoteSource,
+        openMenu: (trigger) => {
+          const item = trigger.closest('li[data-entry-kind]');
+          const rect = trigger.getBoundingClientRect();
+          if (item) openConversationEntryContextMenu({ target: item, clientX: rect.left, clientY: rect.bottom,
+            preventDefault() {} }, item, trigger);
+        },
         reviewSettingsProposal: reviewConversationSettingsProposal,
         openSettingsHistory: openConversationSettingsHistory,
         reviewPermissionProposal: (proposal, trigger) => {
@@ -3514,7 +3576,8 @@ function closeConversationMenus() {
   document.querySelectorAll('[data-conversation-entry-context-menu="true"]').forEach(removeConversationMenu);
 }
 
-function openConversationEntryContextMenu(event, item) {
+const conversationMenuFocusReturn = new WeakMap();
+function openConversationEntryContextMenu(event, item, returnFocus = item) {
   const entryKind = item?.dataset.entryKind;
   if (!item || !['user_query', 'assistant_report'].includes(entryKind)) return false;
   event.preventDefault();
@@ -3523,6 +3586,7 @@ function openConversationEntryContextMenu(event, item) {
   const toggle = item.querySelector('button[data-set-context-visibility-index="' + index + '"]');
   if (!toggle) return false;
   const menu = document.createElement('div');
+  conversationMenuFocusReturn.set(menu, returnFocus);
   menu.dataset.conversationEntryContextMenu = 'true';
   menu.className = 'conversation-entry-context-menu';
   menu.setAttribute('role', 'menu');
@@ -3530,9 +3594,19 @@ function openConversationEntryContextMenu(event, item) {
   const actions = [];
   let recoveryCheck;
   let recoverySession;
-  const add = (id, label, attributes = {}, run, icon, disabled = false) =>
-    actions.push({ id, label, attributes, run, icon, disabled });
   const entry = currentConversation?.entries?.[index];
+  const menuTarget = selectedSession ? { ...selectedSession, entryId: entry?.entry_id, index } : null;
+  if (!menuTarget || !entry) return false;
+  const add = (id, label, attributes = {}, run, icon, disabled = false) =>
+    actions.push(createMenuOperation({ id, label, attributes, run, icon, disabled, target: menuTarget }));
+  menu.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const current = menu.isConnected && item.isConnected && isSelectedSession(menuTarget)
+      && (menuTarget.entryId ? currentConversation?.entries?.[index]?.entry_id === menuTarget.entryId
+        : currentConversation?.entries?.[index] === entry);
+    if (!current) { event.preventDefault(); event.stopImmediatePropagation(); removeConversationMenu(menu); }
+  }, true);
   const available = getConversationMenuAvailability({ kind: entryKind, conversation: currentConversation, index,
     selected: selectedSession, comparison: selectedSession && getSavedResponseComparison(currentConversation, index) });
   if (available.compare) {
@@ -3580,7 +3654,20 @@ function openConversationEntryContextMenu(event, item) {
       }, 'refresh');
     }
   }
-  add('visibility', toggle.textContent, { ...reactRuntime.datasetAttributes(toggle.dataset),
+  if (entryKind === 'user_query') {
+    add('branch', translate('この依頼から分岐'), { 'data-branch-entry-index': String(index) }, undefined, 'branch');
+  } else {
+    add('edit-answer', translate('メッセージを編集'), { 'data-conversation-entry-action': 'edit',
+      'data-conversation-entry-index': String(index) }, undefined, 'edit-last');
+    if (index === currentConversation.entries.findLastIndex(candidate => candidate.kind === 'assistant_report')
+        && index === currentConversation.entries.findLastIndex(candidate => ['user_query', 'assistant_report'].includes(candidate.kind))) {
+      add('regenerate-answer', translate('回答を再生成'), { 'data-regenerate-answer': 'true' }, undefined, 'refresh',
+        isSessionWorkflowActive(selectedSession.projectName, selectedSession.id));
+    }
+    const details = item.querySelector('details.conversation-workflow-details');
+    if (details) add('details', translate('詳細'), {}, () => { details.open = !details.open; }, 'dialog-text');
+  }
+  add('visibility', toggle.getAttribute('aria-label') || toggle.textContent, { ...reactRuntime.datasetAttributes(toggle.dataset),
     'aria-pressed': toggle.getAttribute('aria-pressed') });
   const tokenSource = event.target.closest('[data-token-count-body]') ?? item;
   const tokenBody = tokenSource.dataset.tokenCountBody;
@@ -3782,7 +3869,7 @@ conversationList.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     const menu = event.target.closest('[data-conversation-entry-context-menu="true"]');
     if (menu) {
-      const item = menu.parentElement;
+      const item = conversationMenuFocusReturn.get(menu) ?? menu.parentElement;
       removeConversationMenu(menu);
       item?.focus();
       event.preventDefault();
@@ -3791,7 +3878,7 @@ conversationList.addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('click', (event) => {
-  if (event.target.closest('[data-conversation-entry-context-menu="true"]')) return;
+  if (event.target.closest('[data-conversation-entry-context-menu="true"], [data-conversation-actions-trigger]')) return;
   closeConversationMenus();
 });
 
@@ -4244,7 +4331,7 @@ async function runWindowShortcut(action) {
     activeProject, hasDraft: conversationRequest.value.length > 0,
   }, {
     navigate: () => setPrimaryView('conversation'),
-    focusSearch: () => projectSessionSearch.focus(),
+    focusSearch: () => { workspacePanels.revealSidebar(); projectSessionSearch.focus(); },
     focusRequest: () => conversationRequest.focus(),
     toggleSettings: () => setPrimaryView(settingsPanel.hidden ? 'settings' : 'conversation'),
     confirmDraft: (projectName) => confirmDraftDiscard(projectName),
@@ -5191,8 +5278,9 @@ function createSessionRow(projectName, session, list, { recent = false } = {}) {
 }
 
 function createSessionMenuBindings(projectName, session, list) {
-  const action = (id, icon, label, attributes, run, extra = {}) => ({ id, icon, label, attributes, run, ...extra });
   const target = { projectName, sessionId: session.id };
+  const action = (id, icon, label, attributes, run, extra = {}) => createMenuOperation({ id, icon, label,
+    attributes, run, target, confirmation: id === 'delete' ? 'dialog' : 'none', ...extra });
   const classification = (id, label, icon, keys, values, value, save, success) => ({ type: 'classification', id,
     sessionId: session.id, label: translate(label), icon, accessible: id === 'status'
       ? formatUi`${session.title}の状態` : formatUi`${session.title}の優先度`,
@@ -5256,7 +5344,8 @@ function createSessionMenuBindings(projectName, session, list) {
     }, save: (value) => window.ataraxia.models.setSessionParameterPreset(projectName, session.id, value),
     saved: translate('このセッションのモデルパラメータ選択を保存しました。'), loadError: translate('プリセットを読み込めませんでした。'),
     saveError: translate('選択を保存できませんでした。セッションの状態を確認してください。') };
-  return { moreLabel: translate('その他の操作'), accessible: formatUi`${session.title}のその他の操作`, groups: {
+  return { moreLabel: translate('その他の操作'), accessible: formatUi`${session.title}のその他の操作`,
+    groupLabels: { organize: translate('整理'), conversation: translate('会話'), settings: translate('設定') }, groups: {
     identity: [action('rename', 'rename-session', translate('名前変更'), { 'data-rename-session': '' },
       (_button, trigger) => openSessionRename(projectName, session, trigger, list), { className: 'ui-button button-with-icon' }),
     classification('status', '状態', 'dialog-info', ['gui_option_not_set', 'gui_session_status_backlog', 'gui_session_status_todo',
@@ -6038,9 +6127,9 @@ function populateProjectRow(name, item, refreshRevision) {
       accessible: formatUi`${name}のプロジェクト操作`,
     })]);
     const projectActionsMenu = projectRow.querySelector('.project-context-menu');
-    renderReactElements(projectActionsMenu, [reactRuntime.createElement(reactRuntime.ProjectMenuItems, {
-      groups: reactRuntime.projectMenuGroups(translate, name),
-    })]);
+    const projectGroups = reactRuntime.projectMenuGroups(translate, name);
+    renderReactElements(projectActionsMenu, [reactRuntime.createElement(reactRuntime.ProjectMenuItems, { groups: projectGroups,
+      labels: { sessions: translate('セッション管理'), library: translate('ライブラリ'), settings: translate('設定') } })]);
     const projectMenuAction = (id) => projectActionsMenu.querySelector(`[data-project-menu-action="${id}"]`);
     const projectAccordion = projectRow.querySelector('[data-project-accordion]');
     const renameButton = projectMenuAction('rename');
@@ -6133,8 +6222,18 @@ function populateProjectRow(name, item, refreshRevision) {
       } finally { archivedSessionsButton.disabled = false; }
     });
     projectActionsMenu.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-project-menu-action]');
+      if (!button) return;
+      const operation = projectGroups.flat().find((action) => action.id === button.dataset.projectMenuAction);
+      if (!isMenuOperationAvailable(operation, (target) => projectRow.isConnected && projectActionsMenu.isConnected
+          && item.dataset.projectName === target.projectName)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    projectActionsMenu.addEventListener('click', (event) => {
       const actionButton = event.target.closest('button');
-      if (!actionButton) return;
+      if (!actionButton || actionButton.matches('[data-session-submenu-trigger]')) return;
       closeProjectContextMenu(projectActionsMenu);
     });
     const projectQuickCreateSession = projectRow.querySelector('[data-project-quick-create-session]');
@@ -6996,6 +7095,40 @@ document.querySelector('#web-search-close').addEventListener('click', () => {
 });
 
 await loadGuiTheme();
+const workspacePanels = connectWorkspacePanels({ document, window,
+  initial: (await window.ataraxia.configuration.get()).gui,
+  getSession: () => selectedSession,
+  openSummary: (session, target) => void openSessionSummary(session.projectName, session, target),
+  openSettings: () => setPrimaryView('settings'),
+  openModel: () => { setPrimaryView('settings'); selectSettingsPage('model-connection', true); },
+  saveSetting: (path, value) => window.ataraxia.configuration.set(path, value),
+});
+window.addEventListener('pagehide', workspacePanels.dispose, { once: true });
+const commandTrigger = document.querySelector('#workspace-command-open');
+const sessionAvailable = () => Boolean(selectedSession);
+const commandList = [
+  { id: 'goal', label: translate('セッション目標'), keywords: ['目標', 'goal'], available: sessionAvailable,
+    run: () => sessionGoalUi.open(selectedSession.projectName, selectedSession.id, commandTrigger) },
+  { id: 'permissions', label: translate('エージェント権限'), keywords: ['権限', 'permission'], available: sessionAvailable,
+    run: () => agentPermissionUi.open({ level: 'session', project: selectedSession.projectName, session: selectedSession.id }, commandTrigger) },
+  { id: 'model', label: translate('モデル'), keywords: ['モデル', 'model'], available: () => true,
+    run: () => document.querySelector('#composer-model-settings').click() },
+  { id: 'search', label: translate('会話内検索'), keywords: ['検索', 'search'], available: sessionAvailable,
+    run: () => { const toggle = document.querySelector('#conversation-find-toggle');
+      if (document.querySelector('#conversation-find').hidden) toggle.click(); else document.querySelector('#conversation-find-input').focus(); } },
+  { id: 'memory', label: translate('個人メモリを管理'), keywords: ['メモリ', 'memory'], available: sessionAvailable,
+    run: () => openPersonalMemoryManagement(commandTrigger) },
+  { id: 'summary', label: translate('セッション要約'), keywords: ['要約', 'summary'], available: sessionAvailable,
+    run: () => openSessionSummary(selectedSession.projectName, selectedSession, commandTrigger) },
+  { id: 'export', label: translate('会話を書き出す'), keywords: ['書き出し', 'export'], available: sessionAvailable,
+    run: () => { workspacePanels.revealSidebar();
+      [...document.querySelectorAll('[data-session-actions-trigger]')].find(button => button.dataset.sessionActionsTrigger === selectedSession.id)?.click(); } },
+  { id: 'settings', label: translate('設定'), keywords: ['設定', 'settings'], available: () => true,
+    run: () => setPrimaryView('settings') },
+];
+connectWorkspaceCommandPalette({ document, commands: commandList,
+  shortcut: (await window.ataraxia.configuration.get()).gui.palette_shortcut,
+  saveShortcut: value => window.ataraxia.configuration.set('gui.palette_shortcut', value) });
 const structuredStateUi = createStructuredStateUi({ document, api: window.ataraxia.structuredState, translate });
 document.querySelector('#structured-state-manage').addEventListener('click', (event) => {
   void structuredStateUi.manage(event.currentTarget).catch(() => { projectStatus.textContent = translate('操作を完了できませんでした。'); });

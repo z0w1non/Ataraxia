@@ -6,6 +6,22 @@ import { createKoboldCppProcessPort } from '../../src/platform/koboldcpp-process
 const row = (address, state, pid) => `  TCP    ${address}    0.0.0.0:0    ${state}    ${pid}`;
 const unrelated = row('127.0.0.1:1234', 'LISTENING', 1);
 
+test('起動 Job の所有照合に成功した単一の待受だけを許可する', async () => {
+  let listing = row('127.0.0.1:5001', 'LISTENING', 12);
+  const inspect = createKoboldCppPortOwnershipInspector({ platform: 'win32', systemRoot: 'C:\\Windows',
+    run: (_exe, _args, _options, done) => done(null, listing) });
+  const checked = [];
+  const ownsPid = async pid => { checked.push(pid); return pid === 12; };
+  assert.equal(await inspect({ port: 5001, pid: 10, ownsPid }), 'owned');
+  assert.deepEqual(checked, [12]);
+  assert.equal(await inspect({ port: 5001, ownsPid }), 'foreign');
+  listing += '\n' + row('[::]:5001', 'LISTENING', 13);
+  assert.equal(await inspect({ port: 5001, pid: 10, ownsPid }), 'foreign');
+  assert.deepEqual(checked, [12]);
+  listing = row('127.0.0.1:5001', 'LISTENING', 14);
+  assert.equal(await inspect({ port: 5001, pid: 10, ownsPid }), 'foreign');
+});
+
 test('空の Windows 接続一覧は既知の英語・日本語ヘッダーだけで判定する', () => {
   const english = 'Active Connections\n\n Proto Local Address Foreign Address State PID\n';
   const japanese = 'アクティブな接続\n\n プロトコル ローカル アドレス 外部アドレス 状態 PID\n';

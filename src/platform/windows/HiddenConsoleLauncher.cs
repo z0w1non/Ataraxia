@@ -42,6 +42,9 @@ internal static class HiddenConsoleLauncher
         ref StartupInfo startup, out ProcessInfo process);
     [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool member);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int type, ref ExtendedLimits info, uint size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);
@@ -63,13 +66,38 @@ internal static class HiddenConsoleLauncher
         return result.Append('"').ToString();
     }
     static int Main(string[] args) {
-        if (args.Length == 0 || !Path.IsPathRooted(args[0]) ||
-            !String.Equals(Path.GetExtension(args[0]), ".exe", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (args.Length == 3 && args[0] == "--ataraxia-check-job-member") {
+            Guid id; uint pid;
+            if (!Guid.TryParseExact(args[1], "D", out id) || !UInt32.TryParse(args[2], out pid) || pid == 0) return 2;
+            IntPtr jobHandle = OpenJobObject(0x0004, false, @"Local\Ataraxia-" + id.ToString("D"));
+            if (jobHandle == IntPtr.Zero) return 2;
+            IntPtr processHandle = OpenProcess(0x1000, false, pid);
+            try {
+                bool member;
+                if (processHandle == IntPtr.Zero || !IsProcessInJob(processHandle, jobHandle, out member)) return 2;
+                return member ? 0 : 1;
+            } finally {
+                if (processHandle != IntPtr.Zero) CloseHandle(processHandle);
+                CloseHandle(jobHandle);
+            }
+        }
+        bool reportPid = args.Length > 0 && args[0] == "--ataraxia-report-child-pid";
+        int offset = reportPid ? 1 : 0;
+        string jobName = null;
+        if (reportPid && args.Length > offset + 1 && args[offset] == "--ataraxia-job-id") {
+            Guid id;
+            if (!Guid.TryParseExact(args[offset + 1], "D", out id)) return 2;
+            jobName = @"Local\Ataraxia-" + id.ToString("D");
+            offset += 2;
+        }
+        if (args.Length <= offset || !Path.IsPathRooted(args[offset]) ||
+            !String.Equals(Path.GetExtension(args[offset]), ".exe", StringComparison.OrdinalIgnoreCase)) return 2;
         IntPtr job = IntPtr.Zero;
         var process = new ProcessInfo();
         try {
-            job = CreateJobObject(IntPtr.Zero, null);
+            job = CreateJobObject(IntPtr.Zero, jobName);
             if (job == IntPtr.Zero) throw new Win32Exception();
+            if (jobName != null && Marshal.GetLastWin32Error() == 183) throw new Win32Exception(183);
             var limits = new ExtendedLimits();
             limits.basic.flags = KillOnJobClose;
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimits)))) throw new Win32Exception();
@@ -81,13 +109,19 @@ internal static class HiddenConsoleLauncher
             startup.stdout = GetStdHandle(-11);
             startup.stderr = GetStdHandle(-12);
             var command = new StringBuilder();
-            for (int i = 0; i < args.Length; i++) {
-                if (i != 0) command.Append(' ');
+            for (int i = offset; i < args.Length; i++) {
+                if (i != offset) command.Append(' ');
                 command.Append(Quote(args[i]));
             }
-            if (!CreateProcess(args[0], command, IntPtr.Zero, IntPtr.Zero, true, NewConsole | Suspended,
+            if (!CreateProcess(args[offset], command, IntPtr.Zero, IntPtr.Zero, true, NewConsole | Suspended,
                 IntPtr.Zero, Environment.CurrentDirectory, ref startup, out process)) throw new Win32Exception();
             if (!AssignProcessToJobObject(job, process.process)) throw new Win32Exception();
+            if (reportPid) {
+                using (var writer = new StreamWriter(Console.OpenStandardError())) {
+                    writer.WriteLine("ATARAXIA_CHILD_PID:{0}", process.processId);
+                    writer.Flush();
+                }
+            }
             if (ResumeThread(process.thread) == 0xffffffff) throw new Win32Exception();
             if (WaitForSingleObject(process.process, Infinite) != 0) throw new Win32Exception();
             uint code;

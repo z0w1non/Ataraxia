@@ -612,7 +612,8 @@ test('Electronの実DOM配置サンプルはworkspaceとComposerの計算済みG
   assert.match(source, /gridTemplateColumns:\s*getComputedStyle\(document\.querySelector\('#conversation-composer-row'\)\)\.gridTemplateColumns/u);
   assert.match(source, /interactionTargets/u);
   assert.match(source, /auditTargets\(visibleControls\('button'\),\s*44,\s*44\)/u);
-  assert.match(source, /const classificationControls = sessionActions\?\.querySelector\('\.session-management-controls'\)/u);
+  assert.match(source, /const classificationMenu = sessionActions\?\.querySelector\('\[data-session-submenu="organize"\]'\)/u);
+  assert.match(source, /const classificationControls = classificationMenu\?\.querySelector\('\.context-submenu-items'\)/u);
   assert.match(source, /classificationLayout:\s*\{\s*display:\s*classificationStyle\?\.display/u);
   assert.match(source, /flexWrap:\s*classificationStyle\?\.flexWrap/u,
     'Disclosure内の折り返し規則と実寸boundsをDOMから回収してください');

@@ -76,10 +76,10 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   const conversationLatestAction = { refresh: () => { latestRefreshCount += 1; } };
   const lastInputUsageBySession = { clear: () => { usageClearCount += 1; } };
   const setPrimaryView = new Function('document', 'settingsPanel', 'secondaryView', 'conversationPanel', 'projectSidebar', 'settingsSearch', 'conversationRequest',
-    'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'conversationLatestAction', 'translate', 'lastInputUsageBySession', 'renderInputUsage',
+    'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'conversationLatestAction', 'translate', 'lastInputUsageBySession', 'renderInputUsage', 'workspacePanels',
     `${declaration}; return setPrimaryView;`)(document, settingsPanel,
     secondaryView, conversationPanel, projectSidebar, settingsSearch, conversationRequest, projectSessionSearch, settingsViewToggle, settingsClose,
-    conversationLatestAction, (value) => value, lastInputUsageBySession, () => {});
+    conversationLatestAction, (value) => value, lastInputUsageBySession, () => {}, { revealSidebar() {} });
 
   setPrimaryView('settings');
   assert.equal(settingsPanel.hidden, false);

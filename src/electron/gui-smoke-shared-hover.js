@@ -550,17 +550,14 @@ export async function inspectSharedHoverLayouts(webContents) {
             dialog.showModal();
           })()`, true);
         }
-        if (parent) {
-          await webContents.executeJavaScript(`(() => {
-            const parent = document.querySelector(${JSON.stringify(parent)});
-            const trigger = parent?.querySelector('[data-session-submenu-trigger="${visit.triggerKind}"]');
-            if (!parent || !trigger) throw new Error('サブメニューの親または操作が見つかりません。');
-            parent.showPopover();
-            trigger.dispatchEvent(new PointerEvent('pointerenter'));
-          })()`, true);
-        } else {
-          await webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).showPopover()`, true);
-        }
+        await webContents.executeJavaScript(`(() => {
+          const menu = document.querySelector(${JSON.stringify(selector)});
+          const ancestors = [];
+          for (let current = menu; current; current = current.parentElement?.closest('[popover]')) ancestors.unshift(current);
+          if (!ancestors.length) throw new Error('監査対象のメニューがありません。');
+          ancestors[0].showPopover();
+          for (const child of ancestors.slice(1)) child.previousElementSibling.click();
+        })()`, true);
         await waitFor(`document.querySelector(${JSON.stringify(selector)})?.matches(':popover-open')`);
         if (parent) {
           // 選択メニューの非同期読み込みが完了し、操作が表示されてから測定する。
@@ -578,7 +575,9 @@ export async function inspectSharedHoverLayouts(webContents) {
         await webContents.executeJavaScript(`(() => {
           const menu = document.querySelector(${JSON.stringify(selector)});
           if (menu?.matches(':popover-open')) menu.hidePopover();
-          ${parent ? `const parent = document.querySelector(${JSON.stringify(parent)}); if (parent?.matches(':popover-open')) parent.hidePopover();` : ''}
+          for (let parent = menu?.parentElement?.closest('[popover]'); parent; parent = parent.parentElement?.closest('[popover]')) {
+            if (parent.matches(':popover-open')) parent.hidePopover();
+          }
           ${dialogId ? `const dialog = document.getElementById(${JSON.stringify(dialogId)}); if (dialog?.open) dialog.close();` : ''}
         })()`, true);
       }

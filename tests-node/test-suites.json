@@ -2657,6 +2657,7 @@
         "electron/react-session-row.test.js",
         "electron/react-session-menu.test.js",
         "electron/react-project-menu.test.js",
+        "electron/ui-menu-operation.test.js",
         "electron/react-quick-request-variables.test.js",
         "electron/react-checkbox-rows.test.js",
         "electron/react-composer-choices.test.js",
@@ -2801,6 +2802,15 @@
           "tests": [
             "electron/react-project-menu.test.js",
             "electron/project-context-menu-dialog.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/ui-menu-operation.js",
+          "tests": [
+            "electron/ui-menu-operation.test.js",
+            "electron/react-project-menu.test.js",
+            "electron/react-session-menu.test.js",
+            "electron/react-conversation-menu.test.js"
           ]
         },
         {

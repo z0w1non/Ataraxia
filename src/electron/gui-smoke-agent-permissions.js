@@ -35,6 +35,7 @@ export async function inspectAgentPermissions(waitForDom, project, session) {
     .find(row => row.dataset.projectName === project);
   if (!projectRow) return { passed: false, phase: 'project-row' };
   projectRow.querySelector('[data-project-actions-trigger]').click();
+  projectRow.querySelector('[data-session-submenu-trigger="settings"]').click();
   const projectAction = projectRow.querySelector('[data-project-menu-action="permissions"]');
   if (!await wait(() => projectAction?.closest('.project-context-menu')?.matches(':popover-open'))) {
     return { passed: false, phase: 'project-menu' };
@@ -212,6 +213,7 @@ export async function inspectPermissionUpperChange(waitForDom, project, session)
   const row = [...document.querySelectorAll('#project-list > li[data-project-name]')].find(item => item.dataset.projectName === project);
   row.querySelector('[data-project-actions-trigger]').click();
   if (!await wait(() => row.querySelector('.project-context-menu')?.matches(':popover-open'))) return { passed: false, phase: 'upper-menu' };
+  row.querySelector('[data-session-submenu-trigger="settings"]').click();
   row.querySelector('[data-project-menu-action="permissions"]').click();
   if (!await wait(() => dialog()?.querySelector('[data-permission-scope="project"]'))) return { passed: false, phase: 'upper-open' };
   const choice = dialog().querySelector('[data-permission-decision="file.delete"]');

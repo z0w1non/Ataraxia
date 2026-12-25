@@ -59,6 +59,9 @@ export async function inspectWebResearch(messages) {
   document.querySelector('#web-search-settings-save').click();
   const settingsSaved = await waitFor(() => document.querySelector('#web-search-settings-status').textContent === messages['Web検索設定を保存しました。']);
   if (!settingsPanel.hidden) document.querySelector('#settings-close').click();
+  const inputTools = document.querySelector('#composer-input-tools');
+  const inputToolsInitiallyOpen = inputTools.open;
+  if (!inputTools.open) inputTools.querySelector('summary').click();
   if (!document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })) throw new Error('Web search control is hidden.');
   const composer = document.querySelector('#conversation-request');
   const composerBefore = composer.value;
@@ -118,6 +121,7 @@ export async function inspectWebResearch(messages) {
   const resultCount = document.querySelectorAll('#web-search-results input[type=checkbox]').length;
   const dialogClosedAfterInsert = !dialog.open;
   const pageStayedUninsertedUntilAction = noAutomaticInsertion && pageInserted;
+  if (!inputToolsInitiallyOpen) inputTools.querySelector('summary').click();
   return { passed: Boolean(settingsSaved && resultsShown && resultCount === 1 && closedSearchCanRetry
     && pageReadEnabledForSingleSelection && pageShown && pageStayedUninsertedUntilAction && pageInsertDidNotSend
     && referenceInserted && referenceInsertDidNotSend && dialogClosedAfterInsert),

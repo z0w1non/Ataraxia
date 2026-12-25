@@ -29,7 +29,11 @@ export async function inspectTemporaryChat(projectName, sessionId, messages) {
           const sideRow = sideButton?.closest('li');
           const sideTrigger = sideRow?.querySelector('[data-session-actions-trigger]');
           if (!sideTrigger || !sideButton) throw new Error('Side chat session menu is unavailable.');
-          if (!sideButton.closest('[popover]')?.matches(':popover-open')) sideTrigger.click();
+          if (!sideRow.querySelector('[data-session-actions]')?.matches(':popover-open')) sideTrigger.click();
+          const sideParents = [];
+          for (let parent = sideButton.closest('[data-session-submenu]'); parent;
+            parent = parent.parentElement.closest('[data-session-submenu]')) sideParents.unshift(parent);
+          for (const parent of sideParents) if (!parent.matches(':popover-open')) parent.previousElementSibling.click();
           const sideButtonEnabled = !sideButton.disabled && sideButton.getClientRects().length > 0;
           sideButton.click();
           const sideOpenDeadline = Date.now() + 3000;

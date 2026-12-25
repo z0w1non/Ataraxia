@@ -202,8 +202,10 @@ test('test user data cleanup rejects a real directory link without deleting its 
 
 test('直接起動する統合検証にも隔離ランナーを使用する', () => {
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
-  for (const name of ['integration:native-picker', 'integration:native-confirmation',
-    'integration:windows-hidden-console', 'integration:posix-background-terminal',
+  for (const name of ['integration:native-picker', 'integration:native-confirmation']) {
+    assert.equal(scripts[name], 'node scripts/run-visual-test.js ' + name);
+  }
+  for (const name of ['integration:windows-hidden-console', 'integration:posix-background-terminal',
     'integration:koboldcpp-workflow-e2e', 'integration:whisper-local']) {
     assert.match(scripts[name], /^node tests-node\/run-isolated-integration\.js /u, name);
   }

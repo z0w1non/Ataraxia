@@ -11,6 +11,7 @@ import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-
 import { createRoleExecutionApplication } from '../src/application/role-execution-application.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
+import { createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp-port-ownership.js';
 import { waitForClose } from '../src/platform/process-tree-termination.js';
 import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
@@ -124,7 +125,7 @@ try {
   await new Promise((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
 
   const processPort = createKoboldCppProcessPort({ fetchImpl: fetchLoopback,
-    spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform,
+    spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform, reportChildPid: true,
       resolveWindowsLauncher: () => {
         const launcher = buildWindowsHiddenConsoleLauncher({
           outputPath: path.join(repositoryRoot, 'runtime', 'windows', 'hidden-console-launcher.exe'),
@@ -164,6 +165,12 @@ try {
   assert.equal(windowsLauncherResolved, process.platform === 'win32', 'launch strategy must match the platform');
   started = start.state === 'running' && start.pid === child?.pid && start.port === portNumber;
   assert.equal(started, true, 'application must report ready only after the child process responds');
+  if (process.platform === 'win32') {
+    const inspectOwner = createKoboldCppPortOwnershipInspector();
+    const listenerPid = await child.listenerPid;
+    assert.equal(await inspectOwner({ port: portNumber, pid: listenerPid }), 'owned', 'the synthetic listener must match the child PID');
+    assert.equal(await inspectOwner({ port: portNumber, pid: process.pid }), 'foreign', 'another PID must not own the listener');
+  }
   const response = await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/model`, {
     method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
     signal: AbortSignal.timeout(2000),

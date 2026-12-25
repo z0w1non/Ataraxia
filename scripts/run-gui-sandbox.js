@@ -1,5 +1,6 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { closeSync, openSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -118,11 +119,18 @@ async function runSandbox() {
     launchUncertain = false;
     const mode = sandboxExecutionMode(name);
     if (mode === 'minimized') {
-      const connection = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-        path.join(root, 'scripts', 'connect-gui-sandbox-minimized.ps1'), '-SandboxId', sandboxId],
-      { encoding: 'utf8', stdio: 'ignore', timeout: 30_000, windowsHide: true });
+      // 接続先の子プロセスがパイプを保持しても、同期実行の終了待ちを延長しない。
+      const diagnosticPath = path.join(directory, 'viewer-diagnostic.log');
+      const diagnostic = openSync(diagnosticPath, 'wx');
+      let connection;
+      try {
+        connection = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+          path.join(root, 'scripts', 'connect-gui-sandbox-minimized.ps1'), '-SandboxId', sandboxId],
+        { encoding: 'utf8', stdio: ['ignore', 'ignore', diagnostic], timeout: 30_000, windowsHide: true });
+      } finally { closeSync(diagnostic); }
       if (connection.error || connection.status !== 0) {
-        const code = (connection.stderr ?? '').match(/SANDBOX_VIEWER_[A-Z_]+/u)?.[0] ?? connection.error?.code ?? connection.status;
+        const code = (await readFile(diagnosticPath, 'utf8')).match(/SANDBOX_VIEWER_[A-Z_]+/u)?.[0]
+          ?? connection.error?.code ?? connection.status;
         throw new Error(`所有するSandbox画面の最小化を確認できません (${code})。`);
       }
     }

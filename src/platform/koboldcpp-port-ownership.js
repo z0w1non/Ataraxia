@@ -50,7 +50,7 @@ export function classifyKoboldCppPortOwnership(output, port, rootPid) {
 // Windows 標準の netstat を固定引数で呼び出す。取得不能時は成功として扱わない。
 export function createKoboldCppPortOwnershipInspector({ platform = process.platform, run = execFile,
   systemRoot = process.env.SystemRoot || process.env.WINDIR } = {}) {
-  return async ({ port, pid, signal } = {}) => {
+  return async ({ port, pid, signal, ownsPid } = {}) => {
     if (!Number.isSafeInteger(port) || port < 1 || port > 65535
         || (pid !== undefined && (!Number.isSafeInteger(pid) || pid < 1))) throw new TypeError('Invalid port ownership request.');
     signal?.throwIfAborted();
@@ -60,7 +60,21 @@ export function createKoboldCppPortOwnershipInspector({ platform = process.platf
         ['-ano'], { windowsHide: true, encoding: 'buffer', timeout: 5000, maxBuffer: 8 * 1024 * 1024, signal },
         (error, stdout) => error ? reject(error) : resolve(stdout)));
       signal?.throwIfAborted();
-      return classifyKoboldCppPortOwnership(decodeNetstat(output), port, pid);
+      const listing = decodeNetstat(output);
+      const direct = classifyKoboldCppPortOwnership(listing, port, pid);
+      if (direct !== 'foreign' || pid === undefined || typeof ownsPid !== 'function' || typeof listing !== 'string') return direct;
+      // すべての待受が同じ PID であり、その PID が起動時の Job に属することを確認する。
+      const candidates = new Set();
+      for (const line of listing.split(/\r?\n/u)) {
+        const fields = line.trim().split(/\s+/u);
+        if (fields[0]?.toUpperCase() !== 'TCP' || fields[3]?.toUpperCase() !== 'LISTENING' || !/^\d+$/u.test(fields[4] ?? '')) continue;
+        const candidate = Number(fields[4]);
+        if (classifyKoboldCppPortOwnership(listing, port, candidate) === 'owned') candidates.add(candidate);
+      }
+      if (candidates.size !== 1) return direct;
+      const owned = await ownsPid([...candidates][0], signal);
+      signal?.throwIfAborted();
+      return owned ? 'owned' : direct;
     } catch {
       signal?.throwIfAborted();
       return 'unknown';

@@ -247,6 +247,20 @@ test('KoboldCpp readiness requires a loaded-model API response on the configured
   assert.equal(requests[0][1].redirect, 'error');
 });
 
+test('起動補助と待受のPIDを区別し通知が不明なら接続しない', async () => {
+  const checked = [], requests = [];
+  const port = createProcessPort({ inspectPortOwnership: async ({ pid }) => { checked.push(pid); return 'owned'; },
+    fetchImpl: async (url) => { requests.push(url); return { ok: true, json: async () =>
+      url.endsWith('/api/extra/version') ? { version: '1' } : { result: 'model' } }; } });
+  const raw = { exitCode: null, signalCode: null };
+  await port.waitUntilReady({ host: '127.0.0.1', port: 5001, child: { pid: 10, raw, listenerPid: Promise.resolve(20) }, timeoutMs: 100 });
+  assert.deepEqual(checked, [20, 20, 20]);
+  requests.length = 0;
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 5001,
+    child: { pid: 10, raw, listenerPid: Promise.resolve(null) }, timeoutMs: 100 }), { code: 'KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN' });
+  assert.deepEqual(requests, []);
+});
+
 test('準備確認は接続先別の時間と状態だけを返し応答本文を公開しない', async () => {
   let time = 0;
   const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async (url) => {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ProjectMenuItems, ProjectRowHeader, ProjectRenameFields, ProjectProfileFields, ProjectArchiveFields, QuickRequestFields, projectMenuGroups } from '../../src/electron/react-project-menu.js';
+import { ProjectMenuItems, ProjectRowHeader, ProjectRenameFields, ProjectProfileFields, ProjectArchiveFields, QuickRequestFields, projectMenuGroups, organizeProjectMenu } from '../../src/electron/react-project-menu.js';
 
 test('プロジェクト操作は分類順と既存の操作識別子を維持する', () => {
   const groups = projectMenuGroups((key) => key);
@@ -16,6 +16,14 @@ test('プロジェクト操作は分類順と既存の操作識別子を維持�
     assert.ok(html.includes(attribute), attribute);
   }
   assert.equal((html.match(/role="group"/gu) ?? []).length, 5);
+});
+
+test('プロジェクト操作は第1階層を短縮し全操作を一度ずつ保持する', () => {
+  const groups = projectMenuGroups(key => key, 'sample');
+  const menu = organizeProjectMenu(groups, { sessions: 'セッション管理', library: 'ライブラリ', settings: '設定' });
+  assert.deepEqual(menu.map(item => item.id), ['create', 'rename', 'sessions', 'import', 'library', 'settings', 'delete']);
+  assert.deepEqual(menu.flatMap(item => item.actions ?? [item]).map(item => item.id).sort(),
+    groups.flat().map(item => item.id).sort());
 });
 
 test('クイックリクエスト編集は保存と取込確認を分離し入力上限を維持する', () => {

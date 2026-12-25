@@ -10,6 +10,20 @@ const dark = { app_background: '#171717', surface: '#242424', panel: '#303030', 
   icon: '#D0D0D0', icon_hover: '#323232', accent_icon_hover: '#C4C4C4', accent_pressed: '#AAAAAA' };
 const catalog = { schema_version: 1, themes: { light, dark } };
 
+test('表示密度は対応値だけを保存し、失敗時は確定値を維持する', async () => {
+  let fail = false;
+  const app = createGuiThemeApplication({ catalog, isSystemDark: () => false, saveSelection: async () => {},
+    saveDisplaySettings: async () => { if (fail) throw new Error('save failed'); } });
+  assert.equal(app.getDisplaySettings().density, 'standard');
+  for (const density of ['compact', 'standard', 'comfortable']) {
+    assert.equal((await app.setDisplaySettings({ density })).density, density);
+  }
+  await assert.rejects(app.setDisplaySettings({ density: 'tiny' }), /invalid/i);
+  fail = true;
+  await assert.rejects(app.setDisplaySettings({ density: 'compact' }), /save failed/u);
+  assert.equal(app.getDisplaySettings().density, 'comfortable');
+});
+
 test('背景面の変更は検証して保存し、失敗時は確定値を保持する', async () => {
   let fail = false;
   const writes = [];
@@ -103,10 +117,10 @@ test('reduced-motion and auto-scroll updates preserve unrelated display preferen
     displaySettings: { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: false, autoScroll: true },
     saveDisplaySettings: async (settings) => writes.push(structuredClone(settings)) });
   const reduced = await app.setDisplaySettings({ reduceMotion: true });
-  assert.deepEqual(reduced, { fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: true,
+  assert.deepEqual(reduced, { density: 'standard', fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: true,
     panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false } });
   const noScroll = await app.setDisplaySettings({ autoScroll: false });
-  assert.deepEqual(noScroll, { fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: false,
+  assert.deepEqual(noScroll, { density: 'standard', fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: false,
     panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false } });
   for (const candidate of [{ reduceMotion: 'true' }, { autoScroll: null }]) {
     await assert.rejects(app.setDisplaySettings(candidate), /invalid/i);

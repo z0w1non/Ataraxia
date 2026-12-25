@@ -87,11 +87,12 @@ export function installInteractionMeasurements() {
     const input = document.querySelector('#conversation-request');
     const query = [...document.querySelectorAll('#conversation-entries li[data-entry-kind="user_query"]')].at(-1);
     if (typeof expectedBody !== 'string' || !expectedBody || query?.dataset.tokenCountBody !== expectedBody
-        || !visible(input) || input.disabled || !visible(query) || input.value
+        || !visible(input) || input.disabled || !visible(query)
         || document.querySelector('.conversation-query-edit-dialog[open], [data-conversation-entry-context-menu="true"]')) {
       throw new Error('Conversation interaction fixture is not ready.');
     }
     const originalFocus = document.activeElement;
+    const originalDraft = input.value;
     const steps = [];
     try {
       let started = performance.now();
@@ -105,9 +106,9 @@ export function installInteractionMeasurements() {
         && !document.querySelector('#conversation-submit')?.disabled);
       steps.push('enter-text');
       recordOperation('input-draft', steps, started);
-      input.value = '';
+      input.value = originalDraft;
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      await waitForRender('input-restore', () => input.value === '');
+      await waitForRender('input-restore', () => input.value === originalDraft);
       const editSteps = [];
       started = performance.now();
       query.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
@@ -129,8 +130,8 @@ export function installInteractionMeasurements() {
       editSteps.push('cancel');
       recordOperation('conversation-edit-cancel', editSteps, started);
     } finally {
-      if (input.value) {
-        input.value = '';
+      if (input.value !== originalDraft) {
+        input.value = originalDraft;
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
       document.querySelector('.conversation-query-edit-dialog[open] [data-icon="dialog-close"]')?.click();

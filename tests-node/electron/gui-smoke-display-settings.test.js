@@ -6,7 +6,7 @@ import { inspectDisplaySettings } from '../../src/electron/gui-smoke-display-set
 test('表示設定の変更と復元は実コントロールのイベントを経由し保存値と描画値を照合する', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
-  const state = { fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true };
+  const state = { density: 'standard', fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true };
   const properties = new Map();
   const list = { style: { fontSize: '14px', getPropertyValue: (key) => properties.get(key) } };
   const controls = new Map();
@@ -30,6 +30,9 @@ test('表示設定の変更と復元は実コントロールのイベントを�
     controls.set(`#${id}`, control);
   }
   controls.set('#conversation-entries', list);
+  controls.set('#gui-density', { value: 'standard', dispatchEvent(event) {
+    if (event.type === 'change') { state.density = this.value; globalThis.document.documentElement.dataset.density = this.value; }
+  } });
   controls.set('#gui-roleplay-icon-size-value', { value: '32 px' });
   controls.set('#settings-panel', { hidden: false });
   controls.set('#settings-tab-display', { click() {} });
@@ -39,7 +42,7 @@ test('表示設定の変更と復元は実コントロールのイベントを�
     const result = await inspectDisplaySettings();
     assert.equal(result.changedAndRendered, true);
     assert.equal(result.restoredAndRendered, true);
-    assert.deepEqual(state, { fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true });
+    assert.deepEqual(state, { density: 'standard', fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true });
     assert.ok(events.some(([id, type]) => id === 'gui-roleplay-icon-size' && type === 'change'));
     assert.ok(events.some(([id, type]) => id === 'gui-conversation-width' && type === 'change'));
   } finally {

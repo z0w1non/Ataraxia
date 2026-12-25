@@ -114,6 +114,8 @@ test('conversation and draft measurements use reversible DOM actions and record 
   assert.equal(input.value, '');
   assert.equal(menuOpen || dialogOpen || submitted, false);
   input.value = 'existing draft';
-  await assert.rejects(probe.measureConversationInput('Synthetic request'), /fixture is not ready/);
+  await probe.measureConversationInput('Synthetic request');
+  assert.equal(input.value, 'existing draft');
+  await assert.rejects(probe.measureConversationInput('Different request'), /fixture is not ready/);
   assert.equal(input.value, 'existing draft');
 });

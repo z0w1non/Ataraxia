@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { getSessionBranchTree } from '../../src/domain/session-branch-navigation.js';
 import { DIALOG_FOCUS_RELEASE_DELAY_MS } from '../../src/electron/dialog-focus-return.js';
+import { createMenuOperation } from '../../src/electron/ui-menu-operation.js';
 
 const rendererPath = new URL('../../src/electron/project-ui.js', import.meta.url);
 
@@ -92,6 +93,7 @@ async function createRendererHarness({ misroute = false } = {}) {
   const classificationRequests = [];
   const list = element();
   const sandbox = {
+    createMenuOperation,
     innerWidth: 800,
     innerHeight: 600,
     window: { innerWidth: 800, innerHeight: 600, ataraxia: { sessions: {

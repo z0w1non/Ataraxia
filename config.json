@@ -23,6 +23,12 @@
   "interface_language": "Japanese",
   "gui": {
     "theme": "system",
+    "density": "standard",
+    "sidebar_open": true,
+    "details_open": false,
+    "sidebar_width": 360,
+    "details_width": 320,
+    "palette_shortcut": "Control+Shift+P",
     "font_scale": 100,
     "conversation_width": 100,
     "roleplay_icon_size": 32,

@@ -72,8 +72,8 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
   }
   if (typeof inspectPortOwnership !== 'function') throw new TypeError('Port ownership inspection is required.');
   const ownershipError = (code) => Object.assign(new Error('KoboldCpp port ownership could not be established.'), { code });
-  async function inspect(port, pid, signal) {
-    const owner = await inspectPortOwnership({ port, pid, signal });
+  async function inspect(port, pid, signal, ownsPid) {
+    const owner = await inspectPortOwnership({ port, pid, signal, ...(ownsPid ? { ownsPid } : {}) });
     signal?.throwIfAborted();
     if (owner === 'foreign') throw ownershipError('EADDRINUSE');
     if (!['owned', 'unbound'].includes(owner)) throw ownershipError('KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN');
@@ -125,7 +125,7 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
         child.once('spawn', () => {
           if (settled) return;
           settled = true;
-          resolve({ pid: child.pid, onExit: (handler) => child.once('exit', handler), raw: child,
+          resolve({ pid: child.pid, listenerPid: child.ataraxiaListenerPid, ownsPid: child.ataraxiaOwnsPid, onExit: (handler) => child.once('exit', handler), raw: child,
             waitForStartupOutput: async () => {
               if (child.exitCode == null && child.signalCode == null) return;
               // 子孫がパイプを保持していても起動失敗の通知を無期限に待たせない。
@@ -167,12 +167,26 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
         throw new TypeError('KoboldCpp readiness endpoint must use the configured loopback host and a valid port.');
       }
       const end = now() + timeoutMs;
+      let listenerPid = child.pid ?? child.raw.pid;
+      if (child.listenerPid) {
+        let timer, onAbort;
+        try {
+          listenerPid = await Promise.race([child.listenerPid, new Promise((resolve) => {
+            timer = setTimeout(() => resolve(null), Math.min(5000, Math.max(1, timeoutMs)));
+            onAbort = () => resolve(null);
+            signal?.addEventListener('abort', onAbort, { once: true });
+            if (signal?.aborted) onAbort();
+          })]);
+        } finally { clearTimeout(timer); if (onAbort) signal?.removeEventListener('abort', onAbort); }
+        signal?.throwIfAborted();
+        if (!Number.isSafeInteger(listenerPid) || listenerPid < 1) throw ownershipError('KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN');
+      }
       let probes = [];
       let firstAttempt = Number.isFinite(timeoutMs) && timeoutMs > 0;
       async function probe(route, options, isValid) {
         // 各応答の直前に待受 PID を確認し、切替後の別プロセスへ照会しない。
         if (child.raw.exitCode !== null || child.raw.signalCode !== null
-            || await inspect(port, child.pid ?? child.raw.pid, signal) !== 'owned'
+            || await inspect(port, listenerPid, signal, child.ownsPid) !== 'owned'
             || child.raw.exitCode !== null || child.raw.signalCode !== null) return false;
         const started = now();
         let statusCode = null;
@@ -223,7 +237,7 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
           ready = false;
         }
         if (ready && child.raw.exitCode === null && child.raw.signalCode === null
-            && await inspect(port, child.pid ?? child.raw.pid, signal) === 'owned'
+            && await inspect(port, listenerPid, signal, child.ownsPid) === 'owned'
             && child.raw.exitCode === null && child.raw.signalCode === null) return { probes };
         if (signal?.aborted) signal.throwIfAborted();
         const remaining = end - now();

@@ -23,6 +23,7 @@ import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { assessWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
 import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
+import { assessInteractionMeasurements } from '../src/electron/gui-smoke-interaction-measurements.js';
 import { assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
 
 const require = createRequire(import.meta.url);
@@ -316,6 +317,11 @@ try {
     console.log(panelMeasurementLine);
   }
   result = JSON.parse(resultLine);
+  const interactionLine = childStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_INTERACTION_MEASUREMENTS:'));
+  if (!interactionLine) throw new Error('GUI操作の測定結果がありません。');
+  const interactionMeasurements = JSON.parse(interactionLine.slice('GUI_INTERACTION_MEASUREMENTS:'.length));
+  if (!assessInteractionMeasurements(interactionMeasurements)) throw new Error('GUI操作の測定結果が不完全です。');
+  console.log(interactionLine);
   const configPath = customConfigPath;
   let smokeConfig;
   try {

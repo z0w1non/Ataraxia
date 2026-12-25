@@ -9,6 +9,7 @@ export function datasetAttributes(dataset) {
 export function ConversationMenuItems({ actions, status }) {
   return [...actions.map((action) => element(UiButton, {
     key: action.id, role: 'menuitem', icon: action.icon, disabled: action.disabled,
+    'data-menu-operation': action.id,
     ...action.attributes, onClick: action.run ? (event) => action.run(event.currentTarget) : undefined,
   }, action.label)), ...(status ? [element('p', { key: 'recovery-status', role: 'status' }, status)] : [])];
 }

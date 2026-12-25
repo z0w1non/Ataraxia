@@ -17,6 +17,7 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
       const selection = gui.theme ?? 'system';
       resolveGuiTheme(catalog, selection, Boolean(isSystemDark()));
       const display = normalizeDisplaySettings({
+        density: gui.density ?? 'standard',
         fontScalePercent: gui.font_scale ?? 100, conversationWidthPercent: gui.conversation_width ?? 100,
         roleplayIconSize: gui.roleplay_icon_size ?? 32, reduceMotion: gui.reduce_motion ?? false, autoScroll: gui.auto_scroll ?? true,
         panelSurface: { opacityPercent: gui.panel_opacity ?? 80, blurPixels: gui.panel_blur ?? 0, blurDisabled: gui.panel_blur_disabled ?? false },
@@ -62,18 +63,20 @@ export function createGuiThemeApplication({ catalog, selection = 'system', isSys
 
 function normalizeDisplaySettings(value) {
   const source = value && typeof value === 'object' ? value : {};
+  const density = Object.hasOwn(source, 'density') ? source.density : 'standard';
   const scale = Object.hasOwn(source, 'fontScalePercent') ? source.fontScalePercent : 100;
   const width = Object.hasOwn(source, 'conversationWidthPercent') ? source.conversationWidthPercent : 100;
   const roleplayIconSize = Object.hasOwn(source, 'roleplayIconSize') ? source.roleplayIconSize : 32;
   const reduceMotion = Object.hasOwn(source, 'reduceMotion') ? source.reduceMotion : false;
   const autoScroll = Object.hasOwn(source, 'autoScroll') ? source.autoScroll : true;
-  if (!Number.isInteger(scale) || scale < 80 || scale > 140 || scale % 10 !== 0
+  if (!['compact', 'standard', 'comfortable'].includes(density)
+      || !Number.isInteger(scale) || scale < 80 || scale > 140 || scale % 10 !== 0
       || !Number.isInteger(width) || width < 25 || width > 100 || width % 5 !== 0
       || !Number.isInteger(roleplayIconSize) || roleplayIconSize < 24 || roleplayIconSize > 128 || roleplayIconSize % 8 !== 0
       || typeof reduceMotion !== 'boolean'
       || typeof autoScroll !== 'boolean') {
     throw new TypeError('GUI display settings are invalid.');
   }
-  return { fontScalePercent: scale, conversationWidthPercent: width, roleplayIconSize,
+  return { density, fontScalePercent: scale, conversationWidthPercent: width, roleplayIconSize,
     reduceMotion, autoScroll, panelSurface: normalizeGuiPanelSurface(source.panelSurface) };
 }

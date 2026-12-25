@@ -78,7 +78,7 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
     '200% zoom row auditはinlineの選択と操作起点だけをpopover内actionから分離して計測してください');
   assert.match(main, /role: element\.matches\('\[data-session-select\]'\) \? 'session-selection' : 'session-actions-trigger'/u,
     '実ボタンの属性から選択・その他操作の意味的役割を測定値へ渡してください');
-  assert.match(main, /zoomEvaluation\.sidebar\.bottom\s*<=\s*zoomEvaluation\.primary\.top/u);
+  assert.match(main, /!zoomEvaluation\.sidebarOverlay/u);
   assert.match(main, /zoomEvaluation\.projectList\.right\s*>\s*zoomEvaluation\.sidebar\.right/u);
   assert.match(main, /zoomEvaluation\.projectRow\.right\s*>\s*zoomEvaluation\.sidebar\.right/u);
   assert.match(main, /zoomEvaluation\.exportMenu\.right\s*>\s*zoomEvaluation\.projectRow\.right/u);

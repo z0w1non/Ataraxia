@@ -19,8 +19,9 @@ public static class AtaraxiaSandboxWindow {
     EnumWindows((window, state) => {
       uint id;
       GetWindowThreadProcessId(window, out id);
-      if (id == processId) {
-        if (found == IntPtr.Zero || IsWindowVisible(window)) found = window;
+      if (id == processId && IsWindowVisible(window)) {
+        found = window;
+        return false;
       }
       return true;
     }, IntPtr.Zero);
@@ -48,8 +49,9 @@ do {
   if ($candidates.Count -eq 1) {
     $handle = [AtaraxiaSandboxWindow]::FindWindow($candidates[0].Id)
     if ($handle -ne [IntPtr]::Zero) {
-      if (![AtaraxiaSandboxWindow]::IsWindowVisible($handle)) { exit 0 }
-      [AtaraxiaSandboxWindow]::ShowWindowAsync($handle, 6) | Out-Null
+      if (![AtaraxiaSandboxWindow]::IsIconic($handle)) {
+        if (![AtaraxiaSandboxWindow]::ShowWindowAsync($handle, 7)) { throw 'SANDBOX_VIEWER_MINIMIZE_FAILED' }
+      }
       for ($i = 0; $i -lt 50; $i++) {
         if ([AtaraxiaSandboxWindow]::IsIconic($handle)) { exit 0 }
         Start-Sleep -Milliseconds 100

@@ -66,6 +66,13 @@ export async function inspectZoomLayout(mainWindow) {
           throw new Error('Zoom layout control did not reach its expected state.');
         }
       };
+      const sidebarToggle = document.querySelector('#workspace-sidebar-toggle');
+      const sidebarInitiallyOpen = sidebarToggle?.getAttribute('aria-expanded') === 'true';
+      if (!sidebarInitiallyOpen) {
+        sidebarToggle?.click();
+        await waitFor(() => sidebarToggle?.getAttribute('aria-expanded') === 'true');
+      }
+      try {
       const sessionSearch = document.querySelector('#project-session-search');
       if (sessionSearch?.value) {
         sessionSearch.value = '';
@@ -210,6 +217,7 @@ export async function inspectZoomLayout(mainWindow) {
         scrollWidth: document.documentElement.scrollWidth, clientHeight: document.documentElement.clientHeight,
         scrollHeight: document.documentElement.scrollHeight };
       return { viewport: { width: innerWidth, height: innerHeight }, layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked',
+        sidebarOverlay: getComputedStyle(document.querySelector('#project-sidebar')).position === 'absolute',
         sidebar, projectList, projectRow, projectButtonBorderless, projectButtonFocusBorderless, exportMenu, sessionRow, primary, request, submit, composerControlsOverlap,
         zoomTarget, sessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]').length,
         selectedSessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select][aria-pressed="true"]').length,
@@ -220,6 +228,9 @@ export async function inspectZoomLayout(mainWindow) {
           exportMenuFound: Boolean(targetSessionRow?.querySelector('.session-export-menu')),
           exportMenuOpen: targetSessionRow?.querySelector('.session-export-menu')?.matches(':popover-open') ?? false },
         projectSessionInventory, document: documentBounds };
+      } finally {
+        if (!sidebarInitiallyOpen && sidebarToggle?.getAttribute('aria-expanded') === 'true') sidebarToggle.click();
+      }
     })()`, true);
     if (!zoomEvaluation.projectButtonBorderless || !zoomEvaluation.projectButtonFocusBorderless || !(zoomEvaluation.layoutMode === 'stacked') || !zoomEvaluation.sidebar?.visible || !zoomEvaluation.primary?.visible
         || zoomEvaluation.sidebar.right > zoomEvaluation.document.clientWidth
@@ -229,7 +240,7 @@ export async function inspectZoomLayout(mainWindow) {
         || zoomEvaluation.projectList.scrollWidth > zoomEvaluation.projectList.clientWidth
         || !zoomEvaluation.projectRow || zoomEvaluation.projectRow.right > zoomEvaluation.sidebar.right
         || !zoomEvaluation.exportMenu || zoomEvaluation.exportMenu.right > zoomEvaluation.projectRow.right
-        || !(zoomEvaluation.sidebar.bottom <= zoomEvaluation.primary.top)
+        || !zoomEvaluation.sidebarOverlay
         || !(zoomEvaluation.document.scrollWidth <= zoomEvaluation.document.clientWidth)
         || !(zoomEvaluation.composerControlsOverlap === false)) {
       throw new Error(`200 percent zoom layout failed: ${JSON.stringify(zoomEvaluation)}`);

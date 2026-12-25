@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SessionMenu } from '../../src/electron/react-session-menu.js';
+import { SessionMenu, organizeSessionMenu } from '../../src/electron/react-session-menu.js';
 
 test('セッション詳細メニューは操作群、分類、書き出しを対象付きで表示する', () => {
   const html = renderToStaticMarkup(createElement(SessionMenu, { id: 's', title: '会話', suffix: '', moreLabel: 'その他',
@@ -18,4 +18,14 @@ test('セッション詳細メニューは操作群、分類、書き出しを�
   assert.match(html, /aria-label="会話の状態"/u);
   assert.match(html, /data-session-submenu-trigger="export"/u);
   assert.match(html, /data-icon="trash"/u);
+});
+
+test('セッション操作は整理後も全操作を一度ずつ保持し未知の操作も残す', () => {
+  const groups = { identity: ['rename', 'pinned', 'unread', 'status', 'priority', 'tags', 'archived'].map(id => ({ id })),
+    conversation: ['side-chat', 'related', 'summary', 'restore', 'snapshots', 'export'].map(id => ({ id })),
+    configuration: ['agent-profile', 'future'].map(id => ({ id })), danger: [{ id: 'delete' }] };
+  const menu = organizeSessionMenu(groups);
+  const leaves = Object.values(menu).flat().flatMap(item => item.type === 'submenu' && item.actions ? item.actions : [item]);
+  assert.deepEqual(leaves.map(item => item.id).sort(), Object.values(groups).flat().map(item => item.id).sort());
+  assert.equal(Object.values(menu).flat().length, 8);
 });

@@ -335,6 +335,9 @@ export async function inspectConversationQueryEdit(projectName, sessionId, waitF
 }
 
 export async function inspectTextComparison() {
+  const group = document.querySelector('#composer-assistance-tools');
+  const groupWasOpen = group.open;
+  if (!groupWasOpen) group.querySelector('summary').click();
   const input = document.querySelector('#conversation-request');
   const button = document.querySelector('#compare-text-revision');
   const dialog = document.querySelector('#text-comparison-dialog');
@@ -383,6 +386,7 @@ export async function inspectTextComparison() {
   const comparisonCancelled = !dialog.open && input.value === draft
     && document.activeElement === button && countRequests() === requestCount;
   setDraft(originalDraft);
+  if (!groupWasOpen) group.querySelector('summary').click();
   return { comparisonOpened, comparisonPreviewShown, comparisonStatus, comparisonDidNotSubmit, comparisonDraftApplied,
     comparisonDialogClosed, comparisonFocusReturnedToDraft, comparisonRequestCountPreserved, comparisonApplied,
     comparisonCancelOpened, comparisonCancelled };
@@ -439,7 +443,11 @@ export async function inspectExpandedComposer() {
   expandButton.focus();
   expandButton.click();
   const style = getComputedStyle(dialog);
-  const dialogWhite = style.backgroundColor === 'rgb(255, 255, 255)';
+  const surfaceProbe = document.createElement('span');
+  surfaceProbe.style.backgroundColor = 'var(--surface)';
+  dialog.append(surfaceProbe);
+  const dialogSurfaceMatchesTheme = style.backgroundColor === getComputedStyle(surfaceProbe).backgroundColor;
+  surfaceProbe.remove();
   const expansionOpened = dialog.open && editor.value === input.value && document.activeElement === editor
     && dialog.getAttribute('aria-labelledby') === 'expanded-composer-title'
     && dialog.querySelector('label[for="expanded-composer-editor"]') !== null && style.display === 'grid'
@@ -458,7 +466,7 @@ export async function inspectExpandedComposer() {
   const expansionClosedWithDraftRetained = !dialog.open && document.activeElement === expandButton && input.value === edited;
   const expansionDidNotSubmit = document.querySelectorAll('#conversation-entries [data-entry-kind="user_query"]').length === requestCount;
   setDraft(originalDraft);
-  return { expansionAvailable, expansionOpened, dialogWhite, liveDraftSynchronized,
+  return { expansionAvailable, expansionOpened, dialogSurfaceMatchesTheme, liveDraftSynchronized,
     expansionClosedWithDraftRetained, expansionDidNotSubmit, expansionCloseFocusState };
 }
 

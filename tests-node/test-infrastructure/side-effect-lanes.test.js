@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import { visualTestNames } from '../../scripts/visual-test-policy.js';
+import { resolveGuiSandboxCommand } from './gui-sandbox.js';
 
 test('検証コマンドの副作用分類をすべて資料に対応付ける', () => {
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
@@ -15,7 +17,9 @@ test('検証コマンドの副作用分類をすべて資料に対応付ける',
     for (const [, command] of commands.matchAll(/`([^`]+)`/gu)) {
       classified.push(command);
       assert.ok(Object.hasOwn(scripts, command), command);
-      const scriptFile = scripts[command].match(/(?:^|\s)(tests-node\/[\w./-]+\.js)/u)?.[1];
+      const visual = scripts[command] === 'node scripts/run-visual-test.js ' + command && visualTestNames.includes(command);
+      const scriptFile = visual ? resolveGuiSandboxCommand(command)[0]
+        : scripts[command].match(/(?:^|\s)(tests-node\/[\w./-]+\.js)/u)?.[1];
       assert.ok(scriptFile && existsSync(scriptFile), command);
     }
   }

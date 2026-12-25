@@ -13,6 +13,15 @@ export async function inspectDisplaySettings(expected) {
   const controls = ['gui-font-scale', 'gui-conversation-width', 'gui-roleplay-icon-size', 'gui-reduce-motion', 'gui-auto-scroll'].map(find);
   const numeric = (key) => key === 'fontScalePercent' || key === 'conversationWidthPercent' || key === 'roleplayIconSize';
   const apply = async (values) => {
+    const density = find('gui-density');
+    const requestedDensity = values.density ?? (await api.getDisplaySettings()).density;
+    density.value = requestedDensity;
+    density.dispatchEvent(new Event('change', { bubbles: true }));
+    const densityDeadline = Date.now() + 8000;
+    while ((await api.getDisplaySettings()).density !== requestedDensity) {
+      if (Date.now() >= densityDeadline) throw new Error('Display density was not saved.');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     for (let index = 0; index < controls.length; index++) {
       const control = controls[index];
       if (numeric(keys[index])) control.value = String(values[keys[index]]);
@@ -29,7 +38,8 @@ export async function inspectDisplaySettings(expected) {
     }
     const stored = await api.getDisplaySettings();
     const list = find('conversation-entries');
-    return keys.every((key) => stored[key] === values[key])
+    return stored.density === requestedDensity && document.documentElement.dataset.density === requestedDensity
+      && density.value === requestedDensity && keys.every((key) => stored[key] === values[key])
       && controls.every((control, index) => numeric(keys[index]) ? Number(control.value) === values[keys[index]] : control.checked === values[keys[index]])
       && list.style.fontSize === `${Math.round(values.fontScalePercent * 0.14 * 10) / 10}px`
       && list.style.getPropertyValue('--conversation-panel-width') === `${values.conversationWidthPercent}%`
@@ -40,7 +50,8 @@ export async function inspectDisplaySettings(expected) {
   };
   try {
     if (expected) return { appliedAndRendered: await apply(expected) };
-    const changed = { fontScalePercent: original.fontScalePercent === 120 ? 130 : 120,
+    const changed = { density: original.density === 'compact' ? 'comfortable' : 'compact',
+      fontScalePercent: original.fontScalePercent === 120 ? 130 : 120,
       conversationWidthPercent: original.conversationWidthPercent === 75 ? 85 : 75,
       roleplayIconSize: original.roleplayIconSize === 48 ? 32 : 48,
       reduceMotion: !original.reduceMotion, autoScroll: !original.autoScroll };

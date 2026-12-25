@@ -1,6 +1,6 @@
 export function initializeOperationToast(element, window, { durationMs = 3000, setTimer = window.setTimeout,
   clearTimer = window.clearTimeout, document = element?.ownerDocument, container, copyButton,
-  writeClipboard, onCopyError = () => {} } = {}) {
+  writeClipboard, undoButton = null, onCopyError = () => {}, onUndoError = () => {} } = {}) {
   if (!element || typeof element.textContent !== 'string' || !Number.isFinite(durationMs) || durationMs <= 0
       || typeof setTimer !== 'function' || typeof clearTimer !== 'function'
       || typeof window?.MutationObserver !== 'function' || !document?.body) {
@@ -9,6 +9,7 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   if (copyButton && (!container || typeof writeClipboard !== 'function')) throw new TypeError('Toast copy dependencies are invalid.');
   let timer;
   let displayedMessage = '';
+  let undoAction;
   let hovered = false;
   let focused = false;
   const originalParent = container?.parentElement;
@@ -23,6 +24,8 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     modalHost = undefined;
   };
   const showToast = (message) => {
+    undoAction = undefined;
+    if (undoButton) undoButton.hidden = true;
     const dialog = document.querySelector?.('dialog:modal');
     if (container && dialog && originalParent && container.showPopover && modalHost !== dialog) {
       restoreHost();
@@ -42,6 +45,8 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
     displayedMessage = '';
+    undoAction = undefined;
+    if (undoButton) undoButton.hidden = true;
     hovered = false;
     focused = false;
     element.textContent = '';
@@ -63,6 +68,13 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
       if (displayedMessage === message) dismiss();
     } catch { onCopyError(); }
   };
+  const undo = async () => {
+    const action = undoAction;
+    if (!action) return;
+    dismiss();
+    try { await action(); } catch { onUndoError(); }
+  };
+  undoButton?.addEventListener('click', undo);
   if (copyButton) {
     container.addEventListener('pointerenter', enter);
     container.addEventListener('pointerleave', leave);
@@ -94,7 +106,8 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
       }
     }
     for (const status of changedStatuses) {
-      if (status === element || container?.contains(status) || status.dataset.persistentStatus === 'true') continue;
+      if (status === element || container?.contains(status) || status.dataset.persistentStatus === 'true'
+          || status.getAttribute?.('role') === 'alert') continue;
       const dialog = status.closest('dialog');
       if (dialog && !dialog.open) continue;
       const message = status.textContent.trim();
@@ -121,7 +134,11 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   const onDialogClose = (event) => { if (event.target === modalHost) dismiss(); };
   document.addEventListener?.('close', onDialogClose, true);
   dismiss();
-  return Object.freeze({ dismiss, dispose() {
+  return Object.freeze({ dismiss, offerUndo(message, action) {
+    if (!undoButton || typeof action !== 'function' || !message) return;
+    showToast(message); undoAction = action; undoButton.hidden = false;
+  }, dispose() {
+    undoButton?.removeEventListener('click', undo);
     pause();
     restoreHost();
     for (const sourceTimer of sourceTimers.values()) clearTimer(sourceTimer);

@@ -9,6 +9,14 @@
   </head>
   <body>
     <main>
+      <dialog id="workspace-command-palette" class="ui-dialog" aria-labelledby="workspace-command-title">
+        <div class="ui-dialog-header"><h2 id="workspace-command-title" data-i18n="workspace_commands">操作検索</h2>
+          <button id="workspace-command-close" type="button" class="ui-button" data-i18n="workspace_close">閉じる</button></div>
+        <input id="workspace-command-search" type="search" class="ui-input" aria-label="操作を検索" />
+        <div id="workspace-command-list" class="workspace-command-list"></div>
+        <label for="workspace-command-shortcut" class="ui-label" data-i18n="workspace_shortcut">操作検索のキー割当</label>
+        <select id="workspace-command-shortcut" class="ui-select"></select>
+      </dialog>
       <a id="skip-navigation-link" class="skip-navigation-link" href="#primary-view">主作業領域へ移動</a>
       <dialog id="keyboard-shortcuts-dialog" aria-labelledby="keyboard-shortcuts-title" class="ui-dialog">
         <div class="ui-dialog-header">
@@ -92,6 +100,7 @@
       <div id="app-workspace">
       <div id="operation-toast-container" class="operation-toast" hidden>
         <p id="project-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+        <button id="operation-toast-undo" class="ui-button" type="button" hidden data-i18n="workspace_undo">元に戻す</button>
         <button id="operation-toast-copy" class="icon-button ui-button" data-icon="copy" type="button" aria-label="通知をコピー" data-tooltip="通知をコピー"></button>
       </div>
       <div id="primary-view" role="region" aria-label="主作業領域" tabindex="-1">
@@ -118,10 +127,19 @@
       <section id="conversation-panel" aria-label="会話">
         <header>
           <div id="conversation-header-row">
+            <button id="workspace-sidebar-toggle" type="button" class="ui-button" aria-controls="project-sidebar" aria-expanded="true" data-i18n="workspace_navigation">一覧</button>
             <p id="selected-session">セッションを選択していません。</p>
+            <button id="workspace-command-open" type="button" class="ui-button" data-i18n="workspace_commands">操作検索</button>
+            <button id="conversation-find-toggle" type="button" class="ui-button" aria-controls="conversation-find" aria-expanded="false" data-i18n="workspace_find">会話内検索</button>
+            <button id="workspace-details-toggle" type="button" class="ui-button" aria-controls="workspace-details" aria-expanded="false" data-i18n="workspace_details">詳細</button>
             <button id="settings-view-toggle" class="icon-button icon-button-standard-tone ui-button" data-icon="settings" type="button" aria-label="設定を開く" data-tooltip="設定を開く (Ctrl+,)" aria-keyshortcuts="Control+," aria-expanded="false" aria-controls="settings-panel"></button>
           </div>
         </header>
+        <div id="conversation-find" hidden class="workspace-find">
+          <input id="conversation-find-input" type="search" class="ui-input" aria-label="会話内検索" />
+          <button id="conversation-find-next" type="button" class="ui-button" data-i18n="workspace_find_next">次へ</button>
+          <output id="conversation-find-status" aria-live="polite"></output>
+        </div>
         <div id="conversation-session-controls" role="group" aria-label="セッション操作" hidden>
         <p id="workflow-status" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="conversation-header-actions">
@@ -152,17 +170,25 @@
             <button id="continue-reporter" class="icon-button icon-button-standard-tone ui-button" data-icon="continue-response" type="submit" formnovalidate aria-label="回答の続きを生成" data-tooltip="回答の続きを生成" disabled hidden></button>
             <button id="conversation-stop" class="icon-button ui-button" data-icon="stop" type="button" aria-label="実行を停止" data-tooltip="実行を停止" hidden></button>
           </div>
+          <div id="composer-command-suggestions" class="workspace-command-list" hidden aria-label="操作候補"></div>
           <div id="conversation-composer-tools" class="conversation-header-actions" role="group" aria-label="依頼入力の補助操作">
             <button id="conversation-agent-permissions" type="button" class="ui-button" disabled>権限設定</button>
+            <button id="composer-model-settings" type="button" class="ui-button" data-i18n="workspace_model">モデル</button>
+            <button id="expand-composer" class="icon-button ui-button" data-icon="dialog-up" type="button" aria-label="入力欄を拡大" data-tooltip="入力欄を拡大" hidden></button>
+            <details class="ui-disclosure composer-tool-group" id="composer-input-tools">
+              <summary class="ui-disclosure-trigger" data-i18n="workspace_add_input">＋ 入力源</summary>
             <button id="prompt-inspection-open" type="button" hidden disabled class="icon-button ui-button" data-icon="dialog-text" aria-label="今回の検査内容を表示" data-tooltip="今回の検査内容を表示"></button>
             <button id="conversation-attachment-pick" class="icon-button ui-button" data-icon="add" type="button" aria-label="ファイルを添付" data-tooltip="ファイルを添付" disabled></button>
             <button id="media-tools-open" class="icon-button ui-button" data-icon="image-caption" type="button" aria-label="メディア処理" data-tooltip="メディア処理" disabled></button>
             <button id="web-search-open" type="button" disabled class="icon-button ui-button" data-icon="search" aria-label="Webを検索" data-tooltip="Webを検索"></button>
             <button id="personal-memory-insert" type="button" disabled class="icon-button ui-button" data-icon="import" aria-label="個人メモリをComposerへ挿入" data-tooltip="個人メモリをComposerへ挿入"></button>
-            <button id="expand-composer" class="icon-button ui-button" data-icon="dialog-up" type="button" aria-label="入力欄を拡大" data-tooltip="入力欄を拡大" hidden></button>
+            </details>
+            <details class="ui-disclosure composer-tool-group" id="composer-assistance-tools">
+              <summary class="ui-disclosure-trigger" data-i18n="workspace_assistance">補助操作</summary>
             <button id="compare-text-revision" class="icon-button ui-button" data-icon="compare-text" type="button" aria-label="文章を比較" data-tooltip="現在の依頼文と変更案を左右で比較します。比較だけでは送信・保存せず、選んだ変更案だけを入力欄へ反映できます。" disabled></button>
             <button id="prompt-autocomplete" class="icon-button ui-button" data-icon="continue-response" type="button" aria-label="文章を補完" data-tooltip="文章を補完" disabled></button>
             <button id="emoji-picker-open" class="icon-button ui-button" data-icon="emoji-picker" type="button" aria-label="絵文字を挿入" data-tooltip="絵文字を挿入" disabled></button>
+            </details>
           </div>
           <fieldset id="workspace-reference-tools" disabled hidden class="ui-group">
             <legend>参考文書の添付</legend>
@@ -666,6 +692,26 @@
         </dialog>
         </div>
       </section>
+      <aside id="workspace-details" hidden aria-label="会話の詳細" class="workspace-details">
+        <div class="workspace-details-header"><h2 data-i18n="workspace_details">詳細</h2>
+          <button id="workspace-details-close" type="button" class="ui-button" data-i18n="workspace_close">閉じる</button></div>
+        <div id="workspace-details-tabs" role="group" aria-label="詳細の表示内容">
+          <button type="button" class="ui-button" data-detail-tab="overview" data-i18n="workspace_overview" aria-pressed="true">概要</button>
+          <button type="button" class="ui-button" data-detail-tab="execution" data-i18n="workspace_execution" aria-pressed="false">実行</button>
+          <button type="button" class="ui-button" data-detail-tab="artifacts" data-i18n="workspace_artifacts" aria-pressed="false">成果物</button>
+          <button type="button" class="ui-button" data-detail-tab="settings" data-i18n="workspace_settings" aria-pressed="false">設定</button>
+        </div>
+        <section data-detail-page="overview"><p id="workspace-detail-title"></p>
+          <button id="workspace-summary-open" type="button" class="ui-button" data-i18n="workspace_summary">セッション要約</button>
+          <button id="workspace-branch-open" type="button" class="ui-button" data-i18n="workspace_branches">会話の分岐</button></section>
+        <section data-detail-page="execution" hidden><p id="workspace-execution-status" role="status"></p></section>
+        <section data-detail-page="artifacts" hidden><button id="workspace-artifacts-open" type="button" class="ui-button" data-i18n="workspace_artifacts">成果物</button></section>
+        <section data-detail-page="settings" hidden><button id="workspace-settings-open" type="button" class="ui-button" data-i18n="workspace_settings">設定</button></section>
+        <details><summary data-i18n="workspace_widths">パネルの幅</summary>
+          <label data-i18n="workspace_navigation">一覧</label><input id="workspace-sidebar-width" class="ui-input" aria-label="一覧の幅" type="range" min="240" max="480" step="10" />
+          <label data-i18n="workspace_details">詳細</label><input id="workspace-details-width" class="ui-input" aria-label="詳細の幅" type="range" min="240" max="480" step="10" />
+        </details>
+      </aside>
       </div>
       <div id="settings-panel" hidden>
         <div class="settings-header">
@@ -741,6 +787,14 @@
             <option value="light" data-i18n="gui_theme_option_light" class="ui-option">ライト</option>
             <option value="dark" data-i18n="gui_theme_option_dark" class="ui-option">ダーク</option>
           </select></div>
+          <div class="ui-field">
+            <label for="gui-density" class="ui-label" data-i18n="gui_density">表示密度</label>
+            <select id="gui-density" class="ui-select">
+              <option value="compact" data-i18n="gui_density_compact">コンパクト</option>
+              <option value="standard" data-i18n="gui_density_standard">標準</option>
+              <option value="comfortable" data-i18n="gui_density_comfortable">ゆったり</option>
+            </select>
+          </div>
           <div class="display-surface-settings">
             <div class="display-setting-control">
               <label for="gui-panel-opacity" class="ui-label" data-i18n="gui_panel_opacity">パネル背景の不透明度</label>

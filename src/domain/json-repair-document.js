@@ -33,6 +33,7 @@ function validateConfig(value, validateParameters) {
       || !Number.isSafeInteger(value.json_retry_limit) || value.json_retry_limit < -1
       || typeof value.json_pretty !== 'boolean'
       || !record(value.gui) || !['system', 'light', 'dark'].includes(value.gui.theme)
+      || (value.gui.density !== undefined && !['compact', 'standard', 'comfortable'].includes(value.gui.density))
       || !Number.isSafeInteger(value.gui.font_scale) || value.gui.font_scale < 80 || value.gui.font_scale > 140 || value.gui.font_scale % 10 !== 0
       || !Number.isSafeInteger(value.gui.conversation_width) || value.gui.conversation_width < 25 || value.gui.conversation_width > 100 || value.gui.conversation_width % 5 !== 0
       || (value.gui.roleplay_icon_size !== undefined && (!Number.isSafeInteger(value.gui.roleplay_icon_size)

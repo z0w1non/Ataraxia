@@ -1,5 +1,6 @@
 import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '../domain/model-request-parameters.js';
 import { isManagedKoboldCppFlag } from '../domain/koboldcpp-launch.js';
+import { WORKSPACE_COMMAND_SHORTCUTS } from '../domain/workspace-command-search.js';
 
 function clone(value) { return structuredClone(value); }
 
@@ -115,6 +116,9 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
         throw new TypeError(`Configuration value is invalid for: ${path}`);
       }
       if ((path === 'api_type' && value !== 'koboldcpp')
+          || (path === 'gui.density' && !['compact', 'standard', 'comfortable'].includes(value))
+          || (path === 'gui.palette_shortcut' && !WORKSPACE_COMMAND_SHORTCUTS.includes(value))
+          || (['gui.sidebar_width', 'gui.details_width'].includes(path) && (value < 240 || value > 480))
           || (path === 'koboldcpp.server.host' && value !== '127.0.0.1')
           || (path === 'llm_input_format' && !['json', 'markdown'].includes(value))
           || (path === 'interface_language' && !['Japanese', 'English'].includes(value))

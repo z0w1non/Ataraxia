@@ -12,6 +12,10 @@ export function openGuiSmokeSessionAction(sessionButton, selector) {
   if (!menu.matches(':popover-open')) throw new Error('Synthetic Session actions did not open.');
   const action = menu.querySelector(selector);
   if (!action || action.disabled) throw new Error('Synthetic Session action is unavailable: ' + selector);
+  const parents = [];
+  for (let parent = action.closest('[data-session-submenu]'); parent;
+    parent = parent.parentElement.closest('[data-session-submenu]')) parents.unshift(parent);
+  for (const parent of parents) if (!parent.matches(':popover-open')) parent.previousElementSibling.click();
   return action;
 }
 
@@ -218,7 +222,7 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
   const tagsSaved = row.textContent.includes('smoke') && row.textContent.includes('Review');
   const layoutMenu = await getMenu();
   const deleteControl = layoutMenu.querySelector('[data-delete-session]');
-  const referenceControl = layoutMenu.querySelector('[data-session-side-chat]');
+  const referenceControl = layoutMenu.querySelector('[data-rename-session]');
   const rowLayout = (element) => {
     if (!element) return null;
     const style = getComputedStyle(element);
@@ -227,7 +231,8 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
       style.minHeight, style.borderTopWidth, style.columnGap, icon.width, icon.height, icon.marginInlineEnd].join('|');
   };
   const deleteLayoutAligned = Boolean(deleteControl && referenceControl && rowLayout(deleteControl) === rowLayout(referenceControl));
-  if (!deleteLayoutAligned) throw new Error('Session delete menu layout differs from the shared menu row.');
+  if (!deleteLayoutAligned) throw new Error('Session delete menu layout differs from the shared menu row: '
+    + JSON.stringify([rowLayout(deleteControl), rowLayout(referenceControl)]));
   await openAction('[data-delete-session]');
   const deleteDialog = document.querySelector('#session-delete-dialog');
   const deleteCancelFocused = deleteDialog.open && document.activeElement === document.querySelector('#session-delete-cancel');

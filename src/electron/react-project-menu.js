@@ -1,5 +1,7 @@
-import { createElement as element } from 'react';
+import { createElement as element, useRef } from 'react';
 import { UiButton } from './react-ui-components.js';
+import { createMenuOperation } from './ui-menu-operation.js';
+import { MenuSubmenu } from './react-session-menu.js';
 
 export function ProjectRowHeader({ name, moreLabel, createLabel, createAccessible, accessible }) {
   const menuId = `project-actions-${name}`;
@@ -19,7 +21,8 @@ export function ProjectRowHeader({ name, moreLabel, createLabel, createAccessibl
 
 // 操作の順序と識別子を一か所で管理し、既存の操作処理へ接続する。
 export function projectMenuGroups(translate, projectName) {
-  const action = (id, icon, label, attributes) => ({ id, icon, label: translate(label), attributes });
+  const action = (id, icon, label, attributes) => createMenuOperation({ id, icon, label: translate(label), attributes,
+    target: { projectName }, confirmation: id === 'delete' ? 'dialog' : 'none' });
   return [
     [action('rename', 'rename-project', '名前変更', { 'data-rename-project': '' }),
       action('create', 'new-session', '新しいセッション', { 'data-create-session': '' })],
@@ -41,10 +44,34 @@ export function projectMenuGroups(translate, projectName) {
   ];
 }
 
-export function ProjectMenuItems({ groups }) {
-  return groups.map((group, index) => element('div', { key: index, className: 'session-menu-group', role: 'group' },
-    group.map((action) => element(UiButton, { key: action.id, icon: action.icon,
-      ...action.attributes, 'data-project-menu-action': action.id }, action.label))));
+export function organizeProjectMenu(groups, labels) {
+  const byId = new Map(groups.flat().map(action => [action.id, action]));
+  const take = ids => ids.map(id => { const action = byId.get(id); byId.delete(id); return action; }).filter(Boolean);
+  const group = (id, icon, actions) => ({ type: 'submenu', id, icon, label: labels[id], accessible: labels[id], actions });
+  const primary = take(['create', 'rename']);
+  const sessions = take(['archived']);
+  const imports = take(['import']);
+  const library = take(['common', 'edit-prompt', 'import-prompt', 'versions', 'msty', 'knowledge', 'import-knowledge', 'quick', 'refinement']);
+  const settings = take(['permissions', 'profile', 'rag']);
+  const danger = take(['delete']);
+  return [...primary, ...(sessions.length ? [group('sessions', 'folder-open', sessions)] : []), ...imports,
+    ...(library.length ? [group('library', 'dialog-text', library)] : []),
+    ...(settings.length ? [group('settings', 'settings', settings)] : []), ...byId.values(), ...danger];
+}
+
+export function ProjectMenuItems({ groups, labels = { sessions: 'セッション管理', library: 'ライブラリ', settings: '設定' } }) {
+  const trigger = useRef(null);
+  const items = organizeProjectMenu(groups, labels);
+  const prepare = action => ({ ...action, attributes: { ...action.attributes, 'data-project-menu-action': action.id } });
+  const render = (action) => action.type === 'submenu'
+    ? element(MenuSubmenu, { key: action.id, sessionId: groups[0][0].target.projectName ?? 'project', suffix: '-project', trigger,
+      item: { ...action, actions: action.actions.map(prepare) } })
+    : element(UiButton, { key: action.id, icon: action.icon, ...action.attributes,
+      'data-project-menu-action': action.id }, action.label);
+  return [element('div', { key: 'main', className: 'session-menu-group', role: 'group' },
+    items.filter(action => action.id !== 'delete').map(render)),
+  ...items.filter(action => action.id === 'delete').map(action => element('div', {
+    key: 'danger', className: 'session-menu-group', role: 'group' }, render(action)))];
 }
 
 export function ProjectRenameFields({ titleId, errorId, title, label, submit, cancel }) {

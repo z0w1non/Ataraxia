@@ -66,7 +66,16 @@ export async function inspectContextMenuLayout(inspectText) {
           ...(!cornerAligned ? { horizontalGap, verticalGap } : {}), contained: opened && contained(rect),
           textLayout: opened ? inspectText(menu) : null });
         if (kind === 'session' && edge === 'bottom-right' && opened) {
-          for (const item of menu.querySelectorAll('[data-session-submenu-trigger]')) {
+          for (const item of [...menu.querySelectorAll('[data-session-submenu-trigger]')]
+            .filter((control) => ['export', 'agent-profile', 'model-parameter-preset'].includes(control.dataset.sessionSubmenuTrigger))) {
+            // 設定内の選択画面は親メニューを開いてから測定する。
+            const ancestors = [];
+            for (let parent = item.parentElement?.closest('[data-session-submenu]'); parent;
+              parent = parent.parentElement?.closest('[data-session-submenu]')) ancestors.unshift(parent);
+            for (const parent of ancestors) {
+              parent.previousElementSibling.click();
+              await waitFor(() => parent.matches(':popover-open'), parent.dataset.sessionSubmenu + '-parent');
+            }
             const selectionMenu = [...menu.querySelectorAll('[data-session-submenu]')]
               .find((candidate) => candidate.dataset.sessionSubmenu === item.dataset.sessionSubmenuTrigger);
             const select = selectionMenu?.querySelector('select');
@@ -102,6 +111,7 @@ export async function inspectContextMenuLayout(inspectText) {
               item.dataset.sessionSubmenuTrigger + '-closed');
             submenus.push({ id: item.dataset.sessionSubmenuTrigger, opened: Boolean(popup), closed: true, ready: true,
               contained: Boolean(rect && contained(rect)), anchored, selectionGuard, textLayout });
+            for (const parent of ancestors.reverse()) if (parent.matches(':popover-open')) parent.hidePopover();
           }
         }
         if (menu.matches(':popover-open')) menu.hidePopover();

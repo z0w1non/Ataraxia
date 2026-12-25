@@ -10,7 +10,7 @@ const guiMainSource = await readFile(new URL('../../src/electron/main.js', impor
 
 test('共有Session操作は対象行だけを開き開いているメニューを再操作しない', () => {
   let open = false, clicks = 0;
-  const action = { disabled: false };
+  const action = { disabled: false, closest: () => null };
   const menu = { matches: () => open, querySelector: (selector) => selector === '[data-action]' ? action : null };
   const row = { querySelector: (selector) => selector === '[data-session-actions]' ? menu
     : selector === '[data-session-actions-trigger]' ? { click() { clicks++; open = true; } } : null };
