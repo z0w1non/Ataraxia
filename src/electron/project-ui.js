@@ -36,6 +36,7 @@ import { resolveWindowShortcut, shouldSuppressWindowShortcut } from '../domain/k
 import { executeWindowShortcut } from '../application/window-shortcut-application.js';
 import { handleComposerKeyboardShortcut } from './composer-keyboard-shortcut.js';
 import { getSavedResponseComparison } from './saved-response-comparison.js';
+import { getConversationMenuAvailability } from './conversation-menu-availability.js';
 import { getEmojiCategories, insertCatalogEmoji } from '../domain/emoji-picker.js';
 import { connectEmojiPickerDialog } from './emoji-picker-dialog.js';
 import { createLocalizedTemplateTag, localizeStaticDocument, resolveUiTranslationKeys, formatUiTranslation } from './ui-localization.js';
@@ -3478,11 +3479,13 @@ function openConversationEntryContextMenu(event, item) {
   const add = (id, label, attributes = {}, run, icon, disabled = false) =>
     actions.push({ id, label, attributes, run, icon, disabled });
   const entry = currentConversation?.entries?.[index];
-  if (selectedSession && getSavedResponseComparison(currentConversation, index)) {
+  const available = getConversationMenuAvailability({ kind: entryKind, conversation: currentConversation, index,
+    selected: selectedSession, comparison: selectedSession && getSavedResponseComparison(currentConversation, index) });
+  if (available.compare) {
     add('compare', translate('保存済み回答を比較'), { 'data-compare-saved-responses': 'true' },
       () => openSavedResponseComparison(index, item), 'dialog-text');
   }
-  if (entryKind === 'assistant_report' && entry?.imported === true && Array.isArray(entry.response_candidates)) {
+  if (available.candidates) {
     for (const [candidateIndex, candidate] of entry.response_candidates.entries()) {
       if (typeof candidate.response_text !== 'string' || !candidate.response_text.trim()) continue;
       const selected = candidate.id === entry.active_candidate_id;
@@ -3493,11 +3496,10 @@ function openConversationEntryContextMenu(event, item) {
         'aria-pressed': String(selected) }, undefined, undefined, selected);
     }
   }
-  if (entryKind === 'user_query' && !currentConversation?.import_metadata && selectedSession) {
+  if (available.edit) {
     add('edit', translate('ユーザークエリを編集'), { 'data-edit-conversation-query': 'true' },
       (button) => openConversationUserQueryEditor(item, index, item.dataset.tokenCountBody ?? '', button), 'edit-last');
-    const latestQueryIndex = currentConversation.entries.findLastIndex((candidate) => candidate?.kind === 'user_query');
-    if (index === latestQueryIndex && ['failed', 'stopped', 'interrupted'].includes(entry.turn_status)) {
+    if (available.retry) {
       recoverySession = { ...selectedSession };
       recoveryCheck = () => window.ataraxia.conversation.getRecoveryAvailability(
         recoverySession.projectName, recoverySession.id, entry.entry_id, index);
@@ -3511,10 +3513,7 @@ function openConversationEntryContextMenu(event, item) {
         conversationForm.requestSubmit();
       }, 'refresh', true);
     }
-    const lastEntry = currentConversation.entries.at(-1);
-    if (index === latestQueryIndex && lastEntry?.kind === 'assistant_report'
-        && (lastEntry.parent_entry_id === entry.entry_id || !lastEntry.parent_entry_id)
-        && (entry.turn_status === 'completed' || entry.turn_status === undefined)) {
+    if (available.regenerate) {
       add('regenerate', formatUiTranslation(localeData.targetLocale, 'gui_regenerate_latest_request'), {}, (button) => {
         if (!isSelectedSession(selectedSession) || isSessionWorkflowActive(selectedSession.projectName, selectedSession.id)) return;
         removeConversationMenu(button.closest('[data-conversation-entry-context-menu="true"]'));
