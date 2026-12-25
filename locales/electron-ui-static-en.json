@@ -1305,5 +1305,11 @@
   "実行時間の上限": "Execution time limit",
   "進捗なしの上限": "No-progress limit",
   "同一失敗の上限": "Identical-failure limit",
-  "上限と再開設定を保存してから目標を変更してください。": "Save limit and restart settings before changing the goal."
+  "上限と再開設定を保存してから目標を変更してください。": "Save limit and restart settings before changing the goal.",
+  "根拠の確認が必要": "Evidence required",
+  "利用者の判断が必要": "User input required",
+  "権限の承認が必要": "Permission required",
+  "目標達成": "Goal completed",
+  "実行失敗": "Execution failed",
+  "実行可能な作業": "Available work"
 }

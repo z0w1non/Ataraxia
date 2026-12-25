@@ -117,6 +117,23 @@ test('IPCは信頼済み画面だけを受け付け意図を対象と版に束�
   dispose(); assert.equal(handlers.size, 0);
 });
 
+test('制御IPCは信頼済み画面だけを許可し設定と停止を対象に渡す', async () => {
+  const handlers = new Map(), calls = [];
+  const control = Object.fromEntries(['get', 'configureUser', 'stop', 'resume'].map(name => [name, (...args) => {
+    calls.push([name, ...args]); return true;
+  }]));
+  registerSessionGoalIpc({ ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, application: {}, control,
+    authority: {}, getMainWindow: () => ({ webContents: { id: 1, getURL: () => 'file://app' } }) });
+  const event = { sender: { id: 1 }, senderFrame: { url: 'file://app', parent: null } };
+  const configure = handlers.get('ataraxia:session-goal:control-configure');
+  assert.throws(() => configure({ ...event, sender: { id: 2 } }, 'P', 'S'), { code: 'SESSION_GOAL_INTENT_DENIED' });
+  assert.deepEqual(calls, []);
+  const settings = { limits: { requests: { enabled: false } } }, expected = { goalRevision: 1, controlRevision: 2 };
+  assert.equal(configure(event, 'P', 'S', settings, expected), true);
+  handlers.get('ataraxia:session-goal:control-stop')(event, 'P', 'S', expected);
+  assert.deepEqual(calls, [['configureUser', 'P', 'S', settings, expected], ['stop', 'P', 'S', expected]]);
+});
+
 test('確認待ちの同一依頼だけは承認再試行時に依頼IDを保持する', async () => {
   let count = 0, attempts = 0; const requests = [];
   const authority = createSessionGoalIntentAuthority({ createId: () => String(++count) });

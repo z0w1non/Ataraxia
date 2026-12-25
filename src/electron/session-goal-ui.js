@@ -85,7 +85,9 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
     const labels = { ready: '実行待ち', running: '実行中', paused: '一時停止', stopped: '手動停止' };
     const reasons = { not_started: '未開始', manual_stop: '利用者による停止', mode_disabled: 'モード無効',
       goal_changed: '目標変更', restart: '再起動', interrupted: '中断', requests_limit: '依頼回数の上限',
-      elapsed_minutes_limit: '実行時間の上限', no_progress_limit: '進捗なしの上限', same_failure_limit: '同一失敗の上限' };
+      elapsed_minutes_limit: '実行時間の上限', no_progress_limit: '進捗なしの上限', same_failure_limit: '同一失敗の上限',
+      evidence_required: '根拠の確認が必要', user_input: '利用者の判断が必要', permission_required: '権限の承認が必要',
+      completed: '目標達成', execution_failed: '実行失敗' };
     controlStatus.textContent = [translate(labels[control.status] ?? control.status),
       control.reason && translate(reasons[control.reason] ?? control.reason),
       ...limits.map(([key, label]) => translate(label) + ' ' + (key === 'elapsed_minutes' ? Math.floor(control.usage.elapsed_ms / 60000) : control.usage[key])
@@ -93,21 +95,27 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
     stop.disabled = control.status === 'stopped';
     resume.disabled = !state.mode_enabled || control.status === 'running' || control.status === 'ready';
     progress.replaceChildren();
-    const history = state.progress?.goal_assessment_history
-      ?? (state.progress?.goal_assessment ? [state.progress.goal_assessment] : []);
+    const savedHistory = state.progress?.goal_assessment_history;
+    const history = Array.isArray(savedHistory) && savedHistory.length ? savedHistory
+      : (state.progress?.goal_assessment ? [state.progress.goal_assessment] : []);
     if (!history.length) progress.append(el('p', '判定履歴はまだありません。'));
-    for (const entry of history) {
+    for (const [index, entry] of history.entries()) {
       const assessment = entry.assessment;
       if (!assessment) continue;
       const detail = el('details', null, 'ui-disclosure');
-      detail.append(el('summary', '判定') );
+      const summary = el('summary'); summary.textContent = translate('判定') + ' ' + (history.length - index); detail.append(summary);
       const line = text => { const node = el('p'); node.textContent = text; detail.append(node); };
       line(translate('状態') + ' · ' + translate(({ complete: '完了', continue: '継続', paused: '一時停止' })[assessment.status] ?? assessment.status));
       for (const item of assessment.criteria ?? []) {
         line(item.text + ' · ' + translate(item.status === 'satisfied' ? '達成' : '未達')
-          + (item.evidence_ids?.length ? ' · ' + translate('根拠') + ' ' + item.evidence_ids.join(', ') : ''));
+          + (item.evidence_ids?.length ? ' · ' + translate('根拠') + ' ' + item.evidence_ids.map(id => {
+            const bundle = state.progress?.goal_evidence;
+            const evidence = bundle && bundle.version === entry.evidence_version ? bundle.evidence?.find(item => item.id === id) : null;
+            return evidence ? [id, evidence.kind, evidence.outcome].join(' / ') : id;
+          }).join(', ') : ''));
       }
       if (assessment.remaining?.length) line(translate('残作業') + ' · ' + assessment.remaining.join(', '));
+      if (assessment.work_ids?.length) line(translate('実行可能な作業') + ' · ' + assessment.work_ids.join(', '));
       for (const blocker of assessment.blockers ?? []) line([blocker.criterion_id, blocker.reason, blocker.resume_condition].join(' · '));
       progress.append(detail);
     }
@@ -180,9 +188,10 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       const result = await api.get(project, session);
       if (token !== generation) return;
       state = result;
+      let controlUnavailable = false;
       if (state.goal && api.control && !draft) {
         try { control = await api.control.get(project, session); }
-        catch { control = undefined; }
+        catch { control = undefined; controlUnavailable = true; }
         if (token !== generation) return;
       }
       if (draft) request = { original: draft, parsed: parseSessionGoalUserRequest(draft) };
@@ -194,7 +203,8 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       constraints.input.value = (reuseClauses ? goal?.constraints ?? [] : []).join('\n');
       description.textContent = translate(request ? '依頼内容を確認してから実行します。' : '目標を保存しても目標達成モードは自動で有効になりません。');
       if (request) description.textContent += ' ' + request.original.split(/\r?\n/u)[0];
-      status.textContent = ''; clear.textContent = translate('目標を解除'); setControls(); renderControl();
+      status.textContent = controlUnavailable ? translate('制御状態を更新できませんでした。最新の状態を読み直してください。') : '';
+      clear.textContent = translate('目標を解除'); setControls(); renderControl();
       if (!dialog.open) dialog.showModal();
       if (!original.wrapper.hidden) original.input.focus(); else save.focus();
     } catch { if (token === generation) notify(translate('目標を読み込めませんでした。')); }
