@@ -111,3 +111,21 @@ test('対象別例外を含む下書きの実効権限を保存せずに確認�
   assert.equal((await f.app.previewTarget({ level: 'application' }, layer, 'file.edit', { path: 'public/a.txt' })).decision, 'allow');
   assert.deepEqual((await f.app.get({ level: 'application' })).layer, view.layer);
 });
+
+test('上位設定の変更は他セッションへの承認流用と変更前の承認による再実行を防ぐ', async () => {
+  const f = fixture();
+  const input = { ...request, operation: 'file.delete' };
+  let effects = 0;
+  await assert.rejects(f.permissions.preflight(input), { code: 'AGENT_PERMISSION_CONFIRM' });
+  const pending = (await f.app.approvals(session)).pending[0];
+  const grant = await f.app.approve(pending.id, { scope: 'session', expiresAt: 2000 });
+  await assert.rejects(f.permissions.run({ ...input, session: 'Other' }, () => ++effects, { grant }),
+    { code: 'AGENT_PERMISSION_CONFIRM' });
+  const project = { level: 'project', project: session.project };
+  const view = await f.app.get(project);
+  await f.app.save(project, { rules: [{ operation: 'file.delete', decision: 'deny', locked: true }] }, view.revision);
+  await assert.rejects(f.permissions.run(input, () => ++effects, { grant }), { code: 'AGENT_PERMISSION_DENIED' });
+  await assert.rejects(f.app.approve(pending.id, { scope: 'session', expiresAt: 2000 }));
+  assert.equal(effects, 0);
+  assert.equal((await f.app.approvals(session)).grants.length, 0);
+});

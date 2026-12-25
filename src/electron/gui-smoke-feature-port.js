@@ -4,7 +4,8 @@ import { inspectConversationBranch, inspectConversationExchange } from './gui-sm
 import { inspectConversationSettings } from './gui-smoke-conversation-settings.js';
 import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
 import { openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
-import { inspectAgentPermissions, inspectAgentApprovalRoundTrip } from './gui-smoke-agent-permissions.js';
+import { inspectAgentPermissions, inspectAgentApprovalRoundTrip, inspectPermissionProposalCancellation,
+  inspectPermissionSessionSwitch, inspectPermissionUpperChange } from './gui-smoke-agent-permissions.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
 import { inspectMcpToolApproval } from './gui-smoke-mcp-tools.js';
@@ -85,7 +86,7 @@ async function submitSmokeConversation(projectName, sessionId, inspect, waitForS
   return result.matched ? result.state : { passed: false };
 }
 
-export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence, preparePermissionSmoke, conversationMessages, mcpToolMessages,
+export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence, preparePermissionSmoke, preparePermissionBoundarySmoke, conversationMessages, mcpToolMessages,
   guiSmokeLiteralMessages, profileMessages, mediaStatusTranslations }) {
   const execute = (script) => window.webContents.executeJavaScript(script, true);
   const call = (fn, ...args) => execute(`(${fn.toString()})(${args.map((arg) =>
@@ -208,8 +209,20 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           const cleanup = await preparePermissionSmoke({ projectName, sessionId });
           try {
             const approval = await call(inspectAgentApprovalRoundTrip, waitForGuiDomState, projectName, sessionId);
-            return { passed: approval.passed, failedChecks: approval.phase ? ['permission-' + approval.phase] : [] };
+            if (!approval.passed) return { passed: false, failedChecks: ['permission-' + approval.phase] };
           } finally { await cleanup(); }
+          const proposal = await call(inspectPermissionProposalCancellation, waitForGuiDomState, projectName, sessionId);
+          if (!proposal.passed) return { passed: false, failedChecks: ['permission-' + proposal.phase] };
+          const boundary = await preparePermissionBoundarySmoke({ projectName, sessionId });
+          try {
+            const switched = await call(inspectPermissionSessionSwitch, waitForGuiDomState, projectName, sessionId);
+            if (!switched.passed) return { passed: false, failedChecks: ['permission-' + switched.phase] };
+            if (!await boundary.checkRevoked()) return { passed: false, failedChecks: ['permission-retry'] };
+            const upper = await call(inspectPermissionUpperChange, waitForGuiDomState, projectName, sessionId);
+            if (!upper.passed) return { passed: false, failedChecks: ['permission-' + upper.phase] };
+            if (!await boundary.checkUpper()) return { passed: false, failedChecks: ['permission-upper-state'] };
+            return { passed: true };
+          } finally { await boundary.cleanup(); }
         }
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})

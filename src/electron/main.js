@@ -11549,6 +11549,42 @@ async function start() {
     } catch (error) { await cleanup(); throw error; }
     return cleanup;
   };
+  const preparePermissionBoundarySmoke = async ({ projectName, sessionId }) => {
+    if (!isGuiSmokeMode() || projectName !== 'HiddenSmoke' || !sessionId) throw new Error('Invalid synthetic permission boundary fixture.');
+    getGuiSmokeDirectory();
+    const scope = { level: 'project', project: projectName };
+    const original = await agentPermissionSettings.get(scope);
+    if (original.layer !== null) throw new Error('Synthetic project permission fixture is not empty.');
+    const requests = ['switch', 'upper'].map(kind => ({ project: projectName, session: sessionId,
+      requestId: `synthetic-boundary-${kind}-${randomUUID()}`, operation: 'file.delete',
+      target: { path: `synthetic-boundary-${kind}.txt` } }));
+    const checkRejected = async (request, code) => {
+      let effects = 0;
+      try { await agentPermissions.run(request, () => { effects++; }); }
+      catch (error) { if (error.code === code && effects === 0) return true; throw error; }
+      throw new Error('Synthetic permission boundary unexpectedly dispatched.');
+    };
+    const cleanup = async () => {
+      const { pending, grants } = agentPermissions.listApprovals({ project: projectName, session: sessionId });
+      const ids = new Set(requests.map(request => request.requestId));
+      for (const item of pending) if (ids.has(item.requestId)) await agentPermissions.dismissPending(item.id);
+      for (const item of grants) if (requests.some(request => request.target.path === item.target.path)) await agentPermissions.revokeApproval(item.id);
+      const current = await agentPermissionSettings.get(scope);
+      if (JSON.stringify(current.layer) !== JSON.stringify(original.layer)) {
+        const expected = { rules: [{ operation: 'file.delete', decision: 'deny', locked: true }] };
+        if (JSON.stringify(current.layer) !== JSON.stringify(expected)) throw new Error('Synthetic project permissions changed independently.');
+        await agentPermissionSettings.save(scope, original.layer, current.revision);
+      }
+    };
+    try {
+      for (const request of requests) {
+        try { await agentPermissions.preflight(request); throw new Error('Synthetic confirmation was not required.'); }
+        catch (error) { if (error.code !== 'AGENT_PERMISSION_CONFIRM') throw error; }
+      }
+    } catch (error) { await cleanup(); throw error; }
+    return { cleanup, checkRevoked: () => checkRejected(requests[0], 'AGENT_PERMISSION_CONFIRM'),
+      checkUpper: () => checkRejected(requests[1], 'AGENT_PERMISSION_DENIED') };
+  };
   const disposeAgentPermissionIpc = registerAgentPermissionIpc({
     ipcMain, settings: agentPermissionSettings, getMainWindow: () => mainWindow,
   });
@@ -12212,6 +12248,7 @@ async function start() {
           const result = await runFocusedGuiSmoke(feature, createFocusedGuiPort(mainWindow, {
             verifyConfiguration: verifySmokeConfigurationPersisted,
             preparePermissionSmoke,
+            preparePermissionBoundarySmoke,
             conversationMessages: conversationCheckTranslations(interfaceLocale),
             mcpToolMessages,
             guiSmokeLiteralMessages, profileMessages, mediaStatusTranslations: createGuiSmokeMediaStatusTranslations(interfaceLocaleName, interfaceLiteralTranslations),
