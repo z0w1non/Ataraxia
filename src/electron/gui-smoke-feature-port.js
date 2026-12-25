@@ -4,7 +4,7 @@ import { inspectConversationBranch, inspectConversationExchange } from './gui-sm
 import { inspectConversationSettings } from './gui-smoke-conversation-settings.js';
 import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
 import { openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
-import { inspectAgentPermissions } from './gui-smoke-agent-permissions.js';
+import { inspectAgentPermissions, inspectAgentApprovalRoundTrip } from './gui-smoke-agent-permissions.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
 import { inspectMediaTools } from './gui-smoke-media.js';
 import { inspectMcpToolApproval } from './gui-smoke-mcp-tools.js';
@@ -85,7 +85,7 @@ async function submitSmokeConversation(projectName, sessionId, inspect, waitForS
   return result.matched ? result.state : { passed: false };
 }
 
-export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence, conversationMessages, mcpToolMessages,
+export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvidence, preparePermissionSmoke, conversationMessages, mcpToolMessages,
   guiSmokeLiteralMessages, profileMessages, mediaStatusTranslations }) {
   const execute = (script) => window.webContents.executeJavaScript(script, true);
   const call = (fn, ...args) => execute(`(${fn.toString()})(${args.map((arg) =>
@@ -204,7 +204,12 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         }
         case 'agent-permission-settings': {
           const result = await call(inspectAgentPermissions, waitForGuiDomState, projectName, sessionId);
-          return { passed: result.passed, failedChecks: result.phase ? ['permission-' + result.phase] : [] };
+          if (!result.passed) return { passed: false, failedChecks: result.phase ? ['permission-' + result.phase] : [] };
+          const cleanup = await preparePermissionSmoke({ projectName, sessionId });
+          try {
+            const approval = await call(inspectAgentApprovalRoundTrip, waitForGuiDomState, projectName, sessionId);
+            return { passed: approval.passed, failedChecks: approval.phase ? ['permission-' + approval.phase] : [] };
+          } finally { await cleanup(); }
         }
         case 'conversation-branch': {
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})

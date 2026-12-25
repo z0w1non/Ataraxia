@@ -123,7 +123,7 @@ export async function runFocusedGuiSmoke(feature, { perform, close, now = () => 
           'configurationControlUnavailable', 'configurationReviewMismatch', 'persisted', 'reviewValues', 'reviewDefaultSelected',
           'reviewCancelPreserved', 'reviewScopeShown', 'reviewSaved', 'resetCancelledUnchanged', 'apiTypeRejected']);
         const checks = Array.isArray(evidence?.failedChecks) ? evidence.failedChecks.filter((key) => allowed.has(key)
-          || typeof key === 'string' && /^permission-(?:application-scope|project-row|project-scope|session-scope|audit-open|audit-close|initial-scope|opener-disabled|open|approvals-open|approvals-close|decision|review|cancel|review-again|save|restore-review|restore|close)$/u.test(key)
+          || typeof key === 'string' && /^permission-(?:application-scope|project-row|project-scope|project-menu|settings-close|session-scope|audit-open|audit-close|initial-scope|opener-disabled|pending|open|approvals-open|approvals-close|decision|review|cancel|cancel-state|review-again|approve|deny|revoke-review|revoke|audit|save|restore-review|restore|close)$/u.test(key)
           || typeof key === 'string' && /^settingsChange-(?:proposal|review|cancel|review-again|save|history|restore-review|restore-save|notAutomaticallySaved|values|reset|cancelled|saved|hasHistory|restored)$/u.test(key)
           || typeof key === 'string' && /^configurationWaitPhase-(?:review-open|review-cancel|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)$/u.test(key)) : [];
         throw new Error(`GUI検証に失敗しました: ${stage}${checks.length ? ' (' + checks.join(', ') + ')' : ''}`);

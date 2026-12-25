@@ -86,3 +86,47 @@ export async function inspectAgentPermissions(waitForDom, project, session) {
   if (!await wait(() => !dialog() && !confirm() && !approvals())) return { passed: false, phase: 'close' };
   return { passed: cancelled && saved && restored, cancelled, saved, restored };
 }
+
+// The main-process smoke fixture creates two pending requests without executing any file operation.
+export async function inspectAgentApprovalRoundTrip(waitForDom, project, session) {
+  const scope = { level: 'session', project, session };
+  const api = window.ataraxia.agentPermissions;
+  const wait = predicate => waitForDom(predicate, { timeoutMs: 15000, characterData: false });
+  const panel = () => document.querySelector('#agent-approval-dialog[open]');
+  const confirm = () => document.querySelector('#agent-permission-confirm-dialog[open]');
+  const entry = kind => [...(panel()?.querySelectorAll('section') ?? [])]
+    .find(section => section.querySelector('pre')?.textContent.includes(`synthetic-permission-${kind}.txt`));
+  const buttons = section => [...(section?.querySelectorAll('button') ?? [])];
+  const confirmAction = name => confirm()?.querySelector(`[data-permission-action="${name}"]`);
+  const opener = document.querySelector('#conversation-agent-permissions');
+  if (!await wait(() => opener && !opener.disabled && opener.dataset.pending === 'true')) return { passed: false, phase: 'pending' };
+  opener.click();
+  if (!await wait(() => entry('approval') && entry('denial'))) return { passed: false, phase: 'open' };
+  buttons(entry('approval'))[0].click();
+  if (!await wait(confirm)) return { passed: false, phase: 'review' };
+  confirmAction('cancel').click();
+  if (!await wait(() => !confirm() && entry('approval'))) return { passed: false, phase: 'cancel' };
+  const before = await api.approvals(scope);
+  if (before.pending.length !== 2 || before.grants.length) return { passed: false, phase: 'cancel-state' };
+  buttons(entry('approval'))[0].click();
+  if (!await wait(confirm)) return { passed: false, phase: 'review-again' };
+  confirmAction('accept').click();
+  const grantButton = () => [...(panel()?.querySelectorAll('section button') ?? [])]
+    .find(button => !button.closest('section')?.querySelector('pre'));
+  if (!await wait(() => !confirm() && grantButton() && entry('denial'))) return { passed: false, phase: 'approve' };
+  buttons(entry('denial'))[1].click();
+  if (!await wait(() => grantButton() && !entry('denial'))) return { passed: false, phase: 'deny' };
+  grantButton().click();
+  if (!await wait(confirm)) return { passed: false, phase: 'revoke-review' };
+  confirmAction('accept').click();
+  if (!await wait(() => panel() && !confirm() && !grantButton() && !entry('denial'))) return { passed: false, phase: 'revoke' };
+  const after = await api.approvals(scope);
+  const phases = new Set(after.history.map(item => item.phase));
+  const audited = ['confirmation-required', 'granted', 'dismissed', 'revoked'].every(phase => phases.has(phase));
+  const cleared = !after.pending.length && !after.grants.length;
+  panel().querySelector(':scope > button:last-child').click();
+  if (!await wait(() => !panel())) return { passed: false, phase: 'close' };
+  document.querySelector('#agent-permission-dialog > button:last-child')?.click();
+  if (!await wait(() => !document.querySelector('#agent-permission-dialog[open]'))) return { passed: false, phase: 'settings-close' };
+  return { passed: audited && cleared, phase: audited && cleared ? undefined : 'audit' };
+}

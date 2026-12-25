@@ -12182,6 +12182,28 @@ async function start() {
         if (feature) {
           const result = await runFocusedGuiSmoke(feature, createFocusedGuiPort(mainWindow, {
             verifyConfiguration: verifySmokeConfigurationPersisted,
+            preparePermissionSmoke: async ({ projectName, sessionId }) => {
+              if (!isGuiSmokeMode() || projectName !== 'HiddenSmoke' || typeof sessionId !== 'string') {
+                throw new Error('Invalid synthetic permission fixture.');
+              }
+              const requests = ['approval', 'denial'].map(kind => ({ project: projectName, session: sessionId,
+                requestId: `synthetic-permission-${kind}-${randomUUID()}`, operation: 'file.delete',
+                target: { path: `synthetic-permission-${kind}.txt` } }));
+              const cleanup = async () => {
+                const { pending, grants } = agentPermissions.listApprovals({ project: projectName, session: sessionId });
+                const ids = new Set(requests.map(request => request.requestId));
+                for (const item of pending) if (ids.has(item.requestId)) await agentPermissions.dismissPending(item.id);
+                for (const item of grants) if (requests.some(request => request.operation === item.operation
+                    && request.target.path === item.target.path)) await agentPermissions.revokeApproval(item.id);
+              };
+              try {
+                for (const request of requests) {
+                  try { await agentPermissions.preflight(request); throw new Error('Synthetic confirmation was not required.'); }
+                  catch (error) { if (error.code !== 'AGENT_PERMISSION_CONFIRM') throw error; }
+                }
+              } catch (error) { await cleanup(); throw error; }
+              return cleanup;
+            },
             conversationMessages: conversationCheckTranslations(interfaceLocale),
             mcpToolMessages,
             guiSmokeLiteralMessages, profileMessages, mediaStatusTranslations: createGuiSmokeMediaStatusTranslations(interfaceLocaleName, interfaceLiteralTranslations),
