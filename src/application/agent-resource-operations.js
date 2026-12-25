@@ -22,21 +22,24 @@ export function createAgentResourceOperations({ context, allowedActions, permiss
     if (!record(action) || Object.keys(action).some(key => !['operation', 'target'].includes(key))
         || !operations.has(action.operation) || !record(action.target)) throw denied();
     const { operation, target } = action;
-    const fields = operation === 'tool.change' ? ['id', 'tool'] : ['id'];
-    if (Object.keys(target).length !== fields.length || fields.some(key => !Object.hasOwn(target, key)) || !text(target.id)) throw denied();
-    if (['project.create', 'project.delete'].includes(operation) && !projectName(target.id)) throw denied();
+    const fields = operation === 'session.create' ? ['title'] : operation === 'project.create' ? ['name']
+      : operation === 'tool.change' ? ['id', 'tool'] : ['id'];
+    if (Object.keys(target).length !== fields.length || fields.some(key => !Object.hasOwn(target, key)) || !text(target[fields[0]])) throw denied();
+    if (operation === 'project.create' && !projectName(target.name)) throw denied();
+    if (operation === 'project.delete' && !projectName(target.id)) throw denied();
     if (operation === 'project.delete' && target.id.toLowerCase() === origin.project.toLowerCase()) throw denied();
     if (['session.read', 'session.delete'].includes(operation) && !sessionId(target.id)) throw denied();
     if (operation === 'session.delete' && target.id.toLowerCase() === origin.session.toLowerCase()) throw denied();
     if (operation === 'tool.change' && !['enable-server', 'disable-server'].includes(target.tool)) throw denied();
-    return { operation, target: { id: target.id, ...(operation === 'tool.change' ? { tool: target.tool } : {}) } };
+    return { operation, target: Object.fromEntries(fields.map(key => [key, target[key]])) };
   }
   const key = action => JSON.stringify(action);
   const allowed = new Set(allowedActions.map(action => key(validate(action))));
   const running = new Set(), consumed = new Set();
   function dispatch({ operation, target }, signal, idempotencyKey) {
     signal.throwIfAborted();
-    const { id, tool } = target;
+    const { tool } = target;
+    const id = target.id ?? target.title ?? target.name;
     const routes = {
       'session.read': () => conversations?.getConversation?.(origin.project, id),
       'session.create': () => sessions?.createSession?.(origin.project, id),
@@ -64,7 +67,10 @@ export function createAgentResourceOperations({ context, allowedActions, permiss
       signal?.throwIfAborted();
       running.add(id);
       try {
-        const target = action.operation === 'tool.change' ? { ...action.target, server: action.target.id, owner: 'application' }
+        // Creation has no generated ID yet. Bind the requested title/name and its scope.
+        const target = action.operation === 'session.create' ? { id: action.target.title, owner: 'project' }
+          : action.operation === 'project.create' ? { id: action.target.name, owner: 'application' }
+          : action.operation === 'tool.change' ? { ...action.target, server: action.target.id, owner: 'application' }
           : action.operation === 'model.change' ? { ...action.target, owner: 'application' } : action.target;
         return await permissions.run({ ...origin, ...action, target }, permissionSignal => dispatch(action, permissionSignal, id), { signal });
       } finally { running.delete(id); }
