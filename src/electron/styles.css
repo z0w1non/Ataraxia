@@ -3545,6 +3545,14 @@ dialog.ui-dialog .dialog-actions {
 .agent-permission-dialog {
   width: min(54rem, 90vw);
 }
+.agent-permission-dialog .ui-field:has(> input[type="checkbox"]) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 44px;
+  min-height: 44px;
+}
 .agent-permission-rows {
   display: grid;
   gap: 0.35rem;

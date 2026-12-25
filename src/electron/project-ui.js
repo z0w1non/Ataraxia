@@ -193,6 +193,7 @@ if (window.ataraxiaGuiSmoke?.recordOpenedDialog) {
           const style = getComputedStyle(element);
           // 共通Toastはモーダルの上位レイヤーに表示され、ダイアログの配置領域を使わない。
           return !element.closest('#operation-toast-container')
+            && !element.closest('details:not([open])')
             && element.getClientRects().length > 0 && style.display !== 'none' && style.visibility !== 'hidden'
             && element.type !== 'hidden';
         }).map((element) => {
@@ -260,6 +261,14 @@ const removeGoalResultListener = window.ataraxia.sessions.goal.onResult(({ proje
 });
 window.addEventListener('pagehide', removeGoalResultListener, { once: true });
 const agentPermissionUi = createAgentPermissionUi({ document, api: window.ataraxia.agentPermissions, translate, layer: dialogLayer });
+document.addEventListener('click', event => {
+  const action = event.target.closest?.('[data-project-menu-action="permissions"]');
+  const row = action?.closest('[data-project-name]');
+  if (!row) return;
+  const menu = action.closest('.project-context-menu');
+  if (menu) closeProjectContextMenu(menu);
+  void agentPermissionUi.open({ level: 'project', project: row.dataset.projectName }, row.querySelector('[data-project-actions-trigger]'));
+});
 document.addEventListener('click', event => {
   const button = event.target.closest?.('#application-agent-permissions');
   if (button) void agentPermissionUi.open({ level: 'application' }, button);
@@ -6220,11 +6229,6 @@ function populateProjectRow(name, item, refreshRevision) {
     const sessionList = document.createElement('ul');
     sessionList.setAttribute('aria-label', formatUi`${name}のセッション一覧`);
     const projectCommonPromptButton = projectMenuAction('common');
-    const projectPermissionsButton = projectMenuAction('permissions');
-    projectPermissionsButton.addEventListener('click', () => {
-      closeProjectContextMenu(projectActionsMenu);
-      void agentPermissionUi.open({ level: 'project', project: name }, projectActionsTrigger);
-    });
     projectCommonPromptButton.addEventListener('click', () => { void openCommonPromptEditor({ scope: 'project', projectName: name }, projectCommonPromptButton); });
     const projectRagButton = projectMenuAction('rag');
     projectRagButton.addEventListener('click', () => {

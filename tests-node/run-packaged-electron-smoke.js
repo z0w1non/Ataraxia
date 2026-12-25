@@ -234,6 +234,8 @@ try {
     process.stderr.write('PACKAGED_GUI_FAILURE:' + JSON.stringify(summarizePackagedGuiFailure(guiResult)) + '\n');
     const switchDiagnostics = (guiResult.stdout + '\n' + guiResult.stderr).split(/\r?\n/u)
       .filter((line) => line.includes('GUI smoke session switch diagnostics:')
+        || line.includes('GUI dialog scroll diagnostic:')
+        || line.includes('GUI smoke unnamed controls:')
         || line.includes('GUI smoke export copy audit:')
         || line.includes('GUI smoke settings search:') || line.includes('GUI smoke model settings:')
         || line.includes('GUI locale stage:') || line.includes('English locale stages:')

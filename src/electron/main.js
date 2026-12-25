@@ -721,7 +721,7 @@ async function verifySmokeConfigurationPersisted(window) {
 }
 
 async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnostic,
-  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData,
+  createSyntheticOrphanBlob, isSyntheticOrphanBlobAbsent, setSyntheticSystemAppearance, getExecutionData, agentPermissionSettings,
   setSyntheticDefaultProject, uiMessages, externalDataTemplates, mediaStatusTranslations, oauthMessages, bearerMessages, profileMessages, mcpToolMessages, koboldSmokeMessages, quoteErrorMessage, guiSmokeLiteralMessages } = {}) {
   if (process.argv.includes('--ataraxia-config-reset-smoke') || process.argv.includes('--ataraxia-config-reset-english-smoke')) return runGuiConfigResetSmoke(guiSmokeLiteralMessages);
   if (process.argv.includes('--ataraxia-cold-start-smoke')) return runGuiColdStartSmoke(guiSmokeLiteralMessages);
@@ -3065,6 +3065,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       await fsPromises.writeFile(deletedPath, '合成削除前', { flag: 'wx' });
       const baseline = await getExecutionData(smokeName, targetId);
       const scenario = { roles: [], partialPath, modifiedPath, deletedPath, partialObserved: false };
+      const smokePermissionScope = { level: 'session', project: smokeName, session: targetId };
+      const originalSmokePermissions = await agentPermissionSettings.get(smokePermissionScope);
+      const smokePermissionLayer = structuredClone(originalSmokePermissions.layer ?? { rules: [] });
+      smokePermissionLayer.rules.push({ operation: 'file.delete', decision: 'allow', pathPrefix: 'deleted-retry-smoke.txt' });
+      await agentPermissionSettings.save(smokePermissionScope, smokePermissionLayer, originalSmokePermissions.revision);
       try {
         const selected = await mainWindow.webContents.executeJavaScript(`(async () => {
           const buttonFor = () => [...document.querySelectorAll('#project-list > li[data-project-name="${smokeName}"] [data-session-select]')]
@@ -3182,7 +3187,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           restored, retryShown: retryUi.shown, reasonVisible: retryUi.reasonVisible, retryCompleted: retryUi.completed,
           matchingCount: matching.length, sameIdentity: matching[0]?.entry_id === failedEntry?.entry_id,
           finalStatus: matching[0]?.turn_status });
-        if (!failedTurnRecoveryVerified) throw Object.assign(new Error('Failed-turn recovery smoke failed.'), {
+        if (!failedTurnRecoveryVerified) throw Object.assign(new Error('Failed-turn recovery smoke failed. ' + JSON.stringify({
+          failedUi: { failed: failedUi.failed, busy: failedUi.sessionBusyBeforeFinish, cleared: failedUi.sessionIndicatorCleared,
+            restored: failedUi.composerRestored, draftRestored: failedUi.draft === 'Synthetic partial workspace failure' },
+          failedStatus: failedEntry?.turn_status, roles: scenario.roles, partialObserved: scenario.partialObserved,
+          restored, baseMatches, retry: retryUi, matchingCount: matching.length,
+          sameIdentity: matching[0]?.entry_id === failedEntry?.entry_id, finalStatus: matching[0]?.turn_status,
+        })), {
           code: `RETRY_${[failedUi.failed, failedUi.draft === 'Synthetic partial workspace failure', failedEntry?.turn_status,
             scenario.roles.join('-'), scenario.partialObserved, restored, retryUi.shown, retryUi.completed,
             matching.length, matching[0]?.entry_id === failedEntry?.entry_id, matching[0]?.turn_status].join('_')}`,
@@ -3278,6 +3289,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         }
       } finally {
         guiSmokeFailedTurnScenario = undefined;
+        const currentSmokePermissions = await agentPermissionSettings.get(smokePermissionScope);
+        await agentPermissionSettings.save(smokePermissionScope, originalSmokePermissions.layer, currentSmokePermissions.revision);
         await mainWindow.webContents.executeJavaScript(`(async () => {
           window.__ataraxiaInteractionMeasurements?.dispose();
           const input = document.querySelector('#conversation-request');
@@ -5947,6 +5960,19 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     await captureSessionTagsDialogLayout('minimum-session-tags-dialog', 1024, 720);
     mainWindow.setSize(originalWindowBounds.width, originalWindowBounds.height);
     await waitForGuiSmokeViewport(mainWindow, { width: originalWindowBounds.width, height: originalWindowBounds.height });
+    const permissionSmokeSelection = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const button = [...document.querySelectorAll('#project-list [data-session-select]')]
+        .find(item => item.dataset.sessionId === ${JSON.stringify(sessionResult.sessionId)});
+      button?.click();
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && (button?.getAttribute('aria-pressed') !== 'true'
+        || document.querySelector('#conversation-agent-permissions')?.disabled)) await new Promise(resolve => setTimeout(resolve, 20));
+      return button?.getAttribute('aria-pressed') === 'true';
+    })()`, true);
+    if (!permissionSmokeSelection) throw new Error('Permission smoke session selection failed.');
+    const permissionSmoke = await mainWindow.webContents.executeJavaScript(
+      `(${inspectAgentPermissions.toString()})(${waitForGuiDomState.toString()}, ${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
+    if (!permissionSmoke.passed) throw new Error('Agent permission smoke failed: ' + JSON.stringify(permissionSmoke));
     const accessibleNameAudit = await mainWindow.webContents.executeJavaScript(`(async () => {
       const inspect = (visibleOnly) => {
         const controls = [...document.querySelectorAll('button, input, select, textarea, summary, a, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=option], [role=treeitem]')];
@@ -9607,6 +9633,13 @@ async function runGuiLocaleSmoke() {
       const inputUsageOpened = inputUsageDisclosure.open && Boolean(inputUsageDisclosure.querySelector('output')?.textContent.trim());
       inputUsageSummary.click();
       if (!inputUsageOpened || inputUsageDisclosure.open) throw new Error('Input usage disclosure did not open and close.');
+      const permissionOpener = document.querySelector('#conversation-agent-permissions');
+      if (!permissionOpener || permissionOpener.disabled) throw new Error('English permission control is unavailable.');
+      permissionOpener.click();
+      const permissionDialog = () => document.querySelector('#agent-permission-dialog[open]');
+      if (!await waitFor(permissionDialog)) throw new Error('English permission dialog did not open.');
+      permissionDialog().querySelector(':scope > button:last-child').click();
+      if (!await waitFor(() => !permissionDialog())) throw new Error('English permission dialog did not close.');
       const operationCoverage = localeOperationCoverage();
       const localeVisibleControlsOperated = operationCoverage.unverifiedVisibleEnabledControlCount === 0;
       if (!projectName || !currentSessionSelect?.dataset.sessionId) throw new Error('English zoom session is unavailable.');
@@ -13027,6 +13060,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
       mediaStatusTranslations: createGuiSmokeMediaStatusTranslations(interfaceLocaleName, interfaceLiteralTranslations),
       setSyntheticDefaultProject: (name) => configurationSettings.set('project_name', name),
       getExecutionData: sessionExecutionStore.getExecutionData,
+      agentPermissionSettings,
       setSyntheticSystemAppearance: (isDark) => {
         syntheticSystemDarkOverride = isDark;
         nativeTheme.emit('updated');

@@ -45,6 +45,10 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
   dialog.id = 'agent-permission-dialog';
   dialog.classList.add('agent-permission-dialog');
   dialog.setAttribute('aria-labelledby', 'agent-permission-title');
+  const initialTitle = document.createElement('h2');
+  initialTitle.id = 'agent-permission-title';
+  initialTitle.textContent = translate('エージェント権限');
+  dialog.append(initialTitle);
   layer.append(dialog);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -77,8 +81,13 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
   status.setAttribute('role', 'status');
   const fail = () => { status.textContent = translate('権限を読み込めないか、設定が変更されました。再読込してください。'); };
   const mark = () => { dirty = true; };
-  const close = () => dialog.close();
-  dialog.addEventListener('close', () => { generation++; opener?.focus(); });
+  let closedGeneration;
+  const closing = () => { closedGeneration = ++generation; };
+  const close = () => { closing(); dialog.close(); };
+  dialog.addEventListener('cancel', closing);
+  dialog.addEventListener('close', () => {
+    if (closedGeneration === generation && !dialog.open) opener?.focus();
+  });
 
   async function open(nextScope, trigger, proposal = null) {
     scope = structuredClone(nextScope);

@@ -29,12 +29,20 @@ export async function inspectAgentPermissions(waitForDom, project, session) {
   document.querySelector('#application-agent-permissions').click();
   if (!await closeScope('application')) return { passed: false, phase: 'application-scope' };
   document.querySelector('#settings-close').click();
+  if (!await wait(() => document.querySelector('#settings-close')?.hidden
+    && document.querySelector('#project-list')?.checkVisibility())) return { passed: false, phase: 'settings-close' };
   const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
     .find(row => row.dataset.projectName === project);
   if (!projectRow) return { passed: false, phase: 'project-row' };
   projectRow.querySelector('[data-project-actions-trigger]').click();
+  const projectAction = projectRow.querySelector('[data-project-menu-action="permissions"]');
+  if (!await wait(() => projectAction?.closest('.project-context-menu')?.matches(':popover-open'))) {
+    return { passed: false, phase: 'project-menu' };
+  }
   projectRow.querySelector('[data-project-menu-action="permissions"]').click();
-  if (!await closeScope('project')) return { passed: false, phase: 'project-scope' };
+  if (!await closeScope('project')) return { passed: false, phase: 'project-scope',
+    detail: { open: Boolean(dialog()), scope: dialog()?.querySelector('[data-permission-scope]')?.dataset.permissionScope,
+      status: dialog()?.querySelector('[role="status"]')?.textContent, connected: projectAction.isConnected } };
   const opener = document.querySelector('#conversation-agent-permissions');
   if (!await wait(() => opener && !opener.disabled)) return { passed: false, phase: 'opener-disabled' };
   const pendingApprovals = opener.dataset.pending === 'true';
