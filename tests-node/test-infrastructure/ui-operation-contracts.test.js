@@ -41,6 +41,8 @@ test('UI操作契約は参照欠落と重複を拒否し静的対応だけを報
   const references = { testFiles: new Set(['electron/settings-tab-layout.test.js']), smokeKeys: new Set(['settingsLayoutVariants']) };
   const result = assessUiOperationContracts([contract()], references);
   assert.equal(result.operationCount, 1);
+  assert.deepEqual(result.stepCounts[contract().surface], { total: contract().steps.length,
+    min: contract().steps.length, max: contract().steps.length });
   assert.equal(result.scope, '静的な対応付け。実行成功は別途確認する。');
   assert.throws(() => assessUiOperationContracts([contract(), contract()], references));
   assert.throws(() => assessUiOperationContracts([{ ...contract(), tests: ['missing.test.js'] }], references));

@@ -12,6 +12,7 @@ test('interaction evidence requires all states, scopes and measured actions', ()
   assert.equal(assessInteractionMeasurements({ samples, timings }), true);
   assert.equal(assessInteractionMeasurements({ samples: { ...samples, approval: {} }, timings }), false);
   assert.equal(assessInteractionMeasurements({ samples, timings: timings.slice(1) }), false);
+  assert.equal(assessInteractionMeasurements({ samples, timings: [...timings, timings[0]] }), false);
   samples.normal.session.visible = 0;
   samples.normal.session.enabled = 0;
   assert.equal(assessInteractionMeasurements({ samples, timings }), false);
@@ -31,6 +32,7 @@ test('renderer probe counts visible and enabled controls without retaining text'
   assert.equal(result.project.visible, 3);
   assert.equal(result.project.enabled, 2);
   assert.throws(() => context.window.__ataraxiaInteractionMeasurements.capture('unknown'));
+  assert.throws(() => context.window.__ataraxiaInteractionMeasurements.capture('normal'));
   context.window.__ataraxiaInteractionMeasurements.dispose();
   assert.equal(context.window.__ataraxiaInteractionMeasurements, undefined);
 });

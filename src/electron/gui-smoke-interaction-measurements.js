@@ -12,6 +12,7 @@ export function installInteractionMeasurements() {
   const timings = [];
   const capture = (state) => {
     if (!['normal', 'running', 'approval', 'failed'].includes(state)) throw new TypeError('Invalid interaction state.');
+    if (Object.hasOwn(samples, state)) throw new Error('Interaction state was already captured: ' + state);
     samples[state] = Object.fromEntries(Object.entries(selectors).map(([scope, selector]) => {
       const roots = [...document.querySelectorAll(selector)];
       const elements = new Set(roots.flatMap((root) => [
@@ -30,6 +31,7 @@ export function installInteractionMeasurements() {
     const frame = requestAnimationFrame(() => { clearTimeout(timeout); resolve(); });
   });
   const measureClick = async (id, target, ready) => {
+    if (timings.some((entry) => entry.id === id)) throw new Error('Interaction was already measured: ' + id);
     if (!target || !target.checkVisibility({ checkVisibilityCSS: true }) || target.disabled) {
       throw new Error('Interaction target is unavailable: ' + id);
     }
@@ -83,6 +85,7 @@ export function assessInteractionMeasurements(result) {
       && entry.enabled >= 0 && entry.enabled <= entry.visible;
   })) && ['project', 'session', 'input'].every(scope => result.samples.normal[scope].visible > 0)
     && result.samples.approval.approval.visible > 0
-    && Array.isArray(result?.timings) && actions.every((id) => result.timings.filter((entry) => entry.id === id
+    && Array.isArray(result?.timings) && result.timings.length === actions.length
+    && actions.every((id) => result.timings.filter((entry) => entry.id === id
     && entry.clicks === 1 && Number.isFinite(entry.elapsed_ms) && entry.elapsed_ms >= 0).length === 1);
 }

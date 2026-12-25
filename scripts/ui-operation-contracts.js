@@ -106,6 +106,7 @@ export function assessUiOperationContracts(contracts, { testFiles, smokeKeys, sm
   }
   const ids = new Set();
   const counts = {};
+  const stepsBySurface = {};
   for (const item of contracts) {
     if (!/^UIOP-\d{3}$/u.test(item?.id ?? '') || ids.has(item.id) || !surfaces.has(item.surface) || !text(item.task)
         || !['hidden', 'visible'].includes(item.smokeMode)) {
@@ -135,8 +136,12 @@ export function assessUiOperationContracts(contracts, { testFiles, smokeKeys, sm
       throw new TypeError('UI操作契約のスモーク判定がありません。 ' + item.id);
     }
     counts[item.surface] = (counts[item.surface] ?? 0) + 1;
+    const steps = stepsBySurface[item.surface] ??= [];
+    steps.push(item.steps.length);
   }
-  return { operationCount: ids.size, surfaces: counts, overlap_candidates: findUiOperationOverlapCandidates(contracts),
+  const stepCounts = Object.fromEntries(Object.entries(stepsBySurface).map(([surface, steps]) => [surface,
+    { total: steps.reduce((sum, count) => sum + count, 0), min: Math.min(...steps), max: Math.max(...steps) }]));
+  return { operationCount: ids.size, surfaces: counts, stepCounts, overlap_candidates: findUiOperationOverlapCandidates(contracts),
     scope: '静的な対応付け。実行成功は別途確認する。' };
 }
 
