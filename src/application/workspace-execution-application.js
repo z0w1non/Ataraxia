@@ -57,17 +57,25 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   const referenceResultCache = new Map();
   if (agentPermissions !== undefined && (typeof agentPermissions?.run !== 'function'
       || typeof agentPermissions?.readablePaths !== 'function')) throw new TypeError('Invalid agent permission port.');
-  const permissionContext = ({ projectName, sessionId, workflowRunId }) => ({
-    project: projectName, session: sessionId, requestId: workflowRunId,
+  const permissionContext = ({ projectName, sessionId, workflowRunId, permissionRequestId }) => ({
+    project: projectName, session: sessionId, requestId: permissionRequestId ?? workflowRunId,
   });
   function permissionRequest(context, operation, target) {
     return { ...context, operation, target };
   }
   async function withPermissions(context, operations, execute, signal) {
     if (!agentPermissions || operations.length === 0) return execute(signal);
-    const [first, ...rest] = operations;
-    return agentPermissions.run(permissionRequest(context, first.operation, first.target),
-      (nextSignal) => withPermissions(context, rest, execute, nextSignal), { signal });
+    // 全件の確認が揃うまで単発承認を消費しない。実行直前の run でも再検証する。
+    if (agentPermissions.preflight) {
+      for (const operation of operations) await agentPermissions.preflight(permissionRequest(context, operation.operation, operation.target));
+    }
+    const runNext = (index, currentSignal) => {
+      if (index === operations.length) return execute(currentSignal);
+      const operation = operations[index];
+      return agentPermissions.run(permissionRequest(context, operation.operation, operation.target),
+        nextSignal => runNext(index + 1, nextSignal), { signal: currentSignal });
+    };
+    return runNext(0, signal);
   }
   function readOptions(context) {
     return agentPermissions ? { filterReadablePaths: (pathsToRead) =>
@@ -79,32 +87,24 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return resolveWorkspace({ projectName: input.projectName, sessionId: input.sessionId, task: structuredClone(input.task) });
   }
 
-  async function recoverPendingChanges(input) {
-    if (typeof workspaceChanges.recoverChanges !== 'function') {
-      throw new TypeError('Workspace recovery is unavailable in this adapter.');
-    }
-    const workspaceRoot = await resolve(input);
-    return workspaceChanges.recoverChanges(workspaceRoot);
-  }
-
-  async function prepareRoleMedia({ projectName, sessionId, workflowRunId, task, paths: selectedPaths } = {}) {
+  async function prepareRoleMedia({ projectName, sessionId, workflowRunId, permissionRequestId, task, paths: selectedPaths } = {}) {
     if (!Array.isArray(selectedPaths) || selectedPaths.length === 0) return [];
     if (typeof workspaceMediaFilePort?.readSelected !== 'function') {
       throw Object.assign(new Error('Workspace media reader is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    return withPermissions(permissionContext({ projectName, sessionId, workflowRunId }),
+    return withPermissions(permissionContext({ projectName, sessionId, workflowRunId, permissionRequestId }),
       selectedPaths.map((path) => filePermission('read', path)), () => workspaceMediaFilePort.readSelected({ workspaceRoot, paths: selectedPaths,
       maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
       maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520 }));
   }
 
-  async function prepareLegacyRoleMedia({ projectName, sessionId, workflowRunId, task } = {}) {
+  async function prepareLegacyRoleMedia({ projectName, sessionId, workflowRunId, permissionRequestId, task } = {}) {
     if (typeof workspaceMediaFilePort?.discoverLegacy !== 'function') {
       throw Object.assign(new Error('Legacy workspace media discovery is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const context = permissionContext({ projectName, sessionId, workflowRunId });
+    const context = permissionContext({ projectName, sessionId, workflowRunId, permissionRequestId });
     return withPermissions(context, [filePermission('search', '.')], () => workspaceMediaFilePort.discoverLegacy({ workspaceRoot, ...readOptions(context),
       maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
       maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520,
@@ -117,9 +117,9 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return structuredClone((commandSettings.allowed_commands ?? []).filter((rule) => approvedIds.has(rule.id)));
   }
 
-  async function prepareRoleInput({ projectName, sessionId, workflowRunId, task, stage, input, referenceAttachments, onReferenceTiming, signal } = {}) {
+  async function prepareRoleInput({ projectName, sessionId, workflowRunId, permissionRequestId, task, stage, input, referenceAttachments, onReferenceTiming, signal } = {}) {
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const context = permissionContext({ projectName, sessionId, workflowRunId });
+    const context = permissionContext({ projectName, sessionId, workflowRunId, permissionRequestId });
     const workspaceFiles = await withPermissions(context, [filePermission('search', '.')], () => workspaceChanges.readWorkspaceFiles(workspaceRoot, {
       ...readOptions(context),
       maxFileBytes: workspaceSettings.max_file_bytes ?? 8192,
@@ -276,7 +276,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return roleInput;
   }
 
-  async function validateStageResult({ projectName, sessionId, workflowRunId, task, result } = {}) {
+  async function validateStageResult({ projectName, sessionId, workflowRunId, permissionRequestId, task, result } = {}) {
     const normalizedResult = normalizeRequiredArtifactChanges(task, result);
     if (!Array.isArray(normalizedResult?.file_changes) || !Array.isArray(normalizedResult?.commands)) {
       throw Object.assign(new TypeError('Executor output must contain file_changes and commands arrays.'), { code: 'EXECUTOR_OUTPUT_INVALID' });
@@ -302,7 +302,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       }
     }
     const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const context = permissionContext({ projectName, sessionId, workflowRunId });
+    const context = permissionContext({ projectName, sessionId, workflowRunId, permissionRequestId });
     const reads = normalizedResult.file_changes.filter((change) => ['modify', 'delete'].includes(change.action))
       .map((change) => filePermission('read', change.path));
     const plan = await withPermissions(context, reads, () => workspaceChanges.prepareChanges(workspaceRoot, structuredClone(normalizedResult.file_changes)));
@@ -335,7 +335,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       ...(agentPermissions ? { permissionContext: context } : {}) });
   }
 
-  async function validateVerifierResult({ projectName, sessionId, workflowRunId, task, state, result, language = 'Japanese' } = {}) {
+  async function validateVerifierResult({ projectName, sessionId, workflowRunId, permissionRequestId, task, state, result, language = 'Japanese' } = {}) {
     if (!result || typeof result !== 'object' || Array.isArray(result) || result.verified !== true)
       return normalizeArtifactVerifierSummary(result, task, language);
     const criteria = getVerificationCriteria(state?.history, task);
@@ -383,7 +383,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
           evidence.push(`[artifact-operation-${index + 1}] ${expected.path}: committed ${expected.action} operation confirmed from the validated workspace plan.`);
         }
       }
-      const context = permissionContext({ projectName, sessionId, workflowRunId });
+      const context = permissionContext({ projectName, sessionId, workflowRunId, permissionRequestId });
       const workspaceFiles = await withPermissions(context, [filePermission('search', '.')], () => workspaceChanges.readWorkspaceFiles(workspaceRoot, {
         ...readOptions(context),
         maxFileBytes: 1_048_576, maxTotalBytes: 4_194_304,
@@ -460,5 +460,5 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
   }
 
   return Object.freeze({ prepareRoleInput, prepareRoleMedia, prepareLegacyRoleMedia, getAllowedCommands, validateStageResult,
-    validateVerifierResult, commitStageResult, recoverPendingChanges });
+    validateVerifierResult, commitStageResult });
 }

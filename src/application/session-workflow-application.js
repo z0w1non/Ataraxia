@@ -66,7 +66,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
     throw new TypeError('Session workflow naming state requires paired read and write ports.');
   }
 
-  const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments,
+  const runSessionWorkflow = async function runSessionWorkflow({ projectName, sessionId, request, config = {}, referenceAttachments, permissionRequestId,
     mediaAttachments, resume = false, maxSteps, continueReporter = false, clarification, clarificationResponse,
     onPromptInspectionEvent, onWorkflowProgress, signal } = {}, executionLockHeld = false) {
     if (typeof projectName !== 'string' || !projectName.trim()
@@ -202,6 +202,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         task,
         state,
         request,
+        ...(permissionRequestId ? { permissionRequestId } : {}),
         config: executionConfig,
         ...(namingBudget ? { initialBudgetUsage: namingBudget.snapshot() } : {}),
         ...(resume ? { resume: true } : {}),

@@ -140,6 +140,11 @@ import { createSessionExecutionStore } from '../application/session-execution-st
 import { createSessionTaskRoleDefinitions } from '../application/session-task-template.js';
 import { createAgentWorkflowRuntime } from '../composition/agent-workflow-runtime.js';
 import { createWorkspaceExecutionApplication } from '../application/workspace-execution-application.js';
+import { createAgentPermissionStore } from '../application/agent-permission-store.js';
+import { createAgentPermissionApplication } from '../application/agent-permission-application.js';
+import { createAgentPermissionSettingsApplication } from '../application/agent-permission-settings-application.js';
+import { createAgentPermissionAuditStore } from '../application/agent-permission-audit-store.js';
+import { registerAgentPermissionIpc } from './agent-permission-ipc.js';
 import { createWorkspaceReferenceIndexApplication } from '../application/workspace-reference-index-application.js';
 import { createWorkspaceIndexManagement } from '../application/workspace-index-management.js';
 import { createConversationReferenceBackground, observeConversationReferenceChanges, observeReferenceIndexLifetime } from '../application/conversation-reference-background.js';
@@ -11399,7 +11404,35 @@ async function start() {
     resolveWorkspace, readFiles: workspaceChanges.readWorkspaceReferenceFiles,
     getSettings: async (name, id) => ({ ...harnessSettings.workspace, ...(await ragSettingsApplication.get(name, id)).effective }) });
   disposeWorkspaceIndexManagement = () => workspaceIndexManagement.dispose();
+  const permissionPath = nodePaths.join(userDataRoot, 'agent-permissions.json');
+  const permissionAuditPath = nodePaths.join(userDataRoot, 'agent-permission-audit.json');
+  const permissionAuditStore = createAgentPermissionAuditStore({
+    read: () => fileSystem.readJson(permissionAuditPath), write: value => fileSystem.writeJsonAtomically(permissionAuditPath, value),
+    hashText: hashUtf8Sha256,
+  });
+  let agentPermissions;
+  const agentPermissionStore = createAgentPermissionStore({
+    read: () => fileSystem.readJson(permissionPath),
+    write: value => fileSystem.writeJsonAtomically(permissionPath, value),
+    onChange: () => agentPermissions.invalidate(),
+    auditChange: (phase, before, after) => logger.write('agent-permission-settings', {
+      phase, before: hashUtf8Sha256(JSON.stringify(before)), after: hashUtf8Sha256(JSON.stringify(after)),
+    }),
+  });
+  agentPermissions = createAgentPermissionApplication({
+    loadPolicies: context => agentPermissionStore.layers(context), now: () => Date.now(),
+    createId: randomUUID, hashText: hashUtf8Sha256, audit: event => permissionAuditStore.append(event),
+    onPending: context => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:agent-permissions:pending', context); },
+  });
+  const agentPermissionSettings = createAgentPermissionSettingsApplication({
+    store: agentPermissionStore, permissions: agentPermissions, hashText: hashUtf8Sha256, auditStore: permissionAuditStore,
+  });
+  const disposeAgentPermissionIpc = registerAgentPermissionIpc({
+    ipcMain, settings: agentPermissionSettings, getMainWindow: () => mainWindow,
+  });
+  app.once('will-quit', disposeAgentPermissionIpc);
   const workspaceExecution = createWorkspaceExecutionApplication({
+    agentPermissions,
     monotonicNow,
     getReferenceSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
     referenceIndex,

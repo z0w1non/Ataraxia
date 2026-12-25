@@ -1,4 +1,5 @@
 import { projectConversationActions } from './conversation-action-model.js';
+import { proposePermissionFromDraft } from './agent-permission-ui.js';
 import { formatConversationTimestamp } from '../presentation/conversation-timestamp.js';
 import { projectWorkspaceChangeReview } from '../domain/workspace-change-review.js';
 
@@ -155,12 +156,15 @@ export function projectConversationRows(options) {
       && !options.workflowActive ? entry.workflow_result?.configuration_change_proposal : null;
     const settingsProposal = Array.isArray(proposal?.changes) && proposal.changes.length > 0 && proposal.changes.length <= 8
       ? structuredClone(proposal) : null;
+    const permissionProposal = kind === 'user_query' && index === latestRequestIndex && !options.workflowActive
+      ? proposePermissionFromDraft(entry.body) : null;
     const label = kind === 'user_query' ? translate('依頼') : kind === 'assistant_report' ? translate('回答') : translate(kind);
     const actions = projectConversationActions({ entry, index, entries, latestRequestIndex, latestAnswerIndex, lastMessageIndex,
       workflowActive: options.workflowActive, narratingEntryIndex: options.narratingEntryIndex, translate, formatUi });
     rows.push({ index, kind, label: label + ' ' + (index + 1), body: entry.body,
       avatar: kind === 'user_query' ? options.roleplayIcons?.persona : kind === 'assistant_report' ? options.roleplayIcons?.character : null,
       workflow, quote, navigation, actions, attachments, ...(settingsProposal ? { settingsProposal } : {}),
+      ...(permissionProposal ? { permissionProposal } : {}),
       timestamp: timeText ? { value: entry.timestamp, text: timeText } : null, duration });
   }
   return rows;

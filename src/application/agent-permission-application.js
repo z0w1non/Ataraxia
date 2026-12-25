@@ -11,11 +11,11 @@ const canonical = (value) => {
 };
 
 // Grant and revoke are trusted UI ports. They must never be exposed as model tools.
-export function createAgentPermissionApplication({ loadPolicies, now, createId, hashText, audit }) {
+export function createAgentPermissionApplication({ loadPolicies, now, createId, hashText, audit, onPending = () => {} }) {
   if ([loadPolicies, now, createId, hashText, audit].some((port) => typeof port !== 'function')) {
     throw new TypeError('Agent permission application requires trusted ports.');
   }
-  const grants = new Map(), active = new Map();
+  const grants = new Map(), active = new Map(), pending = new Map(), grantDetails = new Map();
   let generation = 0;
   function digest(value) {
     const result = hashText(JSON.stringify(canonical(value)));
@@ -46,17 +46,19 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
       decision: evaluation.decision, source: evaluation.source, phase, ...(scope ? { scope } : {}), at: time() });
   }
   function matches(grant, request, evaluation) {
-    return grant && grant.expiresAt > time() && grant.target === evaluation.target && grant.revision === evaluation.revision
+    return grant && !grant.consumed && grant.expiresAt > time() && grant.target === evaluation.target && grant.revision === evaluation.revision
       && (grant.scope === 'application' || grant.project === request.project)
       && (['application', 'project'].includes(grant.scope) || grant.session === request.session)
       && (!['once', 'request'].includes(grant.scope) || grant.requestId === request.requestId);
   }
   function revoke(id) {
     grants.delete(id);
+    grantDetails.delete(id);
     for (const controller of active.get(id) ?? []) controller.abort(error('REVOKED'));
     generation += 1;
   }
   function invalidate() {
+    pending.clear();
     for (const id of new Set([...grants.keys(), ...active.keys()])) revoke(id);
     generation += 1;
   }
@@ -64,6 +66,36 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
     if (id !== undefined) return [id, grants.get(id)];
     for (const [key, grant] of grants) if (matches(grant, request, evaluation)) return [key, grant];
     return [undefined, undefined];
+  }
+  async function grantPermission(input, { scope, expiresAt } = {}, expectedRevision) {
+    const request = snapshot(input), observed = generation;
+    const evaluation = await inspect(request);
+    if (evaluation.decision !== 'confirm' || (expectedRevision && expectedRevision !== evaluation.revision)) throw error('DENIED');
+    if (!scopes.has(scope) || !Number.isSafeInteger(expiresAt) || expiresAt <= time()
+        || expiresAt - time() > 31_536_000_000) throw error('DENIED');
+    const id = createId();
+    if (typeof id !== 'string' || !id || grants.has(id) || active.has(id)) throw error('DENIED');
+    await record(request, evaluation, 'granted', scope);
+    if (generation !== observed) throw error('REVOKED');
+    grants.set(id, { scope, expiresAt, project: request.project, session: request.session, requestId: request.requestId,
+      target: evaluation.target, revision: evaluation.revision });
+    grantDetails.set(id, { id, scope, expiresAt, project: request.project, session: request.session,
+      operation: request.operation, target: structuredClone(request.target) });
+    return id;
+  }
+  async function requireConfirmation(request, evaluation) {
+    await record(request, evaluation, 'confirmation-required');
+    const key = digest({ request, revision: evaluation.revision });
+    if (![...pending.values()].some(item => item.key === key)) {
+      for (const [id, item] of pending) if (item.expiresAt <= time()) pending.delete(id);
+      if (pending.size >= 100) pending.delete(pending.keys().next().value);
+      const pendingId = createId();
+      pending.set(pendingId, { id: pendingId, key, request, revision: evaluation.revision,
+        project: request.project, session: request.session, operation: request.operation,
+        target: structuredClone(request.target), source: evaluation.source, expiresAt: time() + 300_000 });
+      onPending({ project: request.project, session: request.session });
+    }
+    throw error('CONFIRM');
   }
   return Object.freeze({
     async inspect(input) {
@@ -88,21 +120,50 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
       if (generation !== observed) throw error('REVOKED');
       return allowed;
     },
-    async grant(input, { scope, expiresAt } = {}) {
-      const request = snapshot(input), observed = generation;
-      const evaluation = await inspect(request);
-      if (evaluation.decision !== 'confirm') throw error('DENIED');
-      if (!scopes.has(scope) || !Number.isSafeInteger(expiresAt) || expiresAt <= time()
-          || expiresAt - time() > 31_536_000_000) throw error('DENIED');
-      const id = createId();
-      if (typeof id !== 'string' || !id || grants.has(id) || active.has(id)) throw error('DENIED');
-      await record(request, evaluation, 'granted', scope);
-      if (generation !== observed) throw error('REVOKED');
-      grants.set(id, { scope, expiresAt, project: request.project, session: request.session, requestId: request.requestId,
-        target: evaluation.target, revision: evaluation.revision });
-      return id;
+    grant: grantPermission,
+    listApprovals({ project, session } = {}) {
+      const matchesContext = item => (!project || item.project === project) && (!session || item.session === session);
+      return structuredClone({
+        pending: [...pending.values()].filter(item => item.expiresAt > time() && matchesContext(item))
+          .map(({ id, project, session, request, operation, target, source, expiresAt }) => ({
+            id, project, session, requestId: request.requestId, operation, target, source, expiresAt,
+          })),
+        grants: [...grantDetails.values()].filter(item => item.expiresAt > time() && matchesContext(item)),
+      });
+    },
+    async approvePending(id, options) {
+      const item = pending.get(id);
+      if (!item || item.expiresAt <= time()) throw error('DENIED');
+      const grant = await grantPermission(item.request, options, item.revision);
+      pending.delete(id);
+      return grant;
+    },
+    async dismissPending(id) {
+      const item = pending.get(id);
+      if (!item) throw error('DENIED');
+      pending.delete(id);
+      await record(item.request, { decision: 'confirm', source: item.source, target: digest({
+        operation: item.operation, target: item.target,
+      }), revision: item.revision }, 'dismissed');
+    },
+    async revokeApproval(id) {
+      const grant = grants.get(id), detail = grantDetails.get(id);
+      if (!grant || !detail) throw error('DENIED');
+      revoke(id);
+      await record({ operation: detail.operation, project: grant.project, session: grant.session, requestId: grant.requestId },
+        { decision: 'confirm', source: 'approval', target: grant.target, revision: grant.revision }, 'revoked', grant.scope);
     },
     revoke, invalidate,
+    async preflight(input) {
+      const request = snapshot(input), evaluation = await inspect(request);
+      if (evaluation.decision === 'deny') {
+        await record(request, evaluation, 'denied');
+        throw error(evaluation.source === 'isolation' ? 'ISOLATION_REQUIRED' : 'DENIED');
+      }
+      if (evaluation.decision === 'confirm' && !findGrant(undefined, request, evaluation)[1]) {
+        await requireConfirmation(request, evaluation);
+      }
+    },
     async run(input, execute, { grant: requestedId, signal } = {}) {
       if (typeof execute !== 'function' || (signal !== undefined && !(signal instanceof AbortSignal))) throw error('DENIED');
       const request = snapshot(input), observed = generation;
@@ -113,8 +174,7 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
       }
       let [id, grant] = findGrant(requestedId, request, evaluation);
       if (evaluation.decision === 'confirm' && !matches(grant, request, evaluation)) {
-        await record(request, evaluation, 'confirmation-required');
-        throw error('CONFIRM');
+        await requireConfirmation(request, evaluation);
       }
       await record(request, evaluation, 'starting', grant?.scope);
       // Audit and policy loading can yield. Recheck both before dispatch.
@@ -129,7 +189,7 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const tracked = evaluation.decision === 'confirm' ? id : Symbol('allowed');
       if (tracked) {
-        if (evaluation.decision === 'confirm' && grant.scope === 'once') grants.delete(id);
+        if (evaluation.decision === 'confirm' && grant.scope === 'once') grant.consumed = true;
         if (!active.has(tracked)) active.set(tracked, new Set());
         active.get(tracked).add(controller);
       }
@@ -153,7 +213,10 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
         if (timer) clearTimeout(timer);
         if (tracked) {
           active.get(tracked)?.delete(controller);
-          if (!active.get(tracked)?.size) active.delete(tracked);
+          if (!active.get(tracked)?.size) {
+            active.delete(tracked);
+            if (evaluation.decision === 'confirm' && grant?.scope === 'once') { grants.delete(tracked); grantDetails.delete(tracked); }
+          }
         }
       }
     },
