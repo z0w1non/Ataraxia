@@ -82,6 +82,22 @@ test('外部起動とリモートは接続のみで、停止と再起動を拒�
   await assert.rejects(app.connect('example'), { code: 'BACKEND_NOT_READY' });
 });
 
+test('外部接続の検査中に取り消すと応答を待たず接続を中止する', async () => {
+  const entered = deferred(), inspection = deferred();
+  const { app, calls } = fixture({ mode: 'external', overrides: {
+    inspect: async (_descriptor, { signal }) => { entered.resolve(signal); return inspection.promise; }
+  } });
+  const controller = new AbortController();
+  const connecting = app.connect('example', { signal: controller.signal });
+  const inspectionSignal = await entered.promise;
+  controller.abort();
+  await assert.rejects(connecting, { code: 'BACKEND_CANCELLED' });
+  assert.equal(inspectionSignal.aborted, true);
+  assert.equal(app.status('example').state, 'stopped');
+  assert.deepEqual(calls, []);
+  inspection.resolve({ condition: 'available' });
+});
+
 test('承認拒否は起動・停止を実行せず、準備失敗は所有プロセスだけを回収する', async () => {
   const denied = fixture({ authorize: () => false });
   await assert.rejects(denied.app.start('example'), { code: 'BACKEND_APPROVAL_REQUIRED' });

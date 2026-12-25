@@ -73,8 +73,8 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     entry.generationEpoch++;
     if (typeof unsubscribe === 'function') unsubscribe();
   };
-  const inspect = async (entry) => {
-    const result = await bounded((signal) => (entry.service ?? entry.port).inspect(entry.descriptor, { signal }), new AbortController());
+  const inspect = async (entry, externalSignal) => {
+    const result = await bounded((signal) => (entry.service ?? entry.port).inspect(entry.descriptor, { signal }), new AbortController(), externalSignal);
     const inspected = validateBackendInspection(result);
     entry.condition = inspected.condition;
     entry.metadata = { ...(inspected.version !== undefined ? { version: inspected.version } : {}),
@@ -225,7 +225,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       if (canLaunchBackend(entry.descriptor.mode)) throw failure('BACKEND_NOT_EXTERNAL');
       await permit(entry, 'connect');
       signal?.throwIfAborted();
-      if (!canStartBackend(await inspect(entry))) throw failure('BACKEND_NOT_AVAILABLE');
+      if (!canStartBackend(await inspect(entry, signal))) throw failure('BACKEND_NOT_AVAILABLE');
       const connected = await bounded((signal) => entry.port.probe(entry.descriptor, { signal }), new AbortController(), signal);
       signal?.throwIfAborted();
       if (connected !== true) throw failure('BACKEND_NOT_READY');
