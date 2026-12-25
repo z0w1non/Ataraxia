@@ -77,7 +77,7 @@ Goalが開発計画全体の完遂を意図していれば、表現の完全一�
 
 指紋は証拠の再利用やGUI監査など必要な検証器に任せる。再利用しない結果の指紋を別途採取・転記しない。GUI監査は対象の変更、受け入れ条件、明示依頼に応じて実施する。
 
-変更の影響に応じて [検証手順](.agents/skills/ataraxia-verify/references/verification.md) を適用する。共通基盤・安全境界・影響不明・リリース・全体受け入れでは Windows で `npm run test:all` と `npm run test:all:links` を別々に実行する。リンク専用と Windows Electron 検証は所有合成領域に限定する。起動権限の制限が既知の環境では、初回から既存の許可範囲を使い、追加許可が必要な場合だけ `require_escalated` を使う。拒否後は別経路で再試行しない。
+変更の影響に応じて [検証手順](.agents/skills/ataraxia-verify/references/verification.md) を適用する。共通基盤・安全境界・影響不明・リリース・全体受け入れでは Windows で `npm run test:all` と `npm run test:all:links` を別々に実行する。リンク専用と Windows Electron 検証は所有合成領域に限定する。通常の読み取り・編集・テストはサンドボックスで実行する。GUI検証や過去の起動失敗だけを理由に昇格しない。現在の環境で具体的な権限要件が確認でき、既存の許可範囲で対応できない場合に限り `require_escalated` を使う。拒否後は別経路で再試行しない。
 
 安全境界とPOL-011の再設計は振る舞いテストを先行する。単体テストはヘッドレスとし、外部プロセスを使う統合確認は明示実行に分離する。
 
