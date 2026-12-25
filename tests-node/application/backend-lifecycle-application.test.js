@@ -64,6 +64,14 @@ test('外部起動とリモートは接続のみで、停止と再起動を拒�
     const { app, calls } = fixture({ mode });
     assert.equal((await app.connect('example')).state, 'connected');
     assert.equal(app.status('example').owned, false);
+    const release = app.beginGeneration('example');
+    const another = app.beginGeneration('example');
+    assert.equal(app.status('example').state, 'generating');
+    assert.equal(app.status('example').activeGenerations, 2);
+    release();
+    assert.equal(app.status('example').state, 'generating');
+    another();
+    assert.equal(app.status('example').state, 'connected');
     await assert.rejects(app.start('example'), { code: 'BACKEND_NOT_OWNED' });
     await assert.rejects(app.stop('example'), { code: 'BACKEND_NOT_OWNED' });
     await assert.rejects(app.restart('example'), { code: 'BACKEND_NOT_OWNED' });

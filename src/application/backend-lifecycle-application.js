@@ -37,7 +37,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     const state = native ? ({ running: 'waiting', starting: 'starting', stopped: entry.state === 'failed' ? 'failed' : 'stopped' })[native.state] : entry.state;
     if (!state) throw failure('BACKEND_INVALID_SERVICE_STATE');
     return { ...entry.descriptor, ...entry.metadata, condition: entry.condition,
-      state: state === 'waiting' && entry.generations ? 'generating' : state,
+      state: ['waiting', 'connected'].includes(state) && entry.generations ? 'generating' : state,
       owned: native ? Number.isSafeInteger(native.pid) && native.pid > 0 : entry.handle !== null,
       activeGenerations: entry.generations };
   };
