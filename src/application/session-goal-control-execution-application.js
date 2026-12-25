@@ -30,9 +30,9 @@ export function createSessionGoalControlExecutionApplication({ executeRole, agen
     if (snapshot.goalRevision !== state.revision) throw fail('STALE');
     return snapshot;
   }
-  async function modelFor(project, session, roleId, signal) {
+  async function modelFor(project, session, requestId, goalRevision, roleId, signal) {
     signal?.throwIfAborted();
-    const route = await resolveModel({ project, session, roleId, signal });
+    const route = await resolveModel({ project, session, requestId, goalRevision, roleId, signal });
     signal?.throwIfAborted();
     if (!record(route) || !record(route.config) || !identifier(route.revision) || !identifier(route.dataType)
         || !identifier(route.endpoint) || !['prepare', 'finish', 'snapshot'].every(key => typeof route.modelBudget?.[key] === 'function')) throw fail('MODEL_UNAVAILABLE');
@@ -59,7 +59,7 @@ export function createSessionGoalControlExecutionApplication({ executeRole, agen
         const snapshot = await snapshotFor(project, session, authorized);
         const snapshotHash = digest(snapshot);
         const assessment = needsAssessment ? evaluateSessionGoal(snapshot, suppliedPrior.proposal) : undefined;
-        const route = await modelFor(project, session, roleId, authorized);
+        const route = await modelFor(project, session, requestId, snapshot.goalRevision, roleId, authorized);
         const modelHash = routeDigest(route);
         // The configured prompt resolver treats system_prompt as a file name. Use
         // the candidate's prompt as its purpose so the trusted fallback is used.
@@ -74,7 +74,7 @@ export function createSessionGoalControlExecutionApplication({ executeRole, agen
         const assertCurrent = async currentSignal => {
           currentSignal.throwIfAborted();
           const latest = await snapshotFor(project, session, currentSignal);
-          const latestRoute = await modelFor(project, session, roleId, currentSignal);
+          const latestRoute = await modelFor(project, session, requestId, snapshot.goalRevision, roleId, currentSignal);
           if (digest(latest) !== snapshotHash || routeDigest(latestRoute) !== modelHash
               || latestRoute.modelBudget !== route.modelBudget) throw fail('STALE');
           currentSignal.throwIfAborted();
