@@ -11726,9 +11726,11 @@ async function start() {
     return control;
   }
   async function startEnabledGoal(project, session) {
-    const current = await sessionGoalControl.get(project, session);
-    if (!current || current.status === 'running') return;
     try {
+      await sessionGoalContinuation.cancelAndWait(project, session);
+      await runningGoals.get(goalLocation(project, session))?.catch(() => {});
+      const current = await sessionGoalControl.get(project, session);
+      if (!current || current.status === 'running') return;
       await resumeGoal(project, session, { goalRevision: current.goal_revision, controlRevision: current.revision });
     } catch (error) {
       try { await logger.write('session-goal-start-failed', { code: error?.code ?? 'FAILED' }); } catch {}
