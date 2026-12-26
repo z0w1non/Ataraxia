@@ -3,6 +3,21 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld(
   'ataraxia',
   Object.freeze({
+    mediaModels: Object.freeze({
+      list: () => ipcRenderer.invoke('ataraxia:media-models:list'),
+      register: input => ipcRenderer.invoke('ataraxia:media-models:register', input),
+      unregister: id => ipcRenderer.invoke('ataraxia:media-models:unregister', id),
+    }),
+    managedMediaAssets: Object.freeze({
+      status: () => ipcRenderer.invoke('ataraxia:media-assets:status'),
+      install: resumeId => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId),
+      cancel: () => ipcRenderer.invoke('ataraxia:media-assets:cancel'),
+      onProgress: listener => {
+        const handler = (_event, progress) => listener(progress);
+        ipcRenderer.on('ataraxia:media-assets:progress', handler);
+        return () => ipcRenderer.removeListener('ataraxia:media-assets:progress', handler);
+      },
+    }),
     agentPermissions: Object.freeze({
       onPending: listener => {
         const handler = (_event, context) => listener(context);

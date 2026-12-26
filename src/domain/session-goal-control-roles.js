@@ -32,6 +32,39 @@ export function getSessionGoalControlRoles() {
   });
 }
 
+// モデルへ渡す契約を、検証済みの目標と証拠の識別子に束縛する。
+export function bindSessionGoalControlRole(definition, snapshot) {
+  if (!Number.isSafeInteger(snapshot?.goalRevision) || snapshot.goalRevision < 0
+      || snapshot.goalState?.revision !== snapshot.goalRevision || !snapshot.goalState.goal
+      || !Array.isArray(snapshot.instructions) || !Array.isArray(snapshot.evidence)
+      || !Array.isArray(snapshot.work)) throw new TypeError('Invalid goal role snapshot.');
+  const role = structuredClone(definition);
+  const criteria = ['goal:original', ...snapshot.goalState.goal.conditions.map((_, i) => 'condition:' + i),
+    ...snapshot.goalState.goal.constraints.map((_, i) => 'constraint:' + i),
+    ...snapshot.instructions.map(item => 'instruction:' + item.id)];
+  const evidence = snapshot.evidence.map(item => item.id);
+  const properties = role.output_schema.properties;
+  if (properties.proposal) {
+    const proposal = properties.proposal.properties;
+    proposal.revision.enum = [snapshot.goalRevision];
+    const assessment = proposal.assessments.items.properties;
+    assessment.criterion_id = { ...assessment.criterion_id, enum: criteria };
+    if (evidence.length) assessment.evidence_ids.items = { ...assessment.evidence_ids.items, enum: evidence };
+    else assessment.evidence_ids.maxItems = 0;
+  }
+  if (properties.criterion_ids) properties.criterion_ids.items = { ...properties.criterion_ids.items, enum: criteria };
+  if (properties.request?.anyOf) {
+    const available = snapshot.work.filter(item => item.available);
+    if (!available.length) properties.request.anyOf = [{ type: 'null' }];
+    else {
+      const request = properties.request.anyOf[0].properties;
+      request.work_id = { ...request.work_id, enum: [...new Set(available.map(item => item.id))] };
+      request.criterion_id = { ...request.criterion_id, enum: [...new Set(available.map(item => item.criterion_id))] };
+    }
+  }
+  return role;
+}
+
 export function validateSessionGoalControlOutput(roleId, output, { snapshot, assessment } = {}) {
   const role = getSessionGoalControlRoles().find(item => item.id === roleId);
   if (!role) throw new TypeError('Unknown goal control role.');

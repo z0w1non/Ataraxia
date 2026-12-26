@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { createElectronPackagingOptions, getElectronPackagedAsarPath } from '../../src/platform/electron-packaging.js';
+import { createElectronPackagingOptions, getElectronPackagedAsarPath, shouldIgnoreElectronPackagePath } from '../../src/platform/electron-packaging.js';
+
+test('型契約と設定を配布から除き実行時のJavaScriptを保持する', () => {
+  const root = path.resolve('synthetic-package-root');
+  assert.equal(shouldIgnoreElectronPackagePath(root, path.join(root, 'src/domain/media-capacity-types.ts')), true);
+  assert.equal(shouldIgnoreElectronPackagePath(root, path.join(root, 'tsconfig.build.json')), true);
+  assert.equal(shouldIgnoreElectronPackagePath(root, path.join(root, 'src/domain/media-capacity.js')), false);
+});
 import { assertDesktopPackageTarget } from '../../src/application/desktop-package-target.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { assertWindowsGuiExecutable } from '../../src/platform/windows-gui-executable.js';

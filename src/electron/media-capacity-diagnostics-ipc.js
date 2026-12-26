@@ -1,3 +1,10 @@
+// @ts-check
+/** @typedef {{ sender?: { id: number }, senderFrame?: { parent: unknown, url: string } | null }} DiagnosticEvent */
+/** @typedef {{ webContents: { id: number, getURL: () => string } }} DiagnosticWindow */
+/** @typedef {{ ipcMain: { handle: (channel: string, listener: (event: DiagnosticEvent, ...args: unknown[]) => Promise<unknown>) => void, removeHandler: (channel: string) => void },
+ * getMainWindow: () => DiagnosticWindow | null, observe: (paths: unknown) => unknown,
+ * observeSession?: (identity: unknown, paths: unknown) => unknown, getPaths: () => unknown }} DiagnosticPorts */
+/** @param {DiagnosticPorts} ports */
 export function registerMediaCapacityDiagnosticsIpc({ ipcMain, getMainWindow, observe, observeSession, getPaths }) {
   if (![getMainWindow, observe, getPaths].every(port => typeof port === 'function')) {
     throw new TypeError('Media capacity diagnostic ports are required.');

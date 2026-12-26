@@ -1,5 +1,28 @@
 # 開発計画の実施履歴
 
+<a id="media-capacity-20261226"></a>
+### 2026-12-26 媒体容量の再測定
+
+- Windows x64 の RTX 4070 を読み取り専用で照会した。取得・展開・生成の各合成操作直前に、GPU・RAM・保存先の容量を実測し、選択した GPU が操作へ渡ることを確認した。
+- `node scripts/verify-local-media-capacity.js --nvidia-query` は実媒体を生成せず、3 回の再測定を確認した。容量不足・不明・取消は通常の合成テストで検証した。
+
+<a id="typescript-stage-migration-20261226"></a>
+### 2026-12-26 TypeScript の段階移行
+
+- 容量とバックエンドの Domain 契約、容量判定の Application ポート、診断 IPC と React 描画境界を段階移行した。実行時の JavaScript と入力検証を維持した。
+- 厳格な型検査と sandbox preload の検査、JS・TS 混在テスト、差分・クリーン宣言出力の一致を Windows で確認した。全製品コードの TypeScript 化は対象に含めない。
+
+<a id="document-validation-20261226"></a>
+### 2026-12-26 資料の構文と参照の検査
+
+- 管理資料の厳密な UTF-8、制御文字、コードブロック、表、JSON 例を検査した。相対リンクと見出しの検査を共通化し、既存の採番・計画依存検査を維持した。
+- 合成の不正バイト、閉じ忘れ、列数、JSON、リンク先と見出しの欠落を検出した。正常なコード例も通過した。
+
+### 2026-12-26 DEV-328・332 表示部品と型検査の採否
+
+- DEV-328はWindows Electronで日英・明暗のラベル、フォーカス、チェック操作を比較した。既定Mantine Providerは現行CSPでstyle-src-elem違反を発生させた。共通Reactを除く試験バンドルは現行680 B、Mantine 77,072 B。単回の初回表示は122 msと135 msで、性能差の一般化はできない。CSP対応と保守負荷の改善根拠が不足するため採用を見送り、後続の移行を保留した。
+- DEV-332は段階移行の採用を決定。容量・バックエンドの実契約を厳格に検査し、不正な入力型の検出を確認した。既存JSの実行経路を維持し、型契約と宣言出力を開発時に限定する。
+
 ### 2026-12-26 DEV-349 単体テストの共通化と冗長な検査の再設計
 
 - Executorの再試行テストに呼出し記録を共通化し、予算不明の再開条件は独立した合成状態で表形式に整理した。各ケースでモデル呼出しがないことを確認する。
@@ -14,6 +37,9 @@
 - 合成メディアと模擬モデルで保存・再読込、候補変更、取消・失敗と手動優先を検証した。Windows x64の通常4,608成功・7スキップ、リンク7成功、GUI 1,505成功、非表示・表示版と配布版422項目、Electron 45.6.1配布ビルドが成功した。実モデル評価は追加実施していない。
 
 ### 2026-12-26 DEV-348 関連パスを保存先の近くから開く
+
+- モデル探索先の一覧更新と操作が重なった場合に備え、表示時の保存済みパスと現在値を照合する。変化した対象は開かない。
+- 再検証でWindows通常4,608成功・7スキップ（b16c3427-1c9f-4e72-bd75-cf5c3168f2db）、リンク7成功、GUI 1,505成功、非表示・表示版と配布版422項目が成功した。Windows x64標準配布を更新した。
 
 - リソースとKoboldCppの設定欄、モデル・背景の探索先一覧、プロジェクト・セッションの既存メニューに保存済みフォルダを開く操作を追加した。
 - Mainで登録済み対象とディレクトリを検証し、不正なIPC入力、欠損、OS起動失敗を拒否・表示する。フォルダ作成や設定変更は行わない。
@@ -3510,6 +3536,15 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 
 | 優先項目 | 状態 | 根拠 |
 |---|---|---|
+| DEV-328 Mantineの導入評価 | 完了 | [Windowsでの表示比較と採否](#2026-12-26-dev-328332-表示部品と型検査の採否)。 |
+| DEV-332 TypeScript試験移行と採否評価 | 完了 | [型検査の段階移行採用](#2026-12-26-dev-328332-表示部品と型検査の採否)。 |
+| DEV-354 資料の破損を機械的に検出する検査 | 完了 | [実施と検証](#document-validation-20261226)。管理資料の構文とリンク、既存のID・依存検査を統合し合成破損例を確認。 |
+| DEV-333 TypeScriptビルドと検証基盤 | 完了 | [実施と検証](#typescript-stage-migration-20261226)。厳格な型検査、差分・クリーン宣言出力と混在テストの追跡を確認。 |
+| DEV-334 Domainの段階移行 | 完了 | [実施と検証](#typescript-stage-migration-20261226)。容量とバックエンドの境界を型検査し、実行時契約を維持。 |
+| DEV-335 Applicationの段階移行 | 完了 | [実施と検証](#typescript-stage-migration-20261226)。容量判定のユースケースとポートを型検査。 |
+| DEV-337 テストと開発スクリプトの整理 | 完了 | [実施と検証](#typescript-stage-migration-20261226)。型付きテストと既存JSの依存追跡、指紋、全件復帰を検証。 |
+| DEV-336 Electronと画面の段階移行 | 完了 | [Windows配布検証](#typescript-stage-migration-20261226)。診断IPC、preload、描画境界と画面操作を確認。 |
+| DEV-338 TypeScript移行の配布検証 | 完了 | [Windows配布検証](#typescript-stage-migration-20261226)。診断IPC、preload、描画境界と画面操作を確認。 |
 | DEV-349 単体テストの共通化と冗長な検査の再設計 | 完了 | [共通準備と変異検出の検証](#2026-12-26-dev-349-単体テストの共通化と冗長な検査の再設計)。 |
 | DEV-353 背景メディアのタグ管理と自動タグ付けの再適用 | 完了 | [タグ管理と自動切替の検証](#2026-12-26-dev-353-背景メディアのタグ管理と自動タグ付けの再適用)。 |
 | DEV-348 関連パスを保存先の近くから開く | 完了 | [登録済みフォルダの検証](#2026-12-26-dev-348-関連パスを保存先の近くから開く)。 |
@@ -3535,6 +3570,7 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 | DEV-290 通知・ダイアログと操作取消 | 完了 | [通知と復元の検証](DEVELOPMENT_PLAN.md#dev-290)。 |
 | DEV-291 全面再設計の総合検証 | 完了 | [Windows総合検証](#2026-12-26-dev-291-全面再設計の総合検証)。移設前の資源値は欠測。 |
 | DEV-292 汎用バックエンド管理 | 完了 | [所有バックエンドの実応答と停止](#2026-12-26-dev-292-汎用バックエンド管理)。内側の清掃失敗は外側で回収した。 |
+| DEV-293 ハードウェアと容量の判定 | 完了 | [容量の再測定](#media-capacity-20261226)。実 GPU 照会と合成操作で各段階を確認。媒体生成は未実施。 |
 | DEV-350 単体テストの独立実行と失敗後の継続保証 | 完了 | [失敗集約と安全停止](#2026-12-26-dev-350-単体テストの独立実行と失敗後の継続保証)。 |
 | DEV-323 設定診断と生成設定プリセット | 完了 | [設定診断とプリセットの検証](#2026-12-26-dev-323-設定診断と生成設定プリセット)。実GPU・モデル固有上限は未確認。 |
 | DEV-339 全般的なスタイル統一 | 完了 | [共通規則と画面別例外の照合](#2026-12-26-dev-339-全般的なスタイル統一)。 |
@@ -3804,6 +3840,16 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 <!-- archived-development-work-selection -->
 ```json
 {
+  "DEV-328": {"priority":4,"requires":[{"id":"DEV-265","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"完了","environment":"Windows・GUI","resume":"再評価にはCSPと配布容量の改善根拠が必要。","scope":"設定画面の試験導入と採否判断"},
+  "DEV-332": {"priority":10,"requires":[],"parallel":true,"resources":["開発検証","測定"],"remaining":"完了","environment":"Windows","resume":"段階移行を採用。","scope":"試験移行と採否判断"},
+  "DEV-333": {"priority":10,"requires":[{"id":"DEV-332","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"コンパイルとテストの基盤"},
+  "DEV-334": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"公開契約と既存の振る舞いを維持し、Domainの型検査と関連テストを通す","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Domainの型と処理"},
+  "DEV-335": {"priority":10,"requires":[{"id":"DEV-334","complete":true}],"parallel":true,"resources":["開発検証"],"remaining":"入出力と失敗時の契約、実行時の入力検証を維持する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"Applicationとポート"},
+  "DEV-337": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"テストと開発ツール"},
+  "DEV-293": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"媒体実行直前の容量再測定","environment":"Windows","resume":"GPU照会は承認・実施済み。媒体実行サービスと新しい測定枠の準備後に再開。","scope":"ハードウェアと容量の判定"},
+  "DEV-336": {"priority":10,"requires":[{"id":"DEV-335","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI"],"remaining":"IPCの実行時検証、sandbox preload、CSP、画面操作とローカル配布を確認する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"ElectronとReactの型"},
+  "DEV-338": {"priority":10,"requires":[{"id":"DEV-336","complete":true},{"id":"DEV-337","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI","測定"],"remaining":"クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"配布と最終検証"},
+  "DEV-354": {"priority":9,"requires":[],"parallel":false,"resources":["開発検証","テスト基盤"],"remaining":"資料の構文・参照・明示的な識別子と依存関係の検査を補強する","environment":"Windows","resume":"計画実施の依頼範囲で既存の資料契約検査を照合し、不足する決定的な検査だけを追加する。製品開発を優先する。","scope":"資料契約テストと合成の破損例"},
   "DEV-349": {"priority":9,"requires":[],"parallel":false,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"単体テストの共通準備と重複候補を整理し検出能力を比較する","environment":"Windows","resume":"承認済みの範囲で着手する。DEV-177・201の分類と既存の効率化終了条件を確認し、製品開発を優先する。","scope":"ロール実行・ワークフロー・GUI証拠・ダイアログの単体テスト"},
   "DEV-353": {"priority":4,"requires":[{"id":"DEV-351","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"背景メディアの手動タグ編集と自動タグ付けの再適用を検証する","environment":"Windows・GUI","resume":"DEV-351完了後、許可されたモデルと背景メディアの管理経路を確認する。","scope":"背景メディアのタグ管理・再タグ付け・自動切替設定"},
   "DEV-348": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"関連パスの表示元を棚卸しし、既存操作を再利用して不足箇所を実装・検証する","environment":"Windows・GUI","resume":"承認済みの範囲で着手する。共有GUIの変更と検証は競合する作業と直列化する。","scope":"設定のパス欄・探索ディレクトリ・プロジェクトとセッションの既存操作メニュー"},

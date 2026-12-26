@@ -992,6 +992,43 @@
             <button id="media-capacity-check" type="button" class="ui-button" data-i18n="gui_capacity_check" data-icon="diagnose">容量を確認する</button>
             <ul id="media-capacity-results" role="status" aria-live="polite"></ul>
           </fieldset>
+          <fieldset class="settings-group ui-group" id="managed-media-assets">
+            <legend>ComfyUI</legend>
+            <p data-i18n="gui_managed_media_description">画像生成用の公式実行環境を取得・検証します。モデルは別途必要です。</p>
+            <div class="ui-action-group">
+              <button id="managed-media-check" type="button" class="ui-button" data-i18n="gui_managed_media_check">導入状態を確認</button>
+              <button id="managed-media-install" type="button" class="ui-button" data-i18n="gui_managed_media_install">取得・導入</button>
+              <button id="managed-media-cancel" type="button" class="ui-button" data-i18n="gui_managed_media_cancel" disabled>停止</button>
+            </div>
+            <p id="managed-media-status" role="status" aria-live="polite"></p>
+          </fieldset>
+          <fieldset class="settings-group ui-group" id="media-model-catalog">
+            <legend data-i18n="gui_media_catalog_title">画像モデルの台帳</legend>
+            <form id="media-model-register-form">
+              <div class="ui-field"><label for="media-model-label" class="ui-label" data-i18n="gui_media_catalog_name">名前</label>
+                <input id="media-model-label" class="ui-input" required maxlength="160"></div>
+              <div class="ui-field"><label for="media-model-version" class="ui-label" data-i18n="gui_media_catalog_version">版</label>
+                <input id="media-model-version" class="ui-input" required maxlength="160"></div>
+              <div class="ui-field"><label for="media-model-license" class="ui-label" data-i18n="gui_media_catalog_license">利用条件</label>
+                <input id="media-model-license" class="ui-input" required maxlength="160"></div>
+              <div class="ui-field"><label for="media-model-ram" class="ui-label">RAM (GiB)</label>
+                <input id="media-model-ram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="16" required></div>
+              <div class="ui-field"><label for="media-model-vram" class="ui-label">VRAM (GiB)</label>
+                <input id="media-model-vram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="8" required></div>
+              <div class="ui-field"><label for="media-model-quality" class="ui-label" data-i18n="gui_media_catalog_quality">品質評価（0〜100）</label>
+                <input id="media-model-quality" class="ui-input" type="number" min="0" max="100" value="50" required></div>
+              <div class="ui-field"><label for="media-model-speed" class="ui-label" data-i18n="gui_media_catalog_speed">速度評価（0〜100）</label>
+                <input id="media-model-speed" class="ui-input" type="number" min="0" max="100" value="50" required></div>
+              <button id="media-model-register" class="ui-button" type="submit" data-i18n="gui_media_catalog_register">ファイルを選んで登録</button>
+            </form>
+            <div class="ui-field"><label for="media-model-list" class="ui-label" data-i18n="gui_media_catalog_list">登録済みモデル</label>
+              <select id="media-model-list" class="ui-select"></select></div>
+            <div class="ui-action-group">
+              <button id="media-model-refresh" class="ui-button" type="button" data-i18n="gui_media_catalog_refresh">一覧を更新</button>
+              <button id="media-model-remove" class="ui-button" type="button" data-i18n="gui_media_catalog_remove" disabled>登録を解除</button>
+            </div>
+            <p id="media-model-status" role="status" aria-live="polite"></p>
+          </fieldset>
           <form id="model-settings-form">
             <fieldset id="koboldcpp-model-file-selection" class="settings-group ui-group">
               <legend>KoboldCppモデル</legend>

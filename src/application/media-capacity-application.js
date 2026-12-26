@@ -1,8 +1,18 @@
+// @ts-check
 import { assessMediaCapacity } from '../domain/media-capacity.js';
+/** @typedef {import('../domain/media-capacity-types.js').MediaCapacitySnapshot} MediaCapacitySnapshot */
+/** @typedef {import('../domain/media-capacity-types.js').MediaCapacityRequirements} MediaCapacityRequirements */
+/** @typedef {'acquisition' | 'extraction' | 'generation'} MediaPhase */
+/** @typedef {{ signal?: AbortSignal }} Cancellation */
+/** @typedef {{ destination: string, temporary: string }} CapacityPaths */
+/** @typedef {{ id: string, requirements: MediaCapacityRequirements }} CapacityAlternative */
 
 // Every phase obtains a fresh observation; a previous result never grants permission.
-export function createMediaCapacityApplication({ observe } = {}) {
+/** @param {{ observe: (paths: CapacityPaths, options: Cancellation) => Promise<MediaCapacitySnapshot> }} ports */
+export function createMediaCapacityApplication({ observe } = /** @type {never} */ ({})) {
   if (typeof observe !== 'function') throw new TypeError('A capacity observation port is required.');
+  /** @param {{ phase: MediaPhase, paths: CapacityPaths, requirements: MediaCapacityRequirements, alternatives?: CapacityAlternative[] }} request
+   * @param {Cancellation} [options] */
   return async function check({ phase, paths, requirements, alternatives = [] }, { signal } = {}) {
     if (!['acquisition', 'extraction', 'generation'].includes(phase) || !Array.isArray(alternatives)) {
       throw new TypeError('Invalid media capacity phase or alternatives.');

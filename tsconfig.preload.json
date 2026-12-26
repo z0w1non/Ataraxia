@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "noImplicitAny": false,
+    "tsBuildInfoFile": "./runtime/typescript/preload.tsbuildinfo"
+  },
+  "files": ["src/electron/preload.cjs"]
+}

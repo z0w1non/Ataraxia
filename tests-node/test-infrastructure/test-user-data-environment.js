@@ -72,7 +72,22 @@ export function createTestUserDataEnvironment(repositoryRoot, environment = proc
       if (name !== '.owner') rmSync(path.join(root, name), { recursive: true, maxRetries: 10, retryDelay: 200 });
     }
     rmSync(markerPath);
-    rmdirSync(root);
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try { rmdirSync(root); break; }
+        catch (error) {
+          if (error.code !== 'EBUSY' || attempt >= 10) throw error;
+          // Windows のプロセス終了後に残る短時間のディレクトリロックを待つ。
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+        }
+      }
+    }
+    catch (error) {
+      // Windows が空ディレクトリの削除を一時拒否した場合も所有記録を保持する。
+      try { writeFileSync(markerPath, marker, { flag: 'wx' }); }
+      catch (restoreError) { throw new AggregateError([error, restoreError], '所有マーカーを復元できませんでした。残存領域 ' + root); }
+      throw error;
+    }
   }
   return { env, root, cleanup };
 }

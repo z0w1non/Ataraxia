@@ -192,8 +192,12 @@ export async function inspectPermissionSessionSwitch(waitForDom, project, sessio
     if (!await wait(() => panel() && !confirm() && !revoke())) return { passed: false, phase: 'switch-revoke' };
     panel().querySelector(':scope > button:last-child').click();
     if (!await wait(() => !panel())) return { passed: false, phase: 'switch-close' };
-    settings()?.querySelector(':scope > button:last-child')?.click();
-    if (!await wait(() => !settings())) return { passed: false, phase: 'switch-close-settings' };
+    const closeSettings = settings()?.querySelector(':scope > button:last-child');
+    closeSettings?.click();
+    if (!await wait(() => !settings())) return { passed: false, phase: 'switch-close-settings',
+      detail: { buttonFound: Boolean(closeSettings), connected: Boolean(closeSettings?.isConnected),
+        openDialogs: [...document.querySelectorAll('dialog[open]')].map(item => item.id),
+        scope: settings()?.querySelector('[data-permission-scope]')?.dataset.permissionScope } };
     return { passed: isolated, phase: isolated ? undefined : 'switch-isolation' };
   } finally {
     if (select(session)?.getAttribute('aria-pressed') !== 'true') {

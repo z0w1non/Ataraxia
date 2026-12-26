@@ -1,8 +1,17 @@
-const bytes = (value) => Number.isSafeInteger(value) && value >= 0;
+// @ts-check
+/** @typedef {import('./media-capacity-types.js').MediaCapacitySnapshot} MediaCapacitySnapshot */
+/** @typedef {import('./media-capacity-types.js').MediaCapacityRequirements} MediaCapacityRequirements */
+/** @typedef {import('./media-capacity-types.js').CapacityCheck} CapacityCheck */
+/** @typedef {import('./media-capacity-types.js').MediaCapacityAssessment} MediaCapacityAssessment */
+/** @param {unknown} value @returns {value is number} */
+const bytes = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+/** @param {unknown} value */
 const optionalBytes = (value) => value === null || bytes(value);
 const gpuVendors = new Set(['nvidia', 'amd', 'intel', 'apple', 'qualcomm', 'unknown']);
 
 // Unknown observations never authorize an acquisition or generation.
+/** @param {MediaCapacitySnapshot} snapshot @param {MediaCapacityRequirements} requirements
+ * @returns {MediaCapacityAssessment} */
 export function assessMediaCapacity(snapshot, requirements) {
   if (!snapshot || !Array.isArray(snapshot.gpus) || !Array.isArray(snapshot.storage)
       || !['complete', 'unknown'].includes(snapshot.gpu_inventory)
@@ -32,7 +41,9 @@ export function assessMediaCapacity(snapshot, requirements) {
     }
     storage.set(entry.kind, entry);
   }
+  /** @type {CapacityCheck[]} */
   const checks = [];
+  /** @param {CapacityCheck['kind']} kind @param {number | null | undefined} available @param {number} required */
   const check = (kind, available, required) => {
     checks.push({ kind, status: required === 0 ? 'available' : available == null ? 'unknown'
       : available >= required ? 'available' : 'insufficient', required_bytes: required, free_bytes: available ?? null });

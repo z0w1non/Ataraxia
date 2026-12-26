@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { access, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { indexActiveLegacyTestDeclarations } from '../legacy-test-crosswalk.js';
+import { validateDocumentLinks } from '../../scripts/document-contract-validation.js';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -282,51 +283,22 @@ test('移植性要求は共通基盤の優先とプラットフォーム依存�
 
 test('資料の相対リンクと見出し参照は実在する対象へ到達する', async () => {
   const root = new URL('../../', import.meta.url);
-  const documents = ['AGENTS.md', 'README.md', 'tests/README.md', 'tests-node/EVIDENCE_RETENTION.md',
+  const files = ['AGENTS.md', 'README.md', 'tests/README.md', 'tests-node/EVIDENCE_RETENTION.md',
     'tests/data/core-review-candidates/replacement-review-notes-2026-12.md'];
   async function collect(directory) {
     for (const entry of await readdir(new URL(directory + '/', root), { withFileTypes: true })) {
       const file = directory + '/' + entry.name;
       if (entry.isDirectory()) await collect(file);
-      else if (entry.isFile() && file.endsWith('.md')) documents.push(file);
+      else if (entry.isFile() && file.endsWith('.md')) files.push(file);
     }
   }
   await collect('docs');
-  const anchors = new Map();
-  const links = [];
-  for (const file of documents) {
-    const headings = new Set();
-    const counts = new Map();
-    let fenced = false;
-    for (const [index, line] of (await read(file)).split(/\r?\n/u).entries()) {
-      if (/^\s*(?:\u0060{3}|~{3})/u.test(line)) { fenced = !fenced; continue; }
-      if (fenced) continue;
-      for (const [, anchor] of line.matchAll(/<a\s+id="([^"]+)"><\/a>/gu)) headings.add(anchor);
-      assert.doesNotMatch(line, /\]\(\.\.\/runtime\//u, file + ':' + (index + 1) + ' 実行環境の証拠はパスとして記録する');
-      const heading = /^#{1,6} (.+?)\s*#*\s*$/u.exec(line);
-      if (heading) {
-        const slug = heading[1].toLowerCase().replace(/<[^>]*>/gu, '')
-          .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replaceAll(' ', '-');
-        const count = counts.get(slug) ?? 0;
-        counts.set(slug, count + 1);
-        headings.add(count ? slug + '-' + count : slug);
-      }
-      for (const match of line.matchAll(/\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)/gu)) {
-        if (!/^(?:https?:|mailto:|data:)/iu.test(match[1])) links.push({ file, line: index + 1, href: match[1] });
-      }
-    }
-    anchors.set(file, headings);
-  }
-  for (const { file, line, href } of links) {
-    const [location, fragment] = href.split('#');
-    const target = location ? path.posix.normalize(path.posix.join(path.posix.dirname(file), decodeURIComponent(location))) : file;
-    await access(new URL(target, root)).catch(() => assert.fail(file + ':' + line + ' ' + href));
-    if (fragment && anchors.has(target)) {
-      assert.ok(anchors.get(target).has(decodeURIComponent(fragment)), file + ':' + line + ' ' + href);
-    }
-  }
+  const documents = new Map(await Promise.all(files.map(async file => [file, await read(file)])));
+  const issues = await validateDocumentLinks(documents, async target => {
+    try { await access(new URL(target, root)); return true; } catch { return false; }
+  });
+  assert.deepEqual(issues, []);
 });
-
 test('改善IDは出典ごとの一覧で重複せず、同番号の資料境界を明記する', async () => {
   for (const file of ['docs/ARCHITECTURE_REDESIGN.md', 'docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md',
     'docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md']) {

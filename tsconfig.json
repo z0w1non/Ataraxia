@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./runtime/typescript/ataraxia.tsbuildinfo"
+  },
+  "include": ["tests-node/types/**/*.test.ts"],
+  "files": [
+    "src/domain/media-capacity-types.ts",
+    "src/domain/backend-lifecycle-types.ts",
+    "src/domain/backend-lifecycle.js",
+    "src/domain/media-capacity.js",
+    "src/application/media-capacity-application.js",
+    "src/application/desktop-package-target.js",
+    "src/electron/media-capacity-diagnostics-ipc.js",
+    "src/electron/react-text-renderer.js",
+    "scripts/trials/contract-typechecks.ts"
+  ]
+}

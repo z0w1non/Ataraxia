@@ -1,0 +1,101 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { validateComfyImageOutput } from '../domain/comfy-image-workflow.js';
+
+const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
+const classes = new Set(['CheckpointLoaderSimple', 'CLIPTextEncode', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage']);
+export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl = globalThis.fetch, wait = delay,
+  timeoutMs = 600000 } = {}) {
+  if (![ensure, verifyConnection, fetchImpl, wait].every(port => typeof port === 'function')
+      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 1800000) throw new TypeError('Invalid ComfyUI ports.');
+  const owned = new Map();
+  async function request(connection, route, { body, signal, binary = false } = {}) {
+    const port = connection?.port;
+    if (!Number.isSafeInteger(port) || port < 1 || port > 65535 || await verifyConnection(connection) !== true) {
+      throw new Error('ComfyUI listener ownership is unverified.');
+    }
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(15000);
+    const response = await fetchImpl('http://127.0.0.1:' + port + route, {
+      method: body === undefined ? 'GET' : 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
+      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    });
+    if (!response.ok) { await response.body?.cancel(); throw new Error('ComfyUI request failed.'); }
+    const limit = binary ? 64 * 1024 ** 2 : 4 * 1024 ** 2;
+    const declared = response.headers.get('content-length');
+    if (declared && (!/^\d+$/u.test(declared) || Number(declared) > limit)) {
+      await response.body?.cancel(); throw new Error('ComfyUI response exceeds the limit.');
+    }
+    const reader = response.body?.getReader();
+    if (!reader) {
+      if (!binary && body !== undefined) return {};
+      throw new Error('ComfyUI response is empty.');
+    }
+    const chunks = []; let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > limit) throw new Error('ComfyUI response exceeds the limit.');
+        chunks.push(Buffer.from(value));
+      }
+    } catch (error) { await reader.cancel().catch(() => {}); throw error; }
+    finally { reader.releaseLock(); }
+    const bytes = Buffer.concat(chunks);
+    return binary ? bytes : bytes.length ? JSON.parse(bytes.toString('utf8')) : {};
+  }
+  function requireOwned(id, connection) {
+    if (!idPattern.test(id) || !owned.has(id) || owned.get(id) !== connection) throw new Error('Unknown ComfyUI prompt.');
+  }
+  async function cancelOwned(id) {
+    const connection = owned.get(id);
+    requireOwned(id, connection);
+    await request(connection, '/queue', { body: { delete: [id] } });
+    await request(connection, '/interrupt', { body: { prompt_id: id } });
+    owned.delete(id);
+  }
+  return Object.freeze({ ensure,
+    async submit(connection, workflow, { signal } = {}) {
+      if (!workflow || Object.keys(workflow).length !== 7 || Object.values(workflow).some(node => !classes.has(node?.class_type))) {
+        throw new TypeError('Unsupported ComfyUI workflow.');
+      }
+      const result = await request(connection, '/prompt', { body: { prompt: workflow }, signal });
+      if (!idPattern.test(result.prompt_id) || owned.has(result.prompt_id)) {
+        throw new Error('ComfyUI rejected the workflow.');
+      }
+      owned.set(result.prompt_id, connection);
+      if (result.node_errors && Object.keys(result.node_errors).length) {
+        await cancelOwned(result.prompt_id);
+        throw new Error('ComfyUI rejected part of the workflow.');
+      }
+      return result.prompt_id;
+    },
+    async wait(connection, id, { signal } = {}) {
+      requireOwned(id, connection);
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        signal?.throwIfAborted();
+        const history = await request(connection, '/history/' + id, { signal });
+        const result = history[id];
+        if (result?.status?.status_str === 'error') throw new Error('ComfyUI generation failed.');
+        if (result?.status?.completed === true) {
+          const images = result.outputs?.['7']?.images;
+          if (!Array.isArray(images) || images.length !== 1) throw new Error('ComfyUI output is invalid.');
+          owned.delete(id);
+          return images[0];
+        }
+        await wait(Math.min(1000, Math.max(1, deadline - Date.now())), undefined, { signal });
+      }
+      throw new Error('ComfyUI generation timed out.');
+    },
+    async read(connection, reference, { signal } = {}) {
+      const prefix = /^ataraxia-[a-f0-9-]{16,64}/u.exec(reference?.filename ?? '')?.[0];
+      const valid = validateComfyImageOutput(reference, prefix ?? '');
+      if (!prefix) throw new TypeError('Invalid image reference.');
+      const query = new URLSearchParams(valid);
+      return request(connection, '/view?' + query, { signal, binary: true });
+    },
+    cancelOwned
+  });
+}

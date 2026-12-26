@@ -26,6 +26,9 @@ export function shouldIgnoreElectronPackagePath(root, candidate, pathApi = creat
   const portableRelative = relative.replaceAll('\\', '/');
   const segments = portableRelative.split('/').map((segment) => segment.toLowerCase());
   const first = segments[0].toLowerCase();
+  // 型契約とコンパイラ設定は開発時だけ使用する。
+  if (first === 'src' && /\.(?:ts|tsx)$/iu.test(portableRelative)) return true;
+  if (segments.length === 1 && /^tsconfig(?:\.[a-z0-9-]+)?\.json$/iu.test(first)) return true;
   if (first === 'data' && segments.length > 1 && segments[1] !== 'default-user') return true;
   if (excludedRoots.has(first) || first === 'dist' || first === 'out') return true;
   if (excludedFiles.has(portableRelative.toLowerCase())) return true;

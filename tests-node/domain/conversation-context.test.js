@@ -47,3 +47,23 @@ test('an excluded saved assistant report cannot re-enter from Reporter state his
   const state = { history: [{ role: 'reporter', result: { response_text: 'Excluded report' } }] };
   assert.deepEqual(getConversationContextMessages(conversation, state), [{ role: 'user', content: 'Prior' }]);
 });
+
+test('uses the selected saved conversation and excludes reports belonging to hidden requests', () => {
+  const conversation = { entries: [
+    { kind: 'user_query', entry_id: 'a', body: 'Hidden request', included_in_context: false },
+    { kind: 'assistant_report', parent_entry_id: 'a', body: 'Hidden answer' },
+    { kind: 'user_query', entry_id: 'b', body: 'Visible request', active_candidate_id: 'new',
+      response_candidates: [{ id: 'old', response_text: 'Old answer' }, { id: 'new', response_text: 'Selected answer' }] },
+    { kind: 'assistant_report', parent_entry_id: 'b', body: 'Selected answer' },
+    { kind: 'user_query', entry_id: 'c', body: 'Current request' },
+  ] };
+  const state = { history: [
+    { role: 'reporter', result: { response_text: 'Old answer' } },
+    { role: 'reporter', result: { response_text: 'Deleted or superseded answer' } },
+    { role: 'reporter', result: { response_text: 'Selected answer' } },
+  ] };
+  assert.deepEqual(getConversationContextMessages(conversation, state), [
+    { role: 'user', content: 'Visible request' },
+    { role: 'assistant', content: 'Selected answer' },
+  ]);
+});

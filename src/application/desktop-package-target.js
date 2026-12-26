@@ -1,3 +1,5 @@
+// @ts-check
+/** @param {{ platform: string, architecture: string, temporarySmoke: boolean }} target */
 export function assertDesktopPackageTarget({ platform, architecture, temporarySmoke }) {
   if (typeof platform !== 'string' || typeof architecture !== 'string' || typeof temporarySmoke !== 'boolean') {
     throw new TypeError('Desktop packaging requires an explicit platform, architecture, and smoke mode.');

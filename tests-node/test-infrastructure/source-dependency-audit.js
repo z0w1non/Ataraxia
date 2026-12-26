@@ -251,7 +251,7 @@ export function resolveLocalModulePath(importerPath, specifier, availablePaths) 
   if (typeof importerPath !== 'string' || typeof specifier !== 'string' || !specifier.startsWith('.')) return null;
   const target = path.posix.normalize(path.posix.join(path.posix.dirname(importerPath), specifier));
   const candidates = path.posix.extname(target)
-    ? [target]
-    : [target, `${target}.js`, `${target}.mjs`, `${target}.cjs`, `${target}.json`, `${target}/index.js`];
+    ? [target, ...(target.endsWith('.js') ? [target.slice(0, -3) + '.ts', target.slice(0, -3) + '.tsx'] : [])]
+    : [target, `${target}.js`, `${target}.ts`, `${target}.tsx`, `${target}.mjs`, `${target}.cjs`, `${target}.json`, `${target}/index.js`, `${target}/index.ts`];
   return candidates.find((candidate) => availablePaths.has(candidate)) ?? null;
 }

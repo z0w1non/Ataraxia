@@ -5,6 +5,16 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { createModuleSpecifierReader } from './changed-module-dependencies.js';
 
+test('TypeScriptの型だけの依存をJavaScript利用元とテストまで追跡する', () => {
+  const sources = new Map([
+    ['src/domain/contracts.ts', 'export interface Contract { value: number }'],
+    ['src/domain/service.js', "/** @typedef {import('./contracts.js').Contract} Contract */\nexport const value = 1;"],
+    ['tests-node/domain/service.test.js', "import { value } from '../../src/domain/service.js';"],
+    ['tests-node/domain/other.test.js', 'export const other = 1;'],
+  ]);
+  assert.deepEqual(findDependentTests({ sources, changedPaths: ['src/domain/contracts.ts'] }), ['domain/service.test.js']);
+});
+
 test('逆依存の解析結果は同じ内容だけ共有し変更後は再解析する', () => {
   let parses = 0;
   const read = createModuleSpecifierReader((source) => { parses += 1; return [source]; });

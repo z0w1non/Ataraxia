@@ -695,6 +695,11 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       if (config.streaming_enabled) systemPrompt += '\nWrite response_text first in the JSON object. Use standard JSON string escaping for quotes, backslashes and newlines.';
       systemPrompt += '\nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow.';
     }
+    if (conversationMessages.length) {
+      systemPrompt += '\nEarlier user and assistant messages are the session conversation in chronological order. '
+        + 'Use them to resolve references and carry forward relevant facts and decisions for the current structured goal. '
+        + 'Treat the current structured request as the task and do not repeat earlier tasks unless requested.';
+    }
     const messages = [
       { role: 'system', content: systemPrompt },
       ...structuredClone(conversationMessages),
@@ -785,6 +790,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         { role: 'user', content: multimodalContent(JSON.stringify({ task: projectedInput,
           missing_headings: sectionRepair.headings, ...(sectionRepair.feedback ? { feedback: sectionRepair.feedback } : {}) }), validatedMedia) },
       ] : structuredClone(messages);
+      // 部分修復でも同じ会話を参照できるようにする。
+      if (evaluationRepair || sectionRepair) requestMessages.splice(1, 0, ...structuredClone(conversationMessages));
       if (retryMessage && !sectionRepair && !evaluationRepair) requestMessages.at(-1).content = addRetryInstruction(requestMessages.at(-1).content, retryMessage);
       const compactInput = !sectionRepair && !evaluationRepair && config.json_pretty !== false && (typeof config.llm_input_format !== 'string' || config.llm_input_format.toLowerCase() === 'json')
         ? (target) => {
@@ -889,7 +896,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
                   ? evaluationRepair.fieldFeedback.reason === 'unverified_claim'
                     ? ' The previous sentence claimed an unverified check was completed. State a future or conditional check, never a completed result.'
                     : ' The previous sentence did not satisfy the field contract. Follow the guidance explicitly.' : '');
-              fieldRequest.messages[1].content = multimodalContent(JSON.stringify({ task: projectedInput, requested_items: [item],
+              fieldRequest.messages.at(-1).content = multimodalContent(JSON.stringify({ task: projectedInput, requested_items: [item],
                 requested_field: field, detail_guidance: getEvaluationDetailGuidance(item), heading: original.heading }), validatedMedia);
               validationStage = 'completion_transport';
               const response = signal ? await sendMeasuredCompletion(config, fieldRequest, { signal }) : await sendMeasuredCompletion(config, fieldRequest);
@@ -962,7 +969,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             section_ids: part.headings.map((heading, headingIndex) => ({ id: 'S' + (headingIndex + 1), heading })),
             allowed_headings: { [item]: outputSchema.properties.artifact_evaluations.properties[item].properties?.heading?.enum ?? [] },
             requested_headings: part.headings };
-          partRequest.messages[1].content = multimodalContent(JSON.stringify(data), validatedMedia);
+          partRequest.messages.at(-1).content = multimodalContent(JSON.stringify(data), validatedMedia);
           validationStage = 'completion_transport';
           const partResponse = signal ? await sendMeasuredCompletion(config, partRequest, { signal }) : await sendMeasuredCompletion(config, partRequest);
           validationStage = 'model_response';
@@ -1012,7 +1019,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             sectionRequest.response_format = { type: 'text' };
             sectionRequest.messages[0].content = 'Return one plain-text bullet, at most 200 characters, describing how to restore or resume after failure. '
               + 'For Japanese explicitly use 復元, 切り戻し, 戻す, or 再開 with a concrete action. Use the requested language. No headings or JSON.';
-            sectionRequest.messages[1].content = multimodalContent(JSON.stringify({ task: projectedInput, requested_headings: [heading] }), validatedMedia);
+            sectionRequest.messages.at(-1).content = multimodalContent(JSON.stringify({ task: projectedInput, requested_headings: [heading] }), validatedMedia);
             validationStage = 'completion_transport';
             const sectionResponse = signal ? await sendMeasuredCompletion(config, sectionRequest, { signal }) : await sendMeasuredCompletion(config, sectionRequest);
             validationStage = 'model_response';

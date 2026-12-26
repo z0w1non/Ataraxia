@@ -22,7 +22,7 @@ Windowsでは次の実測・実装に基づき、必要な実行許可を初回�
 | `npm run test:all:links` | 所有GUID付きfixtureでhardlink・junction等を作成するため、初回から `require_escalated`。過去の通常実行では7件が `EPERM`、許可実行では7件成功。 |
 | `npm run test:ui`、`npm run test:ui:changed`、`npm run smoke:electron:hidden` | 初回から `require_escalated`。WindowsのElectron起動、合成領域のACL設定・読書き・子プロセス終了を許可範囲とする。過去の非表示GUIは許可実行で成功している。 |
 | `npm run test:electron-node` | Electron同梱Nodeを `ELECTRON_RUN_AS_NODE=1` で起動する。通常の低整合性ではElectron実行ファイルの起動失敗が記録されているため、初回から `require_escalated` を指定する。このNode専用経路の今回の実測はない。 |
-| `npm run smoke:electron`、`npm run smoke:electron-runtime` | 初回から `require_escalated`。現行設定では土日および平日7〜9時・19〜24時にWSBを使い、通常実行の `wsb` 起動は拒否、許可実行で起動・可視ランタイム成功。平日9〜19時のホスト実行でも対話デスクトップとElectron起動を含む許可を確保する。 |
+| `npm run smoke:electron`、`npm run smoke:electron-runtime` | 初回から `require_escalated`。現行設定では土日7〜24時および平日7〜9時・19〜24時にWSBを使う。過去に通常実行の `wsb` 起動は拒否、許可実行で起動・可視ランタイム成功。ホスト実行でも対話デスクトップとElectron起動を含む許可を確保する。 |
 | `npm run integration:native-picker`、`npm run integration:native-confirmation` | 初回から `require_escalated`。WSBまたはホストの対話デスクトップ、所有プロセスの照会とウィンドウメッセージを使う。許可実行で確認は成功、選択はダイアログ検出失敗。追加昇格で選択が成功する証拠はない。 |
 | `npm run smoke:packaged-electron` | 初回から `require_escalated`。可視GUIと所有一時配布先の生成・実行を許可する。今回WSB内の配布生成は成功、GUI受け入れは失敗。 |
 | `npm run package:desktop` | ローカル配置済み資産と出力先を使用する。取得が必要な場合は外部HTTPSの許可を別に確保する。過去に通常実行で `github.com` の `ENOTFOUND` が発生し、許可実行で成功した。取得を伴う場合は初回から取得先の許可を含める。 |

@@ -1573,9 +1573,9 @@ test('places selected historical turns between the system prompt and current str
   await execute({ role: role(), input: { goal: 'Current request' }, conversationMessages: [
     { role: 'user', content: 'Prior request' }, { role: 'assistant', content: 'Prior answer' },
   ], config: { json_retry_limit: 0 } });
-  assert.deepEqual(sent.messages.map(({ role: messageRole, content }) => ({ role: messageRole,
+  assert.match(sent.messages[0].content, /Use them to resolve references/u);
+  assert.deepEqual(sent.messages.slice(1).map(({ role: messageRole, content }) => ({ role: messageRole,
     content: messageRole === 'user' && content.includes('Current request') ? 'CURRENT' : content })), [
-    { role: 'system', content: `Prompt for test_role\n\n# GUI role result\nInclude a non-empty, user-readable \`role_text\` string describing the work performed or result. Whitespace-only text is invalid. Write it in the configured user output language.` },
     { role: 'user', content: 'Prior request' },
     { role: 'assistant', content: 'Prior answer' },
     { role: 'user', content: 'CURRENT' },
@@ -1606,6 +1606,30 @@ test('conversation context filtering excludes hidden entries from the captured C
   assert.match(payload, /Included earlier request/u);
   assert.match(payload, /Included earlier answer/u);
   assert.match(payload, /Current structured request/u);
+});
+
+test('Core and workflow roles receive selected prior turns in the actual completion request', async () => {
+  const conversationMessages = getConversationContextMessages({ entries: [
+    { kind: 'user_query', entry_id: 'one', body: 'The project is called Orion.',
+      active_candidate_id: 'selected', response_candidates: [
+        { id: 'old', response_text: 'Superseded answer' }, { id: 'selected', response_text: 'Orion confirmed.' },
+      ] },
+    { kind: 'assistant_report', parent_entry_id: 'one', body: 'Orion confirmed.' },
+    { kind: 'user_query', entry_id: 'two', body: 'What is it called?' },
+  ] }, { history: [{ role: 'reporter', result: { response_text: 'Superseded answer' } }] });
+  for (const id of ['core', 'researcher', 'reporter']) {
+    let sent;
+    const stop = new Error('synthetic transport stop');
+    const execute = createRoleExecutionApplication(dependencies(async (_config, request) => { sent = request; throw stop; }));
+    await assert.rejects(execute({ role: role({ id }), input: { goal: 'What is it called?' }, conversationMessages,
+      config: { json_retry_limit: 0 } }), error => error === stop);
+    assert.deepEqual(sent.messages.slice(1, -1), [
+      { role: 'user', content: 'The project is called Orion.' },
+      { role: 'assistant', content: 'Orion confirmed.' },
+    ]);
+    assert.match(sent.messages[0].content, /Use them to resolve references/u);
+    assert.match(sent.messages.at(-1).content, /What is it called\?/u);
+  }
 });
 
 test('reports read-only role input and completion inspection events only to the explicit observer', async () => {

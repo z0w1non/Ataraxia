@@ -55,6 +55,8 @@ import { getEmojiCategories, insertCatalogEmoji } from '../domain/emoji-picker.j
 import { connectEmojiPickerDialog } from './emoji-picker-dialog.js';
 import { createLocalizedTemplateTag, localizeStaticDocument, resolveUiTranslationKeys, formatUiTranslation } from './ui-localization.js';
 import { connectMediaCapacityDiagnostics } from './media-capacity-diagnostics-ui.js';
+import { connectManagedMediaAssets } from './managed-media-assets-ui.js';
+import { connectMediaModelCatalog } from './media-model-catalog-ui.js';
 import { formatSessionSearchStatus } from './session-search-status.js';
 import { setSessionSearchResultsBusy } from './session-search-results-state.js';
 import { createSessionDraftStore } from './session-draft-store.js';
@@ -291,16 +293,20 @@ document.addEventListener('click', event => {
   const button = event.target.closest?.('#application-agent-permissions');
   if (button) void agentPermissionUi.open({ level: 'application' }, button);
 });
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const button = event.target.closest?.('#conversation-agent-permissions');
   if (!button) return;
   if (!selectedSession) return;
   const scope = { level: 'session', project: selectedSession.projectName, session: selectedSession.id };
   if (button.dataset.pending === 'true') {
+    let approvals;
+    try { approvals = await window.ataraxia.agentPermissions.approvals(scope); }
+    catch { void agentPermissionUi.openApprovals(scope, button); return; }
+    if (selectedSession?.projectName !== scope.project || selectedSession?.id !== scope.session) return;
     delete button.dataset.pending; button.textContent = translate('権限設定');
-    void agentPermissionUi.openApprovals(scope, button);
-  } else void agentPermissionUi.open(scope, button,
-    proposePermissionFromDraft(document.querySelector('#conversation-request').value));
+    if (approvals.pending.length) { void agentPermissionUi.openApprovals(scope, button); return; }
+  }
+  void agentPermissionUi.open(scope, button, proposePermissionFromDraft(document.querySelector('#conversation-request').value));
 });
 const removePermissionPendingListener = window.ataraxia.agentPermissions.onPending(context => {
   if (selectedSession?.projectName === context.project && selectedSession?.id === context.session) {
@@ -7807,5 +7813,13 @@ const mediaCapacityUi = connectMediaCapacityDiagnostics({
 });
 mediaCapacityCheck.addEventListener('click', () => { void mediaCapacityUi.refresh(); });
 window.addEventListener('pagehide', mediaCapacityUi.dispose, { once: true });
+const managedMediaUi = connectManagedMediaAssets({
+  document, api: window.ataraxia.managedMediaAssets,
+  format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args)
+});
+window.addEventListener('pagehide', managedMediaUi.dispose, { once: true });
+const mediaCatalogUi = connectMediaModelCatalog({ document, api: window.ataraxia.mediaModels,
+  format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
+window.addEventListener('pagehide', mediaCatalogUi.dispose, { once: true });
 window.addEventListener('pagehide', () => { disposeMcpUi(); disposeOpenApiUi(); }, { once: true });
 markRendererUiReady();

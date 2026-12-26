@@ -144,6 +144,15 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   const owners = [
+    ['scripts/verify-local-backend-comparison.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する'],
+    ['scripts/verify-windows-archive-extraction.js', 'tests-node/platform/windows-7z-extraction.test.js', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
+    ['src/platform/comfyui-process-port.js', 'tests-node/application/comfyui-runtime.test.js', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
+    ['src/platform/windows-7z-extraction.js', 'tests-node/platform/windows-7z-extraction.test.js', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
+    ['scripts/verify-local-media-capacity.js', 'tests-node/platform/local-media-capacity-verification.test.js', 'GPU 実測の入口は明示実行と固定の読み取り照会に限定する'],
+    ['scripts/evaluate-language-and-ui-trials.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
+    ['scripts/verify-typescript-build.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
+    ['scripts/run-typescript-tests.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
+    ['scripts/trials/run-ui-trial.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
     ['scripts/measure-progress-output.js', 'tests-node/test-infrastructure/development-progress.test.js', '進捗照会の比較は同じ状態・根拠末尾・依存判定を要求する'],
     ['scripts/evaluate-validation-stages.js', 'tests-node/test-infrastructure/validation-stage-measurement.test.js', '検証段階の集計は欠測と失敗を除外せず判定不能にする'],
     ['scripts/evaluate-test-detection.js', 'tests-node/test-infrastructure/test-detection-evaluation.test.js', '選択した実テストは正常実装を受け入れ所有確認の変異を検出する'],
@@ -179,6 +188,20 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/verify-local-goal-and-settings.js', 'platform/local-backend-comparison-verification', '目標実測入口は残り回数と構造化応答の検証を要求する'],
+    ['scripts/verify-local-backend-comparison.js', 'platform/local-backend-comparison-verification', '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する'],
+    ['src/platform/safetensors-inspection.js', 'platform/safetensors-inspection', 'Safetensors の形状、領域、長さを実ファイルと照合する'],
+    ['scripts/verify-windows-archive-extraction.js', 'platform/windows-7z-extraction', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
+    ['src/platform/comfyui-process-port.js', 'application/comfyui-runtime', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
+    ['src/platform/comfyui-workspace.js', 'application/comfyui-runtime', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
+    ['src/platform/windows-7z-extraction.js', 'platform/windows-7z-extraction', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
+    ['scripts/verify-local-media-capacity.js', 'platform/local-media-capacity-verification', 'GPU 実測の入口は明示実行と固定の読み取り照会に限定する'],
+    ['src/platform/managed-asset-storage.js', 'application/managed-asset-installation', '管理資産は許可と各段階の容量判定後に検証済み版だけを切り替える'],
+    ['src/platform/verified-zip-extraction.js', 'platform/verified-zip-extraction', '検証済み ZIP は固定したファイルだけを展開し、逸脱とリンクを拒否する'],
+    ['scripts/verify-typescript-build.js', 'test-infrastructure/typescript-tooling', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
+    ['scripts/run-typescript-tests.js', 'test-infrastructure/typescript-tooling', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
+    ['scripts/trials/run-ui-trial.js', 'test-infrastructure/typescript-tooling', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
+    ['scripts/trials/ui-trial-electron.cjs', 'test-infrastructure/typescript-tooling', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
     ['scripts/audit-style-overrides.js', 'test-infrastructure/style-overrides', '操作部品の外観規則をコメントと関数内の区切りを保って抽出する'],
     ['scripts/build-local-web.js', 'application/local-web-read-runtime', 'WebビルドはローカルのReact資産を生成先へ出力する'],
     ['scripts/test-wait-trace-preload.js', 'test-infrastructure/wait-trace', '待機診断の記録先と保存内容を所有領域に限定する'],
@@ -252,6 +275,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/model-file-system-adapter.js', 'platform/model-file-system-adapter', 'model filesystem adapter lists supported files recursively, sorts paths, and skips symbolic links'],
     ['src/platform/node-file-system-adapter.js', 'platform/node-file-system-adapter', 'session directory deletion is restricted to valid direct children and refuses active markers'],
     ['src/platform/node-media-capacity-adapter.js', 'platform/media-capacity-adapter', 'observes parent volume for missing paths and preserves unknown on access failure'],
+    ['src/platform/media-model-catalog-storage.js', 'application/media-model-catalog-application', '実ファイルの登録・共有・移動と所有外の削除拒否を検証する'],
     ['src/platform/node-project-mutation-lock.js', 'platform/node-project-mutation-lock', 'リンクまたは通常ファイルのProjectルートにはロックを作成しない'],
     ['src/platform/node-workflow-preflight-adapter.js', 'platform/node-workflow-preflight-adapter', '実行前の容量は指定領域の利用可能ブロックから判定する'],
   ];
@@ -273,6 +297,11 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   assert.deepEqual(found.filter(([file]) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationは通信Portを経由する');
   const owners = [
+    ['verify-local-goal-and-settings', ['net', 'fetch'], '目標実測入口は残り回数と構造化応答の検証を要求する', 'local-backend-comparison-verification'],
+    ['verify-local-backend-comparison', ['net', 'fetch'], '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する', 'local-backend-comparison-verification'],
+    ['comfy-image-http-port', ['fetch'], '画像生成は固定工程、所有接続、容量判定と実 PNG 検証を通して保存する', '../application/comfy-image-generation'],
+    ['comfyui-process-port', ['net', 'fetch'], '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する', '../application/comfyui-runtime'],
+    ['managed-asset-storage', ['fetch'], '許可外への転送を追跡せず、取消後は切替を行わない', '../application/managed-asset-installation'],
     ['default-model-download', ['fetch'], '既存の検証済みファイルは取得せず安全でない転送先を拒否する'],
     ['audio-transcription-http-port', ['fetch'], 'rejects remote endpoints, redirects, invalid JSON and oversized responses before accepting a transcript'],
     ['completion-http-adapter', ['fetch'], 'rejects unsafe server and endpoint values before invoking fetch'],
@@ -294,7 +323,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   ];
   assert.deepEqual(found.sort(([left], [right]) => left.localeCompare(right)),
     owners.map(([name, boundaries]) => [name.startsWith('local-web-') && ['local-web-entry', 'local-web-request-panel'].includes(name)
-      ? `src/web/${name}.js` : `src/platform/${name}.js`, boundaries])
+      ? `src/web/${name}.js` : name.startsWith('verify-local-') ? `scripts/${name}.js` : `src/platform/${name}.js`, boundaries])
       .sort(([left], [right]) => left.localeCompare(right)), '新しい通信境界は検証先を分類する');
   for (const [name, , title, testName = name] of owners) {
     const source = await readFile(path.join(repositoryRoot, `tests-node/platform/${testName}.test.js`), 'utf8');
@@ -387,6 +416,8 @@ test('製品の実行時requireとresolveの参照先を監査する', async () 
     for (const call of findRuntimeRequireCalls(source)) calls.push([file, call.operation, call.argument, call.literal]);
   }
   assert.deepEqual(calls.sort(), [
+    ...['electron', 'node:fs', 'node:path', 'node:perf_hooks', 'node:url'].map(name =>
+      ['scripts/trials/ui-trial-electron.cjs', 'load', "'" + name + "'", true]),
     ['scripts/ensure-electron-windows-sandbox-access.js', 'resolve', "'electron/package.json'", true],
     ['src/electron/preload.cjs', 'load', "'electron'", true],
     ['src/platform/lmstudio-sdk-tokenizer-adapter.js', 'load', "'@lmstudio/sdk'", true],
@@ -478,7 +509,7 @@ test('全srcモジュールの静的依存が実在し、Nodeテストから到�
         for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
           const candidate = path.posix.join(relative, entry.name);
           if (entry.isDirectory()) await walk(root, candidate);
-          else if (entry.isFile() && candidate.endsWith('.test.js')) files.push(`tests-node/${candidate}`);
+          else if (entry.isFile() && /\.test\.(?:js|ts)$/u.test(candidate)) files.push(`tests-node/${candidate}`);
         }
       }
       await walk(root);
@@ -490,7 +521,7 @@ test('全srcモジュールの静的依存が実在し、Nodeテストから到�
     for (const entry of await readdir(path.join(repositoryRoot, directory, relative), { withFileTypes: true })) {
       const candidate = path.posix.join(relative, entry.name);
       if (entry.isDirectory()) files.push(...await listJavaScriptFiles(directory, candidate));
-      else if (entry.isFile() && /\.(?:js|cjs|mjs)$/u.test(entry.name)) files.push(path.posix.join(directory, candidate));
+      else if (entry.isFile() && /\.(?:js|cjs|mjs|ts|tsx)$/u.test(entry.name)) files.push(path.posix.join(directory, candidate));
     }
     return files;
   }

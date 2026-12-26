@@ -46,7 +46,7 @@ test('全Sandbox実行は分離デスクトップで接続し最小化を確認�
   assert.match(runner, /finally \{ closeSync\(diagnostic\); \}/u);
 });
 
-test('可視テストは平日7時以上9時未満と19時以降、土日は終日Sandboxで実行する', () => {
+test('可視テストは平日7時以上9時未満と19時以降、土日は7時以降Sandboxで実行する', () => {
   const select = (day, hour, minute = 0) => selectVisualTestExecution('smoke:electron',
     { enabled: true }, new Date(2026, 11, day, hour, minute));
   assert.equal(select(25, 0), 'host');
@@ -57,8 +57,14 @@ test('可視テストは平日7時以上9時未満と19時以降、土日は終�
   assert.equal(select(25, 18, 59), 'host');
   assert.equal(select(25, 19), 'sandbox');
   assert.equal(select(25, 23, 59), 'sandbox');
-  assert.equal(select(26, 0), 'sandbox');
+  assert.equal(select(26, 0), 'host');
+  assert.equal(select(26, 6, 59), 'host');
+  assert.equal(select(26, 7), 'sandbox');
+  assert.equal(select(26, 19), 'sandbox');
   assert.equal(select(26, 12), 'sandbox');
+  assert.equal(select(27, 0), 'host');
+  assert.equal(select(27, 6, 59), 'host');
+  assert.equal(select(27, 7), 'sandbox');
   assert.equal(select(27, 12), 'sandbox');
   assert.equal(select(27, 23, 59), 'sandbox');
   assert.equal(select(28, 0), 'host');

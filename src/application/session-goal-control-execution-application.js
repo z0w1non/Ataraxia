@@ -1,4 +1,4 @@
-import { getSessionGoalControlRoles, validateSessionGoalControlOutput } from '../domain/session-goal-control-roles.js';
+import { getSessionGoalControlRoles, bindSessionGoalControlRole, validateSessionGoalControlOutput } from '../domain/session-goal-control-roles.js';
 import { evaluateSessionGoal } from '../domain/session-goal-evaluation.js';
 import { validateSessionGoalState } from '../domain/session-goal.js';
 
@@ -63,7 +63,7 @@ export function createSessionGoalControlExecutionApplication({ executeRole, agen
         const modelHash = routeDigest(route);
         // The configured prompt resolver treats system_prompt as a file name. Use
         // the candidate's prompt as its purpose so the trusted fallback is used.
-        const { system_prompt: prompt, ...role } = definition;
+        const { system_prompt: prompt, ...role } = bindSessionGoalControlRole(definition, snapshot);
         role.purpose = prompt;
         role.output_schema.properties.role_text = { type: 'string', minLength: 1, maxLength: 4096 };
         role.output_schema.required.push('role_text');

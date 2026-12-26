@@ -48,6 +48,23 @@ test('許可と入力を束縛し既存ロール実行器から提案だけを�
   assert.equal(f.budget.snapshot().model_calls, 1);
 });
 
+test('目標ロールの出力契約を現在の改訂と実在する根拠に束縛する', async () => {
+  const f = fixture();
+  f.snapshot.evidence = [{ id: 'e1', criterion_id: 'goal:original', kind: 'verification', outcome: 'passed', revision: 1 }];
+  f.deps.executeRole = async ({ role, validateResult }) => {
+    const proposal = role.output_schema.properties.proposal.properties;
+    assert.deepEqual(proposal.revision.enum, [1]);
+    assert.deepEqual(proposal.assessments.items.properties.criterion_id.enum, ['goal:original']);
+    assert.deepEqual(proposal.assessments.items.properties.evidence_ids.items.enum, ['e1']);
+    assert.throws(() => validateResult({ result: 'x', role_text: 'x',
+      proposal: { revision: 0, status: 'complete', assessments: [] } }));
+    return { result: 'x', role_text: 'x', proposal: { revision: 1, status: 'complete',
+      assessments: [{ criterion_id: 'goal:original', status: 'satisfied', evidence_ids: ['e1'] }] } };
+  };
+  const result = await createSessionGoalControlExecutionApplication(f.deps).propose({ ...f.input, roleId: 'goal_evaluator' });
+  assert.equal(result.proposal.proposal.revision, 1);
+});
+
 test('許可拒否、予算欠落、不明ロールでは実行しない', async () => {
   const f = fixture();
   let executed = 0;

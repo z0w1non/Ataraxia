@@ -1,0 +1,10 @@
+import { createManagedAssetInstallation, createManagedAssetCapacityGate } from '../application/managed-asset-installation.js';
+import { createManagedAssetStorage } from '../platform/managed-asset-storage.js';
+import { resolveMediaBackendAsset } from '../domain/media-backend-assets.js';
+
+// カタログと許可判定は信頼済みの構成から渡す。画面入力を配布元として使わない。
+export function createManagedAssetRuntime({ root, resolveAsset = resolveMediaBackendAsset, authorize, checkCapacity, fetchImpl, extract7z } = {}) {
+  return createManagedAssetInstallation({ resolveAsset, authorize,
+    executePhase: createManagedAssetCapacityGate({ checkCapacity }),
+    storage: createManagedAssetStorage({ root, fetchImpl, extract7z }) });
+}

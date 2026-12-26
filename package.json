@@ -11,6 +11,13 @@
   "main": "src/electron/bootstrap.js",
   "description": "Ataraxia desktop application",
   "scripts": {
+    "typecheck": "node node_modules/typescript/bin/tsc --project tsconfig.json && node node_modules/typescript/bin/tsc --project tsconfig.preload.json",
+    "build:types": "node node_modules/typescript/bin/tsc --project tsconfig.build.json",
+    "verify:types": "node scripts/verify-typescript-build.js",
+    "test:types": "node scripts/run-typescript-tests.js",
+    "pretest": "npm run typecheck && npm run test:types",
+    "pretest:all": "npm run typecheck && npm run test:types",
+    "prepackage:desktop": "npm run typecheck",
     "build:local-web": "node scripts/build-local-web.js",
     "preweb:serve": "npm run build:local-web",
     "web:serve": "node scripts/serve-local-web.js",
@@ -83,8 +90,12 @@
   "devDependencies": {
     "@electron/asar": "4.3.4",
     "@electron/packager": "20.3.1",
+    "@mantine/core": "^9.9.2",
+    "@mantine/hooks": "^9.9.2",
+    "@types/node": "22.20.8",
     "electron": "45.6.1",
-    "rolldown": "1.5.1"
+    "rolldown": "1.5.1",
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "fast-xml-parser": "5.12.1",

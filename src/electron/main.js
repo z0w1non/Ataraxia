@@ -236,7 +236,12 @@ import { createAudioTranscriptionApplication, createImageCaptionApplication } fr
 import { createKoboldCppBuildSelectionApplication } from '../application/koboldcpp-build-selection-application.js';
 import { createKoboldCppReleaseApplication } from '../application/koboldcpp-release-application.js';
 import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adapter.js';
-import { createMediaCapacityObservation } from '../composition/media-capacity-runtime.js';
+import { createMediaCapacityObservation, createMediaCapacityRuntime } from '../composition/media-capacity-runtime.js';
+import { createManagedAssetRuntime } from '../composition/managed-asset-runtime.js';
+import { registerManagedMediaAssetsIpc } from './managed-media-assets-ipc.js';
+import { registerMediaModelCatalogIpc } from './media-model-catalog-ipc.js';
+import { createMediaModelCatalogRuntime } from '../composition/media-model-catalog-runtime.js';
+import { inspectSafetensors } from '../platform/safetensors-inspection.js';
 import { createSessionMediaCapacityObservation } from '../composition/approved-media-gpu-query.js';
 import { registerMediaCapacityDiagnosticsIpc } from './media-capacity-diagnostics-ipc.js';
 import { createKoboldCppReleaseHttpPort } from '../platform/koboldcpp-release-http-port.js';
@@ -10323,7 +10328,8 @@ async function runGuiLocaleSmoke() {
         warningNamesTarget: Boolean(message?.textContent.includes(targetName)),
         warningExplainsIrreversibility: description?.textContent === ${JSON.stringify(projectDeleteDescription)},
         dialogGeometry, sessionRowsBefore: document.querySelectorAll('#project-list [data-session-select][aria-pressed="true"]').length };
-    })()`, true);
+    })().catch(error => ({ smokeError: { name: error?.name, message: error?.message } }))`, true);
+    if (projectDeletionResult.smokeError) throw new Error('Project deletion smoke: ' + JSON.stringify(projectDeletionResult.smokeError));
     if (projectDeletionResult.dialogOpened) {
       guiSmokeWindowController?.prepareForInput();
       mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ESC' });
@@ -12409,6 +12415,42 @@ async function start() {
     getPaths: () => ({ destination: resolveApplicationModelsDirectory(), temporary: app.getPath('temp') }),
   });
   app.once('will-quit', disposeMediaCapacityDiagnostics);
+  const mediaAssetRoot = nodePaths.join(userDataRoot, 'media-backend-assets');
+  const disposeManagedMediaAssets = registerManagedMediaAssetsIpc({
+    ipcMain, getMainWindow: () => mainWindow,
+    createInstaller: ({ authorize }) => createManagedAssetRuntime({
+      root: mediaAssetRoot, authorize,
+      checkCapacity: createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) })
+    }),
+    confirm: async (window, asset) => {
+      if (!window || window.isDestroyed()) return false;
+      const result = await dialog.showMessageBox(window, {
+        type: 'question', buttons: ['取得する', '取消'], defaultId: 1, cancelId: 1,
+        message: 'ComfyUI ' + asset.version + ' を取得しますか？',
+        detail: [asset.url, '取得量 ' + asset.bytes + ' bytes', '展開上限 ' + asset.expandedBytes + ' bytes',
+          mediaAssetRoot, asset.license, asset.licenseUrl].join('\n')
+      });
+      return result.response === 0;
+    }
+  });
+  app.once('will-quit', disposeManagedMediaAssets);
+  const mediaCatalog = createMediaModelCatalogRuntime({ directory: userDataRoot,
+    managedDirectory: nodePaths.join(userDataRoot, 'media-models'), authorize: async () => true });
+  const disposeMediaCatalog = registerMediaModelCatalogIpc({ ipcMain, getMainWindow: () => mainWindow,
+    catalog: mediaCatalog, inspectFile: inspectSafetensors, createId: randomUUID,
+    chooseFile: async window => {
+      const result = await dialog.showOpenDialog(window, { properties: ['openFile'],
+        filters: [{ name: 'Safetensors', extensions: ['safetensors'] }] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
+    confirmRemove: async (window, model) => {
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['登録を解除', '取消'],
+        defaultId: 1, cancelId: 1, message: model.label + ' の登録を解除しますか？',
+        detail: 'モデルファイルは保持します。' });
+      return result.response === 0;
+    }
+  });
+  app.once('will-quit', disposeMediaCatalog);
   const openRelatedDirectory = createRelatedDirectoryOpener({ pathApi: nodePaths, repositoryRoot, configurationRoot,
     getConfig: () => appConfig, getModelSettings: modelSettingsApplication.getSettings, folderId: guiBackgroundStore.folderId,
     listProjects: projectStore.listProjectNames, listSessions: sessionStore.listSessions, paths, projectRoot,
