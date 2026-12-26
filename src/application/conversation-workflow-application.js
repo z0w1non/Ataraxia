@@ -384,6 +384,12 @@ export function createConversationWorkflowApplication({ conversationApplication,
         signal?.throwIfAborted();
         return { ...result, conversation };
       }
+      if (regenerate && (typeof result.response_text !== 'string' || !result.response_text.trim())) {
+        throw Object.assign(new Error('A regenerated response must contain new readable text.'), {
+          code: 'CONVERSATION_REGENERATION_EMPTY',
+        });
+      }
+      signal?.throwIfAborted();
       const elapsed = Math.round(now() - workflowStartedAt);
       const generationMetadata = { elapsed_ms: Number.isFinite(elapsed) ? Math.max(0, Math.min(604_800_000, elapsed)) : 0 };
       // 自動依頼では明示的なユーザー操作を要する設定提案を適用・公開しない。

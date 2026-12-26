@@ -3,6 +3,32 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PendingWorkflowFields, WorkflowProgress } from '../../src/electron/react-workflow-progress.js';
+import { formatWorkflowMetrics, formatWorkflowDuration, formatWorkflowReason, workflowRoleExpansion, workflowDisplayStart } from '../../src/electron/workflow-display.js';
+
+test('実行ロールの遷移時だけ新しいロールを展開し、手動操作を保持する', () => {
+  const first = [{ status: 'running' }];
+  assert.deepEqual(workflowRoleExpansion(first, [], undefined), { index: 0, expanded: [true] });
+  assert.deepEqual(workflowRoleExpansion(first, [false], 0), { index: 0, expanded: [false] });
+  const next = [{ status: 'complete' }, { status: 'running' }];
+  assert.deepEqual(workflowRoleExpansion(next, [true], 0), { index: 1, expanded: [false, true] });
+  assert.deepEqual(workflowRoleExpansion(next.map(step => ({ ...step, status: 'complete' })), [false, true], 1),
+    { index: 1, expanded: [false, true] });
+});
+
+test('ロールの試行上限は初回を含み、内部の理由コードを表示しない', () => {
+  assert.equal(formatWorkflowMetrics({ elapsedMs: 10, retryCount: 2, retryLimit: 3 }, String),
+    '10 ms  2 / 4');
+  assert.equal(formatWorkflowMetrics({ elapsedMs: 0, retryCount: 0, retryLimit: -1 }), '0 ms  0 / ∞');
+  assert.equal(formatWorkflowMetrics({}), '');
+  assert.equal(formatWorkflowMetrics({ elapsedMs: 1234 }), '1234 ms');
+  assert.equal(formatWorkflowDuration(60_000), '1m 0s');
+  assert.equal(formatWorkflowDuration(90_061_000), '1d 1h 1m 1s');
+  assert.equal(workflowDisplayStart({ phase: 'A' }, undefined, 100), 100);
+  assert.equal(workflowDisplayStart({ phase: 'A', elapsed_ms: 15 }, undefined, 100), 85);
+  assert.equal(workflowDisplayStart({ phase: 'A' }, { phase: 'A', status: 'running', displayStartedAt: 25 }, 100), 25);
+  assert.equal(formatWorkflowReason('empty_response', String), '応答が空です');
+  assert.equal(formatWorkflowReason('INTERNAL_ERROR', String), '詳細を確認できません');
+});
 
 test('実行進捗は展開状態、本文、未計測と再試行情報を表示する', () => {
   const html = renderToStaticMarkup(createElement(WorkflowProgress, {
@@ -15,7 +41,7 @@ test('実行進捗は展開状態、本文、未計測と再試行情報を表�
   assert.match(html, /確認 · 完了/u);
   assert.match(html, /計画 · 実行中/u);
   assert.match(html, /途中/u);
-  assert.match(html, /未計測 1 \/ 3/u);
+  assert.doesNotMatch(html, /未計測/u);
 });
 
 test('実行中の表示は展開し、状態通知と段階一覧を分離する', () => {
@@ -25,6 +51,16 @@ test('実行中の表示は展開し、状態通知と段階一覧を分離す�
   assert.match(html, /class="ui-disclosure conversation-workflow-details" open=""/u);
   assert.match(html, /role="status"/u);
   assert.match(html, /conversation-pending-workflow-roles/u);
-  assert.match(html, /実行状況/u);
-  assert.match(html, /<summary[^>]*>計画 · 実行中<\/summary>/u);
+  assert.doesNotMatch(html, /実行状況/u);
+  assert.match(html, /<summary[^>]*>計画 · 実行中<small/u);
+});
+
+test('段階表示はフェード設定と途中の本文を共有する', () => {
+  const html = renderToStaticMarkup(createElement(PendingWorkflowFields, {
+    progress: [{ heading: '計画', status: 'running', preview: '途中' }], translate: String, fadeMs: 120,
+  }));
+  assert.match(html, /workflow-streaming/u);
+  assert.match(html, /--workflow-fade-duration:120ms/u);
+  assert.match(html, /workflow-stream-label/u);
+  assert.match(html, /streaming-new-text/u);
 });

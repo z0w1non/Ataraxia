@@ -1,5 +1,12 @@
 import { resolveTooltipPlacement } from './tooltip-placement.js';
 
+export function formatShortcutTooltip(content, shortcuts = '') {
+  if (!content) return '';
+  const keys = shortcuts.trim().split(/\s+/u).filter(Boolean).map(key => key.replaceAll('Control+', 'Ctrl+'));
+  const missing = keys.filter(key => !content.includes(key));
+  return missing.length ? content + ' · ' + missing.join(' / ') : content;
+}
+
 export function createTooltipOwnership() {
   let current;
   return Object.freeze({
@@ -50,6 +57,12 @@ export function initializeTooltipLayer(document, window, ownership = createToolt
     target.setAttribute('data-tooltip', nativeTitle);
     target.removeAttribute('title');
     return nativeTitle;
+  }
+
+  function tooltipContent(target) {
+    const shortcuts = target.getAttribute?.('aria-keyshortcuts') ?? '';
+    const content = migrateNativeTitle(target) || (shortcuts ? target.getAttribute?.('aria-label') || target.textContent?.trim() || '操作' : '');
+    return formatShortcutTooltip(content, shortcuts);
   }
 
   for (const target of document.querySelectorAll('[title]')) migrateNativeTitle(target);
@@ -119,7 +132,7 @@ export function initializeTooltipLayer(document, window, ownership = createToolt
       hide();
       return;
     }
-    const content = migrateNativeTitle(target);
+    const content = tooltipContent(target);
     if (!content) return;
     if (activeTarget === target && activeTooltip) {
       if (activeTooltip === sharedTooltip) sharedTooltipContent.textContent = content;
@@ -146,7 +159,7 @@ export function initializeTooltipLayer(document, window, ownership = createToolt
     openTooltip(displayGeneration);
   }
 
-  const resolveTarget = (event) => event.target?.closest?.('[data-tooltip], [title]');
+  const resolveTarget = (event) => event.target?.closest?.('[data-tooltip], [title], [aria-keyshortcuts]');
   const showFocused = () => {
     if (!focusedTarget || focusedTarget === dismissedTarget) return hide();
     show(focusedTarget);
@@ -206,6 +219,7 @@ export function initializeTooltipLayer(document, window, ownership = createToolt
     hide();
   };
   document.addEventListener('pointerdown', (event) => {
+    if (event.target?.closest?.('.workspace-resize')) hide();
     pointerActivatedTarget = resolveTarget(event);
     dismissOnActivation(event);
   }, true);
@@ -243,13 +257,13 @@ export function initializeTooltipLayer(document, window, ownership = createToolt
       for (const record of records) {
         if (record.attributeName === 'title' && record.target.hasAttribute('title')) migrateNativeTitle(record.target);
         if (record.attributeName === 'disabled' && record.target === activeTarget && activeTarget.disabled) hide();
-        if (record.attributeName === 'data-tooltip' && record.target === activeTarget && activeTooltip === sharedTooltip) {
-          sharedTooltipContent.textContent = activeTarget.getAttribute('data-tooltip') ?? '';
+        if (['data-tooltip', 'aria-keyshortcuts', 'aria-label'].includes(record.attributeName) && record.target === activeTarget && activeTooltip === sharedTooltip) {
+          sharedTooltipContent.textContent = tooltipContent(activeTarget);
           if (!sharedTooltipContent.textContent) hide();
         }
       }
     });
-    observer.observe(document.body, { attributes: true, attributeFilter: ['title', 'disabled', 'data-tooltip'], childList: true, subtree: true });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['title', 'disabled', 'data-tooltip', 'aria-keyshortcuts', 'aria-label'], childList: true, subtree: true });
   }
 
   hide();

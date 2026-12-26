@@ -28,6 +28,15 @@ import { resolveWorkspaceCitations } from '../../src/domain/workspace-reference-
 
 const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 
+function recordRoleRequests(respond) {
+  const requests = [];
+  const execute = createRoleExecutionApplication(dependencies(async (config, request) => {
+    requests.push(request);
+    return respond(config, request, requests.length);
+  }));
+  return { requests, execute };
+}
+
 test('最終回答の共通要件を両ロールへ渡しストリームと提案の契約を維持する', async () => {
   for (const id of ['reporter', 'charactor']) for (const core of [true, false]) {
     let request;
@@ -389,14 +398,12 @@ test('Verifierの構造化根拠をモデル要求から標準の検証結果へ
 });
 
 test('Executorの評価項目不足は不足した原表記と箇条書き制約を再試行へ渡す', async () => {
-  const requests = [];
   const retries = [];
   const timings = [];
   let validations = 0;
-  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
-    requests.push(request);
+  const { requests, execute } = recordRoleRequests(async () => {
     return { choices: [{ message: { content: JSON.stringify({ result: 'ok', role_text: '完了' }) } }] };
-  }));
+  });
   await execute({ role: role({ id: 'executor' }), input: { goal: '資料を作成する。' },
     config: { json_retry_limit: 1, user_output_language: 'Japanese' }, onModelRetry: (event) => retries.push(event),
     onModelTiming: (event) => timings.push(event), validateResult: () => {
@@ -414,7 +421,6 @@ test('Executorの評価項目不足は不足した原表記と箇条書き制約
 });
 
 test('Executorは不足見出しだけを補い検証済みの評価を保持する', async () => {
-  const requests = [];
   const draft = { result: 'draft', role_text: '草案', commands: [], artifact_evaluations: {
     互換性: { heading: '方針', assessment: '対応端末を確認する。', conclusion: '旧方式を維持する。' },
   } };
@@ -422,11 +428,10 @@ test('Executorは不足見出しだけを補い検証済みの評価を保持す
     result: { type: 'string' }, role_text: { type: 'string' }, commands: { type: 'array', items: { type: 'object' } },
     artifact_evaluations: { type: 'object' },
   }, additionalProperties: false };
-  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
-    requests.push(request);
-    return { choices: [{ finish_reason: 'stop', message: { content: requests.length === 1
+  const { requests, execute } = recordRoleRequests(async (_config, _request, count) => {
+    return { choices: [{ finish_reason: 'stop', message: { content: count === 1
       ? JSON.stringify(draft) : '## 復旧\n- 旧方式へ戻す。\n- 対象を確認する。' } }] };
-  }));
+  });
   let repaired;
   const result = await execute({ role: role({ id: 'executor', output_schema: base }), input: { goal: '移行計画を作成。' },
     config: { json_retry_limit: 1, override: { max_tokens: 2048 } }, validateResult: (value) => {
@@ -2443,4 +2448,19 @@ test('構造化評価がある Executor は本文への評価の重複記述を�
   const prompt = request.messages[0].content;
   assert.match(prompt, /artifact_evaluations/u);
   assert.doesNotMatch(prompt, /discuss each exact item name in a separate clause in the substantive section bodies/u);
+});
+
+test('直接回答では挨拶を含む依頼本文と空の作業結果の意味をモデルへ渡す', async () => {
+  for (const id of ['reporter', 'charactor']) {
+    let wire;
+    const stop = new Error('synthetic transport stop');
+    const execute = createRoleExecutionApplication(dependencies(async (_config, request) => { wire = request; throw stop; }));
+    const definition = role({ id, input_schema: structuredClone(roleContracts.schemas.agent_reporter_input),
+      output_schema: structuredClone(roleContracts.schemas.agent_reporter_output) });
+    await assert.rejects(execute({ role: definition, input: { goal: 'こんにちは', constraints: [], phase: 'DirectReport',
+      latest_stage: '', results: {} }, config: {} }), error => error === stop);
+    assert.match(wire.messages[0].content, /goal field contains the user’s actual message/u);
+    assert.match(wire.messages[0].content, /empty results field is expected/u);
+    assert.equal(JSON.parse(wire.messages.at(-1).content).goal, 'こんにちは');
+  }
 });

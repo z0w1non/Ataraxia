@@ -67,7 +67,9 @@ export function projectConversationRoleHistory(workflowResult) {
     if (response && roleText.trim() === response.trim()) continue;
     projected.push({ heading, roleIcon: builtInRoleIcons.has(entry.role) ? entry.role : undefined,
       body: roleText,
-      timestamp: entry.timestamp, elapsedMs: Number.isSafeInteger(entry.elapsed_ms) && entry.elapsed_ms >= 0 ? entry.elapsed_ms : null });
+      timestamp: entry.timestamp, elapsedMs: Number.isSafeInteger(entry.elapsed_ms) && entry.elapsed_ms >= 0 ? entry.elapsed_ms : null,
+      retryCount: Number.isSafeInteger(entry.retry_count) && entry.retry_count >= 0 ? entry.retry_count : null,
+      retryLimit: Number.isSafeInteger(entry.retry_limit) && entry.retry_limit >= -1 ? entry.retry_limit : null });
   }
   return projected;
 }
@@ -120,8 +122,9 @@ export function projectConversationRows(options) {
     if (kind === 'assistant_report' && displayOptions.showWorkflow !== false) {
       const roleResults = projectConversationRoleHistory(entry.workflow_result).map((role) => ({ ...role, sourceId: nextQuoteId() }));
       const timeline = projectWorkflowTimeline(entry.workflow_result);
-      if (roleResults.length || timeline.steps.length || timeline.waiting) {
-        workflow = { roleResults, timeline, generating: entry.workflow_generating === true };
+      const generating = entry.workflow_generating === true;
+      if (roleResults.length || (generating && (timeline.steps.length || timeline.waiting))) {
+        workflow = { roleResults, timeline: generating ? timeline : null, generating };
       }
     }
     const quote = message ? { body: entry.body, id: nextQuoteId(), primary: true } : null;

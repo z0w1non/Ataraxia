@@ -402,8 +402,8 @@ test('セッション選択buttonが行幅全体を占め、選択状態と補�
   has(styles, /#project-list \.project-sessions\s*>\s*ul\s*>\s*li\s*\{[^}]*display:\s*grid;[\s\S]{0,180}gap:\s*0;[\s\S]{0,180}grid-template-columns:\s*minmax\(0,\s*1fr\);[\s\S]{0,180}padding:\s*0;[\s\S]{0,180}width:\s*100%/su, 'session rowは内側余白なしの1fr gridにする');
   has(styles, /#project-panel \.session-row > :is\([^}]*width:\s*100%[^}]*background:\s*transparent/su, '選択buttonを透過・全幅にする');
   has(styles, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover時に行全体をハイライトする');
-  has(styles, /\.project-panel-list-row:has\(> :is\(\[data-session-select\], \[data-recent-session-select\]\)\[aria-pressed="true"\]\)\s*\{[^}]*background:\s*var\(--accent-icon-hover[^}]*color:\s*var\(--accent-text/su, '選択行の共有色');
-  has(styles, /\.project-panel-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/su, '選択中hoverにも完成色を使う');
+  has(styles, /\.project-panel-list-row:has\(> :is\(\[data-session-select\], \[data-recent-session-select\]\)\[aria-pressed="true"\]\)\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary-text\) 12%, transparent\)[^}]*color:\s*var\(--primary-text/su, '選択行の共有色');
+  has(styles, /\.project-panel-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--primary-text\) 18%/su, '選択中hoverにも前景色を少量混ぜる');
   has(styles, /\.session-row > :is\([^}]*> :is\(span, small\)\s*\{[^}]*background:\s*transparent/su, 'session名の子要素は透過する');
   has(styles, /#project-panel \.session-row small\s*\{[^}]*color:\s*var\(--secondary-text/su, '補助情報はsecondary textを使う');
   has(styles, /#project-panel \.project-panel-list-row:has\([^}]*small\s*\{[^}]*color:\s*inherit/su, '選択中の補助情報は選択前景色を継承する');

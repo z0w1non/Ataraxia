@@ -1,6 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { connectWorkspacePanels } from '../../src/electron/workspace-panels.js';
+
+test('境界ドラッグは幅を直接更新し終了時に保存する', async () => {
+  const elements = new Map(), saved = [];
+  function find(id) {
+    if (!elements.has(id)) {
+      const events = new Map(), attributes = new Map(), properties = new Map();
+      elements.set(id, { dataset: {}, style: { setProperty: (key, value) => properties.set(key, value),
+        getPropertyValue: key => properties.get(key) }, setAttribute: (key, value) => attributes.set(key, value),
+        getAttribute: key => attributes.get(key), addEventListener: (key, fn) => events.set(key, fn),
+        emit: (key, event) => events.get(key)?.(event), setPointerCapture() {}, focus() {}, textContent: '' });
+    }
+    return elements.get(id);
+  }
+  const document = { getElementById: find, documentElement: { dataset: {} }, querySelector: () => null,
+    addEventListener() {}, removeEventListener() {} };
+  const window = { matchMedia: () => ({ matches: false, addEventListener() {} }),
+    MutationObserver: class { observe() {} disconnect() {} } };
+  const controller = connectWorkspacePanels({ document, window, initial: { sidebar_width: 360 },
+    defaultWidths: { sidebar: 360, details: 320 }, saveSetting: (...args) => saved.push(args) });
+  const handle = find('workspace-project-resize'), workspace = find('secondary-view');
+  const event = x => ({ pointerId: 1, button: 0, clientX: x, preventDefault() {} });
+  handle.emit('pointerdown', event(100));
+  handle.emit('pointermove', event(110));
+  handle.emit('pointermove', event(125));
+  assert.equal(workspace.style.getPropertyValue('--project-panel-width'), '385px');
+  assert.equal(saved.length, 0);
+  handle.emit('pointerup', event(125));
+  await Promise.resolve();
+  assert.equal(workspace.style.getPropertyValue('--project-panel-width'), '385px');
+  assert.deepEqual(saved, [['gui.sidebar_width', 385]]);
+  handle.emit('pointerdown', event(100));
+  handle.emit('pointermove', event(150));
+  handle.emit('pointercancel', event(150));
+  assert.equal(workspace.style.getPropertyValue('--project-panel-width'), '385px');
+  controller.dispose();
+});
 
 const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
@@ -12,8 +49,9 @@ const submenuPosition = await readFile(new URL('../../src/electron/session-subme
 const has = (source, pattern) => assert.ok(pattern.test(source), `契約が見つかりません: ${pattern}`);
 
 test('パネル境界の細い角丸線はホバー時だけ表示する', () => {
-  has(css, /\.workspace-resize::before\s*\{[^}]*inset-inline:\s*3\.5px[^}]*border-radius:\s*999px[^}]*background:\s*transparent/su);
-  has(css, /\.workspace-resize:hover::before\s*\{[^}]*background:\s*var\(--border/su);
+  has(css, /\.workspace-resize::before\s*\{[^}]*inset-inline:\s*calc\(50% - 2px\)[^}]*border-radius:\s*999px[^}]*background:\s*transparent/su);
+  has(css, /\.workspace-resize\s*\{[^}]*position:\s*absolute;\s*inset:\s*0/su);
+  has(css, /\.workspace-boundary:hover \.workspace-resize::before\s*\{[^}]*background:\s*var\(--border/su);
   assert.doesNotMatch(css, /\.workspace-resize:hover\s*\{/u);
 });
 
@@ -44,7 +82,7 @@ test('textareaのポインター操作枠を抑え、キーボード焦点と設
 });
 
 test('選択中Sessionの文字色と面色は選択状態で同時に指定する', () => {
-  has(css, /\.project-panel-list-row:has\([^}]*background:\s*var\(--accent-icon-hover[^}]*color:\s*var\(--accent-text/su);
+  has(css, /\.project-panel-list-row:has\([^}]*background:\s*color-mix\(in srgb, var\(--primary-text\) 12%, transparent\)[^}]*color:\s*var\(--primary-text/su);
 });
 
 test('Project行は枠線なし、内側のProjectボタンとSessionボタンは全幅', () => {
@@ -66,7 +104,7 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   has(css, /button\.ui-button\.icon-button:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
   has(css, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/su);
   has(css, /\.project-accordion-trigger > \[data-project-label\]\s*\{[^}]*min-width:\s*0;[^}]*text-overflow:\s*ellipsis;/su);
-  has(css, /\.project-panel-list-row:has\([^}]*color:\s*var\(--accent-text/su);
+  has(css, /\.project-panel-list-row:has\([^}]*color:\s*var\(--primary-text/su);
   has(css, /#project-panel \.session-row > :is\([^}]*padding-inline-start:\s*var\(--sidebar-label-inset/su);
   has(css, /\.project-accordion-trigger[^}]*width:\s*100%/su);
   has(css, /#project-panel \.session-row > :is\([^}]*width:\s*100%/su);

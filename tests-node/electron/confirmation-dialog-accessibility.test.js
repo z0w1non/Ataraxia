@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+let htmlSource;
+const readStaticHtml = () => htmlSource ??= readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
 
 test('MCP/OAuth/OpenAPI確認dialogの説明文がdialogのアクセシブルな説明へ接続される', async () => {
-  const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
+  const html = await readStaticHtml();
   const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
   const mcpTools = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-mcp-tools.js'), 'utf8');
   const openapiSmoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-openapi.js'), 'utf8');
@@ -24,9 +26,9 @@ test('MCP/OAuth/OpenAPI確認dialogの説明文がdialogのアクセシブルな
 });
 
 test('すべての静的dialogは同じdialog内の見出しで名前付けされ、説明参照先が解決する', async () => {
-  const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
+  const html = await readStaticHtml();
   const dialogs = [...html.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/gu)];
-  assert.equal(dialogs.length, 57, '静的dialog全件を対象にしてください');
+  assert.equal(dialogs.length, 56, '静的dialog全件を対象にしてください');
   for (const [, openingTag, content] of dialogs) {
     const id = openingTag.match(/\bid="([^"]+)"/u)?.[1] ?? '(IDなし)';
     const labelledBy = openingTag.match(/\baria-labelledby="([^"]+)"/u)?.[1]?.trim().split(/\s+/u) ?? [];
@@ -44,7 +46,7 @@ test('すべての静的dialogは同じdialog内の見出しで名前付けさ�
 });
 
 test('静的画面の名前・説明・操作対象のID参照は一意に解決する', async () => {
-  const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
+  const html = await readStaticHtml();
   const tags = [...html.matchAll(/<[A-Za-z][^>]*>/gu)].map((match) => match[0]);
   const ids = new Map();
   for (const tag of tags) {

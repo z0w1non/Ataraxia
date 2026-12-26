@@ -1,9 +1,11 @@
 import { waitForGuiSmokeState } from './gui-smoke-state-wait.js';
 
 export function assessSettingsTabPointerSamples(samples) {
-  return Boolean(samples?.restored === true && samples.normal?.background && samples.hover?.hovered === true
-    && samples.pressed?.active === true && samples.normal.background !== samples.hover.background
-    && samples.hover.background !== samples.pressed.background);
+  return Boolean(samples?.restored === true && samples.normal?.appearance && samples.hover?.hovered === true
+    && samples.pressed?.active === true && samples.normal.background === samples.hover.background
+    && samples.hover.background === samples.pressed.background
+    && samples.normal.appearance !== samples.hover.appearance
+    && samples.hover.appearance !== samples.pressed.appearance);
 }
 export async function waitForSettingsTabPointerState(read, predicate, { timeoutMs = 3000, intervalMs = 25 } = {}) {
   const result = await waitForGuiSmokeState(read, predicate, { timeoutMs, intervalMs: Math.max(1, intervalMs) });
@@ -27,7 +29,8 @@ async function readTabPointerState({ prepare, originalPage }) {
   const style = getComputedStyle(target);
   return { x, y, awayX: Math.max(1, innerWidth - 3), awayY: Math.max(1, innerHeight - 3),
     hit: hit === target || target.contains(hit), hovered: target.matches(':hover'), active: target.matches(':active'),
-    background: style.backgroundColor, foreground: style.color, originalPage: original.dataset.settingsPage,
+    background: style.backgroundColor, foreground: style.color,
+    appearance: [style.color, style.textDecorationLine, style.textDecorationStyle, style.fontWeight].join('|'), originalPage: original.dataset.settingsPage,
     selected: original.getAttribute('aria-selected') === 'true', theme: document.documentElement.dataset.theme };
 }
 
@@ -66,10 +69,10 @@ export async function inspectSettingsTabPointer(webContents) {
     await send('move', target.awayX, target.awayY);
     normal = await waitFor((state) => state.hit && !state.hovered && !state.active);
     await send('move', target.x, target.y);
-    hover = await waitFor((state) => state.hit && state.hovered && state.background !== normal.background);
+    hover = await waitFor((state) => state.hit && state.hovered && state.appearance !== normal.appearance);
     down = true;
     await send('down', target.x, target.y);
-    pressed = await waitFor((state) => state.hit && state.active && state.background !== hover.background);
+    pressed = await waitFor((state) => state.hit && state.active && state.appearance !== hover.appearance);
   } finally {
     try { await restoreSettingsTabPointer({
       release: async () => {

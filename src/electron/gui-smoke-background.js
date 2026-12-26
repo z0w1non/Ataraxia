@@ -35,7 +35,7 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
       } finally {
         const row = [...find("gui-background-folders").children].find((item) => item.firstElementChild.textContent === added.name);
         if (!row) throw new Error("Missing background folder row.");
-        row.querySelector("button").click();
+        row.querySelector('[data-icon="remove-directory-reference"]').click();
         await wait(async () => !(await api.get()).folders.some((item) => item.id === added.id));
       }
       const after = await api.get();

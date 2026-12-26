@@ -746,6 +746,29 @@ test('rolls back regeneration when the workflow returns an incomplete result', a
   assert.deepEqual(calls, ['replace', 'capture', 'rollback']);
 });
 
+test('中断または空の再生成結果では候補を保存せず元の会話へ戻す', async () => {
+  for (const stopped of [false, true]) {
+    const controller = new AbortController(), calls = [];
+    const original = { entries: [{ entry_id: 'request-1', kind: 'user_query', body: 'Retry',
+      turn_status: 'completed', active_candidate_id: 'old', response_candidates: [{ id: 'old', response_text: '元の回答' }] },
+    { entry_id: 'report-1', kind: 'assistant_report', body: '元の回答' }] };
+    const execute = createConversationWorkflowApplication({ conversationApplication: {
+      async getConversation() { return structuredClone(original); },
+      async addRequest() { return { entries: [original.entries[0]] }; },
+      async addAssistantReport() { calls.push('report'); },
+      async updateRequestStatus() { calls.push('status'); },
+    }, now: () => 1, captureBaseSnapshot: async () => {}, hasRegeneratedCandidateSnapshot: async () => false,
+    executeWorkflow: async () => {
+      if (stopped) controller.abort();
+      return { complete: true, response_text: stopped ? '途中の回答' : '  ', task: {}, state: {} };
+    }, restoreRegeneratedExecution: async input => { calls.push('rollback'); assert.deepEqual(input.previousConversation, original); } });
+    await assert.rejects(execute({ projectName: 'Research', sessionId: 'session-a', request: 'Retry',
+      signal: controller.signal, regenerate: { entryIndex: 0, requestId: 'request-1', expectedBody: 'Retry' } }),
+    stopped ? { name: 'AbortError' } : { code: 'CONVERSATION_REGENERATION_EMPTY' });
+    assert.deepEqual(calls, ['rollback']);
+  }
+});
+
 test('snapshotがない再回答は作業ロールを再実行せず直接回答を生成する', async () => {
   let writes = 0;
   const candidate = { id: 'candidate-old', manifest: 'snapshot-completed-20261215-cccccccccccccccccccccccccccccccc.json', snapshot_revision: 1 };

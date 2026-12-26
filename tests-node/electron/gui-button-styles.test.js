@@ -241,18 +241,18 @@ test('無効状態は全コントロールで可読性を保ち、hoverやactive
 
 test('Session選択行は共通の選択背景と前景色を使う', () => {
   const selected = declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
-  assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
-  assert.match(selected, /color:\s*var\(--accent-text/u);
+  assert.match(selected, /background:\s*color-mix\(in srgb, var\(--primary-text\) 12%, transparent\)/u);
+  assert.match(selected, /color:\s*var\(--primary-text/u);
   assert.match(declarations('#project-panel .project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
 });
 test('最近Session一覧も選択行の共通スタイルを使用する', () => {
   const selected = declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
-  assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
-  assert.match(selected, /color:\s*var\(--accent-text/u);
+  assert.match(selected, /background:\s*color-mix\(in srgb, var\(--primary-text\) 12%, transparent\)/u);
+  assert.match(selected, /color:\s*var\(--primary-text/u);
   assert.match(declarations('#project-panel .project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
 });
 test('選択中Session行のホバー色と無効ボタンの共有規則を使う', () => {
-  assert.match(declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within)'), /background:\s*var\(--accent-pressed/u);
+  assert.match(declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within)'), /background:\s*color-mix\(in srgb, var\(--primary-text\) 18%, transparent\)/u);
   assert.match(declarationsContaining('.project-sessions button[aria-pressed="true"]:disabled:hover'), /background:\s*transparent/u);
 });
 test('keyboard focus-visibleは共有accent色の3px輪郭と外側offsetで見分けられる', () => {
@@ -285,8 +285,11 @@ test('range入力は標準操作を保ち、共有テーマのtrack・thumbと�
 
   assert.match(declarations('input[type="range"]:hover::-webkit-slider-thumb'), /background:\s*var\(--accent-icon-hover/u);
   assert.match(declarations('input[type="range"]:active::-webkit-slider-thumb'), /background:\s*var\(--accent-pressed/u);
-  assert.match(declarations('input[type="range"]:disabled::-webkit-slider-thumb'), /background:\s*var\(--panel/u);
-  assert.equal(declarations('input[type="range"]:disabled::-webkit-slider-runnable-track'), '');
+  const disabledThumb = declarations('input[type="range"]:disabled::-webkit-slider-thumb');
+  assert.match(disabledThumb, /background:\s*linear-gradient\(/u);
+  assert.match(disabledThumb, /0\.65rem 2px/u);
+  assert.match(disabledThumb, /border:\s*1px solid var\(--border/u);
+  assert.match(declarations('input[type="range"]:disabled::-webkit-slider-runnable-track'), /background:\s*var\(--panel/u);
 });
 
 test('rangeの境界とthumbはlight/dark各テーマで3対1以上の識別コントラストを保つ', async () => {
@@ -383,4 +386,10 @@ test('セッション操作メニューは行の表示切替規則を使う', as
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.session-row > \.session-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;[^}]*transition:/u);
   assert.match(css, /\.session-row:is\(:hover, :focus-within, :has\(> \[aria-expanded="true"\]\)\) > \.session-actions-trigger/u);
+});
+
+test('コンテキストメニューのボタンは共通の枠なしスタイルを維持する', () => {
+  const exclusions = styles.match(/:not\(:where\(\.workspace-command-list \*, \.project-context-menu \*, \.conversation-entry-context-menu \*\)\)/gu) ?? [];
+  assert.equal(exclusions.length, 5);
+  assert.match(styles, /\.project-context-menu\[popover\] > button,[\s\S]*?border: 0;[\s\S]*?display: flex;/u);
 });

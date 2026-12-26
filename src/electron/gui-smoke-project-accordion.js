@@ -459,16 +459,23 @@ export async function inspectQuickRequestRoundTrip(projectName, observedWait) {
   return { importPreviewShown, importPreviewCancelled, quickRequestPersisted };
 }
 export function inspectRecentSessionsDisclosure() {
-  const summary = document.querySelector('#recent-sessions-details > h3');
+  const summary = document.querySelector('#recent-sessions-details > summary');
   const details = summary?.parentElement;
   if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
     throw new Error('Recent sessions disclosure is not visible for the operation check.');
   }
-  summary.scrollIntoView?.({ block: 'nearest' });
-  if (!document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) {
-    throw new Error('Recent sessions list has no entries.');
+  const wasOpen = details.open;
+  try {
+    summary.scrollIntoView?.({ block: 'nearest' });
+    if (wasOpen) summary.click();
+    summary.click();
+    if (!details.open || !document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) {
+      throw new Error('Recent sessions list has no entries or could not be opened.');
+    }
+    return true;
+  } finally {
+    if (details.open !== wasOpen) summary.click();
   }
-  return true;
 }
 
 export async function inspectSidebarRowStyles() {
@@ -524,7 +531,6 @@ export async function inspectSidebarRowStyles() {
       const style = row && getComputedStyle(row);
       const buttonStyle = getComputedStyle(button);
       if (!row || !label || !style) return { missing: true };
-      probe.style.backgroundColor = row.matches(':hover, :focus-within') ? 'var(--accent-pressed)' : 'var(--accent-icon-hover)';
       const actions = [...row.querySelectorAll(':scope > .session-actions-trigger')];
       const actionColors = actions.length === 1 && actions.every((action) => {
         const actionStyle = getComputedStyle(action);
@@ -535,7 +541,7 @@ export async function inspectSidebarRowStyles() {
         })() : 'rgba(0, 0, 0, 0)';
         return actionStyle.color === style.color && actionStyle.backgroundColor === expectedBackground;
       });
-      probe.style.backgroundColor = row.matches(':hover, :focus-within') ? 'var(--accent-pressed)' : 'var(--accent-icon-hover)';
+      probe.style.backgroundColor = 'color-mix(in srgb, var(--primary-text) ' + (row.matches(':hover, :focus-within') ? '18%' : '12%') + ', transparent)';
       return {
         selected: button.getAttribute('aria-pressed') === 'true',
         rounded: style.borderTopLeftRadius === projectStyle.borderTopLeftRadius && parseFloat(style.borderTopLeftRadius) > 0,

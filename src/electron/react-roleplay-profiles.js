@@ -55,8 +55,8 @@ export function RoleplayEditorFields({ profile, translate, onChoose, onCrop, onC
     element('p', { key: 'status', role: 'status', 'data-roleplay-status': '' }),
     element('img', { key: 'preview', className: 'roleplay-icon-preview', alt: '', hidden: !profile?.has_icon }),
     element('div', { key: 'actions', className: 'dialog-actions' },
-      action('アイコンを選択', 'import', onChoose), action('アイコンを再クロップ', 'edit-last', onCrop),
-      action('アイコンを解除', 'remove-directory-reference', onClear), action('キャンセル', 'dialog-close', onCancel),
+      action('アイコンを選択', 'dialog-file', onChoose), action('アイコンを再クロップ', 'image-crop', onCrop),
+      action('アイコンを解除', 'remove-attachment', onClear), action('キャンセル', 'dialog-close', onCancel),
       action('保存', 'save', undefined, { type: 'submit', 'data-roleplay-save': '' })),
   ];
 }

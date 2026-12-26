@@ -2786,6 +2786,7 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {"path":"src/electron/workflow-display.js","tests":["electron/react-workflow-progress.test.js"]},
         {
           "path": "src/electron/structured-state-ui.js",
           "tests": [
@@ -3757,6 +3758,8 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {"path":"src/electron/related-directory-opener.js","tests":["electron/log-directory-opener.test.js"]},
+        {"path":"src/electron/input-token-usage-display.js","tests":["electron/prompt-inspection-ui-contract.test.js"]},
         {
           "path": "src/electron/workspace-file-opener.js",
           "tests": [

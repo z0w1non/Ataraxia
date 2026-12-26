@@ -65,7 +65,7 @@ test('会話本文はテーマの主文字色で読み、本文幅に72chの標�
   assert.match(css, /#conversation-entries > li\s*\{[^}]*box-sizing:\s*border-box/u);
   assert.match(css, /#conversation-entries\s*\{[^}]*width:\s*100%/u);
   assert.match(css, /li\[data-entry-kind="user_query"\]\s*\{[^}]*max-width:\s*min\(75%, var\(--conversation-panel-width, 100%\), var\(--conversation-panel-max-width, 72ch\)\)/u);
-  const answer = css.match(/#conversation-entries > li\[data-entry-kind="assistant_report"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const answer = css.match(/#conversation-entries > li:is\(\[data-entry-kind="assistant_report"\], \[data-stream-preview\]\)\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(answer, /width:\s*100%/u);
   assert.match(answer, /background:\s*transparent/u);
   assert.match(answer, /border:\s*(?:0|none)/u);

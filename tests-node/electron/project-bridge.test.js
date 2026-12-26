@@ -442,7 +442,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
   assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
   assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
-  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'applyChanges', 'applyExplicit', 'changeHistory', 'restoreChanges', 'set', 'reset', 'openDataDirectory']);
+  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'applyChanges', 'applyExplicit', 'changeHistory', 'restoreChanges', 'set', 'reset', 'openDataDirectory', 'openRelatedDirectory']);
+  await bridge.configuration.openRelatedDirectory({ kind: 'resources' });
+  assert.deepEqual(calls.at(-1), ['ataraxia:directory:open-related', { kind: 'resources' }]);
   await bridge.configuration.applyExplicit('set gui.auto_scroll to false', { project: 'Research', session: 'session-a' });
   assert.deepEqual(calls.at(-1), ['ataraxia:configuration-change:explicit', 'set gui.auto_scroll to false', { project: 'Research', session: 'session-a' }]);
   assert.equal(await bridge.configuration.searchReferences('font size', 3), 'font size');

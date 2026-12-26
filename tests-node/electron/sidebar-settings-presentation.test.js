@@ -24,13 +24,13 @@ test('ワークフロー詳細は枠線を持たず、ロールの経過時間�
   assert.match(css, /\.conversation-workflow-details\s*\{[^}]*border:\s*0;/u);
   assert.doesNotMatch(entries, /translate\('生成時間'\)\s*\+/u);
   const workflow = await read('react-conversation-workflow.js');
-  assert.match(workflow, /role\.elapsedMs/u);
+  assert.match(workflow, /formatWorkflowMetrics\(role, translate\)/u);
   assert.match(css, /\.conversation-workflow-details\s*,[^{}]*\{[^}]*background:\s*transparent/u);
 });
 
 test('時刻と生成時間は補助色を使い、送信と続きを同じ寸法にする', () => {
   assert.match(css, /\.conversation-generation-duration\s*\{[^}]*color:\s*var\(--secondary-text/u);
-  assert.match(css, /#conversation-submit,\s*#continue-reporter\s*\{[^}]*width:/u);
+  assert.match(css, /#conversation-submit,\s*#continue-reporter,\s*#conversation-stop\s*\{[^}]*width:/u);
 });
 
 test('ペルソナとキャラクターの追加にはプラスを使う', async () => {

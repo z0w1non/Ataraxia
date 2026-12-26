@@ -24,7 +24,8 @@ export function connectWorkspacePanels({ document, window, openModel, saveSettin
     let drag = null;
     const setWidth = value => {
       state[key + '_width'] = Math.max(240, Math.min(480, Math.round(value)));
-      render();
+      workspace.style.setProperty(key === 'sidebar' ? '--project-panel-width' : '--details-width', `${state[key + '_width']}px`);
+      handle.setAttribute('aria-valuenow', String(state[key + '_width']));
     };
     handle.setAttribute('aria-valuemin', '240');
     handle.setAttribute('aria-valuemax', '480');

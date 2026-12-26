@@ -486,7 +486,7 @@ test('仕様書はワークフローとロール結果の受け入れ済み動�
   assert.match(specification, /\| ロール結果 \|/u);
   assert.match(specification, /role_text/u);
   assert.match(specification, /response_text/u);
-  assert.match(specification, /最終回答より前に表示/u);
+  assert.match(specification, /回答本文と回答の操作ボタンの間に表示/u);
   assert.match(specification, /報告者の `response_text`/u);
 });
 

@@ -269,7 +269,8 @@ export async function inspectGuiControlStateSamples() {
   const sample = () => {
     const style = getComputedStyle(target);
     return { visible: target.getClientRects().length > 0, foreground: style.color,
-      background: style.backgroundColor, opacity: Number(style.opacity), disabled: target.disabled === true };
+      background: style.backgroundColor, decoration: style.textDecorationLine, fontWeight: style.fontWeight,
+      opacity: Number(style.opacity), disabled: target.disabled === true };
   };
   const settle = async () => {
     target.getBoundingClientRect();
@@ -293,8 +294,8 @@ export async function inspectGuiControlStateSamples() {
     }
     return value;
   };
-  const differs = (left, right) => left.foreground !== right.foreground
-    || left.background !== right.background || left.opacity !== right.opacity;
+  const differs = (left, right) => left.foreground !== right.foreground || left.decoration !== right.decoration
+    || left.fontWeight !== right.fontWeight || left.background !== right.background || left.opacity !== right.opacity;
   const wasDisabled = target.disabled;
   try {
     await settle();
@@ -317,7 +318,9 @@ export function assessGuiControlStateSamples(samples) {
     && /^rgba?\(/u.test(sample.foreground) && typeof sample.background === 'string' && /^rgba?\(/u.test(sample.background);
   return Boolean(valid(samples?.normal) && valid(samples?.selected) && valid(samples?.disabled)
     && samples.selected.selected === true && samples.disabled.disabled === true
-    && (samples.normal.foreground !== samples.selected.foreground || samples.normal.background !== samples.selected.background)
+    && (samples.normal.foreground !== samples.selected.foreground || samples.normal.background !== samples.selected.background
+      || (typeof samples.selected.decoration === 'string' && samples.normal.decoration !== samples.selected.decoration)
+      || (typeof samples.selected.fontWeight === 'string' && samples.normal.fontWeight !== samples.selected.fontWeight))
     && (samples.normal.foreground !== samples.disabled.foreground || samples.normal.background !== samples.disabled.background
       || samples.normal.opacity !== samples.disabled.opacity));
 }

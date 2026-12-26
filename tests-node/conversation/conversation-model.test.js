@@ -14,6 +14,7 @@ import {
   setConversationUserQuery,
   setConversationAnswer,
   deleteConversationEntry,
+  deleteInactiveConversationCandidate,
   createConversationBranch,
   validateConversation,
 } from '../../src/domain/conversation-model.js';
@@ -488,4 +489,24 @@ test('復旧記録は制限された形式だけ保存し再実行時に消去�
   assert.throws(() => setConversationTurnStatus(conversation, 0, 'failed', {
     recoveryEvidence: { ...evidence, operations: [{ path: '../private', action: 'modify' }] },
   }), /evidence/u);
+});
+
+test('最後の回答候補の削除は切替後の対象候補だけを除去する', () => {
+  const conversation = { artifact_type: 'conversation', entries: [
+    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z',
+      turn_status: 'completed', active_candidate_id: 'second', response_candidates: [
+        { id: 'first', response_text: '最初' }, { id: 'second', response_text: '二番目' },
+        { id: 'third', response_text: '三番目' },
+      ] },
+    { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: '二番目', timestamp: '2026-12-06T00:01:00Z' },
+  ] };
+  assert.throws(() => deleteInactiveConversationCandidate(conversation, 1, '二番目', 'second'));
+  const switched = structuredClone(conversation);
+  switched.entries[0].active_candidate_id = 'first';
+  switched.entries[1].body = '最初';
+  const updated = deleteInactiveConversationCandidate(switched, 1, '二番目', 'second');
+  assert.deepEqual(updated.entries[0].response_candidates.map(candidate => candidate.id), ['first', 'third']);
+  assert.equal(updated.entries[1].body, '最初');
+  assert.equal(switched.entries[0].response_candidates.length, 3);
+  assert.throws(() => deleteInactiveConversationCandidate(switched, 1, '変更済み', 'second'));
 });

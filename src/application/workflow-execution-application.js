@@ -498,7 +498,8 @@ export function createWorkflowExecutionApplication(dependencies) {
         const stageStart = readClock(monotonicNow);
         currentState.history.push(entry);
         await timedSaveState(structuredClone(currentState), saveContext);
-        onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role, status: 'running' });
+        onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+          status: 'running', retry_count: entry.retry_count, retry_limit: entry.retry_limit });
         writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-started', workflowRunId,
           { role: stage.role, phase: stage.id });
         try {

@@ -34,10 +34,15 @@ test('最近Session一覧は開示操作で表示され、選択後もProjectと
   assert.ok(source.includes('selectionFocusReturned')
     && source.includes('focusReturnedToRecentSelection') && source.includes('focusReturnedToProjectSelection'),
     'Session切替の再描画後に対応する選択操作へkeyboard focusを戻してください');
-  assert.ok(/while\s*\(Date\.now\(\)\s*<\s*deadline\s*&&\s*!activeSessionMatches\(\)\)[\s\S]{0,180}selected\?\.focus\(\{\s*preventScroll:\s*true\s*\}\)/u.test(source),
+  assert.ok(/while\s*\(Date\.now\(\)\s*<\s*deadline\s*&&\s*!activeSessionMatches\(\)\)[\s\S]{0,450}selected\?\.focus\(\{\s*preventScroll:\s*true\s*\}\)/u.test(source),
     '選択状態が反映された後、最近一覧で操作した項目へfocusを戻してください');
   assert.ok(/activeProjectName\s*===\s*selectedEntry\?\.projectName/u.test(source),
     '同名Sessionが他Projectにある場合も、対象Projectを誤らないことを確認してください');
   assert.ok(/recentSessionNavigation:\s*conversationResult\.recentSessionNavigation/u.test(source),
     '最近一覧の実矩形と選択状態をsmoke evidenceへ渡してください');
+});
+
+test('最近のセッションはネイティブの折りたたみで一覧を開閉する', async () => {
+  const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<details id="recent-sessions-details" class="ui-disclosure">\s*<summary class="ui-disclosure-trigger">最近のセッション<\/summary>[\s\S]*?id="recent-session-list"[\s\S]*?<\/details>/u);
 });

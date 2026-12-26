@@ -56,9 +56,9 @@ export async function inspectWorkspacePanels() {
     const resize = find('workspace-details-resize');
     const resizeRect = resize.getBoundingClientRect(), detailsRect = panel.getBoundingClientRect();
     const closeRect = close.getBoundingClientRect();
-    if (Math.abs(resizeRect.top) > 1 || Math.abs(resizeRect.height - window.innerHeight) > 2
-        || closeRect.top < 0 || closeRect.bottom > 80
-        || Math.abs(resizeRect.left + resizeRect.width / 2 - detailsRect.left) > 2) {
+    if (Math.abs(resizeRect.height - window.innerHeight) > 2
+        || closeRect.top < resizeRect.top || closeRect.bottom > resizeRect.top + 80
+        || Math.abs(resizeRect.right - detailsRect.left) > 2 || Math.abs(resizeRect.width - closeRect.width) > 1) {
       throw new Error('Details resize handle is not aligned with the panel boundary.');
     }
     const originalWidth = original.details_width;
@@ -110,19 +110,25 @@ export async function inspectWorkspacePanels() {
     const projectHandleRect = sidebarResize.getBoundingClientRect();
     const projectButtonRect = (sidebarState === 'true' ? sidebarClose : sidebar).getBoundingClientRect();
     const projectSurface = getComputedStyle(find('project-panel'));
+    for (const control of ['project-create-open', 'project-session-search', 'project-list', 'temporary-chat-open']) {
+      const style = getComputedStyle(find(control));
+      if (style.marginTop !== '0px' || style.marginBottom !== '0px') throw new Error('Project control has vertical margin: ' + control);
+    }
     if (projectSurface.backgroundColor !== 'rgba(0, 0, 0, 0)' || projectSurface.borderTopWidth !== '0px'
         || projectSurface.borderTopLeftRadius !== '0px' || projectSurface.boxShadow !== 'none') {
       throw new Error('Project panel must have a transparent, square, borderless surface.');
     }
     if (!sidebarResize.hidden) {
       const line = getComputedStyle(sidebarResize, '::before');
-      if (Number.parseFloat(line.width) > 1.5 || Number.parseFloat(line.borderTopLeftRadius) < 1
-          || (!sidebarResize.matches(':hover') && line.backgroundColor !== 'rgba(0, 0, 0, 0)')) {
+      if (Math.abs(Number.parseFloat(line.width) - 4) > 0.5 || Number.parseFloat(line.borderTopLeftRadius) < 1
+          || (!sidebarResize.parentElement.matches(':hover') && line.backgroundColor !== 'rgba(0, 0, 0, 0)')) {
         throw new Error('Project boundary line does not match the hover presentation.');
       }
     }
-    if ((sidebarState === 'true' && (sidebarResize.hidden || Math.abs(projectHandleRect.top) > 1
-        || Math.abs(projectHandleRect.height - window.innerHeight) > 2))
+    if ((sidebarState === 'true' && (sidebarResize.hidden
+        || Math.abs(projectHandleRect.height - window.innerHeight) > 2
+        || Math.abs(projectHandleRect.width - projectButtonRect.width) > 1
+        || Math.abs(projectHandleRect.left - find('project-panel').getBoundingClientRect().right) > 2))
         || (sidebarState !== 'true' && !sidebarResize.hidden)
         || Math.abs(projectButtonRect.top - closeRect.top) > 1) {
       throw new Error('Project drawer boundary or button position is invalid.');
@@ -237,10 +243,17 @@ export async function inspectWorkspacePanels() {
     if (find('settings-panel').hidden || find('settings-tab-model-connection').getAttribute('aria-selected') !== 'true') {
       throw new Error('Model settings did not open.');
     }
-    const category = find('settings-category');
-    category.value = 'advanced'; category.dispatchEvent(new Event('change', { bubbles: true }));
+    if (document.querySelector('#settings-category')) throw new Error('Settings category should be absent.');
+    const navigationStyle = getComputedStyle(find('settings-navigation'));
+    const tabStyle = getComputedStyle(find('settings-tab-model-connection'));
+    if (navigationStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' || tabStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
+        || tabStyle.borderTopWidth !== '0px') throw new Error('Settings navigation should be transparent and borderless.');
+    for (const id of ['agent-profile-import-sillytavern', 'agent-profile-import-openwebui']) {
+      if (!find(id).textContent.trim()) throw new Error('Profile actions should have visible labels.');
+    }
+    find('settings-tab-generation').click();
     if (find('settings-tab-generation').getAttribute('aria-selected') !== 'true'
-        || document.activeElement !== find('config-json-indent')) throw new Error('Settings category did not navigate.');
+        || find('settings-page-generation').hidden) throw new Error('Settings tab did not navigate.');
     find('model-diagnostic-run').click();
     const diagnosticDeadline = Date.now() + 8000;
     while (!find('model-diagnostic-status').textContent && Date.now() < diagnosticDeadline) {

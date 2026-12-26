@@ -9,9 +9,11 @@ export function BackgroundImages({ images, selected, onSelect }) {
     element('span', { className: 'background-image-name' }, item.name))));
 }
 
-export function BackgroundFolders({ folders, label, onRemove }) {
+export function BackgroundFolders({ folders, label, onRemove, openLabel, onOpen }) {
   return folders.map((item) => element('li', { key: item.id, className: 'model-directory-row' },
     element('span', { className: 'model-directory-path' }, item.name),
+    onOpen && element(UiButton, { className: 'icon-button ui-button', icon: 'folder-open',
+      label: openLabel + ': ' + item.name, tooltip: openLabel, onClick: () => onOpen(item) }),
     element(UiButton, { className: 'icon-button ui-button', icon: 'remove-directory-reference',
       label: label(item), tooltip: label(item), onClick: (event) => onRemove(item, event.currentTarget) })));
 }

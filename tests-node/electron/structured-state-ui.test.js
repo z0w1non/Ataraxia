@@ -9,7 +9,8 @@ test('構造化状態の画面は定義とセッション編集を分け、影�
     read('src/electron/structured-state-ui.js'), read('src/electron/index.html'), read('locales/electron-ui-static-en.json'),
   ]);
   assert.match(html, /data-settings-page="structured-state"/u);
-  assert.match(html, /id="structured-state-manage"/u);
+  assert.match(html, /id="structured-state-editor"/u);
+  assert.match(ui, /mountCatalog\(container\)/u);
   assert.match(ui, /findStructuredStateDefinitionImpacts/u);
   assert.match(ui, /await api\.configure\(project, id, \[\.\.\.selected\], changes, current\.state\.revision\)/u);
   assert.ok(JSON.parse(translations.replace(/^\uFEFF/u, ''))['構造化状態']);

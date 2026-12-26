@@ -5940,7 +5940,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "設定タブは共通の丸みを使い、hover状態は完成色で200ms以上遷移する"
+          "title": "設定タブは角丸なしで透過し、選択とホバーを文字装飾で区別する"
         }
       ]
     },
@@ -5952,7 +5952,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "設定タブは共通の丸みを使い、hover状態は完成色で200ms以上遷移する"
+          "title": "設定タブは角丸なしで透過し、選択とホバーを文字装飾で区別する"
         }
       ]
     },

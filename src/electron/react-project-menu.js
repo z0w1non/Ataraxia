@@ -24,7 +24,8 @@ export function projectMenuGroups(translate, projectName) {
   const action = (id, icon, label, attributes) => createMenuOperation({ id, icon, label: translate(label), attributes,
     target: { projectName }, confirmation: id === 'delete' ? 'dialog' : 'none' });
   return [
-    [action('rename', 'rename-project', '名前変更', { 'data-rename-project': '' }),
+    [action('open-directory', 'folder-open', '保存済みフォルダを開く', { 'data-open-project-directory': '' }),
+      action('rename', 'rename-project', '名前変更', { 'data-rename-project': '' }),
       action('create', 'new-session', '新しいセッション', { 'data-create-session': '' })],
     [action('archived', 'folder-open', 'アーカイブ済みセッション', { 'data-view-archived-sessions': '' }),
       action('import', 'import', '会話をインポート', { 'data-import-conversation': '' })],
@@ -48,7 +49,7 @@ export function organizeProjectMenu(groups, labels) {
   const byId = new Map(groups.flat().map(action => [action.id, action]));
   const take = ids => ids.map(id => { const action = byId.get(id); byId.delete(id); return action; }).filter(Boolean);
   const group = (id, icon, actions) => ({ type: 'submenu', id, icon, label: labels[id], accessible: labels[id], actions });
-  const primary = take(['create', 'rename']);
+  const primary = take(['create', 'rename', 'open-directory']);
   const sessions = take(['archived']);
   const imports = take(['import']);
   const library = take(['common', 'edit-prompt', 'import-prompt', 'versions', 'msty', 'knowledge', 'import-knowledge', 'quick', 'refinement']);

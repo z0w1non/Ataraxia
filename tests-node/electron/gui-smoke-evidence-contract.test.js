@@ -1103,12 +1103,12 @@ test('セッション検索の案内は表示・非表示で同じ内容と属�
     hidden = event.type === 'pointerout';
     description = hidden ? 'existing-help' : 'existing-help shared-tooltip';
   } };
-  const tooltip = { get hidden() { return hidden; }, textContent: '検索構文' };
+  const tooltip = { get hidden() { return hidden; }, textContent: '検索構文 · Ctrl+K' };
   try {
     globalThis.PointerEvent = class { constructor(type) { this.type = type; } };
     globalThis.document = { querySelector: (selector) => selector === '#project-session-search' ? trigger : tooltip };
     globalThis.window = { ataraxia: { ui: { getLocale: async () => ({ targetLocale: { gui_search_syntax: '検索構文' } }) } } };
-    assert.deepEqual(await inspectSessionSearchTooltip(), { shown: true, restored: true, text: '検索構文' });
+    assert.deepEqual(await inspectSessionSearchTooltip(), { shown: true, restored: true, text: '検索構文 · Ctrl+K' });
     assert.equal(description, 'existing-help');
   } finally {
     globalThis.document = originalDocument;
@@ -1824,10 +1824,11 @@ test('設定タブの両テーマ検査は失敗時にも元の状態を復元�
 });
 
 test('設定タブの押下描画はホバーと区別できることを要求する', () => {
-  const samples = { normal: { background: 'rgb(1, 1, 1)' }, hover: { background: 'rgb(2, 2, 2)', hovered: true },
-    pressed: { background: 'rgb(3, 3, 3)', active: true }, restored: true };
+  const samples = { normal: { background: 'transparent', appearance: 'normal' },
+    hover: { background: 'transparent', appearance: 'hover', hovered: true },
+    pressed: { background: 'transparent', appearance: 'pressed', active: true }, restored: true };
   assert.equal(assessSettingsTabPointerSamples(samples), true);
-  assert.equal(assessSettingsTabPointerSamples({ ...samples, pressed: { ...samples.pressed, background: samples.hover.background } }), false);
+  assert.equal(assessSettingsTabPointerSamples({ ...samples, pressed: { ...samples.pressed, appearance: samples.hover.appearance } }), false);
   assert.equal(assessSettingsTabPointerSamples({ ...samples, hover: { ...samples.hover, hovered: false } }), false);
 });
 import { inspectEmojiPickerOperations, assessEmojiPickerOperations } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';

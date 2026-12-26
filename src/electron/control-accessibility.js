@@ -1,6 +1,14 @@
 export function initializeControlAccessibility(document, window, language) {
   const actionIcons = [
     [/cancel|close|キャンセル|閉じる/iu, 'dialog-close'],
+    [/restore|復元|元に戻/iu, 'document-restore'],
+    [/rename|名前変更|名前を変更/iu, 'rename-session'],
+    [/compare|比較/iu, 'compare-text'],
+    [/insert|挿入|入力欄へ追加/iu, 'text-insert'],
+    [/import|取り込|取込/iu, 'import'],
+    [/search|検索/iu, 'search'],
+    [/diagnos|診断/iu, 'diagnose'],
+    [/apply|適用|反映|確定/iu, 'action-apply'],
     [/delete|remove|削除|解除/iu, 'trash'],
     [/save|保存/iu, 'save'],
     [/edit|編集/iu, 'edit-last'],

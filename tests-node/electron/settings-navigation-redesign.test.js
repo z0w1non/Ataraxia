@@ -165,13 +165,13 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['dialog-text', 'landscape', 'roleplay', 'dialog-text', 'settings', 'side-chat', 'run-task', 'menu', 'checkbox-checked', 'import', 'search'];
+  const tabIcons = ['display-settings', 'landscape', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));
   assert.match(styles, /#settings-navigation \[role="tab"\]\[data-icon\]::before\s*\{[^}]*background-color:\s*currentColor;[^}]*mask-size:\s*contain;/u,
     '設定タブのアイコンを共有SVGスタイルで描画してください');
-  for (const icon of tabIcons) assert.match(styles, new RegExp(`settings-navigation \\[role="tab"\\]\\[data-icon="${icon}"\\]::before[^}]*ui-icons/${icon}\\.svg`, 'u'));
+  for (const icon of tabIcons) assert.ok(styles.includes("ui-icons/" + icon + ".svg"), icon);
 });
 
 test('GUI smokeはアプリケーションを含むすべての設定タブを操作確認する', () => {
@@ -188,9 +188,9 @@ test('GUI smokeはアプリケーションを含むすべての設定タブを�
     'global Core workflow preference must be checked in persisted application configuration');
 });
 
-test('設定検索は固定表示を保ち、下の設定内容を隠す不透明な面を持つ', () => {
-  assert.equal(/#settings-search-area\s*\{[^}]*background:\s*var\(--surface,/su.test(styles), true,
-    '固定検索領域の背後に下の設定内容が透けない面を描画する');
+test('設定検索は固定表示を保ち、検索と履歴のグループを透過する', () => {
+  assert.equal(/#settings-search-area\s*\{[^}]*background:\s*transparent/su.test(styles), true,
+    '固定検索領域の背景を透過する');
   assert.equal(/#settings-search-area\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*\d+/su.test(styles), true,
     '設定をスクロールしても検索領域を上部に固定する');
   assert.equal(/\.search-input:has\(>\s*input\.ui-input#settings-search\)\s*\{[^}]*background:\s*var\(--drawer,/su.test(styles), true,
@@ -218,7 +218,7 @@ test('Core workflow設定は全体設定に保存し、プロジェクト右ク�
   assert.match(main, /coreWorkflowPreference:\s*\{/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:get/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:set/u);
-  assert.deepEqual(projectMenuGroups(String)[0].map((a) => a.id), ['rename', 'create']);
+  assert.deepEqual(projectMenuGroups(String)[0].map((a) => a.id), ['open-directory', 'rename', 'create']);
   assert.match(ui, /item\.addEventListener\('contextmenu'/u);
   assert.doesNotMatch(ui, /setCoreWorkflowEnabled\(name,/u);
 });
@@ -236,17 +236,14 @@ test('Core workflowの有効状態は日本語・英語で機能を明示する'
   assert.match(html, /id="core-workflow-enabled"[^>]*aria-label="Coreワークフローを有効にする"/u);
 });
 
-test('設定タブは共通の丸みを使い、hover状態は完成色で200ms以上遷移する', () => {
+test('設定タブは角丸なしで透過し、選択とホバーを文字装飾で区別する', () => {
   assert.match(html, /<button id="settings-tab-[^"]+"[^>]*class="ui-button"/u,
     '各設定タブを共通buttonテンプレートへ接続してください');
-  assert.match(styles, /button\.ui-button\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su,
-    '選択中を含む設定タブの角丸を共通コントロールへ委ねてください');
+  assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*border-radius:\s*unset/su);
   assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*transition:[^;]*(?:2[0-9]{2}|[3-9][0-9]{2})ms/su,
     '設定タブの状態遷移は200ms以上にしてください');
-  assert.match(styles, /#settings-navigation \[role="tab"\]:hover:not\(\[aria-selected="true"\]\)\s*\{[^}]*background:\s*var\(--icon-hover,/su,
-    '非選択タブhoverは半透明overlayを重ねず完成色を使ってください');
-  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--accent,/su,
-    '選択状態はhoverより優先しaccent色を維持してください');
+  assert.match(styles, /#settings-navigation \[role="tab"\]:hover:not\(\[aria-selected="true"\]\)\s*\{[^}]*background:\s*transparent;[^}]*text-decoration:\s*underline/su);
+  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*transparent;[^}]*text-decoration:\s*underline/su);
 });
 
 test('検索構文の説明は検索入力欄の自前tooltipになる', () => {

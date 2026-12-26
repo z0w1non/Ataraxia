@@ -17,7 +17,7 @@ test('依頼操作と背景の探索設定は同じ領域に配置し探索先�
   assert.match(tools, /id="prompt-inspection-open"/u);
   assert.ok(html.indexOf('class="settings-group ui-group background-directory-group"') < html.indexOf('id="gui-background-images"'));
   for (const id of ['gui-background-add-folder', 'koboldcpp-model-file-directory-add', 'koboldcpp-transcription-model-directory-add', 'koboldcpp-embedding-model-directory-add']) {
-    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="add-model-directory"[^>]*>探索ディレクトリを追加`, 'u'));
+    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="folder-add"[^>]*>探索ディレクトリを追加`, 'u'));
   }
   assert.match(await read('src/electron/react-model-directories.js'), /icon: 'remove-directory-reference'/u);
   assert.match(await read('src/electron/react-background-gallery.js'), /icon: 'remove-directory-reference'/u);

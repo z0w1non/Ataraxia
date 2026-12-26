@@ -18,10 +18,10 @@ test('表示スモークは両テーマの設定タブのホバーと押下を�
   assert.match(main, /visibleTextContrastPasses: assessGuiColorContrast\(colorContrastAudit\) && settingsTabPointerPassed/u);
 });
 
-test('設定タブの押下色はホバー色と独立して定義する', async () => {
+test('設定タブは透過を保ち押下時の文字装飾で状態を示す', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /#settings-navigation \[role="tab"\]:active:not\(\[aria-selected="true"\]\)\s*\{[^}]*var\(--panel/u);
-  assert.match(css, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]:active\s*\{[^}]*var\(--accent-pressed/u);
+  assert.match(css, /#settings-navigation \[role="tab"\]:active:not\(\[aria-selected="true"\]\)\s*\{[^}]*background:\s*transparent;[^}]*text-decoration:\s*underline double/u);
+  assert.match(css, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]:active\s*\{[^}]*background:\s*transparent;[^}]*text-decoration:\s*underline double/u);
 });
 
 test('両テーマの設定タブ状態描画を表示・非表示で必須検査する', async () => {

@@ -49,32 +49,40 @@ export function createStructuredStateUi({ document, api, translate }) {
     row.append(button('キャンセル', () => modal.close('cancel')), submit);
     modal.append(status, row);
   }
-  async function manage(trigger) {
-    const original = await api.catalog();
-    const modal = dialog('構造化状態の定義', trigger);
-    modal.dataset.structuredStateDialog = 'catalog';
-    const input = editor(modal, '共有定義（JSON）', original);
+  async function mountCatalog(container) {
+    let original = await api.catalog();
+    const input = editor(container, '共有定義（JSON）', original);
     const field = input.parentElement;
     const details = element('details', '', 'ui-disclosure');
     details.append(element('summary', '詳細編集', 'ui-disclosure-trigger'), field);
     const fields = element('div');
-    modal.append(fields, details);
+    container.append(fields, details);
     const definitionEditor = connectStructuredDefinitionEditor({ container: fields, json: input, translate });
     definitionEditor.load(original);
     let reviewed;
     input.addEventListener('input', () => { reviewed = undefined; });
-    actions(modal, async (status) => {
-      const candidate = definitionEditor.read();
-      const impacts = findStructuredStateDefinitionImpacts(original, candidate);
-      if (impacts.length && reviewed !== input.value) {
-        reviewed = input.value;
-        status.textContent = translate('保存値に影響する可能性があります。既存値は保持されます。もう一度保存して確認してください。')
-          + ' ' + impacts.join(', ');
-        return false;
-      }
-      await api.saveCatalog(candidate, original);
+    const status = element('p');
+    status.setAttribute('role', 'status');
+    const save = button('保存する', async () => {
+      save.disabled = true;
+      try {
+        const candidate = definitionEditor.read();
+        const impacts = findStructuredStateDefinitionImpacts(original, candidate);
+        if (impacts.length && reviewed !== input.value) {
+          reviewed = input.value;
+          status.textContent = translate('保存値に影響する可能性があります。既存値は保持されます。もう一度保存して確認してください。')
+            + ' ' + impacts.join(', ');
+          return;
+        }
+        original = await api.saveCatalog(candidate, original);
+        reviewed = undefined;
+        status.textContent = translate('設定を保存しました。');
+      } catch {
+        status.textContent = translate('入力または版を確認してください。変更は保存されていません。');
+      } finally { save.disabled = false; }
     });
-    modal.showModal(); fields.querySelector('input, button')?.focus();
+    save.id = 'structured-state-save';
+    container.append(status, save);
   }
   async function session(project, id, trigger) {
     const current = await api.get(project, id);
@@ -134,5 +142,5 @@ export function createStructuredStateUi({ document, api, translate }) {
     });
     modal.showModal(); checks.querySelector('input')?.focus();
   }
-  return Object.freeze({ manage, session });
+  return Object.freeze({ mountCatalog, session });
 }

@@ -413,6 +413,8 @@ test('英語localeの表示設定を実操作し保存後に読み戻して初�
   assert.match(localeFlow, /renderConversationEntries\(\{/u,
     '自動追従は実際の会話描画処理で確認してください');
   assert.match(localeFlow, /scrollProbe\.scrollTop/u, '実スクロール位置を確認してください');
+  assert.match(localeFlow, /\[data-workflow-role\] \.conversation-generation-duration/u,
+    'ロールの経過時間は現在の時間表示要素で照合してください');
   assert.match(localeFlow, /renderedTimestampsMatch/u, '会話とロールの時刻は実DOMで照合してください');
   assert.match(localeFlow, /&& guiDisplaySettingsLabelsEnglish && displaySettingsPersistedByReadback && displaySettingsRestored/u,
     '英語locale smoke全体の合格条件に表示設定操作を含めてください');

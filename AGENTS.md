@@ -52,7 +52,7 @@ Goalが開発計画全体の完遂を意図していれば、表現の完全一�
 
 | 種別 | 形式 | 主な管理先 | 割当済み最大ID |
 |---|---|---|---|
-| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-034` |
+| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-052` |
 | 設計方針 | `POL-NNN` | `docs/DESIGN_PRINCIPLES.md` | `POL-021` |
 | 開発知見 | `KNW-NNN` | `docs/ENGINEERING_KNOWLEDGE.md` | `KNW-078` |
 | アーキテクチャ移行段階 | `MIG-NN` | `docs/ARCHITECTURE_REDESIGN.md` | `MIG-20` |

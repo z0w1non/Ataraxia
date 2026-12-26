@@ -1,5 +1,24 @@
 # 開発計画の実施履歴
 
+### 2026-12-26 DEV-349 単体テストの共通化と冗長な検査の再設計
+
+- Executorの再試行テストに呼出し記録を共通化し、予算不明の再開条件は独立した合成状態で表形式に整理した。各ケースでモデル呼出しがないことを確認する。
+- 確認ダイアログの静的HTML読取りを共有した。固有のARIA参照検査とGUI証拠の検査は保持した。
+- Windowsで対象343件が成功した。役割の再試行、予算拒否、GUI行証拠、ダイアログ名の4種類の合成変異をすべて検出した。通常全件とGUI検証も成功した。
+- 同条件の対象テストをウォームアップ後に3回測定し、中央値は変更前676 ms、変更後660 msだった。差が小さいため高速化効果の根拠には採用しない。
+
+### 2026-12-26 DEV-353 背景メディアのタグ管理と自動タグ付けの再適用
+
+- メディアの手動タグ編集と削除、任意の再タグ付け、候補の追加と削除対象を示す置換確認を実装した。取消・失敗では保存済みタグを保持する。
+- 自動タグ付けと自動切替は既定で無効とした。最後の確定回答から選択し、該当なしと手動選択を保持する。適用範囲と継承元を表示する。
+- 合成メディアと模擬モデルで保存・再読込、候補変更、取消・失敗と手動優先を検証した。Windows x64の通常4,608成功・7スキップ、リンク7成功、GUI 1,505成功、非表示・表示版と配布版422項目、Electron 45.6.1配布ビルドが成功した。実モデル評価は追加実施していない。
+
+### 2026-12-26 DEV-348 関連パスを保存先の近くから開く
+
+- リソースとKoboldCppの設定欄、モデル・背景の探索先一覧、プロジェクト・セッションの既存メニューに保存済みフォルダを開く操作を追加した。
+- Mainで登録済み対象とディレクトリを検証し、不正なIPC入力、欠損、OS起動失敗を拒否・表示する。フォルダ作成や設定変更は行わない。
+- Windows x64の通常4,608成功・7スキップ（83a6638e-c448-419e-b89e-5ef2097aca15）、リンク7成功（bba6a3a9-4c9f-4a62-96b9-4f651ffbd0d6）、GUI 1,505成功、非表示・表示版と配布版422項目が成功した。OSのフォルダ起動は合成の起動先で検証し、Electron 45.6.1の標準配布を更新した。
+
 ### 2026-12-26 DEV-351 背景メディアの動画対応と階層別位置調整
 
 - PNG・JPEG・WebP・GIFとMP4・WebMを同じ一覧で管理する。画像12 MiB、動画64 MiBを上限とし、登録先を検査して元ファイルを保持する。選択前にブラウザで復号を確認する。
@@ -3491,6 +3510,9 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 
 | 優先項目 | 状態 | 根拠 |
 |---|---|---|
+| DEV-349 単体テストの共通化と冗長な検査の再設計 | 完了 | [共通準備と変異検出の検証](#2026-12-26-dev-349-単体テストの共通化と冗長な検査の再設計)。 |
+| DEV-353 背景メディアのタグ管理と自動タグ付けの再適用 | 完了 | [タグ管理と自動切替の検証](#2026-12-26-dev-353-背景メディアのタグ管理と自動タグ付けの再適用)。 |
+| DEV-348 関連パスを保存先の近くから開く | 完了 | [登録済みフォルダの検証](#2026-12-26-dev-348-関連パスを保存先の近くから開く)。 |
 | DEV-352 内部データ構造を意識しない設定と編集 | 完了 | [フォームと保存・表示の検証](#2026-12-26-dev-352-内部データ構造を意識しない設定と編集)。 |
 | DEV-351 背景メディアの動画対応と階層別位置調整 | 完了 | [背景メディアと階層設定の検証](#2026-12-26-dev-351-背景メディアの動画対応と階層別位置調整)。 |
 | DEV-269 必要性評価 | 対象外 | [既存検査と再評価条件](DEVELOPMENT_PLAN.md#efficiency-candidate-review)。追加導入・負荷試験は見送り。 |
@@ -3782,6 +3804,9 @@ Electron Rendererの`project-ui.js`は依頼・回答の本文を`textContent`�
 <!-- archived-development-work-selection -->
 ```json
 {
+  "DEV-349": {"priority":9,"requires":[],"parallel":false,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"単体テストの共通準備と重複候補を整理し検出能力を比較する","environment":"Windows","resume":"承認済みの範囲で着手する。DEV-177・201の分類と既存の効率化終了条件を確認し、製品開発を優先する。","scope":"ロール実行・ワークフロー・GUI証拠・ダイアログの単体テスト"},
+  "DEV-353": {"priority":4,"requires":[{"id":"DEV-351","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"背景メディアの手動タグ編集と自動タグ付けの再適用を検証する","environment":"Windows・GUI","resume":"DEV-351完了後、許可されたモデルと背景メディアの管理経路を確認する。","scope":"背景メディアのタグ管理・再タグ付け・自動切替設定"},
+  "DEV-348": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"関連パスの表示元を棚卸しし、既存操作を再利用して不足箇所を実装・検証する","environment":"Windows・GUI","resume":"承認済みの範囲で着手する。共有GUIの変更と検証は競合する作業と直列化する。","scope":"設定のパス欄・探索ディレクトリ・プロジェクトとセッションの既存操作メニュー"},
   "DEV-131": {"priority":9,"requires":[],"parallel":true,"resources":["測定"],"remaining":"対象外","environment":"Windows・許可済み評価環境","resume":"廃止","scope":"作業分割と並行性"},
   "DEV-276": {"priority":8,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"なし。権限の操作経路または判定規則の変更時に再検証する","environment":"Windows","resume":"新しい操作経路は共通判定に接続し、拒否・取消・監査を確認する","scope":"エージェント権限管理の共通基盤"},
   "DEV-143": {"priority":9,"requires":[{"id":"DEV-138","complete":true},{"id":"DEV-139","complete":true},{"id":"DEV-140","complete":true},{"id":"DEV-141","complete":true},{"id":"DEV-142","complete":true}],"parallel":true,"resources":["file:scripts/audit-test-waits.js","file:scripts/trace-test-waits.js","file:scripts/test-wait-trace-core.js","file:scripts/test-wait-trace-preload.js","file:tests-node/test-infrastructure/test-wait-inventory.test.js","file:tests-node/test-infrastructure/wait-trace.test.js"],"remaining":"なし。対象または検出規則の変更時に再照合する","environment":"Windows","resume":"先行条件を満たし、進捗表の残条件を再確認する","scope":"待機監査・追跡器と回帰検証。全体回帰と性能比較は DEV-136、196、197、201 完了後に実施","verificationResources":["Windows GUI","測定"],"verificationAfter":["DEV-136","DEV-196","DEV-197","DEV-201"]},

@@ -109,11 +109,11 @@ test('ショートカットの閉じるボタンを操作して閉じること�
 });
 
 test('設定タブと開閉操作は全ページの表示・選択・復元を要求する', () => {
-  const valid = { searchBackgroundOpaque: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
+  const valid = { searchGroupTransparent: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
     .map((page) => ({ page, selected: true, exclusive: true, visible: true, disclosure: true })),
   restored: true, closed: true };
   assert.equal(assessGuiSettingsNavigation(valid), true);
-  assert.equal(assessGuiSettingsNavigation({ ...valid, searchBackgroundOpaque: false }), false);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, searchGroupTransparent: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, resetCancelledWithoutChanges: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, generationDisclosureOperated: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { ...valid.modelConnectionFields, savedUnchanged: false } }), false);
@@ -133,7 +133,9 @@ test('追加操作の検査は非表示スモークに接続され、実操作�
   assert.match(source, /inspectGuiSupplementalOperations\.toString\(\)/u);
   assert.equal((source.match(/inspectGuiSupplementalOperations\.toString\(\)/gu) ?? []).length, 3);
   assert.match(source, /if \(!Object\.values\(supplementalOperationsAudit\)\.every\(Boolean\)\)/u);
-  assert.match(probe, /recent\.querySelector\('h3'\)/u);
+  assert.match(probe, /recent\.querySelector\(':scope > summary'\)/u);
+  assert.match(probe, /if \(!recentWasOpen\) recentSummary\?\.click\(\)/u);
+  assert.match(probe, /recent\.open !== recentWasOpen\) recentSummary\?\.click\(\)/u);
   for (const selector of ['#skip-navigation-link', '#emoji-picker-open',
     '#conversation-attachment-pick', '#personal-memory-insert']) {
     assert.ok(probe.includes(`click('${selector}')`), selector);

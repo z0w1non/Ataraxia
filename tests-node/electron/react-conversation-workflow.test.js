@@ -30,7 +30,7 @@ test('承認前の変更確認は開始行と期限を表示する', () => {
 test('未承認コマンドは許可が必要な識別子を失敗の詳細に示す', () => {
   const html = renderToStaticMarkup(createElement(WorkflowDetailsContents, {
     roleResults: [], timeline: { steps: [{ heading: '実行', status: 'failed', elapsedMs: null, retryCount: null,
-      approvalCommandId: 'git_status' }], waiting: false, replanCount: null }, generating: false, translate: String, mountQuote() {},
+      approvalCommandId: 'git_status' }], waiting: false, replanCount: null }, generating: true, translate: String, mountQuote() {},
   }));
   assert.match(html, /コマンド承認が必要です/u);
   assert.match(html, /git_status/u);
@@ -48,8 +48,9 @@ test('保存済みロールと実行履歴を展開可能な領域に表示す�
   assert.match(html, /data-token-count-source-kind="role_result"/u);
   assert.match(html, /data-token-count-body="根拠"/u);
   assert.match(html, /data-workflow-timeline-step="failed"/u);
-  assert.match(html, /未計測 1 \/ ∞/u);
-  assert.match(html, /理由: FAILED/u);
+  assert.match(html, /1 \/ ∞/u);
+  assert.match(html, /理由: 詳細を確認できません/u);
+  assert.doesNotMatch(html, /FAILED|実行状況/u);
   assert.match(html, /待機中/u);
   assert.match(html, /再計画: 2/u);
   assert.doesNotMatch(html, /open=""/u);

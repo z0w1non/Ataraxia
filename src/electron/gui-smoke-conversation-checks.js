@@ -241,7 +241,7 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
     const step = document.querySelector('.conversation-pending-workflow [data-workflow-timeline-step="running"][data-role="core"]');
     const heading = step?.querySelector('summary');
     if (!lastAnswer.checkVisibility() && heading?.checkVisibility() && heading.textContent.includes(' · ')
-        && parseFloat(getComputedStyle(step.closest('[data-workflow-timeline]')).marginInlineStart) > 0) liveCore = true;
+        && step.parentElement?.classList.contains('conversation-pending-workflow-roles')) liveCore = true;
   });
   progressObserver.observe(document.querySelector('#conversation-entries'), { subtree: true, childList: true, attributes: true });
   const regenerateButton = lastAnswer?.querySelector('[data-regenerate-answer]:not(:disabled)');
@@ -702,14 +702,13 @@ export async function inspectWaitingTimeline(originalSessionId, fixtureSessionId
   const wait = (predicate) => waitForDom(predicate, { timeoutMs: 5000, events: ['toggle', 'focusin'] });
   const inspect = () => {
     const workflow = document.querySelector('#conversation-entries .conversation-workflow-details');
-    const timeline = workflow?.querySelector('[data-workflow-timeline]');
-    if (!timeline) return false;
+    const role = workflow?.querySelector('[data-workflow-role]');
+    if (!role || workflow.querySelector('[data-workflow-timeline]')) return false;
     workflow.open = true;
-    timeline.open = true;
-    const waiting = [...timeline.querySelectorAll('li')].some((item) => !item.querySelector('details') && Boolean(item.textContent.trim()));
-    const valid = waiting === expectedWaiting && Boolean(timeline.querySelector('[data-workflow-timeline-step="complete"]'))
-      && Boolean(timeline.querySelector('p'));
-    timeline.open = false;
+    role.querySelector('summary')?.click();
+    const valid = role.open && role.textContent.includes('Synthetic review')
+      && role.textContent.includes('12 ms') && role.textContent.includes('4');
+    role.querySelector('summary')?.click();
     workflow.open = false;
     return valid;
   };
@@ -719,7 +718,7 @@ export async function inspectWaitingTimeline(originalSessionId, fixtureSessionId
     find(fixtureSessionId).click();
     if (!await wait(() => find(fixtureSessionId)?.getAttribute('aria-pressed') === 'true'
       && document.querySelector('#conversation-entries')?.getAttribute('aria-busy') === 'false'
-      && document.querySelector('#conversation-entries [data-workflow-timeline]'))) return false;
+      && document.querySelector('#conversation-entries [data-workflow-role]'))) return false;
     return inspect();
   } finally { find(originalSessionId)?.click(); }
 }

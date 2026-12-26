@@ -183,7 +183,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, configurationChangeApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, configurationChangeApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, openRelatedDirectory, getMainWindow }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -293,6 +293,11 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     }
     clipboard.writeText(text);
     return { status: 'copied' };
+  });
+  ipcMain.handle('ataraxia:directory:open-related', async (event, target) => {
+    assertTrustedSender(event);
+    if (typeof openRelatedDirectory !== 'function') throw new Error('Directory opener unavailable.');
+    return openRelatedDirectory(target);
   });
   ipcMain.handle(openDataDirectoryChannel, async (event) => {
     assertTrustedSender(event);
@@ -935,7 +940,29 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   });
   ipcMain.handle(changeConversationEntryChannel, async (event, projectName, sessionId, operation, entryIndex, kind, expectedBody, body) => {
     assertTrustedSender(event);
-    if (operation === 'delete') return conversationApplication.deleteEntry(projectName, sessionId, entryIndex, kind, expectedBody);
+    if (operation === 'delete') {
+      if (kind === 'assistant_report') {
+        const conversation = await conversationApplication.getConversation(projectName, sessionId);
+        const entries = conversation.entries;
+        const answer = entries[entryIndex];
+        const last = entries.findLastIndex(entry => ['user_query', 'assistant_report'].includes(entry.kind));
+        const requestIndex = entries.findIndex(entry => entry.kind === 'user_query' && entry.entry_id === answer?.parent_entry_id);
+        const importedOwner = answer?.imported === true && Array.isArray(answer.response_candidates);
+        const owner = importedOwner ? answer : requestIndex >= 0 ? entries[requestIndex] : null;
+        const candidates = owner?.response_candidates ?? [];
+        if (entryIndex === last && answer?.kind === kind && answer.body === expectedBody && candidates.length > 1) {
+          const selected = candidates.findIndex(candidate => candidate.id === owner.active_candidate_id);
+          if (selected < 0 || candidates[selected].response_text !== expectedBody) {
+            throw Object.assign(new Error('The selected response has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+          }
+          const next = candidates[selected > 0 ? selected - 1 : 1];
+          await responseCandidateSelectionApplication.select({ projectName, sessionId,
+            entryIndex: importedOwner ? entryIndex : requestIndex, requestId: owner.entry_id, candidateId: next.id });
+          return conversationApplication.deleteInactiveCandidate(projectName, sessionId, entryIndex, expectedBody, candidates[selected].id);
+        }
+      }
+      return conversationApplication.deleteEntry(projectName, sessionId, entryIndex, kind, expectedBody);
+    }
     if (operation === 'answer' && kind === 'assistant_report') return conversationApplication.setAnswer(projectName, sessionId, entryIndex, expectedBody, body);
     throw new TypeError('Invalid conversation operation.');
   });
@@ -1416,6 +1443,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   }
 
   return () => {
+    ipcMain.removeHandler('ataraxia:directory:open-related');
     ipcMain.removeHandler(openDataDirectoryChannel);
     ipcMain.removeHandler(openLogDirectoryChannel);
     for (const controller of activeModelComparisons.values()) controller.abort(new DOMException('Application window closed.', 'AbortError'));

@@ -3,6 +3,7 @@ import { createBackgroundViewportUi, validateBackgroundMedia } from './backgroun
 import { connectBackgroundTags } from './background-tag-ui.js';
 
 export async function connectGuiBackground({ document, api, translate, reactRuntime, getContext = () => ({}),
+  openDirectory,
   createViewport = createBackgroundViewportUi, validateMedia = validateBackgroundMedia, connectTags = connectBackgroundTags }) {
   const images = document.querySelector('#gui-background-images');
   const folders = document.querySelector('#gui-background-folders');
@@ -70,6 +71,9 @@ export async function connectGuiBackground({ document, api, translate, reactRunt
     })]);
     folderView.updateElements([reactRuntime.createElement(reactRuntime.BackgroundFolders, {
       folders: state.folders, label: (item) => translate('背景画像の探索ディレクトリを登録解除') + ': ' + item.name,
+      openLabel: translate('保存済みフォルダを開く'),
+      onOpen: item => { void openDirectory({ kind: 'background', id: item.id })
+        .catch(() => { status.textContent = translate('フォルダを開けませんでした。'); }); },
       onRemove: (item, remove) => {
         const restoreFocus = document.activeElement === remove;
         clearAutomatic();

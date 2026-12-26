@@ -137,10 +137,7 @@ REQ-008〜010、POL-004、POL-011に沿い、進捗表の状態と証拠を維�
   "DEV-337": {"priority":10,"requires":[{"id":"DEV-333","complete":true}],"parallel":true,"resources":["開発検証","テスト基盤"],"remaining":"JSを残す箇所も含めて検出、依存選択、指紋と失敗時の全体検証への切替を確認する","environment":"Windows","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"テストと開発ツール"},
   "DEV-338": {"priority":10,"requires":[{"id":"DEV-336","complete":true},{"id":"DEV-337","complete":true}],"parallel":true,"resources":["開発検証","Windows GUI","測定"],"remaining":"クリーン環境の型検査・テスト・GUI・配布を確認し基準との差を記録する","environment":"Windows・GUI","resume":"承認済みの範囲で先行条件の充足後に着手する。進捗表の残条件を確認する。","scope":"配布と最終検証"},
   "DEV-344": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","測定"],"verificationResources":["Windows GUI"],"remaining":"Core生成設定の同条件比較と接続","environment":"Windows","resume":"Core設定比較の実モデル・資源・測定予算の明示許可で再開。品質と完走の証拠が得られるまで既定を維持。","scope":"Core実効パラメータ・ElectronとNode実行構成・回帰検証"},
-  "DEV-353": {"priority":4,"requires":[{"id":"DEV-351","complete":true}],"parallel":false,"resources":["開発検証","Windows GUI","モデル評価"],"remaining":"背景メディアの手動タグ編集と自動タグ付けの再適用を検証する","environment":"Windows・GUI","resume":"DEV-351完了後、許可されたモデルと背景メディアの管理経路を確認する。","scope":"背景メディアのタグ管理・再タグ付け・自動切替設定"},
-  "DEV-352": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"内部データ形式を意識せず操作できるフォームと取込手順を整備・検証する","environment":"Windows・GUI","resume":"承認済みの範囲で着手する。DEV-287・288・321・322の既存成果と共有画面の競合を確認する。","scope":"設定・外部連携・ライブラリ・構造化状態の入力と保存"},
-  "DEV-349": {"priority":9,"requires":[],"parallel":false,"resources":["開発検証"],"verificationResources":["Windows GUI"],"remaining":"単体テストの共通準備と重複候補を整理し検出能力を比較する","environment":"Windows","resume":"承認済みの範囲で着手する。DEV-177・201の分類と既存の効率化終了条件を確認し、製品開発を優先する。","scope":"ロール実行・ワークフロー・GUI証拠・ダイアログの単体テスト"},
-  "DEV-348": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"関連パスの表示元を棚卸しし、既存操作を再利用して不足箇所を実装・検証する","environment":"Windows・GUI","resume":"承認済みの範囲で着手する。共有GUIの変更と検証は競合する作業と直列化する。","scope":"設定のパス欄・探索ディレクトリ・プロジェクトとセッションの既存操作メニュー"}
+  "DEV-352": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証","Windows GUI"],"remaining":"内部データ形式を意識せず操作できるフォームと取込手順を整備・検証する","environment":"Windows・GUI","resume":"承認済みの範囲で着手する。DEV-287・288・321・322の既存成果と共有画面の競合を確認する。","scope":"設定・外部連携・ライブラリ・構造化状態の入力と保存"}
 }
 ```
 
@@ -402,11 +399,13 @@ Microsoft Fluent 2のメニュー指針、Nielsenのユーザビリティ原則�
 | 段階 | 対象と受け入れ条件 |
 |---|---|
 | 1 棚卸し | 会話、設定、サイドバー、ダイアログのCSS重複、固有上書き、トークン未使用箇所を調べ、機能上必要な例外を分類する。 |
-| 2 共通トークン | 色、文字、余白、角丸、境界線、高さ、影を整理する。既存の --control-radius と --panel-radius などを活用し、テーマ間の整合を確認する。 |
+| 2 共通トークン | 色、文字、余白、角丸、境界線、高さ、影を整理する。既存の --control-radius と --panel-radius などを活用し、テーマ間の整合を確認する。背景・パネル・文字・境界・選択・警告等の意味色を明暗テーマで対応付ける。 |
 | 3 共通部品 | 入力、検索、選択、ボタン、チェック、メニュー、ツールチップの外観を共有CSSとReact部品へ集約する。公開操作契約を維持する。 |
 | 4 画面展開 | 会話、設定、サイドバー、ダイアログに順次適用する。共通契約確定後は画面ごとに並行実装できる。会話とワークフローの固有表現は維持する。 |
 | 5 状態表示 | ホバー、フォーカス、選択、無効、エラー、生成中の表示を照合する。色以外の状態識別とキーボード操作を維持する。 |
 | 6 検証と整理 | Windowsの関連GUIスモーク、日英・明暗テーマ・表示倍率を確認する。複合入力やネイティブ操作の例外を記録し、参照のないCSSを撤去する。 |
+| 7 配色指針の照合 | [Fluent 2](https://fluent2.microsoft.design/color/) の状態色と[色トークン](https://fluent2.microsoft.design/color-tokens/)、[Material Design 3](https://m3.material.io/styles/color/the-color-system/) の色の役割と組合せを既存の意味色へ照合する。[Apple HIG](https://developer.apple.com/design/human-interface-guidelines/dark-mode) は明暗の可読性とシステム設定への追従の参考とする。採用・調整・見送りの理由を記録し、既存の操作規則を維持する。 |
+| 8 コントラスト検証 | [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/#contrast-minimum) を配色の評価基準とし、通常文字4.5:1、大きな文字3:1、識別に必要な非テキスト要素3:1を検査する。適用除外と理由を記録する。両テーマの通常・ホバー・選択・フォーカス・エラー状態を実描画で確認し、背景メディア使用時は重ね合わせ後の可読性も確認する。色以外の状態識別を維持し、未確認範囲を明示する。 |
 
 ### 現時点の照合
 
@@ -748,9 +747,6 @@ REQ-013・014、POL-013・014・021を踏まえ、長い文字列による行や
 
 | 優先項目 | 状態 | 根拠 |
 |---|---|---|
-| DEV-353 背景メディアのタグ管理と自動タグ付けの再適用 | 候補 | [対象と受け入れ条件](#dev-353)。手動変更後に任意で再適用する。DEV-351完了後、計画の実施範囲で採否を判断する。 |
-| DEV-349 単体テストの共通化と冗長な検査の再設計 | 承認済み | [対象と受け入れ条件](#dev-349)。検出能力を維持して共通準備と重複候補を整理する。設計・実装を承認。 |
-| DEV-348 関連パスを保存先の近くから開く | 承認済み | [表示場所と受け入れ条件](#dev-348)。会話画面の常設要素を増やさず、既存操作を優先する。設計・実装を承認。 |
 | DEV-344 Core専用パラメータの再調整と実行構成への接続 | 保留 | Core生成設定の同条件比較と接続。Core設定比較の実モデル・資源・測定予算の明示許可で再開。品質と完走の証拠が得られるまで既定を維持。 |
 | DEV-332 TypeScript試験移行と採否評価 | 保留 | TypeScript試験移行と実比較。ローカルのTypeScriptコンパイラが利用可能になったら再開。外部取得は別許可。 |
 | DEV-333 TypeScriptビルドと検証基盤 | 承認済み | 型検査、差分ビルドとクリーンビルド、JSとTSのテスト検出・依存追跡を成立させる。 設計・実装を承認。外部取得・実環境評価・既存データ削除は別許可。 |

@@ -12,8 +12,8 @@ const audited = Object.freeze({
   'electron/gui-smoke-contrast-waits.test.js': {
     count: 2, files: {
       'tests-node/electron/gui-smoke-contrast-waits.test.js': '89486219eb37d70bd039be1dd7074fd1a8912f768cbb92a67167087265c7a41c',
-      'src/electron/gui-smoke-color-contrast.js': '3fc12ebb80a709d585f0dbf868910d57e9739e5264e6b550695b9d948a1c79ab',
-        'src/electron/main.js': '0cdd9e50b02dae663c9e4d830d27b88d30673a7ca3c7a830c49309894d50d216',
+      'src/electron/gui-smoke-color-contrast.js': '752c7a63c7b63a37183b336ac31b103c87343c635ab9ec42a3734ed37fcc7db6',
+        'src/electron/main.js': 'b1e68b14553b007eadd25973b9254e2e6b8f51d902d3a8a4cbb63e0a10b726b7',
     },
   },
   'domain/conversation-quote.test.js': {
@@ -110,7 +110,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
     // GUI検査補助の共有利用元判定を更新した。GUI実行器が使う依存探索関数は変更していない。
     for (const [source, expected] of [
       ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
-        ['tests-node/test-infrastructure/changed-module-dependencies.js', 'dc2a750c197f94acfb46b23d6b3961df1a4287ac90742017da533692c82ca6df'],
+        ['tests-node/test-infrastructure/changed-module-dependencies.js', '2af7823cd3fdbf8c1d0610aa02eac35af0c7c0813b61e52c8e935418bbb61627'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'fd854a6f14f8a3b947f76c2b69b4a4e728ddff7aba9a9c2e4cf3ae8f489bd8b0'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

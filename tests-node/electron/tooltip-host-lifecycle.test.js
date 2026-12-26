@@ -10,7 +10,14 @@ test('ツールチップは行全体を避け、画面内に収まる位置を�
     { width: 180, height: 40 }, { width: 360, height: 250 }), null);
 });
 import assert from 'node:assert/strict';
-import { initializeTooltipLayer } from '../../src/electron/tooltip-layer.js';
+import { formatShortcutTooltip, initializeTooltipLayer } from '../../src/electron/tooltip-layer.js';
+
+test('ショートカットを操作名に併記し重複を避ける', () => {
+  assert.equal(formatShortcutTooltip('設定', 'Control+,'), '設定 · Ctrl+,');
+  assert.equal(formatShortcutTooltip('検索 Ctrl+F', 'Control+F'), '検索 Ctrl+F');
+  assert.equal(formatShortcutTooltip('', 'Control+F'), '');
+  assert.equal(formatShortcutTooltip('入力', 'Enter Control+Enter'), '入力 · Enter / Ctrl+Enter');
+});
 
 function element(tagName = 'DIV') {
   const attributes = new Map();

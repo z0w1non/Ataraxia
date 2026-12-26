@@ -1,4 +1,5 @@
 import { connectWorkspacePanels } from './workspace-panels.js';
+import { workflowRoleExpansion, workflowDisplayStart } from './workflow-display.js';
 import { focusLibraryEntry, stageLibraryCatalogDraft, duplicateLibraryEntry, LIBRARY_OPERATION_GUIDANCE } from './library-entry-navigation.js';
 import { parseLibrarySnapshot, PROJECT_LIBRARY_CATEGORIES, REVIEWABLE_LIBRARY_CATEGORIES, MAX_LIBRARY_SNAPSHOT_BYTES } from '../domain/library-snapshot.js';
 import { validatePromptVersions } from '../domain/prompt-versions.js';
@@ -6,7 +7,7 @@ import { connectWorkspaceCommandPalette } from './workspace-command-palette.js';
 import { matchesPersonalMemoryTarget } from './personal-memory-insertion.js';
 import { applyGuiTheme } from './gui-theme-renderer.js';
 import { convertNarrationText } from '../domain/narration.js';
-import { estimateDraftTokens } from '../domain/draft-token-estimate.js';
+import { formatInputTokenUsage } from './input-token-usage-display.js';
 import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '../domain/model-request-parameters.js';
 import { connectGuiThemeSelection } from './gui-theme-selection.js';
 import { applyGuiPanelSurface } from './gui-panel-surface.js';
@@ -258,6 +259,7 @@ const localeData = await window.ataraxia.ui.getLocale();
 const localizedUi = localizeStaticDocument(document, localeData.language, localeData.sourceLocale, localeData.targetLocale,
   localeData.literalTranslations);
 const translate = localizedUi.translate;
+const uiMessage = key => resolveUiTranslationKeys(localeData.targetLocale, [key])[0];
 const sessionGoalUi = createSessionGoalUi({ document, api: window.ataraxia.sessions.goal, layer: dialogLayer, translate,
   onPermissionRequired: (target, trigger) => {
     if (target) void agentPermissionUi.openApprovals({ level: 'session', ...target }, trigger);
@@ -1256,14 +1258,23 @@ const lastInputUsageBySession = new Map();
 const activeWorkflowSubmittedBodies = new Map();
 function renderReactWorkflowProgress(item, progress) {
   const roles = item.querySelector('.conversation-pending-workflow-roles');
-  const expanded = roles ? [...roles.children].map((child) => child.open) : [];
+  const currentExpanded = roles ? [...roles.children].map((child) => child.open) : [];
+  const previousIndex = item.dataset.activeWorkflowRoleIndex === undefined ? undefined : Number(item.dataset.activeWorkflowRoleIndex);
+  const { index, expanded } = workflowRoleExpansion(progress, currentExpanded, previousIndex);
+  if (index !== undefined) item.dataset.activeWorkflowRoleIndex = String(index);
   const open = item.querySelector('details')?.open ?? true;
-  renderReactElements(item, [reactRuntime.createElement(reactRuntime.PendingWorkflowFields, { progress, expanded, translate, open })]);
+  const settings = applicationConfig.gui ?? {};
+  const fadeMs = settings.stream_fade_enabled !== false && !guiDisplaySettings.reduceMotion
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? (Number.isSafeInteger(settings.stream_fade_ms) && settings.stream_fade_ms >= 50 && settings.stream_fade_ms <= 500
+      ? settings.stream_fade_ms : 120) : 0;
+  renderReactElements(item, [reactRuntime.createElement(reactRuntime.PendingWorkflowFields, { progress, expanded, translate, open, fadeMs })]);
 }
-function appendReactPendingWorkflow(progress = []) {
+function appendReactPendingWorkflow(progress = [], answerStarted = false) {
   const item = document.createElement('li');
   item.className = 'conversation-pending-workflow';
   renderReactWorkflowProgress(item, progress);
+  if (answerStarted) item.querySelector('details').open = false;
   conversationList.append(item);
 }
 function removePendingWorkflow() {
@@ -1285,6 +1296,12 @@ window.ataraxia.conversation.onWorkflowProgress((progress) => {
   }
   if (progress.phase === 'DirectReport') operation.direct = true;
   const previous = operation.progress.at(-1);
+  if (progress.status === 'running') {
+    const sameRole = previous?.status === 'running' && previous.phase === progress.phase;
+    progress = { ...progress, displayStartedAt: workflowDisplayStart(progress, previous, performance.now()),
+      retry_count: progress.retry_count ?? (sameRole ? previous.retry_count : undefined),
+      retry_limit: progress.retry_limit ?? (sameRole ? previous.retry_limit : undefined) };
+  }
   if (previous?.status === 'running' && previous.phase === progress.phase) {
     operation.progress[operation.progress.length - 1] = progress;
   } else {
@@ -1312,6 +1329,11 @@ function renderStreamPreview(progress, operation) {
   const replacing = operation?.presentationPending && operation.replaceAfter !== undefined;
   const answer = ['reporter', 'charactor'].includes(progress?.role);
   const text = answer && progress.status === 'running' ? progress.preview : '';
+  if (text && !operation.answerStarted) {
+    operation.answerStarted = true;
+    const workflow = conversationList.querySelector('.conversation-pending-workflow > details');
+    if (workflow) workflow.open = false;
+  }
   if (answer && progress.status === 'complete' && preview) { streamPreviewView?.finish(); return; }
   if (replacing) {
     const old = [...conversationList.querySelectorAll(':scope > [data-entry-kind="assistant_report"]')].at(-1);
@@ -1644,34 +1666,9 @@ const settingsControls = reactRuntime.mountSettingsControls(document);
 window.addEventListener('pagehide', () => settingsControls.dispose(), { once: true });
 const settingsTabs = [...document.querySelectorAll('#settings-navigation [role="tab"]')];
 const settingsPages = [...document.querySelectorAll('[data-settings-content]')];
-const settingsCategory = document.querySelector('#settings-category');
-const categoryTargets = {
-  general: ['application', 'config-project-name'], appearance: ['display', 'gui-theme-select'],
-  operation: ['display', 'gui-auto-scroll'], model: ['model-connection', 'settings-tab-model-connection'],
-  agent: ['application', 'application-agent-permissions'], conversation: ['roleplay', 'settings-tab-roleplay'],
-  data: ['application', 'data-directory-open'], integration: ['mcp', 'settings-tab-mcp'],
-  security: ['command-policy', 'settings-tab-command-policy'], advanced: ['generation', 'config-json-indent'],
-};
-const pageCategories = { display: 'appearance', background: 'appearance', application: 'general',
-  roleplay: 'conversation', 'structured-state': 'agent', 'model-connection': 'model', generation: 'model',
-  mcp: 'integration', openapi: 'integration', 'web-search': 'integration', 'command-policy': 'security' };
-settingsCategory.addEventListener('change', () => {
-  const target = categoryTargets[settingsCategory.value];
-  if (!target) return;
-  selectSettingsPage(target[0]);
-  const control = document.getElementById(target[1]);
-  for (let parent = control?.parentElement; parent; parent = parent.parentElement) {
-    if (parent.tagName === 'DETAILS') parent.open = true;
-  }
-  control?.focus();
-  control?.scrollIntoView({ block: 'nearest' });
-});
 function selectSettingsPage(pageId, focus = false) {
   settingsControls.selectPage(pageId);
   for (const page of settingsPages) page.hidden = page.dataset.settingsContent !== pageId;
-  if (categoryTargets[settingsCategory.value]?.[0] !== pageId) {
-    settingsCategory.value = pageCategories[pageId] ?? 'general';
-  }
   if (focus) settingsTabs.find((tab) => tab.dataset.settingsPage === pageId)?.focus();
 }
 for (const [index, tab] of settingsTabs.entries()) {
@@ -2760,7 +2757,7 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
     appendReactPendingConversationRequest(pendingOperation.request);
   }
   if (applicationConfig.gui?.show_workflow_details !== false && pendingOperation?.presentationPending && !pendingOperation.direct) {
-    appendReactPendingWorkflow(activeWorkflowOperations.get(sessionKey(selectedSession)).progress);
+    appendReactPendingWorkflow(pendingOperation.progress, pendingOperation.answerStarted);
   }
   if (pendingOperation?.presentationPending) renderStreamPreview(pendingOperation.progress.at(-1), pendingOperation);
   conversationLatestAction.refresh();
@@ -4667,31 +4664,26 @@ document.addEventListener('keydown', (event) => {
 function renderInputUsage() {
   const output = document.querySelector('#conversation-input-usage-output');
   if (!output) return;
-  if (!selectedSession) { output.textContent = ''; delete output.dataset.usageStatus; delete output.dataset.usageRole; return; }
-  const draftBytes = new TextEncoder().encode(conversationRequest.value).byteLength;
-  const mediaBytes = selectedWorkspaceMediaAttachments.reduce((total, item) => total + (item.byte_length ?? 0), 0);
-  const draft = [translate('下書き') + ' ' + draftBytes + ' ' + translate('UTF-8バイト'),
-    translate('下書き概算トークン') + ' ' + estimateDraftTokens(conversationRequest.value),
-    translate('参考文書') + ' ' + selectedReferenceAttachments.length,
-    translate('メディア') + ' ' + selectedWorkspaceMediaAttachments.length + ' (' + mediaBytes + ' B)'];
+  output.parentElement.hidden = document.activeElement !== conversationRequest || !conversationRequest.value.length;
+  if (!selectedSession) {
+    output.textContent = translate('未計測');
+    delete output.dataset.usageStatus;
+    delete output.dataset.usageRole;
+    return;
+  }
   const usage = lastInputUsageBySession.get(sessionKey(selectedSession));
   output.dataset.usageStatus = usage?.status ?? 'unmeasured';
   if (usage) output.dataset.usageRole = usage.role;
   else delete output.dataset.usageRole;
-  if (!usage) draft.push(translate('ロール入力は未計測'));
-  else {
-    const measured = usage.status === 'measured'
-      ? translate('実測') + ' ' + usage.prompt_tokens + ' / ' + usage.context_size
-      : translate(usage.status === 'unavailable' ? '計測失敗' : '未計測');
-    draft.push(translate('直近のロール入力') + ' ' + usage.role + ' · ' + measured);
-    if (usage.response_tokens !== null) draft.push(translate('応答予約') + ' ' + usage.response_tokens);
-    draft.push(translate('文脈圧縮') + ' ' + (usage.compressed === null ? translate('未計測')
-      : translate(usage.compressed ? 'あり' : 'なし')));
-    draft.push(translate('送信時の参考文書') + ' ' + usage.reference_count + ' · '
-      + translate('メディア') + ' ' + usage.media_count + ' (' + usage.media_bytes + ' B)');
-  }
-  output.textContent = draft.join(' / ');
+  output.textContent = formatInputTokenUsage({ draft: conversationRequest.value,
+    referenceCount: selectedReferenceAttachments.length, mediaCount: selectedWorkspaceMediaAttachments.length, usage, translate });
 }
+
+conversationRequest.addEventListener('focus', renderInputUsage);
+conversationRequest.addEventListener('blur', () => {
+  const usage = document.querySelector('#conversation-input-usage');
+  if (usage) usage.hidden = true;
+});
 
 function renderDraftInputSources() {
   renderInputUsage();
@@ -4925,7 +4917,7 @@ async function loadModelSettings() {
     await refreshKoboldCppModelInventory(settings);
     renderModelParameterPresets(catalog);
     try { applyKoboldCppProcessStatus(await window.ataraxia.models.getKoboldCppStatus()); }
-    catch { setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected')); }
+    catch { setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected')); }
     modelSettingsStatus.textContent = '';
   } catch {
     modelParameterEditor.failLoad();
@@ -5000,7 +4992,7 @@ function showKoboldCppStartupFailure(failure) {
   if (Object.hasOwn(stageLabels, failure?.lastStage)) {
     details.push([translate('最後に検出した起動段階'), translate(stageLabels[failure.lastStage])].join(': '));
   }
-  setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
+  setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
   projectStatus.textContent = details.join(' ');
 }
 
@@ -5012,12 +5004,12 @@ function applyKoboldCppProcessStatus(status) {
   }
   if (running || starting) lastKoboldCppStartupFailure = undefined;
   if (!running && !starting && lastKoboldCppStartupFailure) {
-    setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
+    setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
     return;
   }
   setKoboldCppProcessStatus(running ? 'connected' : starting ? 'starting' : 'disconnected',
-    running ? formatUi`${translate('gui_kobold_connected')}（PID ${status.pid}）`
-      : starting ? translate('gui_kobold_starting') : translate('gui_kobold_disconnected'));
+    running ? formatUi`${uiMessage('gui_kobold_connected')}（PID ${status.pid}）`
+      : starting ? uiMessage('gui_kobold_starting') : uiMessage('gui_kobold_disconnected'));
 }
 
 function setKoboldCppProcessStatus(state, message) {
@@ -5042,20 +5034,20 @@ window.ataraxia.models.onKoboldCppStatusChanged((status) => {
 async function startKoboldCppFromUi() {
   const revision = ++koboldcppActionRevision;
   lastKoboldCppStartupFailure = undefined;
-  setKoboldCppProcessStatus('starting', translate('gui_kobold_starting'));
+  setKoboldCppProcessStatus('starting', uiMessage('gui_kobold_starting'));
   try {
     const status = await window.ataraxia.models.startKoboldCpp();
     if (revision !== koboldcppActionRevision) return;
     if (status.state === 'failed') {
       lastKoboldCppStartupFailure = status.failure;
-      setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
+      setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
       showKoboldCppStartupFailure(status.failure);
     } else applyKoboldCppProcessStatus(status);
   } catch {
     if (revision !== koboldcppActionRevision) return;
     try { applyKoboldCppProcessStatus(await window.ataraxia.models.getKoboldCppStatus()); }
     catch {
-      setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
+      setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
       reportProjectOperationFailure(translate('起動できませんでした。Ataraxiaログを確認してください。'));
     }
   }
@@ -5066,10 +5058,10 @@ koboldcppToggle.addEventListener('click', async () => {
   if (koboldcppAction === 'start') { await startKoboldCppFromUi(); return; }
   ++koboldcppActionRevision;
   lastKoboldCppStartupFailure = undefined;
-  setKoboldCppProcessStatus('stopping', translate('gui_kobold_stopping'));
+  setKoboldCppProcessStatus('stopping', uiMessage('gui_kobold_stopping'));
   try {
     await window.ataraxia.models.stopKoboldCpp();
-    setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
+    setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
     projectStatus.textContent = translate('KoboldCppの停止が完了しました。');
   } catch {
     setKoboldCppProcessStatus('stop_unconfirmed', translate('停止できませんでした。Ataraxiaログを確認してください。'));
@@ -5129,9 +5121,21 @@ function renderModelDirectories(settings) {
     renderReactElements(control.list, [reactRuntime.createElement(reactRuntime.ModelDirectoryRows, {
       directories: settings[control.directories] ?? [],
       label: (directory) => translate('探索ディレクトリを除外') + ': ' + directory,
+      openLabel: translate('保存済みフォルダを開く'),
+      onOpen: index => { void openRelatedDirectory({ kind: 'model', modelKind: control.kind, index,
+        directory: settings[control.directories][index] }); },
       onRemove: (directory, button) => { void changeModelDirectory(control, directory, button); },
     })]);
   }
+}
+
+async function openRelatedDirectory(target) {
+  try { await window.ataraxia.configuration.openRelatedDirectory(target); }
+  catch { reportProjectOperationFailure(translate('フォルダを開けませんでした。')); }
+}
+
+for (const button of document.querySelectorAll('[data-open-related-directory]')) {
+  button.addEventListener('click', () => { void openRelatedDirectory({ kind: button.dataset.openRelatedDirectory }); });
 }
 
 async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot, requestedKind) {
@@ -5680,7 +5684,9 @@ function createSessionMenuBindings(projectName, session, list) {
     classification('priority', '優先度', 'dialog-warning', ['gui_option_not_set', 'gui_session_priority_urgent', 'gui_session_priority_high',
       'gui_session_priority_medium', 'gui_session_priority_low'], ['', 'urgent', 'high', 'medium', 'low'], session.priority,
     (value) => window.ataraxia.sessions.setPriority(projectName, session.id, value), 'セッション優先度を保存しました。'), ...flags],
-    conversation: [action('side-chat', 'side-chat', translate('サイドチャットを開く'), { 'data-session-side-chat': session.id }, async (_button, trigger) => {
+    conversation: [action('open-directory', 'folder-open', translate('保存済みフォルダを開く'), { 'data-session-menu-action': 'open-directory' },
+      () => openRelatedDirectory({ kind: 'session', ...target })),
+    action('side-chat', 'side-chat', translate('サイドチャットを開く'), { 'data-session-side-chat': session.id }, async (_button, trigger) => {
       try { openTemporaryChat('side', createTemporaryChatStateFromConversation(await window.ataraxia.conversation.get(projectName, session.id)), trigger); }
       catch { reportProjectOperationFailure(translate('サイドチャットの初期文脈を準備できませんでした。')); }
     }), action('related', 'search', translate('関連する会話を意味検索'), { 'data-related-conversation-search': session.id },
@@ -6479,6 +6485,7 @@ function populateProjectRow(name, item, refreshRevision) {
     const projectMenuAction = (id) => projectActionsMenu.querySelector(`[data-project-menu-action="${id}"]`);
     const projectAccordion = projectRow.querySelector('[data-project-accordion]');
     const renameButton = projectMenuAction('rename');
+    projectMenuAction('open-directory').addEventListener('click', () => { void openRelatedDirectory({ kind: 'project', projectName: name }); });
     const renameDialog = createUiDialog(document);
     dialogLayer.append(renameDialog);
     renameDialog.classList.add('project-rename-dialog');
@@ -7469,11 +7476,6 @@ const workspacePanels = connectWorkspacePanels({ document, window,
   openModel: () => { setPrimaryView('settings'); selectSettingsPage('model-connection', true); },
   saveSetting: (path, value) => window.ataraxia.configuration.set(path, value),
 });
-const inputUsageButton = document.querySelector('#conversation-input-usage');
-const inputUsageDialog = document.querySelector('#conversation-input-usage-dialog');
-inputUsageButton.addEventListener('click', () => { renderInputUsage(); inputUsageDialog.showModal(); });
-document.querySelector('#conversation-input-usage-close').addEventListener('click', () => inputUsageDialog.close());
-inputUsageDialog.addEventListener('close', () => inputUsageButton.focus());
 window.addEventListener('pagehide', workspacePanels.dispose, { once: true });
 const commandTrigger = document.querySelector('#workspace-command-open');
 const sessionAvailable = () => Boolean(selectedSession);
@@ -7770,9 +7772,8 @@ const workspacePalette = connectWorkspaceCommandPalette({ document, commands: co
   shortcut: (await window.ataraxia.configuration.get()).gui.palette_shortcut,
   saveShortcut: value => window.ataraxia.configuration.set('gui.palette_shortcut', value) });
 const structuredStateUi = createStructuredStateUi({ document, api: window.ataraxia.structuredState, translate });
-document.querySelector('#structured-state-manage').addEventListener('click', (event) => {
-  void structuredStateUi.manage(event.currentTarget).catch(() => { reportProjectOperationFailure(translate('操作を完了できませんでした。')); });
-});
+void structuredStateUi.mountCatalog(document.querySelector('#structured-state-editor'))
+  .catch(() => reportProjectOperationFailure(translate('操作を完了できませんでした。')));
 const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, translate, reactRuntime,
   onProfilesChanged: () => { if (selectedSession) void refreshConversationRoleplayIcons(selectedSession.projectName, selectedSession.id); },
   onSelectionChanged: (project, session) => {
@@ -7780,6 +7781,7 @@ const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, 
   } });
 window.addEventListener('pagehide', () => roleplayUi.dispose(), { once: true });
 const disposeGuiBackground = await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate, reactRuntime,
+  openDirectory: openRelatedDirectory,
   getContext: () => selectedSession ? { project: selectedSession.projectName, session: selectedSession.id } : {} });
 window.addEventListener('pagehide', disposeGuiBackground, { once: true });
 await refreshProjects();

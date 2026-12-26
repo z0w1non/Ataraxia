@@ -1,7 +1,7 @@
 import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../platform/gui-smoke-directory.js';
 import { installGuiSmokeOperationAudit, assessGuiOperationCoverage } from './gui-smoke-operation-audit.js';
 import { waitForRendererUiReady } from './renderer-ui-ready.js';
-import { inspectGuiSupplementalOperations, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectRoleplayProfiles } from './gui-smoke-supplemental-operations.js';
+import { inspectGuiSupplementalOperations, inspectInputTokenUsage, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectRoleplayProfiles, inspectRelatedDirectories } from './gui-smoke-supplemental-operations.js';
 import { createKoboldSmokeMessages, inspectKoboldCppProcessLifecycle, inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
@@ -98,6 +98,7 @@ import { createSessionSnapshotStore } from '../application/session-snapshot-stor
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
 import { createWorkspaceArtifactPreviewApplication } from '../application/workspace-artifact-preview-application.js';
 import { createWorkspaceFileOpener } from './workspace-file-opener.js';
+import { createRelatedDirectoryOpener } from './related-directory-opener.js';
 import { createConversationApplication } from '../application/conversation-application.js';
 import { createMessageTokenCountApplication } from '../application/message-token-count-application.js';
 import { runConversationQuoteSmoke } from './gui-smoke-conversation-quote.js';
@@ -1067,7 +1068,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         await waitForDom(() => list.textContent.includes(expected));
         const row = [...list.children].find((item) => item.textContent.includes(expected));
         if (!row) return false;
-        row.querySelector('button').click();
+        row.querySelector('[data-icon="remove-directory-reference"]').click();
         await waitForDom(() => !list.textContent.includes(expected));
         document.querySelector('#koboldcpp-' + id + '-refresh').click();
         return !list.textContent.includes(expected);
@@ -4249,7 +4250,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const priorSearchDescription = search.getAttribute('aria-describedby');
           search.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 120, clientY: 160 }));
           const sessionSearchTooltipMatchesLocale = !searchTooltip.hidden
-            && searchTooltip.querySelector('.help-tooltip-content')?.textContent === sessionSearchLocale.targetLocale.gui_search_syntax
+            && searchTooltip.querySelector('.help-tooltip-content')?.textContent === sessionSearchLocale.targetLocale.gui_search_syntax + ' · Ctrl+K'
             && (search.getAttribute('aria-describedby') ?? '').split(' ').includes(searchTooltip.id);
           search.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, clientX: 120, clientY: 160 }));
           const sessionSearchTooltipRestored = searchTooltip.hidden && search.getAttribute('aria-describedby') === priorSearchDescription;
@@ -4398,7 +4399,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             const detail = roleDetails[index];
             const body = detail?.querySelector('[data-quote-source-id]')?.textContent ?? '';
             const expected = entry.result.role_text;
-            return { heading: detail?.querySelector('summary')?.textContent === heading, body: body === renderedText(expected),
+            return { heading: detail?.querySelector('summary')?.firstChild?.textContent === heading, body: body === renderedText(expected),
               expanded: detail?.open === false };
           });
           const roleHistoryMatches = completedRoles.length >= 3 && roleDetails.length === completedRoles.length
@@ -4411,19 +4412,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           workflow?.querySelector(':scope > summary')?.click();
           const workflowOpened = workflow?.open === true;
           const timeline = workflow?.querySelector('[data-workflow-timeline]');
-          const timelineSteps = [...(timeline?.querySelectorAll('[data-workflow-timeline-step]') ?? [])];
-          const recordedSteps = currentRoleHistory
-            .filter((entry) => ['running', 'complete', 'failed', 'cancelled'].includes(entry.status));
-          timeline?.querySelector(':scope > summary')?.click();
-          const timelineVerified = timeline?.open === true && recordedSteps.length > 0
-            && timelineSteps.length === recordedSteps.length && timelineSteps.every((step, index) => {
-              const record = recordedSteps[index];
-              const status = record.cancelled === true ? 'cancelled' : record.status;
-              return step.dataset.workflowTimelineStep === status
-                && (record.elapsed_ms == null || step.textContent.includes(String(record.elapsed_ms) + ' ms'))
-                && (record.retry_count == null || Number.isSafeInteger(record.retry_count));
-            });
-          timeline?.querySelector(':scope > summary')?.click();
+          const timelineVerified = !timeline && roleDetails.length > 0 && roleDetails.every((detail, index) => {
+            const record = completedRoles[index];
+            return record && (record.elapsed_ms == null || detail.textContent.includes(String(record.elapsed_ms) + ' ms'))
+              && (record.retry_count == null || detail.textContent.includes(String(record.retry_count)));
+          });
           roleDetails[0]?.querySelector(':scope > summary')?.click();
           const roleOpened = roleDetails[0]?.open === true;
           roleDetails[0]?.querySelector(':scope > summary')?.click();
@@ -4434,11 +4427,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const answerBounds = liveReportEntry?.getBoundingClientRect();
           const answerStyle = liveReportEntry && getComputedStyle(liveReportEntry);
           const inputUsage = document.querySelector('#conversation-input-usage-output');
+          const radiusProbe = document.createElement('span');
+          radiusProbe.style.borderRadius = 'var(--panel-radius)';
+          radiusProbe.hidden = true;
+          document.querySelector('#conversation-panel').append(radiusProbe);
+          const panelRadius = getComputedStyle(radiusProbe).borderTopLeftRadius;
+          radiusProbe.remove();
           const conversationWorkflowDiagnostics = { workflowCount: workflows.length, initiallyCollapsed, workflowOpened, roleOpened,
             inputUsageObserved: Boolean(inputUsage?.dataset.usageRole
               && ['measured', 'unmeasured', 'unavailable'].includes(inputUsage.dataset.usageStatus)),
             timelineVerified, workflowRounded: Boolean(workflow && parseFloat(getComputedStyle(workflow).borderTopLeftRadius) > 0
-              && getComputedStyle(workflow).borderTopLeftRadius === getComputedStyle(document.querySelector('#settings-panel')).borderTopLeftRadius),
+              && getComputedStyle(workflow).borderTopLeftRadius === panelRadius),
             workflowClosed: workflow?.open === false, rolesClosed: roleDetails.length > 0 && roleDetails.every((details) => !details.open),
             requestWidthLimited: Boolean(requestBounds?.width > 0 && requestBounds.width <= conversationListBounds.width * 0.75 + 1),
             answerFullWidth: Boolean(answerBounds?.width > 0 && Math.abs(answerBounds.width - conversationListBounds.width) <= 1),
@@ -4632,11 +4631,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       let workflow, timeline, summary;
       while (Date.now() < deadline) {
         workflow = [...document.querySelectorAll('#conversation-entries .conversation-workflow-details')]
-          .find((item) => item.querySelector('[data-workflow-timeline]'));
+          .find((item) => item.querySelector('[data-workflow-role]'));
         if (find(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)})?.getAttribute('aria-pressed') === 'true' && workflow) break;
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
-      timeline = workflow?.querySelector('[data-workflow-timeline]');
+      timeline = workflow?.querySelector('[data-workflow-role]');
       summary = timeline?.querySelector(':scope > summary');
       if (!summary || !timeline || !workflow) return false;
       const wasOpen = workflow.open;
@@ -4920,6 +4919,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     if (!Object.values(supplementalOperationsAudit).every(Boolean)) {
       throw new Error('Supplemental operations smoke failed: ' + JSON.stringify(supplementalOperationsAudit));
     }
+    if (!await mainWindow.webContents.executeJavaScript(
+      `(${inspectRelatedDirectories.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true)) {
+      throw new Error('Related directory smoke failed.');
+    }
     const conversationMarkdownProbe = await mainWindow.webContents.executeJavaScript(
       `(${inspectConversationMarkdown.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(conversationMarkdownProbeText)})`, true);
     const conversationMarkdownDom = conversationMarkdownProbe?.rendered;
@@ -5029,6 +5032,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const beforeSummaryScroll = summary.getBoundingClientRect();
         const desiredScrollTop = sidebar.scrollTop + beforeSummaryScroll.top - scrollport().top;
         sidebar.scrollTop = Math.min(getMaxScrollTop(), Math.max(0, desiredScrollTop));
+        summary.scrollIntoView({ block: 'center', inline: 'nearest' });
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }
       const summaryAtClick = summary ? summary.getBoundingClientRect() : null;
@@ -5052,7 +5056,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           && (!entry.session.unread || label.includes(${JSON.stringify(guiSmokeLiteralMessages['未読、'])}));
       });
       const selectedEntry = expectedEntries.find((entry) => entry.session.id === ${JSON.stringify(sessionResult.sessionId)});
-      const selected = buttons.find((button) => button.dataset.recentSessionSelect === ${JSON.stringify(sessionResult.sessionId)}
+      let selected = buttons.find((button) => button.dataset.recentSessionSelect === ${JSON.stringify(sessionResult.sessionId)}
         && button.dataset.projectName === selectedEntry?.projectName);
       const measure = (element) => {
         if (!element) return null;
@@ -5101,6 +5105,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       while (Date.now() < deadline && !activeSessionMatches()) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
+      // セッション切替で一覧が再描画されるため、現在の要素へフォーカスを戻す。
+      selected = [...document.querySelectorAll('#recent-session-list [data-recent-session-select]')]
+        .find((button) => button.dataset.recentSessionSelect === ${JSON.stringify(sessionResult.sessionId)}
+          && button.dataset.projectName === selectedEntry?.projectName);
       selected?.focus({ preventScroll: true });
       const selectedEntryPressed = selected?.getAttribute('aria-pressed') === 'true';
       const activeElement = document.activeElement;
@@ -5115,7 +5123,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && summaryReachable && accessibleNamesMatch && Boolean(selected) && selected.getClientRects().length > 0 && activeSessionMatches()
         && selectedEntryPressed && selectionFocusReturned && selectedButtonReachable && horizontalContainment && (selectedRect?.height ?? 0) >= 44
         && document.querySelector('#selected-session').textContent === selectedEntry?.projectName + ' / ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)};
-      return { valid, count: buttons.length, summary: summaryRect,
+      return { valid, accessibleNamesMatch, detailsOpen: details?.open, selectedFound: Boolean(selected),
+        identitiesMatch: JSON.stringify(actualIdentity) === JSON.stringify(expectedIdentity),
+        selectedVisible: Boolean(selected?.getClientRects().length), targetHeightValid: (selectedRect?.height ?? 0) >= 44,
+        selectedTextMatches: document.querySelector('#selected-session').textContent === selectedEntry?.projectName + ' / ' + ${JSON.stringify(guiSmokeGeneratedSessionTitle)},
+        count: buttons.length, summary: summaryRect,
         summaryAtClick: summaryAtClick ? { left: summaryAtClick.left, right: summaryAtClick.right,
           top: summaryAtClick.top, bottom: summaryAtClick.bottom, width: summaryAtClick.width, height: summaryAtClick.height } : null,
         summaryReachable, summaryScrollTop, disclosure: disclosureRect, list: listRect,
@@ -5127,6 +5139,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         activeSessionMatches: activeSessionMatches() };
     })()`, true);
     conversationResult.recentSessionListRendered = conversationResult.recentSessionNavigation.valid;
+    if (!conversationResult.recentSessionListRendered) {
+      const navigation = conversationResult.recentSessionNavigation;
+      console.error('Recent session navigation diagnostic: ' + JSON.stringify({
+        accessibleNamesMatch: navigation.accessibleNamesMatch, detailsOpen: navigation.detailsOpen,
+        selectedFound: navigation.selectedFound, selectedTextMatches: navigation.selectedTextMatches,
+        summaryReachable: navigation.summaryReachable, selectedButtonReachable: navigation.selectedButtonReachable,
+        horizontalContainment: navigation.horizontalContainment, selectedEntryPressed: navigation.selectedEntryPressed,
+        selectionFocusReturned: navigation.selectionFocusReturned, activeSessionMatches: navigation.activeSessionMatches,
+        selectedButton: navigation.selectedButton, scrollport: navigation.scrollport,
+      }));
+    }
     const readSelectedRows = () => mainWindow.webContents.executeJavaScript(
       `(${readSelectedRowEvidence.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
     const selectedRowEvidence = await readSelectedRows();
@@ -6331,7 +6354,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const timelineFixture = { schema_version: 1, artifact_type: 'conversation', entries: [{
         kind: 'assistant_report', body: 'Synthetic timeline', timestamp: '2026-01-01T00:00:00.000Z',
         workflow_result: { task: { workflow: { waiting_state: 'Waiting', stages: [{ id: 'Review', role: 'verifier' }] }, roles: [] },
-          state: { phase: 'Waiting', core_replans_this_query: 1, history: [{ phase: 'Review', role: 'verifier', status: 'complete', elapsed_ms: 12 }] } },
+          state: { phase: 'Waiting', core_replans_this_query: 1, history: [{ phase: 'Review', role: 'verifier',
+            status: 'complete', elapsed_ms: 12, retry_count: 1, retry_limit: 3, result: { role_text: 'Synthetic review' } }] } },
       }] };
       const inspectTimeline = (waiting) => mainWindow.webContents.executeJavaScript(
         `(${inspectWaitingTimeline.toString()})(${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(pagingSession.id)}, ${waiting}, ${waitForGuiDomState.toString()})`, true);
@@ -7245,7 +7269,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && Number.isSafeInteger(candidate.snapshot_revision) && candidate.snapshot_revision > 0);
     console.log('GUI_THEME_AUDIT_RESULT:' + JSON.stringify(systemThemeChangeAudit));
     if (Object.values(checks).some((passed) => !passed)) {
-      const failedChecks = Object.fromEntries(Object.entries(checks).filter(([, passed]) => passed === false));
+      const failedChecks = Object.fromEntries(Object.entries(checks).filter(([, passed]) => !passed));
       const queueFlags = (value) => Object.fromEntries(Object.entries(value).filter(([, entry]) => typeof entry === 'boolean'));
       const queueDiagnostic = Object.hasOwn(failedChecks, 'requestQueueAutoDispatch') ? ' | request queue ' + JSON.stringify({
         gate: requestQueueAutoDispatchGateStarted, start: queueFlags(requestQueueAutoDispatchStart),
@@ -7553,7 +7577,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       logger.write('gui-smoke-check-failed', createGuiSmokeFailureDiagnostics(diagnostics));
       reportGuiSmokeStage(`失敗判定:${Object.keys(failedChecks).join(',')}`);
       console.error('Electron GUI smoke failed checks:', Object.keys(failedChecks).join(', '));
-      throw new Error(`GUI smoke acceptance checks failed: ${Object.keys(failedChecks).join(', ')}`);
+      const navigation = conversationResult.recentSessionNavigation;
+      const navigationDiagnostic = Object.hasOwn(failedChecks, 'recentSessionListRendered') ? 'NAV_FAIL:'
+        + ['accessibleNamesMatch', 'detailsOpen', 'selectedFound', 'selectedTextMatches', 'identitiesMatch',
+          'selectedVisible', 'targetHeightValid', 'summaryReachable', 'selectedButtonReachable', 'horizontalContainment',
+          'selectedEntryPressed', 'selectionFocusReturned', 'activeSessionMatches'].filter(key => !navigation?.[key]).join(',') : '';
+      throw new Error(`GUI smoke acceptance checks failed: ${Object.keys(failedChecks).join(', ')} ${navigationDiagnostic} ${navigationDiagnostic ? JSON.stringify({summary: navigation?.summaryAtClick, scrollport: navigation?.scrollport, metrics: navigation?.sidebarScrollMetrics}) : ''}`);
     }
     logger.write('gui-smoke-project-created', { projectName: smokeName });
     logger.write('gui-smoke-project-renamed', { projectName: renamedSmokeName });
@@ -7662,7 +7691,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         return true;
       }
       try {
-        await waitFor(() => details.querySelector('h3')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+        await waitFor(() => details.querySelector('summary')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
           { message: 'Recent sessions disclosure should be visible when entries exist.' });
       } catch (error) {
         const ancestors = [];
@@ -7672,7 +7701,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         throw new Error(error.message + ' ' + JSON.stringify({ recentCount: recent.length,
           renderedCount: details.querySelectorAll('[data-recent-session-select]').length, ancestors }));
       }
-      const summary = document.querySelector('#recent-sessions-details > h3');
+      const summary = document.querySelector('#recent-sessions-details > summary');
       if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
         throw new Error('Recent sessions disclosure is not visible for the operation check.');
       }
@@ -7723,16 +7752,25 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     }
     checks.sharedHoverLayouts = assessSharedHoverLayouts(sharedHoverLayouts);
     if (!checks.sharedHoverLayouts) throw new Error('Shared hover layout failed: ' + JSON.stringify(sharedHoverLayouts));
-    const inputUsageOperated = await mainWindow.webContents.executeJavaScript(`(() => {
-      const button = document.querySelector('#conversation-input-usage');
-      const dialog = document.querySelector('#conversation-input-usage-dialog');
-      if (!button || !dialog || dialog.open) return false;
-      button.click();
-      const opened = dialog.open && Boolean(dialog.querySelector('output')?.textContent.trim());
-      document.querySelector('#conversation-input-usage-close').click();
-      return opened && !dialog.open;
+    const inputUsageOperated = await mainWindow.webContents.executeJavaScript(`(${inspectInputTokenUsage.toString()})()`, true);
+    if (!inputUsageOperated) throw new Error('Input token usage did not follow draft input state.');
+    await mainWindow.webContents.executeJavaScript(`(${inspectRecentSessionsDisclosure.toString()})()`, true);
+    const projectDrawerOperated = await mainWindow.webContents.executeJavaScript(`(() => {
+      const close = document.querySelector('#workspace-project-close');
+      const open = document.querySelector('#workspace-project-toggle');
+      if (!close || !open || close.hidden) return false;
+      const previous = document.activeElement;
+      try {
+        close.click();
+        if (!close.hidden || open.hidden) return false;
+        open.click();
+        return !close.hidden && open.hidden;
+      } finally {
+        if (close.hidden && !open.hidden) open.click();
+        previous?.focus({ preventScroll: true });
+      }
     })()`, true);
-    if (!inputUsageOperated) throw new Error('Input usage disclosure did not open and close.');
+    if (!projectDrawerOperated) throw new Error('Project drawer did not restore after closing.');
     const guiOperationCoverage = await mainWindow.webContents.executeJavaScript(
       'window.__ataraxiaGuiSmokeOperationCoverage?.() ?? null', true);
     if (!assessGuiOperationCoverage(guiOperationCoverage)) {
@@ -9324,7 +9362,7 @@ async function runGuiLocaleSmoke() {
           const renderedTimes = [...scrollList.querySelectorAll('time')];
           const formatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
           const entryTimes = [timestamps[0], timestamps[2]];
-          const roleDuration = scrollList.querySelector('[data-workflow-role] .conversation-entry-timestamp');
+          const roleDuration = scrollList.querySelector('[data-workflow-role] .conversation-generation-duration');
           renderedTimestampsMatch = renderedTimes.length === entryTimes.length
             && renderedTimes.every((time, index) => time.dateTime === entryTimes[index]
               && time.textContent === formatter.format(new Date(entryTimes[index])))
@@ -9918,11 +9956,9 @@ async function runGuiLocaleSmoke() {
           && button.getAttribute('aria-label')?.includes(entry.projectName));
         window.__ataraxiaGuiSmokeMarkInspected(button, 'recent-session-row-identity', matches);
       }
-      const inputUsageDialog = document.querySelector('#conversation-input-usage-dialog');
-      document.querySelector('#conversation-input-usage').click();
-      const inputUsageOpened = inputUsageDialog.open && Boolean(inputUsageDialog.querySelector('output')?.textContent.trim());
-      document.querySelector('#conversation-input-usage-close').click();
-      if (!inputUsageOpened || inputUsageDialog.open) throw new Error('Input usage dialog did not open and close.');
+      if (!(${inspectInputTokenUsage.toString()})()) {
+        throw new Error('Input token usage did not follow draft input state.');
+      }
       const permissionOpener = document.querySelector('#conversation-agent-permissions');
       if (!permissionOpener || permissionOpener.disabled) throw new Error('English permission control is unavailable.');
       permissionOpener.click();
@@ -12373,6 +12409,10 @@ async function start() {
     getPaths: () => ({ destination: resolveApplicationModelsDirectory(), temporary: app.getPath('temp') }),
   });
   app.once('will-quit', disposeMediaCapacityDiagnostics);
+  const openRelatedDirectory = createRelatedDirectoryOpener({ pathApi: nodePaths, repositoryRoot, configurationRoot,
+    getConfig: () => appConfig, getModelSettings: modelSettingsApplication.getSettings, folderId: guiBackgroundStore.folderId,
+    listProjects: projectStore.listProjectNames, listSessions: sessionStore.listSessions, paths, projectRoot,
+    inspectPath: target => fileSystem.inspectPath(target), openPath: target => isGuiSmokeMode() ? '' : shell.openPath(target) });
   disposeProjectIpc = registerProjectIpc({
     structuredStateApplication,
     ipcMain,
@@ -12451,6 +12491,7 @@ async function start() {
     koboldcppProcessApplication,
     openLogDirectory,
     openDataDirectory,
+    openRelatedDirectory,
     resolveWorkspace,
     sessionExecutionStore,
     getMainWindow: () => mainWindow,
@@ -12889,7 +12930,10 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           const summary = workflow?.querySelector('summary');
           const compact = summary && parseFloat(getComputedStyle(summary).minHeight) === 24
             && summary.getBoundingClientRect().height <= Math.max(24, parseFloat(getComputedStyle(summary).lineHeight)) + 1
-            && parseFloat(getComputedStyle(summary).paddingInlineStart) === 0 && parseFloat(getComputedStyle(workflow).paddingInlineStart) === 0;
+            && parseFloat(getComputedStyle(summary).paddingInlineStart) > 0
+            && parseFloat(getComputedStyle(workflow).paddingInlineStart) === 0
+            && parseFloat(getComputedStyle(role.querySelector('summary')).paddingInlineStart)
+              === parseFloat(getComputedStyle(role.querySelector('.conversation-role-quote')).marginInlineStart);
           const initiallyClosed = compact && workflow?.open === false && Boolean(role) && !role.open;
           workflow?.querySelector(':scope > summary')?.click();
           const workflowOpened = workflow?.open === true;
@@ -12927,6 +12971,10 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           `(${inspectRecentSessionsDisclosure.toString()})()`, true);
         result.supplementalOperations = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()}, ${waitForGuiDomState.toString()})`, true);
+        if (!await mainWindow.webContents.executeJavaScript(
+          `(${inspectRelatedDirectories.toString()})('HiddenSmoke', ${JSON.stringify(result.conversationExchange.sessionId)})`, true)) {
+          throw new Error('Hidden related directory smoke failed.');
+        }
         result.settingsNavigation = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiSettingsNavigation.toString()})()`, true);
         if (!assessGuiSettingsNavigation(result.settingsNavigation)) {
@@ -12967,16 +13015,23 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           await sessionApplication.deleteSession('HiddenSmoke', hiddenPagingSession.id);
         }
         hiddenMeasurements.checkpoint('contrast-and-targets');
-        result.inputUsageDisclosureOperated = await mainWindow.webContents.executeJavaScript(`(() => {
-          const button = document.querySelector('#conversation-input-usage');
-          const dialog = document.querySelector('#conversation-input-usage-dialog');
-          if (!button || !dialog || dialog.open) return false;
-          button.click();
-          const opened = dialog.open && Boolean(dialog.querySelector('output')?.textContent.trim());
-          document.querySelector('#conversation-input-usage-close').click();
-          return opened && !dialog.open;
+        result.inputTokenUsageVisible = await mainWindow.webContents.executeJavaScript(`(() => {
+          const usage = document.querySelector('#conversation-input-usage');
+          const output = document.querySelector('#conversation-input-usage-output');
+          const input = document.querySelector('#conversation-request');
+          const previous = input.value, focus = document.activeElement;
+          try {
+            input.focus(); input.value = 'Synthetic draft'; input.dispatchEvent(new Event('input', { bubbles: true }));
+            const visible = usage?.checkVisibility() && output?.textContent.trim()
+              && usage.previousElementSibling?.id === 'conversation-composer-row'
+              && usage.nextElementSibling?.id === 'composer-command-suggestions';
+            input.blur(); input.dispatchEvent(new FocusEvent('blur'));
+            return Boolean(visible && !usage.checkVisibility());
+          } finally {
+            input.value = previous; input.dispatchEvent(new Event('input', { bubbles: true })); focus?.focus();
+          }
         })()`, true);
-        if (!result.inputUsageDisclosureOperated) throw new Error('Input usage disclosure did not open and close.');
+        if (!result.inputTokenUsageVisible) throw new Error('Input token usage does not follow composer input visibility.');
         result.colorContrast = await mainWindow.webContents.executeJavaScript(
           `(${inspectGuiColorContrast.toString()})(${inspectGuiControlStateSamples.toString()}, ${JSON.stringify(interfaceLocale.gui_theme_saved)}, ${waitForGuiDomState.toString()})`, true);
         if (!assessGuiColorContrast(result.colorContrast)) throw new Error('Hidden color contrast contract failed: ' + JSON.stringify(summarizeGuiColorContrast(result.colorContrast)));

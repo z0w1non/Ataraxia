@@ -383,6 +383,7 @@ contextBridge.exposeInMainWorld(
       set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
       reset: () => ipcRenderer.invoke('ataraxia:application-config:reset'),
       openDataDirectory: () => ipcRenderer.invoke('ataraxia:application-config:open-data-directory'),
+      openRelatedDirectory: target => ipcRenderer.invoke('ataraxia:directory:open-related', target),
     }),
     ui: Object.freeze({
       getLocale: () => ipcRenderer.invoke('ataraxia:ui:get-locale'),

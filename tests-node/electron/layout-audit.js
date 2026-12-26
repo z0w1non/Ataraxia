@@ -9,11 +9,12 @@ const orderedElements = Object.freeze([
   'projectCreate', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit',
 ]);
 const workspaceGeometry = Object.freeze({ rootRemPx: 16, splitBreakpointRem: 55, mainInlineGutterRem: 3,
-  projectPanelMinimumRem: 18, projectPanelMaximumRem: 23, workspaceGapRem: 0 });
+  projectPanelMinimumRem: 15, projectPanelMaximumRem: 30, boundaryWidthRem: 2.75 });
 const splitBreakpointWidth = workspaceGeometry.splitBreakpointRem * workspaceGeometry.rootRemPx;
 const minimumPrimaryTrackWidth = (workspaceGeometry.splitBreakpointRem - workspaceGeometry.mainInlineGutterRem)
-  * workspaceGeometry.rootRemPx - workspaceGeometry.projectPanelMaximumRem * workspaceGeometry.rootRemPx
-  - workspaceGeometry.workspaceGapRem * workspaceGeometry.rootRemPx;
+  * workspaceGeometry.rootRemPx - Math.min(workspaceGeometry.projectPanelMaximumRem,
+    Math.max(workspaceGeometry.projectPanelMinimumRem, (workspaceGeometry.splitBreakpointRem - 32) / 2)) * workspaceGeometry.rootRemPx
+  - 2 * workspaceGeometry.boundaryWidthRem * workspaceGeometry.rootRemPx;
 
 function hasUsableProjectPanelScrollPath(projectList, projectPanel) {
   if (!Number.isFinite(projectList?.bottom) || !Number.isFinite(projectPanel?.bottom)) return false;
@@ -349,7 +350,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
     const workspaceTrackValues = sample.layoutRules?.workspace?.gridTemplateColumns?.match(/-?\d+(?:\.\d+)?px/gu)
       ?.map((track) => Number.parseFloat(track)) ?? [];
     const workspaceGridTracks = workspaceTrackValues.length;
-    const expectedWorkspaceGridTracks = expectedLayoutMode === 'split' ? 2 : 1;
+    const expectedWorkspaceGridTracks = expectedLayoutMode === 'split' ? 5 : 3;
     if (!isSettings && (sample.layoutRules?.workspace?.display !== 'grid' || workspaceGridTracks !== expectedWorkspaceGridTracks)) {
       failures.push(`${prefix} workspace grid tracks must match its ${expectedLayoutMode} layout rule.`);
     }
@@ -358,33 +359,37 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
     const primaryBounds = sample.elements?.primaryView;
     const columnGap = Number.parseFloat(sample.layoutRules?.workspace?.columnGap);
     const rowGap = Number.parseFloat(sample.layoutRules?.workspace?.rowGap);
-    if (!isSettings && expectedLayoutMode === 'split' && workspaceTrackValues.length === 2
+    if (!isSettings && expectedLayoutMode === 'split' && workspaceTrackValues.length === 5
         && [mainBounds?.left, mainBounds?.right, mainBounds?.width, projectBounds?.left, projectBounds?.right,
           projectBounds?.width, primaryBounds?.left, primaryBounds?.right, primaryBounds?.width,
           columnGap, rowGap].every(Number.isFinite)) {
       const sidebarTrack = workspaceTrackValues[0];
-      const primaryTrack = workspaceTrackValues[1];
+      const primaryTrack = workspaceTrackValues[2];
+      const boundary = workspaceGeometry.boundaryWidthRem * workspaceGeometry.rootRemPx;
+      const trailingTracks = workspaceTrackValues[3] + workspaceTrackValues[4];
       if (sidebarTrack < workspaceGeometry.projectPanelMinimumRem * workspaceGeometry.rootRemPx - 1
           || sidebarTrack > workspaceGeometry.projectPanelMaximumRem * workspaceGeometry.rootRemPx + 1) {
-        failures.push(`${prefix} projectPanel track is outside its 18–23 rem width (${sidebarTrack}px).`);
+        failures.push(`${prefix} projectPanel track is outside its 15–30 rem width (${sidebarTrack}px).`);
       }
       if (Math.abs(sidebarTrack - projectBounds.width) > 1 || Math.abs(primaryTrack - primaryBounds.width) > 1
-          || Math.abs(sidebarTrack + primaryTrack + columnGap - mainBounds.width) > 1) {
+          || Math.abs(workspaceTrackValues.reduce((sum, width) => sum + width, 0) + 4 * columnGap - mainBounds.width) > 1) {
         failures.push(`${prefix} computed workspace tracks do not match measured region widths.`);
       }
       if (Math.abs(projectBounds.left - mainBounds.left) > 1
-          || Math.abs(primaryBounds.left - projectBounds.right - columnGap) > 1
-          || Math.abs(primaryBounds.right - mainBounds.right) > 1
+          || Math.abs(primaryBounds.left - projectBounds.right - workspaceTrackValues[1] - 2 * columnGap) > 1
+          || Math.abs(primaryBounds.right + trailingTracks + 2 * columnGap - mainBounds.right) > 1
           || Math.abs(primaryBounds.top - projectBounds.top) > 1
-          || Math.abs(columnGap - workspaceGeometry.workspaceGapRem * workspaceGeometry.rootRemPx) > 1
-          || Math.abs(rowGap - workspaceGeometry.workspaceGapRem * workspaceGeometry.rootRemPx) > 1
+          || Math.abs(workspaceTrackValues[1] - boundary) > 1 || Math.abs(workspaceTrackValues[3] - boundary) > 1
+          || Math.abs(columnGap) > 1
+          || Math.abs(rowGap) > 1
           || primaryTrack < minimumPrimaryTrackWidth - 1) {
         failures.push(`${prefix} split workspace regions do not satisfy the measured width and gap relationships.`);
       }
     } else if (!isSettings && overlaySidebar) {
       if (![mainBounds?.left, mainBounds?.right, mainBounds?.width, primaryBounds?.left, primaryBounds?.right,
         primaryBounds?.width, projectBounds?.left, projectBounds?.right, projectBounds?.top, projectBounds?.bottom].every(Number.isFinite)
-          || Math.abs(primaryBounds.left - mainBounds.left) > 1 || Math.abs(primaryBounds.right - mainBounds.right) > 1
+          || Math.abs(primaryBounds.left - mainBounds.left - workspaceTrackValues[0]) > 1
+          || Math.abs(primaryBounds.right + workspaceTrackValues[2] - mainBounds.right) > 1
           || projectBounds.left < -1 || projectBounds.right > sample.viewport.width + 1
           || projectBounds.top < -1 || projectBounds.bottom > sample.viewport.height + 1) {
         failures.push(`${prefix} overlay sidebar and primary region must fit the viewport.`);
@@ -399,7 +404,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
           || Math.abs(primaryBounds.left - mainBounds.left) > 1
           || Math.abs(primaryBounds.right - mainBounds.right) > 1
           || Math.abs(primaryBounds.top - projectBounds.bottom - rowGap) > 1
-          || Math.abs(rowGap - workspaceGeometry.workspaceGapRem * workspaceGeometry.rootRemPx) > 1) {
+          || Math.abs(rowGap) > 1) {
         failures.push(`${prefix} stacked workspace regions must fill the main column and preserve the measured row gap.`);
       }
     }

@@ -16,7 +16,7 @@ test('ショートカットはHelpメニューから開くモーダルにまと�
 });
 
 test('最小対応WindowでもProject/Sessionと会話を並列表示できる幅でsplit layoutへ切り替える', () => {
-  assert.match(styles, /@media\s*\(min-width:\s*55rem\)[\s\S]{0,180}#secondary-view\s*\{[^}]*grid-template-columns:\s*minmax\(18rem,\s*23rem\)\s+minmax\(0,\s*1fr\)/u);
+  assert.match(styles, /@media\s*\(min-width:\s*55rem\)\s*\{\s*#secondary-view\s*\{[^}]*grid-template-columns:\s*var\(--project-track\) var\(--drawer-control-width\) minmax\(0, 1fr\) var\(--drawer-control-width\) var\(--details-track\)/u);
   assert.doesNotMatch(styles, /@media\s*\(min-width:\s*70rem\)/u);
 });
 

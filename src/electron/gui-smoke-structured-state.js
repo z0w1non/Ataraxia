@@ -21,14 +21,14 @@ export async function inspectStructuredStateSmoke(project, session) {
   try {
     if (document.querySelector('#settings-panel').hidden) toggle.click();
     document.querySelector('#settings-tab-structured-state').click();
-    document.querySelector('#structured-state-manage').click();
-    const catalogDialog = await wait(() => document.querySelector('[data-structured-state-dialog="catalog"][open]'));
+    const catalogEditor = await wait(() => document.querySelector('#structured-state-editor #structured-state-save')?.closest('#structured-state-editor'));
     // 詳細編集で合成定義を読み込み、その後はフォームを操作する。
-    const catalogJson = catalogDialog.querySelector('details > .ui-field textarea');
+    const catalogJson = catalogEditor.querySelector('details > .ui-field textarea');
     catalogJson.value = JSON.stringify({ schema_version: 1, definitions });
     catalogJson.dispatchEvent(new Event('input', { bubbles: true }));
-    catalogDialog.querySelector('.dialog-actions button:last-child').click();
-    await wait(() => !catalogDialog.isConnected);
+    catalogEditor.querySelector('#structured-state-save').click();
+    await wait(() => catalogEditor.querySelector(':scope > [role="status"]')?.textContent
+      && !catalogEditor.querySelector('#structured-state-save').disabled);
     saved = await api.catalog();
     const catalogSaved = saved.definitions.length === 2;
     document.querySelector('#settings-close').click();

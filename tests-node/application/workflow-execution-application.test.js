@@ -164,18 +164,21 @@ test('依頼の予算を全ロールで共有し上限後は次のモデル要�
 });
 
 test('予算不明の実行中段階は再開時に自動再実行しない', async () => {
-  const { app } = setup(async () => { throw new Error('must not execute'); });
+  let calls = 0;
+  const { app } = setup(async () => { calls++; throw new Error('must not execute'); });
   const state = { cycle: 0, phase: 'Core', history: [{ role: 'core', status: 'running' }], results: {},
     workflow_budget_usage: { model_calls: 0, charged_generated_tokens: 0, missing_usage: 0 } };
-  await assert.rejects(app({ sessionId: 'session-a', task: fixture(), state, resume: true, request: '調査',
-    config: { workflow_budget: { max_model_calls: 2 } } }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
-  await assert.rejects(app({ sessionId: 'session-a', task: fixture(),
-    state: { ...state, history: [], workflow_budget_pending: true }, resume: true, request: '調査',
-    config: { workflow_budget: { max_model_calls: 2 } } }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
   const limits = { max_elapsed_ms: 100 };
-  await assert.rejects(app({ sessionId: 'session-a', task: fixture(),
-    state: { ...state, history: [], workflow_budget_limits: limits }, resume: true, request: '調査',
-    config: { workflow_budget: limits } }), { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
+  for (const [snapshot, budget] of [
+    [state, { max_model_calls: 2 }],
+    [{ ...state, history: [], workflow_budget_pending: true }, { max_model_calls: 2 }],
+    [{ ...state, history: [], workflow_budget_limits: limits }, limits],
+  ]) {
+    await assert.rejects(app({ sessionId: 'session-a', task: fixture(), state: structuredClone(snapshot),
+      resume: true, request: '調査', config: { workflow_budget: budget } }),
+    { code: 'WORKFLOW_BUDGET_RECONCILIATION_REQUIRED' });
+    assert.equal(calls, 0);
+  }
 });
 
 test('再開時に依頼予算を削除または拡大しても保存済みの上限を回避できない', async () => {

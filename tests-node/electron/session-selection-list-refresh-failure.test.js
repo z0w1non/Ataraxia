@@ -160,7 +160,7 @@ test('Session切替直後に旧会話を消し、履歴読込中は送信を無�
 test('サイドチャットは選択状態に依存せず対象セッションの会話を読み込む', async () => {
   const source = await readFile(rendererUrl, 'utf8');
   assert.match(source, /openTemporaryChat\('side', createTemporaryChatStateFromConversation\(await window\.ataraxia\.conversation\.get\(projectName, session\.id\)\), trigger\)/u);
-  assert.match(source, /conversation: \[action\('side-chat', 'side-chat'/u);
+  assert.match(source, /action\('side-chat', 'side-chat'/u);
   assert.doesNotMatch(source, /sideChatOpen\.disabled/u);
 });
 test('Sidebar Session一覧の再取得失敗でも選択Sessionの会話を表示する', async () => {

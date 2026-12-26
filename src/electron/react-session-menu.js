@@ -149,7 +149,7 @@ export function organizeSessionMenu(groups, labels = { organize: '整理', conve
   const byId = new Map(all.map(item => [item.id, item]));
   const take = (ids) => ids.map(id => { const item = byId.get(id); byId.delete(id); return item; }).filter(Boolean);
   const primary = take(['rename', 'pinned', 'unread']);
-  const organize = take(['status', 'priority', 'tags', 'archived']);
+  const organize = take(['status', 'priority', 'tags', 'archived', 'open-directory']);
   const conversation = take(['side-chat', 'related', 'summary', 'restore', 'snapshots']);
   const exporting = take(['export']);
   const danger = take(['delete']);

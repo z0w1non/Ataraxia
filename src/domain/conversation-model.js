@@ -390,6 +390,31 @@ export function deleteConversationEntry(conversation, entryIndex, expectedKind, 
   return updated;
 }
 
+// 選択を切り替えた後、直前に表示されていた候補だけを除去する。
+export function deleteInactiveConversationCandidate(conversation, entryIndex, expectedBody, removedId) {
+  const updated = validateConversation(conversation);
+  const answer = updated.entries[entryIndex];
+  const lastMessage = updated.entries.findLastIndex(entry => ['user_query', 'assistant_report'].includes(entry.kind));
+  if (!Number.isSafeInteger(entryIndex) || entryIndex !== lastMessage || answer?.kind !== 'assistant_report'
+      || typeof removedId !== 'string' || !removedId || typeof expectedBody !== 'string') {
+    throw Object.assign(new Error('The last response has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
+  if (Number.isSafeInteger(updated.fork_entry_index) && entryIndex <= updated.fork_entry_index) {
+    throw Object.assign(new Error('The branch origin cannot be deleted.'), { code: 'CONVERSATION_BRANCH_ORIGIN' });
+  }
+  const owner = answer.imported === true && Array.isArray(answer.response_candidates) ? answer
+    : updated.entries.find(entry => entry.kind === 'user_query' && entry.entry_id === answer.parent_entry_id);
+  const candidates = owner?.response_candidates;
+  const removed = candidates?.find(candidate => candidate.id === removedId);
+  const selected = candidates?.find(candidate => candidate.id === owner.active_candidate_id);
+  if (!removed || !selected || removed.id === selected.id || removed.response_text !== expectedBody
+      || answer.body !== selected.response_text) {
+    throw Object.assign(new Error('The response candidate has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
+  owner.response_candidates = candidates.filter(candidate => candidate.id !== removedId);
+  return updated;
+}
+
 export function setConversationCandidateFavorite(conversation, requestId, candidateId, isFavorite) {
   const updated = validateConversation(conversation);
   if (typeof requestId !== 'string' || typeof candidateId !== 'string' || !candidateId.trim()

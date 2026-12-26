@@ -342,9 +342,9 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
   const mainLeft = 24;
   const mainRight = viewportWidth - 24;
   const projectLeft = mainLeft;
-  const projectRight = split ? projectLeft + 368 : mainRight;
-  const primaryLeft = split ? projectRight : mainLeft;
-  const primaryRight = mainRight;
+  const projectRight = split ? projectLeft + Math.min(368, Math.max(240, (viewportWidth - 512) / 2)) : mainRight;
+  const primaryLeft = split ? projectRight + 44 : mainLeft + 44;
+  const primaryRight = mainRight - 44;
   const conversationLeft = primaryLeft;
   const conversationRight = primaryRight;
   const conversationTypographyFontSize = name === 'zoom-main-max-conversation-text' ? 19.6 : 14;
@@ -358,8 +358,8 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     projectPanel: element(projectLeft, projectRight, 0, projectsBottom),
     projectCreate: element(projectLeft, projectRight, 20, 45),
     projectList: element(projectLeft, projectRight, 80, split ? 1030 : 230),
-    primaryView: element(primaryLeft, primaryRight, split ? 0 : projectsBottom, 1100),
-    conversationPanel: element(conversationLeft, conversationRight, split ? 20 : projectsBottom, 1060),
+    primaryView: element(primaryLeft, primaryRight, 0, 1100),
+    conversationPanel: element(conversationLeft, conversationRight, 20, 1060),
     conversationEntries: element(conversationLeft + 20, conversationRight - 20, split ? 70 : 300, split ? 460 : 690),
     composerTools: element(conversationLeft + 20, conversationRight - 20, split ? 625 : 855, split ? 635 : 865),
     composer: element(conversationLeft + 20, conversationRight - 160, split ? 480 : 710, split ? 620 : 850),
@@ -431,9 +431,9 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     requestedWindow: { width: windowWidth, height: windowHeight }, window: { width: windowWidth, height: windowHeight },
     viewport: { width: viewportWidth, height: viewportHeight, deviceScaleFactor: 1 },
     document: { clientWidth: viewportWidth, scrollWidth: viewportWidth, scrollHeight: settingsView ? 1200 : 1100 },
-    layoutMode: split ? 'split' : 'stacked',
+    layoutMode: split ? 'split' : 'stacked', sidebarPresentation: split ? 'inline' : 'overlay',
     layoutRules: { workspace: { display: 'grid', gridTemplateColumns: split
-      ? `368px ${primaryRight - primaryLeft}px` : `${mainRight - mainLeft}px`, columnGap: '0px', rowGap: '0px' },
+      ? `${projectRight - projectLeft}px 44px ${primaryRight - primaryLeft}px 44px 0px` : `44px ${primaryRight - primaryLeft}px 44px`, columnGap: '0px', rowGap: '0px' },
       composer: { display: 'grid', gridTemplateColumns: viewportWidth <= 480 ? '400px' : '700px 120px' } }, elements };
 }
 
@@ -662,6 +662,7 @@ test('狭幅の一覧オーバーレイは会話領域の幅を維持し、画�
 test('stacked配置ではProject欄の高さをviewport内に制限し、内部scrollを計測できることを要求する', () => {
   const samples = completeSnapshots();
   const minimum = snapshot('minimum-collapsed', 1024, 720, 860, 538);
+  minimum.sidebarPresentation = 'inline';
   minimum.expandedDetails = [];
   minimum.elements.sessionRow = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
@@ -913,7 +914,7 @@ test('広いWindowでProject一覧と会話領域が一列に縦積みされる�
 test('split workspace grid measures usable sidebar width and validates tracks against actual rectangles', () => {
   const samples = completeSnapshots();
   const wide = samples.find((sample) => sample.name === 'regular');
-  wide.layoutRules.workspace.gridTemplateColumns = '700px 544px';
+  wide.layoutRules.workspace.gridTemplateColumns = '700px 44px 544px 44px 0px';
   wide.elements.projectPanel.left = 0;
   wide.elements.projectPanel.right = 700;
   wide.elements.projectPanel.width = 700;
@@ -922,11 +923,11 @@ test('split workspace grid measures usable sidebar width and validates tracks ag
   wide.elements.primaryView.width = 544;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /projectPanel track is outside its 18–23 rem width/u);
+  assert.match(result.failures.join('\n'), /projectPanel track is outside its 15–30 rem width/u);
 
   const mismatched = completeSnapshots();
   const mismatchedWide = mismatched.find((sample) => sample.name === 'regular');
-  mismatchedWide.layoutRules.workspace.gridTemplateColumns = '368px 500px';
+  mismatchedWide.layoutRules.workspace.gridTemplateColumns = '368px 44px 500px 44px 0px';
   const mismatchedResult = assessLayoutSamples(mismatched);
   assert.equal(mismatchedResult.valid, false);
   assert.match(mismatchedResult.failures.join('\n'), /computed workspace tracks do not match measured region widths/u);

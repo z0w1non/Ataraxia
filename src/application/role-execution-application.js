@@ -691,6 +691,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     }
     if (role.id === 'reporter' || role.id === 'charactor') {
       systemPrompt += `\n\n${finalAnswerInstruction}`;
+      if (projectedInput.phase === 'DirectReport') systemPrompt += '\nThe goal field contains the user’s actual message. Respond to it directly, including greetings and casual conversation. An empty results field is expected for direct replies. Ask for clarification only when the message itself requires it.';
       if (config.streaming_enabled) systemPrompt += '\nWrite response_text first in the JSON object. Use standard JSON string escaping for quotes, backslashes and newlines.';
       systemPrompt += '\nAlso include `response_text` containing the final answer for the user. This is the last role in the workflow.';
     }

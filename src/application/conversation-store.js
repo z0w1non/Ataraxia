@@ -13,6 +13,7 @@ import {
   setConversationUserQuery,
   setConversationAnswer,
   deleteConversationEntry,
+  deleteInactiveConversationCandidate,
   validateConversation,
 } from '../domain/conversation-model.js';
 import { createRequestTransaction } from './request-transaction.js';
@@ -319,6 +320,10 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
     return changeConversationEntry(projectName, sessionId, deleteConversationEntry, ...args);
   }
 
+  function deleteInactiveCandidate(projectName, sessionId, ...args) {
+    return changeConversationEntry(projectName, sessionId, deleteInactiveConversationCandidate, ...args);
+  }
+
   function addAssistantReport(projectName, sessionId, requestId, responseText, workflowResult, generationMetadata) {
     const result = mutationQueue.then(async () => {
       const conversationPath = await resolveConversationPath(projectName, sessionId);
@@ -365,5 +370,5 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
   }
 
   return Object.freeze({ getConversation, getConversationHead, restoreConversation, addRequest, submitRequest, submitGoalRequest, recoverRequestTransaction, updateTurnStatus, updateRequestStatus,
-    setCandidateFavorite, setCandidateSnapshot, selectImportedCandidate, selectUncapturedCandidate, setEntryVisibility, setUserQuery, setAnswer, deleteEntry, addAssistantReport, addRefinedCandidate, addComparedCandidate });
+    setCandidateFavorite, setCandidateSnapshot, selectImportedCandidate, selectUncapturedCandidate, setEntryVisibility, setUserQuery, setAnswer, deleteEntry, deleteInactiveCandidate, addAssistantReport, addRefinedCandidate, addComparedCandidate });
 }

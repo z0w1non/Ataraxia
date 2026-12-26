@@ -55,10 +55,9 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
       'data-token-count-source-kind': kind === 'user_query' ? 'user_query' : 'final_answer' } : {}) },
     kind === 'assistant_report' ? element('div', { className: 'conversation-answer-layout' },
       element('div', { className: 'conversation-answer-avatar' }, element(Avatar, { source: avatar, kind: 'character' })),
-      workflow ? element('details', { className: 'ui-disclosure conversation-workflow-details', open: workflow.generating },
-        element(WorkflowDetailsContents, { ...workflow, translate,
-          mountQuote })) : null,
-      element('div', { className: 'conversation-answer-content' }, content))
+      element('div', { className: 'conversation-answer-content' }, content.slice(0, 1),
+        workflow ? element('details', { className: 'ui-disclosure conversation-workflow-details', open: workflow.generating },
+          element(WorkflowDetailsContents, { ...workflow, translate, mountQuote })) : null, content.slice(1)))
       : [
         kind === 'user_query' ? element(Avatar, { key: 'avatar', source: avatar, kind: 'persona' }) : element('strong', { key: 'kind' }, kind),
         model.goalRequest ? element('small', { key: 'goal-origin', className: 'conversation-generation-duration',

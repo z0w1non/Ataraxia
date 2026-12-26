@@ -8,7 +8,7 @@ export async function inspectSessionSearchTooltip() {
   let text = '';
   try {
     text = tooltip?.querySelector?.('.help-tooltip-content')?.textContent?.trim() ?? tooltip?.textContent?.trim() ?? '';
-    shown = tooltip?.hidden === false && Boolean(text) && text === locale.targetLocale.gui_search_syntax
+    shown = tooltip?.hidden === false && Boolean(text) && text === locale.targetLocale.gui_search_syntax + ' · Ctrl+K'
       && (trigger.getAttribute('aria-describedby') ?? '').split(/\s+/u).includes('shared-tooltip');
   } finally {
     trigger.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: null }));

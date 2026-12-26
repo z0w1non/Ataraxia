@@ -1,5 +1,22 @@
 import { waitForGuiDomState } from './gui-smoke-state-wait.js';
 
+export async function inspectRelatedDirectories(projectName, sessionId) {
+  const project = document.querySelector(`#project-list > li[data-project-name="${projectName}"]`);
+  const session = project?.querySelector(`[data-session-actions-trigger="${sessionId}"]`);
+  const fields = ['resources', 'koboldcpp'].every(kind =>
+    Boolean(document.querySelector(`[data-open-related-directory="${kind}"]`)));
+  const projectAction = Boolean(project?.querySelector('[data-open-project-directory]'));
+  const sessionAction = Boolean(session && document.querySelector(`#session-actions-${sessionId} [data-session-menu-action="open-directory"]`));
+  const before = JSON.stringify(await window.ataraxia.configuration.get());
+  const opened = await Promise.all(['project', 'session'].map(kind =>
+    window.ataraxia.configuration.openRelatedDirectory(kind === 'project' ? { kind, projectName } : { kind, projectName, sessionId })));
+  let rejected = false;
+  try { await window.ataraxia.configuration.openRelatedDirectory({ kind: 'resources', path: '../other' }); }
+  catch { rejected = true; }
+  return fields && projectAction && sessionAction && rejected && opened.every(item => item.status === 'opened')
+    && before === JSON.stringify(await window.ataraxia.configuration.get());
+}
+
 // 設定の保存と復元を確認してから次の操作へ進む。
 export async function inspectPromptInspectionToggle(control = document.querySelector('#prompt-inspection-enabled')) {
   if (!control || control.disabled) throw new Error('Prompt inspection setting is unavailable.');
@@ -59,7 +76,14 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
     click('#skip-navigation-link');
     results.skipNavigation = document.activeElement === find('#primary-view');
     history.replaceState(null, '', location.pathname + location.search + hash);
-    results.recentExpanded = Boolean(recent.querySelector('h3') && recent.querySelector('#recent-session-list'));
+    const recentSummary = recent.querySelector(':scope > summary');
+    const recentWasOpen = recent.open;
+    try {
+      if (!recentWasOpen) recentSummary?.click();
+      results.recentExpanded = Boolean(recentSummary && recent.open && recent.querySelector('#recent-session-list'));
+    } finally {
+      if (recent.open !== recentWasOpen) recentSummary?.click();
+    }
     click('#emoji-picker-open');
     results.emojiOpened = find('#emoji-picker-dialog').open;
     click('#emoji-picker-close');
@@ -143,7 +167,7 @@ export async function inspectRoleplayProfiles() {
     });
     refreshed.querySelector('button').click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
-    modal.querySelector('[data-icon="edit-last"]').click();
+    modal.querySelector('[data-icon="image-crop"]').click();
     stage = 'crop-open';
     const crop = await wait(() => [...document.querySelectorAll('dialog.roleplay-dialog[open]')].at(-1) !== modal
       && [...document.querySelectorAll('dialog.roleplay-dialog[open]')].at(-1));
@@ -216,7 +240,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
   let resetCancelledWithoutChanges = false;
   let generationDisclosureOperated = false;
   let roleplayOperated;
-  let searchBackgroundOpaque = false;
+  let searchGroupTransparent = false;
   const waitFor = async (predicate, description) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -235,7 +259,8 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       return color !== 'transparent' && !/rgba\([^)]*,\s*0(?:\.\d+)?\s*\)/u.test(color)
         && !/\/\s*0(?:\.\d+)?\s*\)/u.test(color);
     };
-    searchBackgroundOpaque = opaque(searchArea) && opaque(searchBox) && getComputedStyle(searchArea).position === 'sticky';
+    searchGroupTransparent = Boolean(searchArea && !opaque(searchArea) && opaque(searchBox)
+      && getComputedStyle(searchArea).position === 'sticky');
     for (const tab of document.querySelectorAll('#settings-tab-list [data-settings-page]')) {
       const page = tab.dataset.settingsPage;
       tab.click();
@@ -320,17 +345,43 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
     if (wasHidden && !panel.hidden) close.click();
     focus?.focus();
   }
-  return { pages, modelConnectionFields, resetCancelledWithoutChanges, generationDisclosureOperated, searchBackgroundOpaque,
+  return { pages, modelConnectionFields, resetCancelledWithoutChanges, generationDisclosureOperated, searchGroupTransparent,
     ...(roleplayProbe ? { roleplayOperated } : {}), restored: originalTab.getAttribute('aria-selected') === 'true', closed: panel.hidden === wasHidden };
 }
 
 export function assessGuiSettingsNavigation(result) {
   const expected = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
-  return result?.restored === true && result.closed === true && result.searchBackgroundOpaque === true && result.resetCancelledWithoutChanges === true
+  return result?.restored === true && result.closed === true && result.searchGroupTransparent === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true
     && result.modelConnectionFields.savedUnchanged === true
     && Array.isArray(result.pages)
     && result.pages.length === expected.length && result.pages.every((entry, index) =>
       entry.page === expected[index] && ['selected', 'exclusive', 'visible', 'disclosure'].every((key) => entry[key] === true));
+}
+
+export function inspectInputTokenUsage() {
+  const input = document.querySelector('#conversation-request');
+  const usage = document.querySelector('#conversation-input-usage');
+  const output = document.querySelector('#conversation-input-usage-output');
+  const tools = document.querySelector('#conversation-composer-tools');
+  if (!input || input.disabled || !usage || !output || !tools) return false;
+  const previous = document.activeElement;
+  const draft = input.value;
+  const start = input.selectionStart, end = input.selectionEnd;
+  const change = (value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+  try {
+    input.focus();
+    change('');
+    const emptyHidden = usage.hidden;
+    change('入力確認');
+    return Boolean(emptyHidden && usage.checkVisibility() && output.textContent.trim()
+      && usage.previousElementSibling?.id === 'conversation-composer-row'
+      && (usage.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING));
+  } finally {
+    change(draft);
+    input.setSelectionRange(start, end);
+    if (previous && previous !== input) previous.focus();
+    else if (previous !== input) input.blur();
+  }
 }

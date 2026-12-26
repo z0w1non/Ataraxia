@@ -153,6 +153,7 @@ export function createConversationApplication(conversationStore, { activeSession
     setUserQuery,
     setAnswer: (...args) => changeEntry('setAnswer', ...args),
     deleteEntry: (...args) => changeEntry('deleteEntry', ...args),
+    deleteInactiveCandidate: (...args) => changeEntry('deleteInactiveCandidate', ...args),
     async setCandidateFavorite(projectName, sessionId, requestId, candidateId, isFavorite) {
       return toConversationView(await conversationStore.setCandidateFavorite(
         projectName, sessionId, requestId, candidateId, isFavorite,

@@ -227,16 +227,18 @@ test('設定、モデルファイル選択、一覧更新の操作は既存SVG�
   for (const [id, icon] of [['settings-view-toggle', 'settings'],
     ['koboldcpp-model-file-refresh', 'refresh-models'], ['koboldcpp-transcription-model-refresh', 'refresh-models'],
     ['koboldcpp-embedding-model-refresh', 'refresh-models'], ['conversation-attachment-pick', 'add'],
-    ['model-parameter-preset-import', 'import'], ['agent-profile-import-sillytavern', 'import'],
-    ['agent-profile-import-openwebui', 'import']]) {
+    ['model-parameter-preset-import', 'import']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';
     assert.match(tag, /class="[^"]*icon-button/u, `${id}をアイコンボタンにしてください`);
     assert.match(tag, new RegExp(`data-icon="${icon}"`, 'u'), `${id}に既存SVGを割り当ててください`);
     assert.match(tag, /aria-label="[^"]+"/u, `${id}にアクセシブルな名前を付けてください`);
     assert.match(tag, /data-tooltip="[^"]+"/u, `${id}の説明を自前ツールチップで示してください`);
   }
+  for (const id of ['agent-profile-import-sillytavern', 'agent-profile-import-openwebui']) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="import"[^>]*>[^<]+</button>`, 'u'));
+  }
   for (const id of ['koboldcpp-model-file-directory-add', 'koboldcpp-transcription-model-directory-add', 'koboldcpp-embedding-model-directory-add']) {
-    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="add-model-directory"[^>]*>探索ディレクトリを追加`, 'u'));
+    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="folder-add"[^>]*>探索ディレクトリを追加`, 'u'));
   }
   assert.ok(/\[data-icon="settings"\][^}]*mask/u.test(styles));
   assert.ok(/\[data-icon="dialog-file"\][^}]*mask/u.test(styles));

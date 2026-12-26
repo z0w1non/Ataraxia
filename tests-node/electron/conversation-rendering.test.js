@@ -219,38 +219,33 @@ test('変更確認の保存値は安全な相対パスと識別子だけを表�
   assert.equal(projectWorkflowTimeline(result).steps[0].changeReview, undefined);
 });
 
-test('実行状況は待機・取消・失敗と未計測を折りたたみ表示する', () => {
+test('完了後は実行状況の中間階層を表示せずロール内容だけを表示する', () => {
   const workflow_result = { task: { workflow: { waiting_state: 'AwaitUser' } }, state: {
     phase: 'AwaitUser', core_replans_this_query: 2, history: [
-      { phase: 'Plan', role: 'core', status: 'complete', elapsed_ms: 20, retry_count: 1 },
+      { phase: 'Plan', role: 'core', status: 'complete', elapsed_ms: 20, retry_count: 1, result: { role_text: '計画内容' } },
       { phase: 'Verify', role: 'verifier', status: 'failed', error_code: 'REJECTED' },
       { phase: 'Stop', role: 'executor', status: 'failed', cancelled: true },
     ] } };
   const view = createView({ entries: [{ kind: 'assistant_report', body: '回答', workflow_result }] });
   const workflow = panelChildren(view.children[0]).find((child) => child.tagName === 'DETAILS');
-  const timeline = workflow.children.at(-1);
-  assert.equal(timeline.dataset.workflowTimeline, 'true');
-  assert.equal(timeline.open ?? false, false);
-  const list = timeline.children[1];
-  assert.deepEqual(list.children.map((item) => item.children[0]?.children[0]?._textContent ?? item.textContent),
-    ['core · 完了', 'verifier · 失敗', 'executor · 取消', '待機中']);
-  assert.match(list.children[1].textContent, /未計測/u);
-  assert.match(timeline.textContent, /再計画: 2/u);
+  assert.equal(workflow.children.some(child => child.dataset.workflowTimeline), false);
+  assert.equal(workflow.children.filter(child => child.dataset.workflowRole === 'true').length, 1);
+  assert.doesNotMatch(workflow.textContent, /実行状況|再計画/u);
 });
 
 test('所要時間と再試行回数を一行にまとめ、上限不明と無制限を区別する', () => {
   const history = [
-    { phase: 'Plan', role: 'core', status: 'complete', elapsed_ms: 25, retry_count: 2, retry_limit: 3 },
-    { phase: 'Verify', role: 'verifier', status: 'failed', elapsed_ms: 0, retry_count: 1, retry_limit: -1 },
-    { phase: 'Old', role: 'reporter', status: 'complete', retry_count: 0 },
+    { phase: 'Plan', role: 'core', status: 'complete', elapsed_ms: 25, retry_count: 2, retry_limit: 3, result: { role_text: '計画' } },
+    { phase: 'Verify', role: 'verifier', status: 'complete', elapsed_ms: 0, retry_count: 1, retry_limit: -1, result: { role_text: '確認' } },
+    { phase: 'Old', role: 'reporter', status: 'complete', retry_count: 0, result: { role_text: '回答以外の要約' } },
   ];
   const view = createView({ entries: [{ kind: 'assistant_report', body: '回答', workflow_result: { state: { history } } }] });
   const workflow = panelChildren(view.children[0]).find(child => child.tagName === 'DETAILS');
-  const items = workflow.children.at(-1).children[1].children;
-  const metric = item => item.children[0].children[0].children.find(child => child.className === 'conversation-generation-duration');
-  assert.equal(metric(items[0]).textContent, '25 ms 2 / 3');
-  assert.equal(metric(items[1]).textContent, '0 ms 1 / ∞');
-  assert.equal(metric(items[2]).textContent, '未計測 0 / ?');
+  const items = workflow.children.filter(child => child.dataset.workflowRole === 'true');
+  const metric = item => item.children[0].children.find(child => child.className === 'conversation-generation-duration');
+  assert.equal(metric(items[0]).textContent, '25 ms  2 / 4');
+  assert.equal(metric(items[1]).textContent, '0 ms  1 / ∞');
+  assert.equal(metric(items[2]).textContent, '0');
 });
 
 test('読み上げボタンは同じ要素で停止と開始を切り替える', () => {
@@ -484,7 +479,7 @@ test('完了した回答を先に表示し、ワークフロー全体は初期�
   const [report, plain] = view.children;
   const answerIndex = panelChildren(report).findIndex((child) => child.dataset.quotePrimaryBody === 'true');
   const workflowIndex = panelChildren(report).findIndex((child) => child.tagName === 'DETAILS');
-  assert.ok(workflowIndex >= 0 && answerIndex > workflowIndex);
+  assert.ok(answerIndex >= 0 && workflowIndex > answerIndex);
   const workflow = panelChildren(report)[workflowIndex];
   assert.equal(workflow.open, false);
   assert.equal(workflow.children[0].textContent, 'ワークフローの詳細');
@@ -970,7 +965,7 @@ test('送信済みユーザークエリパネルは右寄せ、エージェン�
   assert.match(list, /width:\s*100%/u, '会話一覧はパネル全幅を使う');
   const entryPanel = styles.match(/#conversation-entries > li\s*\{([^}]*)\}/u)?.[1] ?? '';
   const userPanel = styles.match(/#conversation-entries > li\[data-entry-kind="user_query"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
-  const assistantReport = styles.match(/#conversation-entries > li\[data-entry-kind="assistant_report"\]\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const assistantReport = styles.match(/#conversation-entries > li:is\(\[data-entry-kind="assistant_report"\], \[data-stream-preview\]\)\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(entryPanel, /justify-self:\s*start;/u,
     'Reporter以外のエージェント回答パネルも左端へ配置してください');
   assert.match(userPanel, /justify-self:\s*end;/u,
@@ -1006,4 +1001,13 @@ test('会話一覧が中央に縮んでいる場合はパネルの配置検査�
     globalThis.document = originalDocument;
     globalThis.getComputedStyle = originalStyle;
   }
+});
+
+test('生成中と確定後の回答は同じ左端と余白を使う', async () => {
+  const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  const shared = styles.match(/#conversation-entries > li:is\(\[data-entry-kind="assistant_report"\], \[data-stream-preview\]\)\s*\{([^}]*)\}/u)?.[1] ?? '';
+  for (const rule of [/justify-self:\s*start/u, /margin-inline-end:\s*auto/u, /padding:\s*0/u, /border:\s*0/u]) assert.match(shared, rule);
+  assert.match(ui, /preview\.dataset\.streamPreview = 'true'/u);
+  assert.match(ui, /layout\.className = 'conversation-answer-layout'/u);
 });

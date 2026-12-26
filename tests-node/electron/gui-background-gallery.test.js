@@ -75,7 +75,7 @@ test('背景画像一覧は選択と解除を切り替え探索ディレクト�
   button.click(); await settle();
   assert.equal(images.children[0].children[0].attributes['aria-pressed'], 'true');
   images.children[0].children[0].click(); await settle();
-  folders.children[0].children[1].click(); await settle();
+  folders.children[0].children[2].click(); await settle();
   assert.deepEqual(calls, ['a', '', 'f']);
   assert.equal(folders.children.length, 0);
 });
