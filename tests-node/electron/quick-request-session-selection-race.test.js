@@ -98,7 +98,7 @@ function createMstyImportHarness({ failSave = false } = {}) {
   const removedListeners = [];
   const imported = { id: 'msty-user', name: 'Imported request', request: 'For {{project}}' };
   const cached = new Map([['Project', [{ id: 'old', name: 'Old', request: 'Old request' }]]]);
-  const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+  const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, removeEventListener() {} };
   const preview = { status: 'preview', fingerprint: 'a'.repeat(64),
     catalog: { prompt_components: [], quick_requests: [imported], response_refinements: [] },
     imported: { prompt_components: [], quick_requests: [imported], response_refinements: [] }, ignored_files: [] };
@@ -110,6 +110,7 @@ function createMstyImportHarness({ failSave = false } = {}) {
     mstyImportSummary: { textContent: '' },
     mstyImportStatus: { textContent: '' },
     projectStatus: { textContent: '' },
+    reportProjectOperationFailure(message) { sandbox.projectFailure = message; },
     mstyImportSave: { disabled: false },
     mstyImportForm: {
       addEventListener(name, callback) { listeners.set(`form:${name}`, callback); },

@@ -3,6 +3,19 @@ import assert from 'node:assert/strict';
 import { initializeOperationToast, setPersistentOperationFeedback } from '../../src/electron/operation-toast.js';
 import { readFile } from 'node:fs/promises';
 
+test('共通操作の失敗は閉じるまで通知領域に残り、モーダル内でも確認できる', async () => {
+  const [html, renderer] = await Promise.all([
+    readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(html, /id="workspace-operation-feedback-message" role="alert" data-persistent-status="true"/u);
+  assert.match(html, /id="workspace-operation-feedback-close"[^>]*type="button"/u);
+  const report = renderer.match(/function reportProjectOperationFailure\(message\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
+  assert.match(report, /document\.querySelector\('dialog:modal'\)/u);
+  assert.match(report, /projectFeedback\.hidden = false;\s*projectFeedbackMessage\.textContent = message/u);
+  assert.match(renderer, /projectFeedback\.hidden = true;\s*projectFeedbackMessage\.textContent = ''/u);
+});
+
 test('対応が必要な状態は操作箇所に残り、次の成功通知はToastへ移る', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let notify;

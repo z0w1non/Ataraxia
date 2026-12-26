@@ -27,6 +27,11 @@ test('全Sandbox実行は分離デスクトップで接続し最小化を確認�
   assert.match(connector, /AtaraxiaSandboxWindow\]::ConnectMinimized/u);
   assert.match(native, /CreateDesktopW/u);
   assert.match(native, /EnumDesktopWindows/u);
+  assert.match(native, /GetWindow\(window, 4\) == IntPtr.Zero/u);
+  assert.match(native, /GetWindowLong\(window, -20\) & 0x80/u);
+  assert.match(native, /sized && caption/u);
+  assert.match(native, /primaryWindowCount > 1\) throw/u);
+  assert.match(native, /primaryWindowCount == 1/u);
   assert.match(native, /startup\.lpDesktop = desktopName/u);
   assert.match(native, /startup\.wShowWindow = 7/u);
   assert.match(native, /SetThreadDesktop\(original\)/u);

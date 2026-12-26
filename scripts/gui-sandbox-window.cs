@@ -8,6 +8,8 @@ using System.Threading;
 public static class AtaraxiaSandboxWindow
 {
     private delegate bool WindowCallback(IntPtr window, IntPtr state);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct StartupInfo
@@ -46,6 +48,12 @@ public static class AtaraxiaSandboxWindow
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out WindowRect rect);
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")]
@@ -108,7 +116,8 @@ public static class AtaraxiaSandboxWindow
             while (elapsed.ElapsedMilliseconds < 25000)
             {
                 IntPtr viewer = IntPtr.Zero;
-                int count = 0;
+                int primaryWindowCount = 0;
+                IntPtr primaryWindow = IntPtr.Zero;
                 bool enumerated = EnumDesktopWindows(desktop, delegate(IntPtr window, IntPtr state)
                 {
                     uint id;
@@ -121,8 +130,14 @@ public static class AtaraxiaSandboxWindow
                             if (String.Equals(candidate.ProcessName, "WindowsSandboxRemoteSession",
                                 StringComparison.OrdinalIgnoreCase))
                             {
-                                viewer = window;
-                                count++;
+                                // 分離デスクトップ上の通常の主ウィンドウだけを候補にする。
+                                if (GetWindow(window, 4) == IntPtr.Zero && (GetWindowLong(window, -20) & 0x80) == 0)
+                                {
+                                    WindowRect rect;
+                                    bool sized = GetWindowRect(window, out rect) && rect.Right - rect.Left >= 100 && rect.Bottom - rect.Top >= 100;
+                                    bool caption = (GetWindowLong(window, -16) & 0x00C00000) == 0x00C00000;
+                                    if (sized && caption) { primaryWindow = window; primaryWindowCount++; }
+                                }
                             }
                         }
                     }
@@ -130,10 +145,16 @@ public static class AtaraxiaSandboxWindow
                     catch (InvalidOperationException) { }
                     return true;
                 }, IntPtr.Zero);
-                if (!enumerated) throw new InvalidOperationException("SANDBOX_VIEWER_ENUM_FAILED");
-                if (count > 1) throw new InvalidOperationException("SANDBOX_VIEWER_AMBIGUOUS");
-                if (count == 1)
+                if (!enumerated)
                 {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error == 0) { Thread.Sleep(250); continue; }
+                    throw new InvalidOperationException("SANDBOX_VIEWER_ENUM_FAILED_" + error);
+                }
+                if (primaryWindowCount > 1) throw new InvalidOperationException("SANDBOX_VIEWER_AMBIGUOUS");
+                if (primaryWindowCount == 1)
+                {
+                    viewer = primaryWindow;
                     // SW_SHOWMINNOACTIVE はウィンドウをアクティブ化しない。
                     if (!IsIconic(viewer) && !ShowWindowAsync(viewer, 7))
                         throw new InvalidOperationException("SANDBOX_VIEWER_MINIMIZE_FAILED");

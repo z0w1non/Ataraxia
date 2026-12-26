@@ -41,6 +41,7 @@ async function runProjectRename({ renameFails = false, listFails = false, compen
       list: async () => { if (listFails) throw Error('list'); return ['Beta']; },
     } } },
     projectListRefreshRevision: 0, projectStatus: { textContent: '' }, translate: (value) => value, formatUiTranslation, localeData,
+    reportProjectOperationFailure(message) { sandbox.projectFailure = message; },
     renderProjects: async () => {}, getProjectRows: () => [],
   };
   vm.runInNewContext(`${refresh}\n${handler}`, sandbox);
@@ -52,21 +53,21 @@ test('プロジェクト名変更後の一覧取得失敗を成功表示で上�
   const { sandbox, calls } = await runProjectRename({ listFails: true });
   assert.equal(sandbox.selectedSession.projectName, 'Beta');
   assert.deepEqual(calls, [['rename', 'Alpha', 'Beta'], ['cancel'], ['close', 'renamed']]);
-  assert.equal(sandbox.projectStatus.textContent, 'プロジェクト一覧を読み込めませんでした。');
+  assert.equal(sandbox.projectFailure, 'プロジェクト一覧を読み込めませんでした。');
 });
 
 test('プロジェクト名変更失敗時は選択とダイアログを保持する', async () => {
   const { sandbox, calls } = await runProjectRename({ renameFails: true });
   assert.equal(sandbox.selectedSession.projectName, 'Alpha');
   assert.deepEqual(calls, [['rename', 'Alpha', 'Beta']]);
-  assert.equal(sandbox.projectStatus.textContent, 'プロジェクト名を変更できませんでした。名前と保存先を確認してください。');
+  assert.equal(sandbox.projectFailure, 'プロジェクト名を変更できませんでした。名前と保存先を確認してください。');
 });
 
 test('改名補償の失敗は保存先の確認が必要な状態として表示する', async () => {
   const { sandbox, calls } = await runProjectRename({ compensationFails: true });
   assert.equal(sandbox.selectedSession.projectName, 'Alpha');
   assert.deepEqual(calls, [['rename', 'Alpha', 'Beta']]);
-  assert.equal(sandbox.projectStatus.textContent, '設定の保存とプロジェクト名の復元に失敗しました。プロジェクトの保存先を確認してください。');
+  assert.equal(sandbox.projectFailure, '設定の保存とプロジェクト名の復元に失敗しました。プロジェクトの保存先を確認してください。');
 });
 
 test('プロジェクト名変更と一覧更新の成功後にだけ成功を表示する', async () => {

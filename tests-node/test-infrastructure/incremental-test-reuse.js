@@ -13,7 +13,7 @@ const audited = Object.freeze({
     count: 2, files: {
       'tests-node/electron/gui-smoke-contrast-waits.test.js': '89486219eb37d70bd039be1dd7074fd1a8912f768cbb92a67167087265c7a41c',
       'src/electron/gui-smoke-color-contrast.js': '3fc12ebb80a709d585f0dbf868910d57e9739e5264e6b550695b9d948a1c79ab',
-        'src/electron/main.js': 'd1273c934a68d99703fe7570400e206f9891b831d682b05037a199bec6cf2a8d',
+        'src/electron/main.js': 'a264f377b1e6713b85cf0a9ad640f838e7a49ecffd22e140bc659471b5f0175b',
     },
   },
   'domain/conversation-quote.test.js': {

@@ -145,11 +145,11 @@ export async function inspectApplicationConfiguration(waitForState) {
         try {
           writeControl(control, id === 'config-json-indent' ? 9 : id === 'config-stream-interval' ? 11 : 51);
           await waitFor(() => !control.disabled && controlValue(control) === original
-            && Boolean(document.querySelector('#project-status')?.textContent.trim()));
+            && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
           const afterInvalid = await window.ataraxia.configuration.get();
-          const status = document.querySelector('#application-config-status')?.textContent.trim();
+          const status = document.querySelector('#application-config-status');
           rejected = JSON.stringify(beforeInvalid) === JSON.stringify(afterInvalid)
-            && Boolean(status) && document.querySelector('#project-status').textContent.trim() === status;
+            && Boolean(status?.textContent.trim()) && !status.hidden && !status.closest('[aria-hidden="true"]');
         } finally {
           if (controlValue(control) !== original) {
             if (control.disabled) await waitFor(() => !control.disabled);

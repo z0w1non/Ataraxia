@@ -129,7 +129,7 @@ async function runSandbox() {
         { encoding: 'utf8', stdio: ['ignore', 'ignore', diagnostic], timeout: 60_000, windowsHide: true });
       } finally { closeSync(diagnostic); }
       if (connection.error || connection.status !== 0) {
-        const code = (await readFile(diagnosticPath, 'utf8')).match(/SANDBOX_VIEWER_[A-Z_]+/u)?.[0]
+        const code = (await readFile(diagnosticPath, 'utf8')).match(/SANDBOX_VIEWER_[A-Z_0-9]+/u)?.[0]
           ?? connection.error?.code ?? connection.status;
         throw new Error(`所有するSandbox画面の最小化を確認できません (${code})。`);
       }

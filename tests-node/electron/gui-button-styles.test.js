@@ -5,6 +5,17 @@ import { readFile } from 'node:fs/promises';
 
 const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 
+test('後段の共通入力規則も表示密度の高さと余白を維持する', () => {
+  const common = /input\.ui-input,\s*select\.ui-select,\s*button\.ui-button,\s*textarea\.ui-textarea\s*\{([^}]*)\}/u.exec(styles)?.[1];
+  const select = /select\.ui-select\s*\{([^}]*)\}/gu;
+  const rules = [...styles.matchAll(select)].map(match => match[1]);
+  assert.match(common, /min-height:\s*var\(--control-height\)/u);
+  for (const rule of rules) {
+    if (/min-height:/u.test(rule)) assert.match(rule, /min-height:\s*var\(--control-height\)/u);
+    if (/padding-inline:/u.test(rule)) assert.match(rule, /padding-inline:\s*var\(--control-input-padding-inline\)/u);
+  }
+});
+
 test('グループとダイアログは共有の見出しと角丸を使う', () => {
   assert.match(styles, /fieldset\.ui-group > legend\s*\{[^}]*font-weight: 400/u);
   assert.match(styles, /details\.ui-disclosure\s*\{[^}]*border-radius: var\(--panel-radius\)/u);

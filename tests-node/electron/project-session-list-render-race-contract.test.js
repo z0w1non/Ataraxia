@@ -13,8 +13,9 @@ test('Session分類の保存拒否と障害では選択を戻し操作を再開�
   const saveFunction = source.match(/async function saveSessionClassification\([\s\S]*?\n\}/u)?.[0];
   assert.ok(saveFunction);
   const projectStatus = { textContent: '' };
+  const feedback = { message: '' };
   const saveClassification = vm.runInNewContext(`(${saveFunction})`, {
-    projectStatus, translate: (value) => value,
+    projectStatus, translate: (value) => value, reportProjectOperationFailure: (message) => { feedback.message = message; },
   });
   for (const [code, expected] of [
     ['SESSION_ACTIVITY_ACTIVE', 'このセッションは実行中のため変更できません。'],
@@ -28,7 +29,7 @@ test('Session分類の保存拒否と障害では選択を戻し操作を再開�
     } });
     assert.equal(select.value, 'todo');
     assert.equal(select.disabled, false);
-    assert.equal(projectStatus.textContent, expected);
+    assert.equal(feedback.message, expected);
   }
 });
 

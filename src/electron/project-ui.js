@@ -341,12 +341,39 @@ const projectSidebar = document.querySelector('#project-sidebar');
 const guiThemeSelect = document.querySelector('#gui-theme-select');
 const projectNameInput = document.querySelector('#project-name');
 const projectStatus = document.querySelector('#project-status');
+const projectFeedback = document.querySelector('#workspace-operation-feedback');
+const projectFeedbackMessage = document.querySelector('#workspace-operation-feedback-message');
+const projectFeedbackParent = projectFeedback.parentElement;
+let projectFeedbackDialog;
+let projectFeedbackOrigin;
+function reportProjectOperationFailure(message) {
+  projectFeedbackOrigin = document.activeElement;
+  const dialog = document.querySelector('dialog:modal');
+  if (dialog && dialog !== projectFeedbackDialog) {
+    dialog.append(projectFeedback);
+    projectFeedbackDialog = dialog;
+  }
+  projectStatus.textContent = '';
+  projectFeedback.hidden = false;
+  projectFeedbackMessage.textContent = message;
+}
+document.addEventListener('close', event => {
+  if (event.target !== projectFeedbackDialog) return;
+  projectFeedbackParent.append(projectFeedback);
+  projectFeedbackDialog = undefined;
+}, true);
+document.querySelector('#workspace-operation-feedback-close').addEventListener('click', () => {
+  projectFeedback.hidden = true;
+  projectFeedbackMessage.textContent = '';
+  if (projectFeedbackOrigin?.isConnected) projectFeedbackOrigin.focus();
+  projectFeedbackOrigin = undefined;
+});
 const operationToast = initializeOperationToast(projectStatus, window, {
   container: document.querySelector('#operation-toast-container'), copyButton: document.querySelector('#operation-toast-copy'),
   undoButton: document.querySelector('#operation-toast-undo'),
   writeClipboard: (text) => window.ataraxia.ui.copyStatus(text),
-  onCopyError: () => { projectStatus.textContent = translate('ステータスをコピーできませんでした。'); },
-  onUndoError: () => { projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_operation_undo_failed'); },
+  onCopyError: () => { reportProjectOperationFailure(translate('ステータスをコピーできませんでした。')); },
+  onUndoError: () => { reportProjectOperationFailure(formatUiTranslation(localeData.targetLocale, 'gui_operation_undo_failed')); },
 });
 const guiThemeStatus = projectStatus;
 const projectList = document.querySelector('#project-list');
@@ -658,7 +685,7 @@ async function runModelDiagnostics(includeGpu = false) {
     }
     diagnosticDraft.disabled = !result.changes.length;
     trialRun.disabled = !result.changes.some(change => change.name !== 'context_size');
-  } catch { diagnosticStatus.textContent = translate('設定を診断できませんでした。'); }
+  } catch { setPersistentOperationFeedback(diagnosticStatus, translate('設定を診断できませんでした。')); }
   finally { diagnosticRun.disabled = false; diagnosticGpu.disabled = false; }
 }
 diagnosticRun.addEventListener('click', () => runModelDiagnostics());
@@ -679,7 +706,7 @@ diagnosticDraft.addEventListener('click', () => {
   if (!diagnosticProposal) return;
   const current = readModelParameterValues();
   if (diagnosticProposal.changes.some(change => current[change.name] !== change.current)) {
-    clearDiagnosticProposal(); diagnosticStatus.textContent = translate('設定が変更されたか、保存できませんでした。'); return;
+    clearDiagnosticProposal(); setPersistentOperationFeedback(diagnosticStatus, translate('設定が変更されたか、保存できませんでした。')); return;
   }
   for (const change of diagnosticProposal.changes) current[change.name] = change.value;
   modelParameterFields.render(current); syncModelParameterValues(); clearDiagnosticProposal();
@@ -710,7 +737,7 @@ async function loadScopedEditor() {
     scopedJson.value = JSON.stringify(value, null, 2);
     scopedEffective.textContent = JSON.stringify({ effective: result.effective, sources: result.sources }, null, 2);
     scopedJson.disabled = false; scopedSave.disabled = false; scopedClear.disabled = false;
-  } catch { scopedStatus.textContent = translate('設定を読み込めませんでした。'); }
+  } catch { setPersistentOperationFeedback(scopedStatus, translate('設定を読み込めませんでした。')); }
 }
 async function saveScopedEditor(clear) {
   const snapshot = scopedSnapshot;
@@ -733,7 +760,7 @@ async function saveScopedEditor(clear) {
     await loadScopedEditor();
     scopedStatus.textContent = translate('設定を保存しました。');
   } catch {
-    scopedStatus.textContent = translate('設定が変更されたか、保存できませんでした。');
+    setPersistentOperationFeedback(scopedStatus, translate('設定が変更されたか、保存できませんでした。'));
     scopedSave.disabled = false; scopedClear.disabled = false;
   }
 }
@@ -864,7 +891,7 @@ renderReactElements(emojiPickerCategories, [reactRuntime.createElement(reactRunt
       conversationRequest.focus();
       conversationRequest.setSelectionRange(insertion.selection_start, insertion.selection_start + insertion.selection_length);
     } catch {
-      projectStatus.textContent = translate('絵文字を依頼欄へ挿入できませんでした。');
+      reportProjectOperationFailure(translate('絵文字を依頼欄へ挿入できませんでした。'));
     }
   },
 })]);
@@ -1028,7 +1055,7 @@ async function openSessionSummary(projectName, session, focusTarget) {
   } catch {
     if (sessionSummaryTarget !== target) return;
     sessionSummaryTarget = undefined;
-    projectStatus.textContent = translate('セッション要約を読み込めませんでした。');
+    reportProjectOperationFailure(translate('セッション要約を読み込めませんでした。'));
   }
 }
 function closeSessionSummary(returnValue) {
@@ -1073,7 +1100,7 @@ sessionSummaryGenerate.addEventListener('click', async () => {
     sessionSummaryStatus.textContent = translate('生成結果を確認し、必要に応じて編集してから保存してください。');
   } catch (error) {
     if (window.ataraxiaGuiSmoke) console.info('GUI smoke Session summary generation error:', error?.message ?? String(error));
-    if (sessionSummaryDialog.open && revision === sessionSummaryRevision) sessionSummaryStatus.textContent = translate('セッション要約を生成できませんでした。');
+    if (sessionSummaryDialog.open && revision === sessionSummaryRevision) setPersistentOperationFeedback(sessionSummaryStatus, translate('セッション要約を生成できませんでした。'));
   } finally {
     if (sessionSummaryOperationId === operationId) sessionSummaryOperationId = undefined;
     if (sessionSummaryDialog.open && revision === sessionSummaryRevision) {
@@ -1090,7 +1117,7 @@ sessionSummarySave.addEventListener('click', async () => {
     const state = await window.ataraxia.sessions.saveSummary(target.projectName, target.sessionId, sessionSummaryEditor.value);
     closeSessionSummary('saved');
     projectStatus.textContent = formatUi`セッション要約を保存しました。以前の版 ${state.history.length} 件を保持しています。`;
-  } catch { sessionSummaryStatus.textContent = translate('セッション要約を保存できませんでした。'); }
+  } catch { setPersistentOperationFeedback(sessionSummaryStatus, translate('セッション要約を保存できませんでした。')); }
   finally { sessionSummarySave.disabled = false; }
 });
 async function restorePreviousSessionSummary(projectName, session, trigger) {
@@ -1104,7 +1131,7 @@ async function restorePreviousSessionSummary(projectName, session, trigger) {
     const state = await window.ataraxia.sessions.restorePreviousSummary(projectName, session.id);
     projectStatus.textContent = formatUi`直前の要約へ戻しました。以前の版 ${state.history.length} 件が残っています。`;
   } catch {
-    projectStatus.textContent = translate('セッション要約を復元できませんでした。');
+    reportProjectOperationFailure(translate('セッション要約を復元できませんでした。'));
   } finally { trigger.disabled = false; trigger.focus(); }
 }
 let relatedConversationSearchOperationId;
@@ -1159,7 +1186,7 @@ relatedConversationSearchForm.addEventListener('submit', async (event) => {
     relatedConversationSearchStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_related_conversation_results', result.results.length);
   } catch {
     if (relatedConversationSearchDialog.open && revision === relatedConversationSearchRevision) {
-      relatedConversationSearchStatus.textContent = translate('関連する会話を検索できませんでした。ローカルEmbedding接続を確認してください。');
+      setPersistentOperationFeedback(relatedConversationSearchStatus, translate('関連する会話を検索できませんでした。ローカルEmbedding接続を確認してください。'));
     }
   } finally {
     if (relatedConversationSearchOperationId === operationId) relatedConversationSearchOperationId = undefined;
@@ -1480,7 +1507,7 @@ async function openCommonPromptEditor(target, trigger, draft) {
       close.addEventListener('click', dismiss);
       dialog.addEventListener('cancel', cancelEvent);
     });
-  } catch { projectStatus.textContent = translate('共通プロンプトを読み込めませんでした。'); }
+  } catch { reportProjectOperationFailure(translate('共通プロンプトを読み込めませんでした。')); }
   finally { trigger.disabled = false; if (trigger.isConnected) trigger.focus(); }
 }
 
@@ -1537,7 +1564,7 @@ requestQueueEditForm.addEventListener('submit', (event) => {
     requestQueueEditDialog.close('saved');
     updateRequestQueuePresentation({ status: translate('順番待ちの依頼を更新しました。') });
   } catch {
-    requestQueueEditStatus.textContent = translate('依頼を更新できませんでした。本文とセッションを確認してください。');
+    setPersistentOperationFeedback(requestQueueEditStatus, translate('依頼を更新できませんでした。本文とセッションを確認してください。'));
   }
 });
 let projectListRefreshRevision = 0;
@@ -1760,7 +1787,7 @@ async function applyExplicitDisplaySetting(session, draft) {
       conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
       conversationRequest.focus();
     }
-  } catch { projectStatus.textContent = translate('設定を保存できませんでした。'); }
+  } catch { reportProjectOperationFailure(translate('設定を保存できませんでした。')); }
   finally { explicitDisplaySettingPending = false; }
 }
 const settingsHistoryDialog = document.querySelector('#settings-change-history');
@@ -1781,7 +1808,7 @@ async function openConversationSettingsHistory() {
     settingsHistoryStatus.textContent = settingsHistoryEntries.length ? '' : translate('設定変更履歴はありません。');
     settingsHistoryRestore.disabled = !settingsHistoryEntries.length;
     settingsHistoryDialog.showModal();
-  } catch { applicationConfigStatus.textContent = translate('設定変更履歴を読み込めませんでした。'); }
+  } catch { setPersistentOperationFeedback(applicationConfigStatus, translate('設定変更履歴を読み込めませんでした。')); }
 }
 document.querySelector('#settings-change-history-open').addEventListener('click', () => void openConversationSettingsHistory());
 document.querySelector('#settings-change-history-cancel').addEventListener('click', () => settingsHistoryDialog.close());
@@ -1802,7 +1829,7 @@ async function restoreConversationSettingsEntry(entry) {
     await window.ataraxia.configuration.restoreChanges(entry.id, context);
     await refreshConfigurationAfterConversationChange();
   } catch {
-    settingsHistoryStatus.textContent = translate('設定が変更されたか、保存できませんでした。');
+    setPersistentOperationFeedback(settingsHistoryStatus, translate('設定が変更されたか、保存できませんでした。'));
     if (!settingsHistoryDialog.open) settingsHistoryDialog.showModal();
   }
 }
@@ -1827,7 +1854,7 @@ try {
   }
 } catch {
   for (const control of applicationConfigControls) control.disabled = true;
-  applicationConfigStatus.textContent = translate('設定を読み込めませんでした。');
+  setPersistentOperationFeedback(applicationConfigStatus, translate('設定を読み込めませんでした。'));
 }
 for (const control of applicationConfigControls) control.addEventListener('change', async () => {
   const path = control.dataset.configPath;
@@ -1852,7 +1879,7 @@ for (const control of applicationConfigControls) control.addEventListener('chang
       'gui.show_workflow_details'].includes(path)) renderConversation(currentConversation, false);
   } catch {
     setApplicationConfigControlValue(control, path.split('.').reduce((current, key) => current?.[key], applicationConfig));
-    applicationConfigStatus.textContent = translate('設定を保存できませんでした。');
+    setPersistentOperationFeedback(applicationConfigStatus, translate('設定を保存できませんでした。'));
   } finally { control.disabled = false; }
 });
 const configResetDialog = document.querySelector('#config-reset-dialog');
@@ -2050,7 +2077,7 @@ sessionRenameForm.addEventListener('submit', async (event) => {
       ? translate('セッション名は1～64文字で入力してください。')
       : translate('セッション名を変更できませんでした。');
     if (sessionRenameDialog.open) document.querySelector('#session-rename-error').textContent = message;
-    else projectStatus.textContent = message;
+    else reportProjectOperationFailure(message);
   } finally { save.disabled = false; }
 });
 
@@ -2142,7 +2169,7 @@ async function requestPromptAutocomplete() {
     if (promptAutocompleteOperationId !== operationId) return;
     promptAutocompleteOperationId = undefined;
     updatePromptAutocompleteAvailability();
-    projectStatus.textContent = translate('文章を補完できませんでした。ローカルモデルの接続を確認してください。');
+    reportProjectOperationFailure(translate('文章を補完できませんでした。ローカルモデルの接続を確認してください。'));
   }
 }
 
@@ -2420,7 +2447,7 @@ async function openPromptVersionManager(scope, target, trigger, importDraft) {
           promptVersionStatus.textContent = formatUi`「${name}」を復元しました。共通プロンプトと部品を上書きしました。`;
           promptVersionConfirmOverwrite.checked = false; updateRestoreState();
         } catch {
-          promptVersionStatus.textContent = translate('プロンプト履歴を復元できませんでした。保存先と履歴を確認してください。');
+          setPersistentOperationFeedback(promptVersionStatus, translate('プロンプト履歴を復元できませんでした。保存先と履歴を確認してください。'));
         } finally { setOperationPending(false); }
       };
       const importVersion = async () => {
@@ -2453,7 +2480,7 @@ async function openPromptVersionManager(scope, target, trigger, importDraft) {
       updateRestoreState();
     });
   } catch {
-    projectStatus.textContent = translate('プロンプト履歴を読み込めませんでした。保存先を確認してください。');
+    reportProjectOperationFailure(translate('プロンプト履歴を読み込めませんでした。保存先を確認してください。'));
   } finally { trigger.disabled = false; }
 }
 
@@ -2513,7 +2540,7 @@ async function saveGuiDisplaySettings() {
     applyGuiDisplaySettings();
     guiDisplayStatus.textContent = translate('表示設定を保存しました。');
   } catch {
-    guiDisplayStatus.textContent = translate('表示設定を保存できませんでした。');
+    setPersistentOperationFeedback(guiDisplayStatus, translate('表示設定を保存できませんでした。'));
     await loadGuiTheme().catch(() => {});
   }
 }
@@ -2548,8 +2575,10 @@ const guiThemeSelection = connectGuiThemeSelection({ select: guiThemeSelect,
   save: (selection) => window.ataraxia.guiTheme.set(selection),
   apply: (theme) => applyGuiTheme(document, theme),
   notify: (status) => {
-    [guiThemeStatus.textContent] = resolveUiTranslationKeys(localeData.targetLocale,
+    const [message] = resolveUiTranslationKeys(localeData.targetLocale,
       [status === 'saved' ? 'gui_theme_saved' : 'gui_theme_save_failed']);
+    if (status === 'saved') guiThemeStatus.textContent = message;
+    else reportProjectOperationFailure(message);
   },
 });
 
@@ -2621,7 +2650,7 @@ async function applyProjectSessionFilter(query = projectSessionSearch.value, rev
         formatJapanese: (projectCount, sessionCount) => formatUi`${projectCount}件のプロジェクト、${sessionCount}件のセッションが一致しました。` });
     } else projectSessionSearchStatus.textContent = translate('一致するセッションはありません。');
   } catch {
-    if (revision === searchRevision) projectSessionSearchStatus.textContent = translate('検索できませんでした。');
+    if (revision === searchRevision) setPersistentOperationFeedback(projectSessionSearchStatus, translate('検索できませんでした。'));
   } finally {
     if (revision === searchRevision) setSessionSearchResultsBusy({ projectList, recentSessionList }, false);
   }
@@ -2768,7 +2797,7 @@ async function renderChangedFileLinks(conversation) {
           workspaceArtifactPreviewPath.textContent = result.relative_path + ' — SHA-256 ' + result.sha256;
           workspaceArtifactPreviewText.textContent = result.content;
           workspaceArtifactPreviewContent.hidden = false;
-        } catch { workspaceArtifactPreviewStatus.textContent = translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。'); }
+        } catch { setPersistentOperationFeedback(workspaceArtifactPreviewStatus, translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。')); }
       };
       const showMenu = event => {
         event.preventDefault();
@@ -2893,7 +2922,7 @@ async function requestFollowUpSuggestions(button) {
   } catch {
     if (followUpOperationId !== operationId) return;
     followUpOperationId = undefined;
-    projectStatus.textContent = translate('追加候補を作成できませんでした。ローカルモデルの接続を確認してください。');
+    reportProjectOperationFailure(translate('追加候補を作成できませんでした。ローカルモデルの接続を確認してください。'));
   } finally { button.disabled = false; }
 }
 
@@ -3123,7 +3152,7 @@ quickRequestPicker.addEventListener('change', async () => {
   } catch {
     if (selectionRevision === sessionSelectionRevision
         && selection?.projectName === selectedSession?.projectName && selection?.id === selectedSession?.id) {
-      projectStatus.textContent = translate('Quick Requestの変数定義を確認できませんでした。下書きは変更していません。');
+      reportProjectOperationFailure(translate('Quick Requestの変数定義を確認できませんでした。下書きは変更していません。'));
     }
   }
 });
@@ -3156,7 +3185,7 @@ quickRequestVariablesForm.addEventListener('submit', async (event) => {
       if (pending.selectionRevision === sessionSelectionRevision
           && pending.selection?.projectName === selectedSession?.projectName
           && pending.selection?.id === selectedSession?.id) {
-        projectStatus.textContent = translate('変数の値を確認できませんでした。依頼の下書きは変更していません。');
+        reportProjectOperationFailure(translate('変数の値を確認できませんでした。依頼の下書きは変更していません。'));
       }
   }
 });
@@ -3191,7 +3220,7 @@ async function loadResponseRefinementTemplates(pending) {
     refinementTemplates = templates;
     renderRefinementTemplateOptions();
   } catch {
-    if (pendingResponseRefinement === pending) responseRefinementStatus.textContent = translate('改訂テンプレートを読み込めませんでした。');
+    if (pendingResponseRefinement === pending) setPersistentOperationFeedback(responseRefinementStatus, translate('改訂テンプレートを読み込めませんでした。'));
   }
 }
 
@@ -3211,7 +3240,7 @@ async function openRefinementManager(projectName, returnFocus, duplicateId) {
     refinementManagerSave.disabled = false;
     refinementCatalog.focus();
   } catch {
-    if (refinementManagerTarget === target) refinementManagerStatus.textContent = translate('改訂テンプレートを読み込めませんでした。');
+    if (refinementManagerTarget === target) setPersistentOperationFeedback(refinementManagerStatus, translate('改訂テンプレートを読み込めませんでした。'));
   }
 }
 
@@ -3232,7 +3261,7 @@ refinementManagerForm.addEventListener('submit', async (event) => {
     refinementCatalog.value = JSON.stringify(templates, null, 2);
     refinementManagerStatus.textContent = translate('改訂テンプレートを保存しました。');
   } catch {
-    if (refinementManagerTarget === target) refinementManagerStatus.textContent = translate('保存できませんでした。ID、名前、指示、JSON形式とサイズを確認してください。');
+    if (refinementManagerTarget === target) setPersistentOperationFeedback(refinementManagerStatus, translate('保存できませんでした。ID、名前、指示、JSON形式とサイズを確認してください。'));
   } finally {
     if (refinementManagerTarget === target) refinementManagerSave.disabled = false;
   }
@@ -3283,7 +3312,7 @@ async function openModelComparison(button) {
     modelComparisonDialog.showModal();
     modelComparisonCancel.focus();
   } catch {
-    if (isCurrent()) modelComparisonStatus.textContent = translate('接続profileを読み込めませんでした。');
+    if (isCurrent()) setPersistentOperationFeedback(modelComparisonStatus, translate('接続profileを読み込めませんでした。'));
   }
 }
 
@@ -3341,7 +3370,7 @@ modelComparisonRun.addEventListener('click', async () => {
     conversationList.querySelector(`[data-compare-models-request-id="${CSS.escape(pending.requestId)}"]`)?.focus();
   } catch {
     if (pendingModelComparison === pending) {
-      modelComparisonStatus.textContent = translate('モデル比較を完了できませんでした。接続状態と対象セッションを確認してください。');
+      setPersistentOperationFeedback(modelComparisonStatus, translate('モデル比較を完了できませんでした。接続状態と対象セッションを確認してください。'));
       pending.running = false;
       pending.operationId = undefined;
       modelComparisonCancel.textContent = translate('キャンセル');
@@ -3404,7 +3433,7 @@ responseRefinementAccept.addEventListener('click', async () => {
     }
   } catch {
     if (pendingResponseRefinement === pending) {
-      responseRefinementStatus.textContent = translate('回答候補を保存できませんでした。対象回答の状態を確認してください。');
+      setPersistentOperationFeedback(responseRefinementStatus, translate('回答候補を保存できませんでした。対象回答の状態を確認してください。'));
       responseRefinementAccept.disabled = false;
     }
   } finally {
@@ -3434,7 +3463,7 @@ async function readWorkspaceArtifact(button) {
   } catch (error) {
     window.ataraxiaGuiSmoke?.recordArtifactPreviewReadFailure?.({ code: error?.code, message: error?.message });
     if (workspaceArtifactPreviewDialog.open && pendingWorkspaceArtifactPreview === pending) {
-      workspaceArtifactPreviewStatus.textContent = translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。');
+      setPersistentOperationFeedback(workspaceArtifactPreviewStatus, translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。'));
     }
   } finally { button.disabled = false; }
 }
@@ -3529,7 +3558,7 @@ async function selectConversationCandidate(session, entryIndex, requestId, candi
     }
   } catch {
     if (selectedSession?.projectName === session.projectName && selectedSession.id === session.id) {
-      projectStatus.textContent = translate('回答を選択できませんでした。最新の会話状態とsnapshotを確認してください。');
+      reportProjectOperationFailure(translate('回答を選択できませんでした。最新の会話状態とsnapshotを確認してください。'));
     }
   }
 }
@@ -3582,7 +3611,7 @@ conversationList.addEventListener('click', async (event) => {
           conversationList.lastElementChild?.focus();
         }
       } catch {
-        if (isSelectedSession(session)) projectStatus.textContent = translate('メッセージを削除できませんでした。会話を再読み込みしてください。');
+        if (isSelectedSession(session)) reportProjectOperationFailure(translate('メッセージを削除できませんでした。会話を再読み込みしてください。'));
       } finally { entryAction.disabled = false; }
     }
     return;
@@ -3606,9 +3635,9 @@ conversationList.addEventListener('click', async (event) => {
       }
     } catch (error) {
       if (selectedSession?.projectName === session.projectName && selectedSession?.id === session.id) {
-        projectStatus.textContent = error?.code === 'WORKFLOW_ALREADY_RUNNING'
+        reportProjectOperationFailure(error?.code === 'WORKFLOW_ALREADY_RUNNING'
           ? translate('ワークフロー実行中はエージェント文脈を変更できません。')
-          : translate('エージェント文脈の設定を保存できませんでした。会話を再読み込みしてください。');
+          : translate('エージェント文脈の設定を保存できませんでした。会話を再読み込みしてください。'));
       }
     } finally { visibilityButton.disabled = false; }
     return;
@@ -3674,7 +3703,7 @@ conversationList.addEventListener('click', async (event) => {
     } catch {
       if (selectedSession?.projectName === session.projectName && selectedSession.id === session.id
           && currentConversation?.entries?.[entryIndex]?.response_candidates?.some((candidate) => candidate.id === candidateId)) {
-        workspaceArtifactPreviewStatus.textContent = translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。');
+        setPersistentOperationFeedback(workspaceArtifactPreviewStatus, translate('成果物を読み込めませんでした。snapshotと対象ファイルを確認してください。'));
         workspaceArtifactPreviewDialog.showModal();
       }
     } finally {
@@ -3702,7 +3731,7 @@ conversationList.addEventListener('click', async (event) => {
         ? formatUi`コードブロックを${result.block_count}件コピーしました。`
         : translate('コピー可能なコードブロックがありません。');
     } catch {
-      projectStatus.textContent = translate('コードブロックをコピーできませんでした。');
+      reportProjectOperationFailure(translate('コードブロックをコピーできませんでした。'));
     } finally {
       copyCodeButton.disabled = false;
     }
@@ -3752,7 +3781,7 @@ conversationList.addEventListener('click', async (event) => {
       try {
         getNarrationAdapter().stop();
         projectStatus.textContent = translate('読み上げを停止しました。');
-      } catch { projectStatus.textContent = translate('読み上げを停止できませんでした。'); }
+      } catch { reportProjectOperationFailure(translate('読み上げを停止できませんでした。')); }
       return;
     }
     const entry = currentConversation.entries[index];
@@ -3764,9 +3793,9 @@ conversationList.addEventListener('click', async (event) => {
     } catch (error) {
       activeNarration = undefined;
       updateNarrationButtons(false);
-      projectStatus.textContent = error instanceof RangeError
+      reportProjectOperationFailure(error instanceof RangeError
         ? translate('読み上げ本文が上限の32,768文字を超えています。')
-        : translate('読み上げを利用できません。');
+        : translate('読み上げを利用できません。'));
     }
     return;
   }
@@ -3782,7 +3811,7 @@ conversationList.addEventListener('click', async (event) => {
       projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_branch_from_request_created');
     } catch {
       if (selectedSession?.projectName === source.projectName && selectedSession.id === source.id) {
-        projectStatus.textContent = translate('分岐を作成できませんでした。会話の状態と選択したターンのsnapshotを確認してください。');
+        reportProjectOperationFailure(translate('分岐を作成できませんでした。会話の状態と選択したターンのsnapshotを確認してください。'));
       }
     } finally {
       branchButton.disabled = false;
@@ -3829,7 +3858,7 @@ conversationList.addEventListener('click', async (event) => {
     }
   } catch {
     if (selectedSession?.projectName === session.projectName && selectedSession.id === session.id) {
-      projectStatus.textContent = translate('回答候補のお気に入り状態を保存できませんでした。');
+      reportProjectOperationFailure(translate('回答候補のお気に入り状態を保存できませんでした。'));
     }
   } finally {
     button.disabled = false;
@@ -4116,7 +4145,7 @@ async function countConversationBodyTokens(button, text, sourceKind) {
   } catch {
     if (session && selectionRevision === sessionSelectionRevision
         && selectedSession?.id === session.id && selectedSession?.projectName === session.projectName) {
-      projectStatus.textContent = translate('このメッセージをローカルTokenizerで計測できませんでした。');
+      reportProjectOperationFailure(translate('このメッセージをローカルTokenizerで計測できませんでした。'));
     }
   } finally {
     messageTokenCountBusy = false;
@@ -4212,7 +4241,7 @@ messageTranslationSubmit.addEventListener('click', async () => {
   } catch {
     if (pendingMessageTranslation === pending) {
       pending.operationId = null;
-      messageTranslationStatus.textContent = translate('翻訳に失敗しました。ローカルモデルの接続と応答を確認してください。');
+      setPersistentOperationFeedback(messageTranslationStatus, translate('翻訳に失敗しました。ローカルモデルの接続と応答を確認してください。'));
     }
   } finally {
     if (pendingMessageTranslation === pending) {
@@ -4302,11 +4331,11 @@ temporaryChatForm.addEventListener('submit', async (event) => {
     } else if (result?.status === 'cancelled') {
       temporaryChatStatus.textContent = translate('通信を中断しました。');
     } else {
-      temporaryChatStatus.textContent = translate('応答を完了できませんでした。依頼を編集して再試行できます。');
+      setPersistentOperationFeedback(temporaryChatStatus, translate('応答を完了できませんでした。依頼を編集して再試行できます。'));
     }
   } catch {
     if (pendingTemporaryChatTurn === pending) {
-      temporaryChatStatus.textContent = translate('ローカルモデルへ接続できませんでした。依頼は履歴へ追加していません。');
+      setPersistentOperationFeedback(temporaryChatStatus, translate('ローカルモデルへ接続できませんでした。依頼は履歴へ追加していません。'));
     }
   } finally {
     if (pendingTemporaryChatTurn === pending) {
@@ -4531,7 +4560,7 @@ if (sessionBranchMapOpen) sessionBranchMapOpen.addEventListener('click', async (
     sessionBranchMapDialog.showModal();
     sessionBranchMapCancel.focus();
   } catch {
-    projectStatus.textContent = translate('会話の分岐を読み込めませんでした。セッションの親子関係を確認してください。');
+    reportProjectOperationFailure(translate('会話の分岐を読み込めませんでした。セッションの親子関係を確認してください。'));
   } finally {
     sessionBranchMapOpen.disabled = false;
   }
@@ -4559,7 +4588,7 @@ sessionBranchMapSelect.addEventListener('click', async () => {
     closeSessionBranchMap('selected');
     await selectSession(pending.projectName, target);
   } catch {
-    projectStatus.textContent = translate('選択したセッションへ切り替えられませんでした。セッション一覧を更新してください。');
+    reportProjectOperationFailure(translate('選択したセッションへ切り替えられませんでした。セッション一覧を更新してください。'));
   } finally {
     sessionBranchMapSelect.disabled = false;
   }
@@ -4576,14 +4605,14 @@ async function createProjectSession(projectName, trigger) {
     try {
       created = await window.ataraxia.sessions.create(projectName, 'New session');
     } catch {
-      projectStatus.textContent = translate('セッションを作成できませんでした。プロジェクトと保存先を確認してください。');
+      reportProjectOperationFailure(translate('セッションを作成できませんでした。プロジェクトと保存先を確認してください。'));
       return false;
     }
     try {
       const selection = await selectSession(projectName, created);
       projectStatus.textContent = [formatUiTranslation(localeData.targetLocale, 'gui_session_create_completed'), ...(selection?.warnings ?? [])].join(' ');
     } catch {
-      projectStatus.textContent = translate('セッションは作成されましたが、選択を完了できませんでした。');
+      reportProjectOperationFailure(translate('セッションは作成されましたが、選択を完了できませんでした。'));
     }
     return created;
   } finally {
@@ -4847,7 +4876,7 @@ async function refreshCommandApprovals(expectedSelectionRevision = sessionSelect
     loaded = true;
   } catch {
     if (!isCurrentRequest()) return;
-    commandApprovalStatus.textContent = translate('コマンド承認を読み込めませんでした。');
+    setPersistentOperationFeedback(commandApprovalStatus, translate('コマンド承認を読み込めませんでした。'));
   } finally {
     if (isCurrentRequest()) {
       commandApprovalList.setAttribute('aria-busy', 'false');
@@ -4873,7 +4902,7 @@ async function loadCommandPolicy() {
     commandPolicyJson.value = JSON.stringify(await window.ataraxia.commands.getPolicy(), null, 2);
     commandPolicyStatus.textContent = '';
   } catch {
-    commandPolicyStatus.textContent = translate('コマンド許可規則を読み込めませんでした。');
+    setPersistentOperationFeedback(commandPolicyStatus, translate('コマンド許可規則を読み込めませんでした。'));
   } finally {
     commandPolicySave.disabled = false;
   }
@@ -4899,7 +4928,7 @@ async function loadModelSettings() {
     modelSettingsStatus.textContent = '';
   } catch {
     modelParameterEditor.failLoad();
-    modelSettingsStatus.textContent = translate('モデル設定を読み込めませんでした。設定ファイルと接続プロファイルを確認してください。');
+    setPersistentOperationFeedback(modelSettingsStatus, translate('モデル設定を読み込めませんでした。設定ファイルと接続プロファイルを確認してください。'));
   } finally {
     updateModelParameterPresetActions();
     modelSettingsSave.disabled = false;
@@ -4916,7 +4945,7 @@ koboldcppBuildDetect.addEventListener('click', async () => {
     const detection = selection.detection_succeeded ? '検出成功' : '情報取得に失敗したため既定fallback';
     koboldcppBuildStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_kobold_build_selected', selection.build, detection, names);
   } catch {
-    koboldcppBuildStatus.textContent = translate('ビルド選択を確認できませんでした。選択値を確認してください。');
+    setPersistentOperationFeedback(koboldcppBuildStatus, translate('ビルド選択を確認できませんでした。選択値を確認してください。'));
   } finally { koboldcppBuildDetect.disabled = false; }
 });
 
@@ -5026,7 +5055,7 @@ async function startKoboldCppFromUi() {
     try { applyKoboldCppProcessStatus(await window.ataraxia.models.getKoboldCppStatus()); }
     catch {
       setKoboldCppProcessStatus('disconnected', translate('gui_kobold_disconnected'));
-      projectStatus.textContent = translate('起動できませんでした。Ataraxiaログを確認してください。');
+      reportProjectOperationFailure(translate('起動できませんでした。Ataraxiaログを確認してください。'));
     }
   }
 }
@@ -5054,7 +5083,7 @@ koboldcppOpenLogs.addEventListener('click', async () => {
     if (error) throw new Error('LOG_DIRECTORY_OPEN_FAILED');
     koboldcppLogsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_log_folder_opened');
   } catch {
-    koboldcppLogsStatus.textContent = translate('Ataraxiaログフォルダを開けませんでした。');
+    setPersistentOperationFeedback(koboldcppLogsStatus, translate('Ataraxiaログフォルダを開けませんでした。'));
   } finally {
     koboldcppOpenLogs.disabled = false;
   }
@@ -5133,7 +5162,7 @@ async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot, 
         }
       }
     } catch {
-      if (modelInventoryRefreshSequence.get(kind) === sequence) modelSettingsStatus.textContent = translate('モデル一覧を読み込めませんでした。探索ディレクトリを確認してください。');
+      if (modelInventoryRefreshSequence.get(kind) === sequence) setPersistentOperationFeedback(modelSettingsStatus, translate('モデル一覧を読み込めませんでした。探索ディレクトリを確認してください。'));
     } finally {
       if (modelInventoryRefreshSequence.get(kind) === sequence) { selector.disabled = false; refresh.disabled = false; }
     }
@@ -5150,7 +5179,7 @@ async function selectInstalledKoboldCppModel(kind, selector) {
     await refreshKoboldCppModelInventory(settings);
     modelSettingsStatus.textContent = translate('KoboldCppモデルを保存しました。');
   } catch {
-    modelSettingsStatus.textContent = translate('一覧からモデルを選択できませんでした。再読込してファイル状態を確認してください。');
+    setPersistentOperationFeedback(modelSettingsStatus, translate('一覧からモデルを選択できませんでした。再読込してファイル状態を確認してください。'));
     await refreshKoboldCppModelInventory();
   }
 }
@@ -5173,7 +5202,7 @@ async function changeModelDirectory(control, directory, button) {
     await refreshKoboldCppModelInventory(settings, control.kind);
     modelSettingsStatus.textContent = translate('探索ディレクトリを保存しました。');
   } catch {
-    modelSettingsStatus.textContent = translate('探索ディレクトリを変更できませんでした。');
+    setPersistentOperationFeedback(modelSettingsStatus, translate('探索ディレクトリを変更できませんでした。'));
   } finally { button.disabled = false; }
 }
 
@@ -5211,7 +5240,7 @@ modelParameterPresetApply.addEventListener('click', async () => {
     const settings = await window.ataraxia.models.getSettings();
     renderModelSettings(settings); renderModelParameterPresets(modelParameterPresetCatalog);
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_preset_applied');
-  } catch { modelSettingsStatus.textContent = translate('プリセットを適用できませんでした。現在のプリセット一覧を再読み込みしてください。'); }
+  } catch { setPersistentOperationFeedback(modelSettingsStatus, translate('プリセットを適用できませんでした。現在のプリセット一覧を再読み込みしてください。')); }
   finally { modelParameterPresetApply.disabled = false; renderModelParameterPresets(); }
 });
 modelParameterPresetCreate.addEventListener('click', async () => {
@@ -5224,7 +5253,7 @@ modelParameterPresetCreate.addEventListener('click', async () => {
     renderModelSettings(await window.ataraxia.models.getSettings());
     renderModelParameterPresets(modelParameterPresetCatalog);
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_created');
-  } catch { modelSettingsStatus.textContent = translate('個人プリセットを保存できませんでした。名前と生成パラメータを確認してください。'); }
+  } catch { setPersistentOperationFeedback(modelSettingsStatus, translate('個人プリセットを保存できませんでした。名前と生成パラメータを確認してください。')); }
   finally { modelParameterPresetCreate.disabled = false; }
 });
 modelParameterPresetSave.addEventListener('click', async () => {
@@ -5240,7 +5269,7 @@ modelParameterPresetSave.addEventListener('click', async () => {
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_updated');
   } catch {
     modelParameterEditor.failSave();
-    modelSettingsStatus.textContent = translate('個人プリセットを更新できませんでした。生成パラメータを確認してください。');
+    setPersistentOperationFeedback(modelSettingsStatus, translate('個人プリセットを更新できませんでした。生成パラメータを確認してください。'));
   }
   finally { renderModelParameterPresets(); }
 });
@@ -5253,7 +5282,7 @@ modelParameterPresetRename.addEventListener('click', async () => {
     modelParameterPresetName.value = '';
     renderModelParameterPresets(modelParameterPresetCatalog);
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_renamed');
-  } catch { modelSettingsStatus.textContent = translate('個人プリセット名を変更できませんでした。名前を確認してください。'); }
+  } catch { setPersistentOperationFeedback(modelSettingsStatus, translate('個人プリセット名を変更できませんでした。名前を確認してください。')); }
   finally { renderModelParameterPresets(); }
 });
 modelParameterPresetDelete.addEventListener('click', () => {
@@ -5288,7 +5317,7 @@ modelParameterPresetDeleteConfirm.addEventListener('click', async () => {
     restoreModelParameterPresetSelectionFocus = true;
     modelParameterPresetDeleteDialog.close();
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_deleted');
-  } catch { modelParameterPresetDeleteStatus.textContent = translate('個人プリセットを削除できませんでした。'); }
+  } catch { setPersistentOperationFeedback(modelParameterPresetDeleteStatus, translate('個人プリセットを削除できませんでした。')); }
   finally {
     modelParameterPresetDeleteConfirm.disabled = false;
     modelParameterPresetDeleteCancel.disabled = false;
@@ -5317,7 +5346,7 @@ modelParameterPresetImport.addEventListener('click', async () => {
     modelParameterPresetImportMessage.textContent = formatUi`候補 ${preview.presets.length} 件、ID重複 ${preview.skipped_count} 件を除外しました。非対応項目: ${ignored}。表示内容を確認・編集し、明示的に取り込んでください。`;
     modelParameterPresetImportDialog.showModal();
     modelParameterPresetImportCancel.focus();
-  } catch { modelSettingsStatus.textContent = translate('外部プリセットを読み込めませんでした。JSON形式と4 MiB以下のサイズを確認してください。'); }
+  } catch { setPersistentOperationFeedback(modelSettingsStatus, translate('外部プリセットを読み込めませんでした。JSON形式と4 MiB以下のサイズを確認してください。')); }
   finally { modelParameterPresetImport.disabled = false; }
 });
 async function cancelModelParameterPresetImport() {
@@ -5406,7 +5435,7 @@ modelSettingsForm.addEventListener('submit', async (event) => {
     modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_settings_saved');
   } catch {
-    modelSettingsStatus.textContent = translate('モデル設定を保存できませんでした。接続プロファイル、思考モード、生成パラメータを確認してください。');
+    setPersistentOperationFeedback(modelSettingsStatus, translate('モデル設定を保存できませんでした。接続プロファイル、思考モード、生成パラメータを確認してください。'));
   } finally {
     modelSettingsSave.disabled = false;
     modelConnectionSettingsSave.disabled = false;
@@ -5471,7 +5500,7 @@ modelProfileEditorForm.addEventListener('submit', async (event) => {
       ? formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_added_you_can_enable_it_from_the_selection_list')
       : formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_saved');
   } catch {
-    modelProfileStatus.textContent = translate('接続profileを保存できませんでした。Loopback host、API path、Tokenizer契約、メディア能力を確認してください。');
+    setPersistentOperationFeedback(modelProfileStatus, translate('接続profileを保存できませんでした。Loopback host、API path、Tokenizer契約、メディア能力を確認してください。'));
   } finally {
     modelProfileSave.disabled = false;
   }
@@ -5502,7 +5531,7 @@ modelProfileDeleteConfirm.addEventListener('click', async () => {
     modelProfileDeleteDialog.close('deleted');
     modelProfileDelete.focus();
   } catch {
-    modelProfileDeleteStatus.textContent = translate('接続profileを削除できませんでした。最後のprofileは削除できません。');
+    setPersistentOperationFeedback(modelProfileDeleteStatus, translate('接続profileを削除できませんでした。最後のprofileは削除できません。'));
   } finally {
     modelProfileDeleteConfirm.disabled = false;
     modelProfileDeleteCancel.disabled = false;
@@ -5577,7 +5606,7 @@ function createSessionMenuBindings(projectName, session, list) {
             : translate(value ? 'セッションを未読にしました。' : 'セッションを既読にしました。');
         await Promise.all([refreshSessions(projectName, list), refreshRecentSessions()]);
         offerSessionClassificationUndo({ projectName, session, list, field: flag, previous: !value, expected: saved[flag], message });
-      } catch { projectStatus.textContent = translate('セッション状態を保存できませんでした。'); }
+      } catch { reportProjectOperationFailure(translate('セッション状態を保存できませんでした。')); }
     }, { busy: true }));
   const exportActions = ['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv'].flatMap((format) => {
     const [label] = resolveUiTranslationKeys(localeData.targetLocale, ['gui_export_format_' + format]);
@@ -5586,7 +5615,7 @@ function createSessionMenuBindings(projectName, session, list) {
       try {
         await window.ataraxia.conversation.exportToClipboard(projectName, session.id, format);
         projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_conversation_export_copy_status', session.title, label);
-      } catch { projectStatus.textContent = formatUi`「${session.title}」の会話をコピーできませんでした。`; }
+      } catch { reportProjectOperationFailure(formatUi`「${session.title}」の会話をコピーできませんでした。`); }
     }, { busy: true, className: 'ui-button button-with-icon' }),
     action('save-' + format, 'save-as', formatUi`${label}をファイルに保存`, { ...attributes, 'data-export-action': 'save' }, async () => {
       try {
@@ -5594,7 +5623,7 @@ function createSessionMenuBindings(projectName, session, list) {
         projectStatus.textContent = result.status === 'saved'
           ? formatUiTranslation(localeData.targetLocale, 'gui_conversation_export_file_status', session.title, result.fileName)
           : formatUiTranslation(localeData.targetLocale, 'gui_file_save_cancelled');
-      } catch { projectStatus.textContent = formatUi`「${session.title}」の会話をファイルに保存できませんでした。`; }
+      } catch { reportProjectOperationFailure(formatUi`「${session.title}」の会話をファイルに保存できませんでした。`); }
     }, { busy: true, className: 'ui-button button-with-icon' })];
   });
   const agent = { type: 'submenu', id: 'agent-profile', label: translate('作業プロフィールを選択'),
@@ -5632,7 +5661,7 @@ function createSessionMenuBindings(projectName, session, list) {
     (value) => window.ataraxia.sessions.setPriority(projectName, session.id, value), 'セッション優先度を保存しました。'), ...flags],
     conversation: [action('side-chat', 'side-chat', translate('サイドチャットを開く'), { 'data-session-side-chat': session.id }, async (_button, trigger) => {
       try { openTemporaryChat('side', createTemporaryChatStateFromConversation(await window.ataraxia.conversation.get(projectName, session.id)), trigger); }
-      catch { projectStatus.textContent = translate('サイドチャットの初期文脈を準備できませんでした。'); }
+      catch { reportProjectOperationFailure(translate('サイドチャットの初期文脈を準備できませんでした。')); }
     }), action('related', 'search', translate('関連する会話を意味検索'), { 'data-related-conversation-search': session.id },
       (button) => openRelatedConversationSearch(projectName, session, button), { accessible: formatUi`${session.title}の関連する会話を意味検索` }),
     action('summary', 'edit-last', translate('会話要約を編集'), { 'data-edit-session-summary': session.id },
@@ -5659,10 +5688,10 @@ function createSessionMenuBindings(projectName, session, list) {
     action('permissions', 'settings', translate('エージェント権限'), { 'data-session-agent-permissions': '' },
       (_button, trigger) => agentPermissionUi.open({ level: 'session', project: projectName, session: session.id }, trigger)),
     agent, preset, action('roleplay', 'dialog-text', translate('ロールプレイ設定'), {}, async () => {
-      try { await roleplayUi.select(projectName, session.id); } catch { projectStatus.textContent = translate('操作を完了できませんでした。'); }
+      try { await roleplayUi.select(projectName, session.id); } catch { reportProjectOperationFailure(translate('操作を完了できませんでした。')); }
     }), action('structured-state', 'dialog-text', translate('構造化状態'), { 'data-session-structured-state': '' }, async (button) => {
       try { await structuredStateUi.session(projectName, session.id, button); }
-      catch { projectStatus.textContent = translate('操作を完了できませんでした。'); }
+      catch { reportProjectOperationFailure(translate('操作を完了できませんでした。')); }
     }), action('approvals', 'checkbox-checked', translate('このセッションのコマンド承認'), { 'data-session-command-approvals': '' },
       (_button, trigger) => openCommandApprovals({ ...session, projectName }, trigger)), action('rag', 'search', translate('RAG設定'), { 'data-session-rag-settings': '' }, (_button, trigger) => openRagSettingsDialog({
       ...target, focusTarget: trigger, dialogLayer, translate, reactRuntime, notify: (message) => { projectStatus.textContent = message; },
@@ -5707,7 +5736,7 @@ async function refreshRecentSessions() {
     if (refreshRevision !== recentSessionRefreshRevision) return;
     renderReactElements(recentSessionList, []);
     if (recentSessionDetails) recentSessionDetails.hidden = false;
-    if (recentSessionStatus) recentSessionStatus.textContent = translate('最近のセッション一覧を読み込めませんでした。');
+    if (recentSessionStatus) setPersistentOperationFeedback(recentSessionStatus, translate('最近のセッション一覧を読み込めませんでした。'));
   }
 }
 
@@ -5728,9 +5757,9 @@ async function saveSessionClassification({ select, previous, save, success, fiel
     return saved;
   } catch (error) {
     select.value = previous;
-    projectStatus.textContent = error?.code === 'SESSION_ACTIVITY_ACTIVE'
+    reportProjectOperationFailure(error?.code === 'SESSION_ACTIVITY_ACTIVE'
       ? translate('このセッションは実行中のため変更できません。')
-      : translate('セッション状態を保存できませんでした。');
+      : translate('セッション状態を保存できませんでした。'));
   } finally { select.disabled = false; }
 }
 
@@ -5924,7 +5953,7 @@ async function openPromptComponentImport(scope, target, trigger) {
     }
     await reviewPromptComponents(scope, target, trigger, preview, false);
   } catch {
-    projectStatus.textContent = translate('プロンプトを取り込めませんでした。JSON形式、内容、ファイルサイズを確認してください。');
+    reportProjectOperationFailure(translate('プロンプトを取り込めませんでした。JSON形式、内容、ファイルサイズを確認してください。'));
   } finally {
     trigger.disabled = false;
   }
@@ -5937,7 +5966,7 @@ async function openPromptComponentEditor(scope, target, trigger, draft, duplicat
     const components = duplicateId ? duplicateLibraryEntry(catalog.components, duplicateId) : draft;
     await reviewPromptComponents(scope, target, trigger, Array.isArray(components) ? { ...catalog, components } : catalog, true);
   } catch {
-    projectStatus.textContent = translate('プロンプト部品を読み込めませんでした。');
+    reportProjectOperationFailure(translate('プロンプト部品を読み込めませんでした。'));
   } finally {
     trigger.disabled = false;
     if (trigger.isConnected) trigger.focus();
@@ -6053,7 +6082,7 @@ async function openMstyPromptImport(projectName, trigger) {
       mstyImportDialog.addEventListener('cancel', cancelEvent);
     });
   } catch {
-    projectStatus.textContent = translate('Msty Prompt Libraryを読み込めませんでした。フォルダー構成、UTF-8、サイズ上限を確認してください。');
+    reportProjectOperationFailure(translate('Msty Prompt Libraryを読み込めませんでした。フォルダー構成、UTF-8、サイズ上限を確認してください。'));
   } finally { trigger.disabled = false; }
 }
 
@@ -6173,7 +6202,7 @@ async function openPersonalMemoryManagement(trigger, returnFocus = trigger, draf
       personalMemoryManageCancel.addEventListener('click', cancel);
       personalMemoryManageDialog.addEventListener('cancel', cancelEvent);
     });
-  } catch { projectStatus.textContent = translate('個人メモリを読み込めませんでした。保存ファイルを確認してください。'); }
+  } catch { reportProjectOperationFailure(translate('個人メモリを読み込めませんでした。保存ファイルを確認してください。')); }
   finally { trigger.disabled = false; }
 }
 
@@ -6215,7 +6244,7 @@ async function openAgentProfileManagement(draft, duplicateId) {
       agentProfileManageCancel.addEventListener('click', cancel);
       agentProfileManageDialog.addEventListener('cancel', cancelEvent);
     });
-  } catch { projectStatus.textContent = translate('作業プロフィールを読み込めませんでした。保存ファイルを確認してください。'); }
+  } catch { reportProjectOperationFailure(translate('作業プロフィールを読み込めませんでした。保存ファイルを確認してください。')); }
   finally {
     agentProfileManageOpen.disabled = false;
     if (restoreFocus) agentProfileManageOpen.focus();
@@ -6376,7 +6405,7 @@ personalMemoryInsertConfirm.addEventListener('click', async () => {
     conversationRequest.focus();
     projectStatus.textContent = formatUi`${item.type}${item.path ? ` / ${item.path}` : ''}の出典ラベル付き個人メモリを依頼の下書きへ挿入しました。送信はしていません。`;
   } catch {
-    if (isCurrent()) personalMemoryInsertStatus.textContent = translate('個人メモリを挿入できませんでした。下書きは変更されていません。');
+    if (isCurrent()) setPersistentOperationFeedback(personalMemoryInsertStatus, translate('個人メモリを挿入できませんでした。下書きは変更されていません。'));
   } finally {
     if (isCurrent()) personalMemoryInsertConfirm.disabled = personalMemoryResultSelect.options.length === 0;
   }
@@ -6510,7 +6539,7 @@ function populateProjectRow(name, item, refreshRevision) {
         if (sessions?.some((session) => session.archived === true)) archivedSessionsDialog.showModal();
         else projectStatus.textContent = translate('アーカイブ済みのセッションはありません。');
       } catch {
-        projectStatus.textContent = translate('セッション一覧を読み込めませんでした。');
+        reportProjectOperationFailure(translate('セッション一覧を読み込めませんでした。'));
       } finally { archivedSessionsButton.disabled = false; }
     });
     projectActionsMenu.addEventListener('click', (event) => {
@@ -6598,13 +6627,13 @@ function populateProjectRow(name, item, refreshRevision) {
           await window.ataraxia.agentProfiles.setProject(name, projectProfileSelect.value === '@default' ? '' : projectProfileSelect.value);
           projectProfileDialog.close('saved');
           projectStatus.textContent = translate('プロジェクト既定を保存しました。');
-        } catch { projectProfileStatus.textContent = translate('既定を保存できませんでした。プロフィールを確認してください。'); }
+        } catch { setPersistentOperationFeedback(projectProfileStatus, translate('既定を保存できませんでした。プロフィールを確認してください。')); }
         finally { projectProfileSave.disabled = false; }
       });
       projectProfileSave.disabled = false;
     }).catch(() => {
       if (refreshRevision !== projectListRefreshRevision) return;
-      projectProfileStatus.textContent = translate('プロフィールカタログを読み込めませんでした。');
+      setPersistentOperationFeedback(projectProfileStatus, translate('プロフィールカタログを読み込めませんでした。'));
       projectProfileSave.disabled = true;
     });
     const sessionList = document.createElement('ul');
@@ -6657,14 +6686,14 @@ function populateProjectRow(name, item, refreshRevision) {
         selectSession(name, result.session);
         projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_conversation_import_completed');
       } catch {
-        projectStatus.textContent = translate('会話をインポートできませんでした。形式・内容・ファイルサイズを確認してください。');
+        reportProjectOperationFailure(translate('会話をインポートできませんでした。形式・内容・ファイルサイズを確認してください。'));
       } finally {
         importConversationButton.disabled = false;
       }
     });
     void quickRequestManager.loaded;
     void refreshSessions(name, sessionList).catch(() => {
-      if (refreshRevision === projectListRefreshRevision) projectStatus.textContent = translate('セッション一覧を読み込めませんでした。');
+      if (refreshRevision === projectListRefreshRevision) reportProjectOperationFailure(translate('セッション一覧を読み込めませんでした。'));
     });
 
     renameCancel.addEventListener('click', () => renameDialog.close('cancel'));
@@ -6716,7 +6745,7 @@ function populateProjectRow(name, item, refreshRevision) {
           : committed ? translate('プロジェクト一覧を読み込めませんでした。')
             : translate('プロジェクト名を変更できませんでした。名前と保存先を確認してください。');
         if (renameDialog.open) renameError.textContent = message;
-        else projectStatus.textContent = message;
+        else reportProjectOperationFailure(message);
       } finally {
         renameSubmit.disabled = false;
         renameCancel.disabled = false;
@@ -6735,7 +6764,7 @@ async function refreshProjects() {
     projectStatus.textContent = '';
     return true;
   } catch {
-    if (refreshRevision === projectListRefreshRevision) projectStatus.textContent = translate('プロジェクト一覧を読み込めませんでした。');
+    if (refreshRevision === projectListRefreshRevision) reportProjectOperationFailure(translate('プロジェクト一覧を読み込めませんでした。'));
     return false;
   }
 }
@@ -6783,7 +6812,7 @@ conversationForm.addEventListener('submit', async (event) => {
       workspaceReferenceStatus.textContent = '';
       updateRequestQueuePresentation({ status: translate('依頼を順番待ちに追加しました。') });
     } catch {
-      requestQueueStatus.textContent = translate('依頼を順番待ちに追加できませんでした。上限と添付文書を確認してください。');
+      setPersistentOperationFeedback(requestQueueStatus, translate('依頼を順番待ちに追加できませんでした。上限と添付文書を確認してください。'));
     }
     return;
   }
@@ -7076,7 +7105,7 @@ commandPolicyForm.addEventListener('submit', async (event) => {
     commandPolicyStatus.textContent = translate('コマンド許可規則を保存しました。変更した規則はSessionごとに再承認が必要です。');
     if (selectedSession) await refreshCommandApprovals();
   } catch {
-    commandPolicyStatus.textContent = translate('許可規則を保存できませんでした。JSON配列、ID、実行ファイル、正規表現、タイムアウトを確認してください。');
+    setPersistentOperationFeedback(commandPolicyStatus, translate('許可規則を保存できませんでした。JSON配列、ID、実行ファイル、正規表現、タイムアウトを確認してください。'));
   } finally {
     commandPolicySave.disabled = false;
   }
@@ -7301,7 +7330,7 @@ try {
   webSettingsEnabled.checked = settings.enabled;
   webSettingsEndpoint.value = settings.endpoint;
   webSettingsMaximumResults.value = String(settings.maximumResults);
-} catch { webSettingsStatus.textContent = translate('Web検索設定を読み込めませんでした。'); }
+} catch { setPersistentOperationFeedback(webSettingsStatus, translate('Web検索設定を読み込めませんでした。')); }
 
 webSettingsForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -7313,7 +7342,7 @@ webSettingsForm.addEventListener('submit', async (event) => {
     webSettingsEnabled.checked = settings.enabled; webSettingsEndpoint.value = settings.endpoint;
     webSettingsMaximumResults.value = String(settings.maximum_results);
     webSettingsStatus.textContent = translate('Web検索設定を保存しました。');
-  } catch { webSettingsStatus.textContent = translate('Web検索設定を保存できませんでした。endpointと結果数を確認してください。'); }
+  } catch { setPersistentOperationFeedback(webSettingsStatus, translate('Web検索設定を保存できませんでした。endpointと結果数を確認してください。')); }
   finally { save.disabled = false; }
 });
 
@@ -7346,7 +7375,7 @@ webSearchOpen.addEventListener('click', async () => {
   } catch {
     if (revision !== webResearchRequestRevision || !webSearchDialog.open) return;
     webSearchSettingsOpen.hidden = false;
-    webResearchStatus.textContent = translate('Web検索設定を読み込めませんでした。');
+    setPersistentOperationFeedback(webResearchStatus, translate('Web検索設定を読み込めませんでした。'));
   }
 });
 
@@ -7367,7 +7396,7 @@ webSearchForm.addEventListener('submit', async (event) => {
     renderReactElements(webSearchResults, [reactRuntime.createElement(reactRuntime.CheckboxRows, { rows, onChange: updateWebActions })]);
     webResearchStatus.textContent = results.length ? formatUi`${results.length}件の未検証検索結果を取得しました。` : translate('検索結果がありません。');
   } catch {
-    if (revision === webResearchRequestRevision && webSearchDialog.open) webResearchStatus.textContent = translate('検索できませんでした。設定したSearXNG endpointと接続を確認してください。');
+    if (revision === webResearchRequestRevision && webSearchDialog.open) setPersistentOperationFeedback(webResearchStatus, translate('検索できませんでした。設定したSearXNG endpointと接続を確認してください。'));
   } finally {
     if (revision === webResearchRequestRevision && webSearchDialog.open) { button.disabled = false; updateWebActions(); }
   }
@@ -7386,7 +7415,7 @@ webPageRead.addEventListener('click', async () => {
     webPagePreview.textContent = formatUi`${currentWebPage.title}\n${currentWebPage.url}\n\n${currentWebPage.text}`;
     webResearchStatus.textContent = translate('ページ本文を未検証の読み取り専用プレビューに表示しました。');
   } catch {
-    if (revision === webResearchRequestRevision && webSearchDialog.open) webResearchStatus.textContent = translate('ページを読めませんでした。公開HTTPSページか、応答内容を確認してください。');
+    if (revision === webResearchRequestRevision && webSearchDialog.open) setPersistentOperationFeedback(webResearchStatus, translate('ページを読めませんでした。公開HTTPSページか、応答内容を確認してください。'));
   } finally {
     if (revision === webResearchRequestRevision && webSearchDialog.open) updateWebActions();
   }
@@ -7394,11 +7423,11 @@ webPageRead.addEventListener('click', async () => {
 
 webResultsInsert.addEventListener('click', () => {
   try { insertWebContext(formatWebSearchContext(currentWebResults, selectedWebResultIds())); }
-  catch { webResearchStatus.textContent = translate('選択した検索結果を挿入できませんでした。'); }
+  catch { setPersistentOperationFeedback(webResearchStatus, translate('選択した検索結果を挿入できませんでした。')); }
 });
 webPageInsert.addEventListener('click', () => {
   try { if (currentWebPage) insertWebContext(formatWebPageContext(currentWebPage)); }
-  catch { webResearchStatus.textContent = translate('ページ本文を挿入できませんでした。下書きは変更していません。'); }
+  catch { setPersistentOperationFeedback(webResearchStatus, translate('ページ本文を挿入できませんでした。下書きは変更していません。')); }
 });
 webSearchDialog.addEventListener('cancel', invalidateWebResearchOperation);
 document.querySelector('#web-search-close').addEventListener('click', () => {
@@ -7502,7 +7531,7 @@ document.querySelector('#workspace-library-import-review').addEventListener('cli
       if (!stage) throw new Error();
       await stage(entries);
     }
-  } catch { projectStatus.textContent = formatUiTranslation(localeData.targetLocale, 'workspace_library_import_failed'); }
+  } catch { reportProjectOperationFailure(formatUiTranslation(localeData.targetLocale, 'workspace_library_import_failed')); }
 });
 function libraryProjectAction(id) {
   const project = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -7630,8 +7659,8 @@ function renderLibrary() {
       libraryDialog.close('selected');
       if (entry.id === 'roleplay' && entry.identity?.key === 'id') {
         void roleplayUi.openProfile(entry.kind, entry.identity.value).then(opened => {
-          if (!opened) projectStatus.textContent = translate('操作を完了できませんでした。');
-        }).catch(() => { projectStatus.textContent = translate('操作を完了できませんでした。'); });
+          if (!opened) reportProjectOperationFailure(translate('操作を完了できませんでした。'));
+        }).catch(() => { reportProjectOperationFailure(translate('操作を完了できませんでした。')); });
         return;
       }
       runLibraryItem(entry.id);
@@ -7644,8 +7673,8 @@ function renderLibrary() {
       duplicate.addEventListener('click', () => {
         libraryDialog.close('selected');
         void roleplayUi.openProfile(entry.kind, entry.identity.value, { duplicate: true }).then(opened => {
-          if (!opened) projectStatus.textContent = translate('操作を完了できませんでした。');
-        }).catch(() => { projectStatus.textContent = translate('操作を完了できませんでした。'); });
+          if (!opened) reportProjectOperationFailure(translate('操作を完了できませんでした。'));
+        }).catch(() => { reportProjectOperationFailure(translate('操作を完了できませんでした。')); });
       });
       libraryList.append(duplicate);
     }
@@ -7656,7 +7685,7 @@ function renderLibrary() {
         const project = libraryProject.value;
         libraryDialog.close('selected');
         void openLibraryDuplicate(entry.id, entry.identity.value, project)
-          .catch(() => { projectStatus.textContent = translate('操作を完了できませんでした。'); });
+          .catch(() => { reportProjectOperationFailure(translate('操作を完了できませんでした。')); });
       });
       libraryList.append(duplicate);
     }
@@ -7715,7 +7744,7 @@ const workspacePalette = connectWorkspaceCommandPalette({ document, commands: co
   saveShortcut: value => window.ataraxia.configuration.set('gui.palette_shortcut', value) });
 const structuredStateUi = createStructuredStateUi({ document, api: window.ataraxia.structuredState, translate });
 document.querySelector('#structured-state-manage').addEventListener('click', (event) => {
-  void structuredStateUi.manage(event.currentTarget).catch(() => { projectStatus.textContent = translate('操作を完了できませんでした。'); });
+  void structuredStateUi.manage(event.currentTarget).catch(() => { reportProjectOperationFailure(translate('操作を完了できませんでした。')); });
 });
 const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, translate, reactRuntime,
   onProfilesChanged: () => { if (selectedSession) void refreshConversationRoleplayIcons(selectedSession.projectName, selectedSession.id); },

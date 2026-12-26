@@ -30,6 +30,7 @@ async function createHarness({ selectionFailure = false, creationFailure = false
       } catch { return { warnings: ['Could not load the session list.'] }; }
     },
     projectStatus: { textContent: '' }, formatUiTranslation, localeData,
+    reportProjectOperationFailure(message) { sandbox.projectFeedback = message; sandbox.projectStatus.textContent = ''; },
     translate: (value) => ({
       'セッションを作成しました。': 'Session created.',
       'セッションを作成できませんでした。プロジェクトと保存先を確認してください。': 'Session creation failed.',
@@ -63,7 +64,7 @@ test('Session作成成功後の選択失敗をSession作成失敗として扱わ
   const result = await harness.create('Project', harness.trigger);
 
   assert.equal(result, harness.created);
-  assert.equal(harness.sandbox.projectStatus.textContent,
+  assert.equal(harness.sandbox.projectFeedback,
     'Session was created, but it could not be selected.');
   assert.equal(harness.trigger.disabled, false);
 });
@@ -73,7 +74,7 @@ test('Session保存自体の失敗だけを作成失敗として通知する', a
   const result = await harness.create('Project', harness.trigger);
 
   assert.equal(result, false);
-  assert.equal(harness.sandbox.projectStatus.textContent, 'Session creation failed.');
+  assert.equal(harness.sandbox.projectFeedback, 'Session creation failed.');
   assert.equal(harness.trigger.disabled, false);
 });
 

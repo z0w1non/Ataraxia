@@ -839,8 +839,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         select.value = original === 'light' ? 'dark' : 'light';
         select.dispatchEvent(new Event('change', { bubbles: true }));
         await waitForDom(() => !select.disabled, { timeoutMs: 5000 });
-        return !select.disabled && select.value === original && document.documentElement.dataset.theme === resolved
-          && document.querySelector('#project-status').textContent === ${JSON.stringify(uiMessages.gui_theme_save_failed)};
+        const feedback = document.querySelector('#workspace-operation-feedback');
+        const displayed = !feedback.hidden && document.querySelector('#workspace-operation-feedback-message').textContent === ${JSON.stringify(uiMessages.gui_theme_save_failed)};
+        const restored = !select.disabled && select.value === original && document.documentElement.dataset.theme === resolved;
+        document.querySelector('#workspace-operation-feedback-close').click();
+        return restored && displayed && feedback.hidden;
       })()`, true);
     } finally { syntheticThemeSaveFailure = false; }
     if (!themeFailureResult || !syntheticThemeSaveFailureLogged
@@ -1958,12 +1961,23 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           document.querySelector('#personal-memory-insert-confirm').click();
           const memoryInsertCompleteDeadline = Date.now() + 5000;
           await waitForDom(() => !(memoryInsertDialog.open), { timeoutMs: Math.max(1, memoryInsertCompleteDeadline - Date.now()), events: ['toggle', 'change'] });
+          await (${guiBooleanWaitExpression})(() => document.activeElement === requestInput,
+            Math.max(1, memoryInsertCompleteDeadline - Date.now()));
           const entriesAfterMemoryInsert = (await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, selectedSessionId)).entries.length;
           const personalMemoryInsertDiagnostics = { candidateFound: personalMemoryCandidateFound,
             composerContainsMarker: requestInput.value.includes('[Personal memory: context / writing/ataraxia]'),
             composerContainsText: requestInput.value.includes('Use active voice.'),
             composerFocused: document.activeElement === requestInput, dialogClosed: !memoryInsertDialog.open,
             conversationUnchanged: entriesBeforeMemoryInsert === entriesAfterMemoryInsert };
+          if (!personalMemoryInsertDiagnostics.composerFocused) {
+            traceSessionSmoke('個人メモリ挿入focus診断:' + JSON.stringify({
+              activeId: document.activeElement?.id || null, activeTag: document.activeElement?.tagName || null,
+              composerDisabled: requestInput.disabled, composerConnected: requestInput.isConnected,
+              modalIds: [...document.querySelectorAll('dialog:modal')].map(item => item.id),
+              focusEvents: (window.__ataraxiaGuiSmokeDialogFocusEvents ?? []).filter(item => item.dialogId === 'personal-memory-insert-dialog').slice(-5)
+                .map(({ state, activeId, targetId }) => ({ state, activeId, targetId })),
+            }));
+          }
           const personalMemoryInsertedWithoutSending = personalMemoryInsertDiagnostics.candidateFound
             && personalMemoryInsertDiagnostics.composerContainsMarker && personalMemoryInsertDiagnostics.composerContainsText
             && personalMemoryInsertDiagnostics.composerFocused && personalMemoryInsertDiagnostics.dialogClosed
@@ -7230,6 +7244,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         completion: queueFlags(requestQueueAutoDispatchCompletion),
       }) : '';
       console.error('GUI smoke failed checks: ' + Object.keys(failedChecks).join(', '));
+      if (Object.hasOwn(failedChecks, 'personalMemoryInsertedWithoutSending')) {
+        console.error('GUI smoke personal memory diagnostics: ' + JSON.stringify(sessionResult.personalMemoryInsertDiagnostics));
+      }
       if (queueDiagnostic) console.error('GUI smoke request queue failure: ' + queueDiagnostic);
       if (Object.hasOwn(failedChecks, 'sessionParameterPresetSaved')) {
         console.error('GUI smoke session preset audit: ' + JSON.stringify({ saved: conversationResult.sessionPresetSaved,

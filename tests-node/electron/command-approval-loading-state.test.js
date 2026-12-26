@@ -37,6 +37,7 @@ function createHarness() {
     selectedSession: { projectName: 'Project', id: 'session' },
     commandApprovalSection: { hidden: false }, commandApprovalList, commandApprovalSave, commandApprovalStatus,
     commandApprovalOptions: {}, reactRuntime: { CheckboxRows: {}, createElement: (_type, props) => props },
+    setPersistentOperationFeedback(status, message) { status.textContent = message; },
     renderReactElements(_target, elements) {
       commandApprovalList.children = [legend, ...(elements[0]?.rows ?? []).map((row) => ({
         children: [{ checked: row.checked, value: row.id }, { textContent: row.description }],

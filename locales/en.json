@@ -141,6 +141,7 @@
   "workspace_commands": "Search actions",
   "workspace_shortcut": "Action search shortcut",
   "workspace_undo": "Undo",
+  "workspace_dismiss_feedback": "Dismiss feedback",
   "workspace_library": "Library",
   "workspace_library_search": "Search library",
   "workspace_library_export_saved": "Library exported to a file.",

@@ -141,6 +141,7 @@
   "workspace_commands": "操作検索",
   "workspace_shortcut": "操作検索のキー割当",
   "workspace_undo": "元に戻す",
+  "workspace_dismiss_feedback": "通知を閉じる",
   "workspace_library": "ライブラリ",
   "workspace_library_search": "ライブラリを検索",
   "workspace_library_export_saved": "ライブラリをファイルに書き出しました。",

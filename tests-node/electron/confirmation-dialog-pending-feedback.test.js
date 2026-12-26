@@ -20,7 +20,7 @@ test('削除処理の失敗は開いた確認dialog内へ表示され、処理�
   assert.match(html, /id="model-profile-delete-status" role="status" aria-live="polite"/u);
   assert.match(html, /id="openapi-credential-delete-dialog"[^>]*aria-describedby="openapi-credential-delete-description openapi-credential-delete-status"/u);
   assert.match(html, /id="openapi-credential-delete-status" role="status" aria-live="polite"/u);
-  assert.match(projectUi, /modelParameterPresetDeleteStatus\.textContent = translate\('個人プリセットを削除できませんでした。'\)/u);
+  assert.match(projectUi, /setPersistentOperationFeedback\(modelParameterPresetDeleteStatus, translate\('個人プリセットを削除できませんでした。'\)\)/u);
   assert.match(projectUi, /modelParameterPresetDeleteDialog\.addEventListener\('cancel',[\s\S]*?if \(modelParameterPresetDeleteConfirm\.disabled\) event\.preventDefault\(\)/u);
   assert.match(openApiUi, /deleteStatus\.textContent = translate\('資格情報を削除できませんでした。'\)/u);
   assert.match(openApiUi, /deleteDialog\.addEventListener\('cancel',[\s\S]*?if \(deleteConfirm\.disabled\) event\.preventDefault\(\)/u);

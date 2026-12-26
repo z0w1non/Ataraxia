@@ -41,7 +41,8 @@ test('展開後のプロジェクト名とセッション名の間に罫線を�
 
 test('共有tooltipは通常buttonより丸みを強くして吹き出しとして識別する', () => {
   assert.match(styles, /\.help-tooltip-content\s*\{[^}]*border-radius:\s*1rem/su);
-  assert.match(styles, /input,[\s\S]{0,80}button,[\s\S]{0,100}border-radius:\s*var\(--control-radius\)/su);
+  const controls = /input\.ui-input,\s*select\.ui-select,\s*button\.ui-button,\s*textarea\.ui-textarea\s*\{([^}]*)\}/u.exec(styles)?.[1] ?? '';
+  assert.match(controls, /border-radius:\s*var\(--control-radius\)/u);
 });
 
 test('同種のコントロールとパネルは共通の角丸を参照する', () => {
