@@ -12,7 +12,7 @@ const main = await readFile(new URL('../../src/electron/main.js', import.meta.ur
 test('ショートカットはHelpメニューから開くモーダルにまとめ、初期画面のProject/Session導線を優先する', () => {
   assert.match(html, /<dialog id="keyboard-shortcuts-dialog"[^>]*aria-labelledby="keyboard-shortcuts-title"[^>]*class="ui-dialog">/u);
   assert.match(html, /id="keyboard-shortcuts-help"/u);
-  assert.match(styles, /#project-sidebar\s*\{[^}]*max-height:\s*min\(40vh,\s*28rem\);[^}]*overflow-y:\s*auto;/su);
+  assert.match(styles, /#project-panel\s*\{[^}]*max-height:\s*min\(40vh,\s*28rem\);[^}]*overflow-y:\s*auto;/su);
 });
 
 test('最小対応WindowでもProject/Sessionと会話を並列表示できる幅でsplit layoutへ切り替える', () => {
@@ -49,7 +49,9 @@ test('不要な見出しとProject/Sessionの導入案内を画面から除く',
   const selection = projectUi.match(/async function selectSession\(projectName, session\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
   assert.doesNotMatch(projectUi, /updateProjectGuidance|appDescription/u);
   assert.doesNotMatch(html, /<h2 id="projects-title">/u);
-  assert.match(html, /<section aria-label="プロジェクト">/u);
+  const projectPanel = html.match(/<nav id="project-panel"[^>]*>([\s\S]*?)<\/nav>/u)?.[1] ?? '';
+  assert.ok(projectPanel);
+  assert.doesNotMatch(projectPanel, /<section\b/u);
   assert.ok(selection.includes('selectedSession = { projectName, id: session.id, title: session.title }'));
 });
 
@@ -102,7 +104,7 @@ test('Composerの補助操作はラベルを隠してアクセシブルなSVGア
   }
   assert.match(html, /id="settings-view-toggle" class="icon-button icon-button-standard-tone ui-button"/u,
     '設定ボタンも標準配色の共通アイコンボタンを使ってください');
-  assert.match(styles, /button\.ui-button\.icon-button-standard-tone\s*\{[^}]*background:\s*var\(--surface/u,
+  assert.match(styles, /button\.ui-button\.icon-button-standard-tone\s*\{[^}]*background:\s*transparent/u,
     '続き生成ボタンの通常色を設定ボタンと揃えてください');
 });
 

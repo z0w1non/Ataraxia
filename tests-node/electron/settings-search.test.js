@@ -9,7 +9,7 @@ import { createLocaleTextTranslator } from '../../src/electron/ui-localization.j
 import { assessSettingsSearchSmoke, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation, inspectFocusedSettingsSearch } from '../../src/electron/gui-smoke-settings-search.js';
 
 test('局所設定検索は実入力の表示と解除後の復元を確認する', async () => {
-  const group = { open: false };
+  const group = { open: false, checkVisibility: () => true };
   const status = { textContent: '' };
   const scroll = { scrollTop: 17 };
   const input = { value: '', dispatchEvent() {
@@ -454,10 +454,11 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
   assert.match(main, /ambiguousSearchKeepsFocus/u, '曖昧検索では暗黙のfocus移動を拒否してください');
 });
 
-test('設定詳細のレイアウトsmokeは現在の全17詳細グループを検査する', () => {
-  assert.match(main, /details\.length !== 17/u);
+test('設定詳細のレイアウトsmokeは必須グループと追加の開閉領域を検査する', () => {
+  assert.match(main, /requiredDetails\.some\(id => !details\.some\(detail => detail\.id === id\)\)/u);
+  assert.match(main, /!detail\.hidden && !detail\.closest\('dialog'\)/u);
   assert.match(main, /sections\.length === details\.length/u);
-  assert.match(main, /const hasNestedDetails = detail\.querySelectorAll\('details'\)\.length > 0/u);
+  assert.match(main, /const hasNestedDetails = detail\.querySelectorAll\('\[data-static-group\]'\)\.length > 0/u);
   assert.match(main, /section\.targetCount > 0\s*\|\|\s*section\.hasNestedDetails/u);
   assert.match(main, /pageState: placements\.length === 0 \? \{ id: page\?\.dataset\.settingsContent, hidden: page\?\.hidden,\s*rectCount: page\?\.getClientRects\(\)\.length/u,
     '設定詳細の操作対象がない場合に親tabpanelの選択・可視状態を記録してください');
@@ -490,7 +491,7 @@ test('8つの実設定見出しはそれぞれ対応する検索グループへ�
     'openapi-settings-details': 'openapi',
     'web-search-settings-details': 'web-search',
   };
-  const summaries = Object.fromEntries([...settingsHtml.matchAll(/<details id="([^"]+)"[^>]*>[\s\S]*?<summary\b[^>]*>([\s\S]*?)<\/summary>/gu)]
+  const summaries = Object.fromEntries([...settingsHtml.matchAll(/<div id="([^"]+)"[^>]*>\s*<h3\b[^>]*>([\s\S]*?)<\/h3>/gu)]
     .map(([, id, label]) => [id, label.replace(/<[^>]+>/gu, '').trim()]));
   for (const [id, group] of Object.entries(expected)) {
     assert.ok(summaries[id], `${id}の検索対象見出しが存在してください`);

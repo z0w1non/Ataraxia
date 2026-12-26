@@ -37,7 +37,7 @@ import { inspectSettingsTabLayout, assessSettingsTabLayout, settingsRectanglesOv
 import { inspectWorkspaceTextLayout, assessWorkspaceTextLayout } from './gui-smoke-workspace-text-layout.js';
 import { assessDialogTextSamples, assessDialogScrollTextSamples, inspectDialogTextLayout, inspectDialogScrollTextLayout } from './gui-smoke-dialog-text-layout.js';
 import { inspectContextMenuLayout, assessContextMenuLayoutSamples } from './gui-smoke-context-menu-layout.js';
-import { installInteractionMeasurements, assessInteractionMeasurements } from './gui-smoke-interaction-measurements.js';
+import { installInteractionMeasurements, assessInteractionMeasurements, summarizeGuiResourceUsage } from './gui-smoke-interaction-measurements.js';
 import { inspectProjectSearchSpacing, inspectProjectLabelLayout, assessProjectLabelLayout } from './gui-smoke-project-search-spacing.js';
 import { inspectSidebarRowStyles } from './gui-smoke-project-accordion.js';
 import { inspectProjectAccordion, inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, createGuiSmokeProjectName, inspectProjectDeletion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection, inspectSessionArchiveVisibility, inspectSessionArchiveRoundTrip, inspectKnowledgeNoteRoundTrip, inspectQuickRequestRoundTrip, inspectRecreatedProjectControls, inspectRecentSessionsDisclosure, inspectProjectCreateValidation } from './gui-smoke-project-accordion.js';
@@ -189,6 +189,9 @@ import { createJsonRepairSeed } from '../domain/json-repair-seeds.js';
 import { validateModelRequestParameters } from '../application/model-settings-application.js';
 import { createGuiThemeApplication } from '../application/gui-theme-application.js';
 import { createGuiBackgroundApplication } from '../application/gui-background-application.js';
+import { createScopedBackgroundSelection } from '../application/scoped-background-selection.js';
+import { createBackgroundTagApplication } from '../application/background-tag-application.js';
+import { createBackgroundTagStore } from '../platform/background-tag-store.js';
 import { createGuiBackgroundStore } from '../platform/gui-background-store.js';
 import { registerGuiBackgroundIpc } from './gui-background-ipc.js';
 import { createGuiBackgroundPicker } from './gui-background-picker.js';
@@ -389,7 +392,7 @@ async function collectContextMenuLayoutSamples(mainWindow) {
       if (zoom === 2) mainWindow.setSize(1024, 720);
       await waitForGuiSmokeViewport(mainWindow, zoom === 2 ? { width: 1024, height: 720 } : {});
       const openedNavigation = await mainWindow.webContents.executeJavaScript(`(() => {
-        const toggle = document.querySelector('#workspace-sidebar-toggle');
+        const toggle = document.querySelector('#workspace-project-toggle');
         if (toggle.getAttribute('aria-expanded') === 'true') return false;
         toggle.click(); return true;
       })()`, true);
@@ -397,7 +400,7 @@ async function collectContextMenuLayoutSamples(mainWindow) {
         const layout = await mainWindow.webContents.executeJavaScript(`(${inspectContextMenuLayout.toString()})(${inspectDialogTextLayout.toString()})`, true);
         samples.push({ zoom, ...layout });
       } finally {
-        if (openedNavigation) await mainWindow.webContents.executeJavaScript(`document.querySelector('#workspace-sidebar-toggle').click()`, true);
+        if (openedNavigation) await mainWindow.webContents.executeJavaScript(`document.querySelector('#workspace-project-toggle').click()`, true);
       }
     }
   } finally {
@@ -839,11 +842,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         select.value = original === 'light' ? 'dark' : 'light';
         select.dispatchEvent(new Event('change', { bubbles: true }));
         await waitForDom(() => !select.disabled, { timeoutMs: 5000 });
-        const feedback = document.querySelector('#workspace-operation-feedback');
-        const displayed = !feedback.hidden && document.querySelector('#workspace-operation-feedback-message').textContent === ${JSON.stringify(uiMessages.gui_theme_save_failed)};
+        const feedback = document.querySelector('#operation-toast-container');
+        const displayed = !feedback.hidden && document.querySelector('#project-status').textContent === ${JSON.stringify(uiMessages.gui_theme_save_failed)};
         const restored = !select.disabled && select.value === original && document.documentElement.dataset.theme === resolved;
-        document.querySelector('#workspace-operation-feedback-close').click();
-        return restored && displayed && feedback.hidden;
+        return restored && displayed;
       })()`, true);
     } finally { syntheticThemeSaveFailure = false; }
     if (!themeFailureResult || !syntheticThemeSaveFailureLogged
@@ -856,7 +858,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       settingsToggle.click();
       await waitForDom(() => settingsToggle.getAttribute('aria-expanded') === 'true', { timeoutMs: 5000 });
       const displayDetails = document.querySelector('#display-settings-details');
-      if (!displayDetails.open) displayDetails.querySelector(':scope > summary').click();
+      if (!displayDetails.hasAttribute('data-static-group')) displayDetails.querySelector(':scope > summary').click();
       const themeSelect = document.querySelector('#gui-theme-select');
       const themeStatus = document.querySelector('#project-status');
       themeSelect.value = 'light';
@@ -1215,9 +1217,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const captureSettingsDetailLayout = async (sampleName) => {
       const sample = await mainWindow.webContents.executeJavaScript(`(async () => {
       const panel = document.querySelector('#settings-panel');
-      const details = [...(panel?.querySelectorAll('details') ?? [])];
+      const details = [...(panel?.querySelectorAll('[data-static-group]') ?? [])].filter((detail) => !detail.hidden && !detail.closest('dialog'));
+      const requiredDetails = ['display-settings-details', 'agent-profile-tools-details', 'structured-state-settings-details',
+        'roleplay-settings-details', 'background-settings-details', 'application-resources-details', 'application-paths-details',
+        'model-settings-details', 'model-generation-settings-details', 'model-scoped-details', 'mcp-settings-details',
+        'command-policy-details', 'openapi-settings-details', 'web-search-settings-details'];
       const scrollport = document.scrollingElement;
-      if (!panel || panel.hidden || !scrollport || details.length !== 17) return { available: false,
+      if (!panel || panel.hidden || !scrollport || requiredDetails.some(id => !details.some(detail => detail.id === id))) return { available: false,
         panelPresent: Boolean(panel), panelHidden: panel?.hidden ?? null, scrollportPresent: Boolean(scrollport), detailCount: details.length };
       const selectedTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
       const selectedPage = selectedTab?.dataset.settingsPage ?? 'display';
@@ -1265,18 +1271,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               await waitForLayout();
             }
           }
-          const summary = detail.querySelector(':scope > summary');
+          const summary = detail.querySelector(':scope > h3');
           if (!summary) continue;
           summary.scrollIntoView({ block: 'center', inline: 'nearest' });
           await waitForLayout();
-          if (!detail.open) {
-            summary.click();
-            await waitForLayout();
-          }
-          const candidates = [...detail.querySelectorAll('summary, button, input, select, textarea')]
-            .filter((element) => element.closest('details') === detail);
+          const candidates = [...detail.querySelectorAll('h3, button, input, select, textarea')]
+            .filter((element) => element.closest('[data-static-group]') === detail);
           const targets = candidates.filter((element) => isVisible(element));
-          const hasNestedDetails = detail.querySelectorAll('details').length > 0;
+          const hasNestedDetails = detail.querySelectorAll('[data-static-group]').length > 0;
           const placements = [];
           for (const [index, target] of targets.entries()) {
             // 即時スクロール後の矩形読取りで配置を確定し、各操作の描画フレーム待機を避ける。
@@ -1306,7 +1308,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const viewRestored = panel.hidden === false && initialOpenStates.every(({ detail, open }) => detail.open === open)
         && document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]')?.dataset.settingsPage === selectedPage;
       const scrollRestored = Math.abs(scrollport.scrollTop - initialScrollTop) <= tolerance;
-      const valid = details.length === 17 && sections.length === details.length && sections.every((section) => (section.targetCount > 0
+      const valid = sections.length === details.length && sections.every((section) => (section.targetCount > 0
         || section.hasNestedDetails)
         && section.targetCount === section.reachableCount);
       return { available: true, valid, viewRestored, scrollRestored, viewport, sections };
@@ -1958,11 +1960,15 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const personalMemoryCombinedFilterApplied = personalMemoryCandidateFound
             && document.querySelector('#personal-memory-insert-status').textContent === ${JSON.stringify(guiSmokeLiteralMessages['{0}件見つかりました。'].replace('{0}', '1'))};
           window.__ataraxiaGuiSmokeSetValue('#personal-memory-result-select', memoryResults.value);
+          const memoryFocusReleased = new Promise((resolve) => {
+            memoryInsertDialog.addEventListener('close', () => setTimeout(resolve, ${DIALOG_FOCUS_RELEASE_DELAY_MS}), { once: true });
+          });
           document.querySelector('#personal-memory-insert-confirm').click();
           const memoryInsertCompleteDeadline = Date.now() + 5000;
           await waitForDom(() => !(memoryInsertDialog.open), { timeoutMs: Math.max(1, memoryInsertCompleteDeadline - Date.now()), events: ['toggle', 'change'] });
           await (${guiBooleanWaitExpression})(() => document.activeElement === requestInput,
             Math.max(1, memoryInsertCompleteDeadline - Date.now()));
+          await memoryFocusReleased;
           const entriesAfterMemoryInsert = (await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, selectedSessionId)).entries.length;
           const personalMemoryInsertDiagnostics = { candidateFound: personalMemoryCandidateFound,
             composerContainsMarker: requestInput.value.includes('[Personal memory: context / writing/ataraxia]'),
@@ -1996,7 +2002,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           traceSessionSmoke('個人メモリを未送信で挿入');
           requestInput.value = '';
           const agentProfileToolsDetails = document.querySelector('#agent-profile-tools-details');
-          if (!agentProfileToolsDetails.open) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
+          if (!agentProfileToolsDetails.hasAttribute('data-static-group')) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
           const profileManageButton = document.querySelector('#agent-profile-manage-open');
           profileManageButton.click();
           const profileDialog = document.querySelector('#agent-profile-manage-dialog');
@@ -2026,7 +2032,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           let projectProfilePanel;
           let projectProfileInitiallyHidden = false;
           let projectProfileVisibilityMeasured = false;
-          const profileSidebar = document.querySelector('#project-sidebar');
+          const profileSidebar = document.querySelector('#project-panel');
           const profileSidebarScrollTopBefore = profileSidebar?.scrollTop ?? 0;
           const projectProfilePlacements = [];
           let lastProjectProfilePlacement;
@@ -3130,6 +3136,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         })()`, true);
         if (!selected) throw new Error('Failed-turn smoke could not select its Session.');
         guiSmokeFailedTurnScenario = scenario;
+        const interactionResourceStart = app.getAppMetrics();
+        const interactionResourceTime = monotonicNow();
         await mainWindow.webContents.executeJavaScript(`(${installInteractionMeasurements.toString()})()`, true);
         await mainWindow.webContents.executeJavaScript(`(async () => {
           await window.__ataraxiaInteractionMeasurements.measureNavigation();
@@ -3371,6 +3379,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           if (!assessInteractionMeasurements(interactionMeasurements)) throw new Error('Interaction measurements are incomplete.');
           logger.write('gui-smoke-interaction-measurements', interactionMeasurements);
           console.log('GUI_INTERACTION_MEASUREMENTS:' + JSON.stringify(interactionMeasurements));
+          const resources = summarizeGuiResourceUsage(interactionResourceStart, app.getAppMetrics(), monotonicNow() - interactionResourceTime);
+          console.log('GUI_INTERACTION_RESOURCES:' + JSON.stringify(resources));
           const afterApprovals = await conversationWorkflowApplication.getCommandApprovals(approvalIdentity);
           commandApprovalRecoveryVerified = failed?.recovery_evidence?.approval_command_id === 'git_status'
             && afterApprovals.approved_ids.includes('git_status') && Object.values(approvalUi).every(Boolean)
@@ -5002,7 +5012,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const expectedEntries = await window.ataraxia.sessions.recent();
       const expectedIdentity = expectedEntries.map((entry) => JSON.stringify([entry.projectName, entry.session.id]));
       const summary = details?.querySelector(':scope > summary');
-      const sidebar = document.querySelector('#project-sidebar');
+      const sidebar = document.querySelector('#project-panel');
       const scrollport = () => {
         const bounds = sidebar.getBoundingClientRect();
         const left = bounds.left + sidebar.clientLeft;
@@ -5598,7 +5608,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               : element?.matches('[data-session-select]') ? 'session-button'
                 : element?.matches('[data-project-accordion]') ? 'project-accordion'
                   : element?.tagName === 'SUMMARY' ? 'disclosure-summary'
-                    : element?.closest('#project-sidebar') ? 'project-sidebar-control'
+                    : element?.closest('#project-panel') ? 'project-panel-control'
                       : element?.closest('#conversation-panel') ? 'conversation-control' : 'other';
       const snapshotFocus = (element) => {
         const rect = element.getBoundingClientRect();
@@ -5665,7 +5675,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     reportGuiSmokeStage('実キーボードTabとfocus-visible');
     const readLayoutSnapshot = async (name, zoomFactor = 1) => mainWindow.webContents.executeJavaScript(`(() => {
       const selectors = {
-        main: 'main', projectSidebar: '#project-sidebar', projectCreate: '#project-create-open', projectList: '#project-list',
+        main: 'main', projectPanel: '#project-panel', projectCreate: '#project-create-open', projectList: '#project-list',
         sessionSearchHelp: '#project-session-search',
         sessionSearchSyntaxDetails: '#project-session-search',
         primaryView: '#conversation-panel',
@@ -5875,8 +5885,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const bounds = mainWindow.getBounds();
       const actualZoomFactor = mainWindow.webContents.getZoomFactor();
       const overlayOpened = await mainWindow.webContents.executeJavaScript(`(() => {
-        const toggle = document.querySelector('#workspace-sidebar-toggle');
-        const sidebar = document.querySelector('#project-sidebar');
+        const toggle = document.querySelector('#workspace-project-toggle');
+        const sidebar = document.querySelector('#project-panel');
         if (!matchMedia('(max-width: 54.99rem)').matches || !document.querySelector('#settings-panel').hidden
             || toggle.getAttribute('aria-expanded') === 'true') return false;
         toggle.click(); return true;
@@ -5885,14 +5895,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       try { snapshot = await readLayoutSnapshot(name, actualZoomFactor); }
       finally {
         if (overlayOpened) await mainWindow.webContents.executeJavaScript(
-          "document.querySelector('#workspace-sidebar-toggle').click()", true);
+          "document.querySelector('#workspace-project-toggle').click()", true);
       }
       snapshot.sidebarPresentation = await mainWindow.webContents.executeJavaScript(
         `matchMedia('(max-width: 54.99rem)').matches ? 'overlay' : 'inline'`, true);
       if (['minimum', 'zoom-main', 'zoom-main-max-conversation-text'].includes(name)) {
         snapshot.workspaceTextLayout = await mainWindow.webContents.executeJavaScript(
           `(() => {
-            const toggle = document.querySelector('#workspace-sidebar-toggle');
+            const toggle = document.querySelector('#workspace-project-toggle');
             const wasOpen = toggle.getAttribute('aria-expanded') === 'true';
             if (!wasOpen) toggle.click();
             try { return (${inspectWorkspaceTextLayout.toString()})(${settingsRectanglesOverlap.toString()}); }
@@ -5913,7 +5923,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const detailsState = await mainWindow.webContents.executeJavaScript(`(() => {
       const details = [...document.querySelectorAll('details')];
       const states = details.map((element) => element.open);
-      const sidebar = document.querySelector('#project-sidebar');
+      const sidebar = document.querySelector('#project-panel');
       const sidebarScrollTop = sidebar?.scrollTop ?? 0;
       details.forEach((element) => { element.open = false; });
       if (sidebar) sidebar.scrollTop = 0;
@@ -5936,7 +5946,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     })()`, true);
     await mainWindow.webContents.executeJavaScript(`(() => {
       [...document.querySelectorAll('details')].forEach((element, index) => { element.open = ${JSON.stringify(detailsState.states)}[index] ?? false; });
-      const sidebar = document.querySelector('#project-sidebar');
+      const sidebar = document.querySelector('#project-panel');
       if (sidebar) sidebar.scrollTop = ${JSON.stringify(detailsState.sidebarScrollTop)};
     })()`, true);
     await captureLayout('minimum', 1024, 720);
@@ -5946,9 +5956,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       document.querySelector('#settings-tab-display')?.click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
-      const states = [displayDetails.open, modelDetails.open];
-      if (!displayDetails.open) displayDetails.querySelector(':scope > summary')?.click();
-      if (!modelDetails.open) modelDetails.querySelector(':scope > summary')?.click();
+      const states = [displayDetails.hasAttribute('data-static-group'), modelDetails.hasAttribute('data-static-group')];
+      if (!displayDetails.hasAttribute('data-static-group')) displayDetails.querySelector(':scope > summary')?.click();
+      if (!modelDetails.hasAttribute('data-static-group')) modelDetails.querySelector(':scope > summary')?.click();
       window.scrollTo(0, 0);
       return states;
     })()`, true);
@@ -5958,8 +5968,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
-      if (displayDetails.open !== ${JSON.stringify(settingsDetailsState)}[0]) displayDetails.querySelector(':scope > summary')?.click();
-      if (modelDetails.open !== ${JSON.stringify(settingsDetailsState)}[1]) modelDetails.querySelector(':scope > summary')?.click();
+      if (displayDetails.hasAttribute('data-static-group') !== ${JSON.stringify(settingsDetailsState)}[0]) displayDetails.querySelector(':scope > summary')?.click();
+      if (modelDetails.hasAttribute('data-static-group') !== ${JSON.stringify(settingsDetailsState)}[1]) modelDetails.querySelector(':scope > summary')?.click();
     })()`, true);
     const dialogLayoutSamples = [];
     await captureLayout('zoom-main', 1024, 720, 2);
@@ -5973,9 +5983,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       document.querySelector('#settings-tab-display')?.click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
-      const states = [displayDetails.open, modelDetails.open];
-      if (!displayDetails.open) displayDetails.querySelector(':scope > summary')?.click();
-      if (!modelDetails.open) modelDetails.querySelector(':scope > summary')?.click();
+      const states = [displayDetails.hasAttribute('data-static-group'), modelDetails.hasAttribute('data-static-group')];
+      if (!displayDetails.hasAttribute('data-static-group')) displayDetails.querySelector(':scope > summary')?.click();
+      if (!modelDetails.hasAttribute('data-static-group')) modelDetails.querySelector(':scope > summary')?.click();
       window.scrollTo(0, 0);
       return states;
     })()`, true);
@@ -5985,8 +5995,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
       const displayDetails = document.querySelector('#display-settings-details');
       const modelDetails = document.querySelector('#model-settings-details');
-      if (displayDetails.open !== ${JSON.stringify(zoomSettingsDetailsState)}[0]) displayDetails.querySelector(':scope > summary')?.click();
-      if (modelDetails.open !== ${JSON.stringify(zoomSettingsDetailsState)}[1]) modelDetails.querySelector(':scope > summary')?.click();
+      if (displayDetails.hasAttribute('data-static-group') !== ${JSON.stringify(zoomSettingsDetailsState)}[0]) displayDetails.querySelector(':scope > summary')?.click();
+      if (modelDetails.hasAttribute('data-static-group') !== ${JSON.stringify(zoomSettingsDetailsState)}[1]) modelDetails.querySelector(':scope > summary')?.click();
     })()`, true);
     const zoomTextScaleState = await mainWindow.webContents.executeJavaScript(`(() => {
       const toggle = document.querySelector('#settings-view-toggle');
@@ -5996,9 +6006,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       document.querySelector('#settings-tab-display')?.click();
       const details = document.querySelector('#display-settings-details');
       const scale = document.querySelector('#gui-font-scale');
-      const state = { settingsWereHidden, detailsWereOpen: details.open,
+      const state = { settingsWereHidden, detailsWereOpen: details.hasAttribute('data-static-group'),
         originalValue: Number(scale.value), maximumValue: Number(scale.max) };
-      if (!details.open) { const summary = details.querySelector(':scope > summary'); summary.scrollIntoView({ block: 'center' }); summary.click(); }
+      details.querySelector(':scope > h3')?.scrollIntoView({ block: 'center' });
       scale.scrollIntoView({ block: 'center' });
       scale.focus();
       document.querySelector('#project-status').textContent = '';
@@ -6055,12 +6065,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const details = document.querySelector('#display-settings-details');
         const scale = document.querySelector('#gui-font-scale');
         if (settings.hidden) { toggle.scrollIntoView({ block: 'nearest' }); toggle.click(); }
-        if (!details.open) details.querySelector(':scope > summary')?.click();
         scale.value = ${JSON.stringify(String(zoomTextScaleState.originalValue))};
         scale.dispatchEvent(new Event('input', { bubbles: true }));
         scale.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        if (${JSON.stringify(zoomTextScaleState.detailsWereOpen)} !== details.open) details.querySelector(':scope > summary')?.click();
         document.querySelector('#settings-close')?.click();
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       })()`, true);
@@ -6187,11 +6195,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const { disclosures: settingsViewDisclosureTargets, buttons: settingsViewButtonTargets,
         checkboxes: settingsViewCheckboxLabelTargets, forms: settingsViewFormControlTargets } = settingsTargets;
       const { viewControlRelationship, viewControlRelationshipValid, viewTransitionFocus,
-        projectSidebarHiddenInSettings, viewTransitionFocusValid } = transitions;
+        projectPanelHiddenInSettings, viewTransitionFocusValid } = transitions;
       return { mainView, settingsView, mountedDom: inspect(false), viewRestored: settingsPanel.hidden,
         viewControlRelationship,
         viewControlRelationshipValid, viewTransitionFocus,
-        projectSidebarHiddenInSettings, settingsDrawerStates, settingsDrawersOperated,
+        projectPanelHiddenInSettings, settingsDrawerStates, settingsDrawersOperated,
         viewTransitionFocusValid: viewTransitionFocusValid && settingsDrawersOperated,
         disclosureTargetAudit: { mainView: mainViewDisclosureTargets, settingsView: settingsViewDisclosureTargets },
         buttonTargetAudit: { mainView: mainViewButtonTargets, settingsView: settingsViewButtonTargets },
@@ -7268,6 +7276,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           confirmations: chromiumAccessibilityAudit.confirmationDialogs.filter((dialog) => !dialog.initialFocusIsCancel || !dialog.escapeCloses),
         }));
       }
+      if (Object.hasOwn(failedChecks, 'settingsDetailsReachable')) {
+        console.error('GUI smoke settings detail layout: ' + JSON.stringify({
+          available: settingsDetailLayoutResult.available, valid: settingsDetailLayoutResult.valid,
+          viewRestored: settingsDetailLayoutResult.viewRestored, scrollRestored: settingsDetailLayoutResult.scrollRestored,
+          sections: settingsDetailLayoutResult.samples?.flatMap(sample => sample.sections ?? [])
+            .filter(section => section.targetCount !== section.reachableCount || (!section.targetCount && !section.hasNestedDetails)),
+        }));
+      }
       if (Object.hasOwn(failedChecks, 'systemThemeChangePassed')) {
         console.error('GUI smoke system theme update audit: ' + JSON.stringify(systemThemeChangeAudit));
       }
@@ -7624,9 +7640,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       return open;
     })()`, true);
     const openedProjectNavigation = await mainWindow.webContents.executeJavaScript(`(async () => {
-      const toggle = document.querySelector('#workspace-sidebar-toggle');
+      const toggle = document.querySelector('#workspace-project-toggle');
       const initiallyOpen = toggle.getAttribute('aria-expanded') === 'true';
-      const sidebar = document.querySelector('#project-sidebar');
+      const sidebar = document.querySelector('#project-panel');
       for (let attempt = 0; attempt < 4; attempt += 1) {
         if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -7646,7 +7662,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         return true;
       }
       try {
-        await waitFor(() => details.querySelector('summary')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+        await waitFor(() => details.querySelector('h3')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
           { message: 'Recent sessions disclosure should be visible when entries exist.' });
       } catch (error) {
         const ancestors = [];
@@ -7656,15 +7672,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         throw new Error(error.message + ' ' + JSON.stringify({ recentCount: recent.length,
           renderedCount: details.querySelectorAll('[data-recent-session-select]').length, ancestors }));
       }
-      const summary = document.querySelector('#recent-sessions-details > summary');
+      const summary = document.querySelector('#recent-sessions-details > h3');
       if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
         throw new Error('Recent sessions disclosure is not visible for the operation check.');
       }
-      const original = details.open;
-      summary.click();
-      if (details.open === original) throw new Error('Recent sessions disclosure did not toggle open.');
-      summary.click();
-      if (details.open !== original) throw new Error('Recent sessions disclosure did not restore its original state.');
+      if (!details.querySelector('#recent-session-list')?.checkVisibility({ checkVisibilityCSS: true })) {
+        throw new Error('Recent sessions list is not visible.');
+      }
       return true;
     })()`, true);
     await mainWindow.webContents.executeJavaScript(`(${inspectProjectAccordion.toString()})()`, true);
@@ -7681,24 +7695,23 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       command.click();
       if (!dialog.open) throw new Error('Workspace command search did not open.');
       find('workspace-command-close').click();
-      const search = find('conversation-find-toggle'), searchPanel = find('conversation-find');
-      const searchWasHidden = searchPanel.hidden;
-      search.click();
-      if (searchPanel.hidden === searchWasHidden) throw new Error('Conversation search did not toggle.');
-      search.click();
+      const searchPanel = find('conversation-find');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+      if (searchPanel.hidden) throw new Error('Conversation search did not open.');
+      find('conversation-find-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       const details = find('workspace-details-toggle'), expanded = details.getAttribute('aria-expanded');
       details.click();
       if (details.getAttribute('aria-expanded') === expanded) throw new Error('Workspace details did not toggle.');
       details.click();
     })()`, true);
     } finally {
-      if (openedProjectNavigation) await mainWindow.webContents.executeJavaScript("document.querySelector('#workspace-sidebar-toggle').click()", true);
+      if (openedProjectNavigation) await mainWindow.webContents.executeJavaScript("document.querySelector('#workspace-project-toggle').click()", true);
       if (settingsWereOpen) await mainWindow.webContents.executeJavaScript("document.querySelector('#settings-view-toggle').click()", true);
     }
     // 全ダイアログの開閉は描画証拠の記録枠を消費するため、ほかの操作と配置測定の後で行う。
     guiSmokeWindowController?.prepareForInput();
     const hoverNavigationOpened = await mainWindow.webContents.executeJavaScript(`(() => {
-      const toggle = document.querySelector('#workspace-sidebar-toggle');
+      const toggle = document.querySelector('#workspace-project-toggle');
       if (toggle.getAttribute('aria-expanded') === 'true') return false;
       toggle.click(); return true;
     })()`, true);
@@ -7706,18 +7719,18 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     try { sharedHoverLayouts = await inspectSharedHoverLayouts(mainWindow.webContents); }
     finally {
       if (hoverNavigationOpened) await mainWindow.webContents.executeJavaScript(
-        "document.querySelector('#workspace-sidebar-toggle').click()", true);
+        "document.querySelector('#workspace-project-toggle').click()", true);
     }
     checks.sharedHoverLayouts = assessSharedHoverLayouts(sharedHoverLayouts);
     if (!checks.sharedHoverLayouts) throw new Error('Shared hover layout failed: ' + JSON.stringify(sharedHoverLayouts));
     const inputUsageOperated = await mainWindow.webContents.executeJavaScript(`(() => {
-      const disclosure = document.querySelector('#conversation-input-usage');
-      const summary = disclosure?.querySelector(':scope > summary');
-      if (!summary || disclosure.open) return false;
-      summary.click();
-      const opened = disclosure.open && Boolean(disclosure.querySelector('output')?.textContent.trim());
-      summary.click();
-      return opened && !disclosure.open;
+      const button = document.querySelector('#conversation-input-usage');
+      const dialog = document.querySelector('#conversation-input-usage-dialog');
+      if (!button || !dialog || dialog.open) return false;
+      button.click();
+      const opened = dialog.open && Boolean(dialog.querySelector('output')?.textContent.trim());
+      document.querySelector('#conversation-input-usage-close').click();
+      return opened && !dialog.open;
     })()`, true);
     if (!inputUsageOperated) throw new Error('Input usage disclosure did not open and close.');
     const guiOperationCoverage = await mainWindow.webContents.executeJavaScript(
@@ -8454,7 +8467,8 @@ async function runGuiColdStartSmoke(guiSmokeLiteralMessages) {
         const updated = [...config.koboldcpp.startup_parameters, { name: 'synthetic-restart-check', value: 1 }];
         setTimeout(() => {
           parameters.value = JSON.stringify(updated, null, 2);
-          parameters.dispatchEvent(new Event('change', { bubbles: true }));
+          parameters.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('#startup-parameter-save').click();
           const dialog = document.querySelector('#settings-change-review');
           const observer = new MutationObserver(() => {
             if (!dialog.open) return;
@@ -8665,7 +8679,7 @@ async function runGuiLocaleSmoke() {
       };
       const backgroundLabelsEnglish = document.querySelector('#settings-tab-background')?.textContent.trim() === expectedUiText.gui_settings_tab_background
         && document.querySelector('#gui-background-add-folder')?.getAttribute('aria-label') === expectedUiText.gui_background_add_folder
-        && !document.querySelector('#gui-background-import');
+        && Boolean(document.querySelector('#gui-background-import'));
       const englishBackground = await (${inspectGuiBackground.toString()})(true, ${guiObservedWaitExpression});
       if (!backgroundLabelsEnglish || !englishBackground.passed) throw new Error('English background settings failed.');
       const language = document.documentElement.lang;
@@ -8991,7 +9005,7 @@ async function runGuiLocaleSmoke() {
       document.querySelector('#settings-tab-model-connection')?.click();
       await waitFor(() => document.querySelector('#settings-page-model-connection')?.hidden === false);
       const localeProfileManager = document.querySelector('#model-profile-manager');
-      if (!localeProfileManager.open) localeProfileManager.querySelector(':scope > summary')?.click();
+      if (!localeProfileManager.hasAttribute('data-static-group')) localeProfileManager.querySelector(':scope > summary')?.click();
       const localeProfileSelect = document.querySelector('#model-profile-manage-select');
       const localeProfileName = document.querySelector('#model-profile-name');
       const localeProfileHost = document.querySelector('#model-profile-host');
@@ -9040,7 +9054,7 @@ async function runGuiLocaleSmoke() {
       const mcpSettingsTab = document.querySelector('#settings-tab-mcp');
       mcpSettingsTab?.click();
       await waitFor(() => document.querySelector('#settings-page-mcp')?.hidden === false);
-      if (mcpSettingsDetails && !mcpSettingsDetails.open) mcpSettingsDetails.querySelector(':scope > summary')?.click();
+      if (mcpSettingsDetails && !mcpSettingsDetails.hasAttribute('data-static-group')) mcpSettingsDetails.querySelector(':scope > summary')?.click();
       const localeMcpServerSelect = document.querySelector('#mcp-server-select');
       const localeResourceOpenButton = document.querySelector('#mcp-resources-open');
       if ([...localeMcpServerSelect.options].some((option) => option.value === 'smoke_http')) {
@@ -9098,7 +9112,7 @@ async function runGuiLocaleSmoke() {
         targetDisabled: localeResourceOpenButton?.disabled === true,
         settingsPanelVisible: !document.querySelector('#settings-panel')?.hidden,
         settingsPageVisible: document.querySelector('#settings-page-mcp')?.hidden === false,
-        detailsOpen: document.querySelector('#mcp-settings-details')?.open === true };
+        detailsOpen: document.querySelector('#mcp-settings-details')?.hasAttribute('data-static-group') === true };
       const localeResourceClosedAndFocusReturned = localeResourceClosed && localeResourceFocusDiagnostics.returned;
       const localePromptOpenButton = document.querySelector('#mcp-prompts-open');
       const localePromptDialog = document.querySelector('#mcp-prompt-dialog');
@@ -9159,7 +9173,7 @@ async function runGuiLocaleSmoke() {
         targetDisabled: localePromptOpenButton?.disabled === true,
         settingsPanelVisible: !document.querySelector('#settings-panel')?.hidden,
         settingsPageVisible: document.querySelector('#settings-page-mcp')?.hidden === false,
-        detailsOpen: document.querySelector('#mcp-settings-details')?.open === true };
+        detailsOpen: document.querySelector('#mcp-settings-details')?.hasAttribute('data-static-group') === true };
       const localePromptClosedAndFocusReturned = localePromptClosed && localePromptFocusDiagnostics.returned;
       const localeSettingsPanel = document.querySelector('#settings-panel');
       const localeSettingsTab = document.querySelector('#settings-tab-display');
@@ -9169,7 +9183,7 @@ async function runGuiLocaleSmoke() {
       await waitFor(() => !localeSettingsPanel.hidden && localeSettingsTab.getAttribute('aria-selected') === 'true'
         && localeSettingsPage.hidden === false);
       const displayDetails = document.querySelector('#display-settings-details');
-      if (!displayDetails.open) displayDetails.querySelector(':scope > summary')?.click();
+      if (!displayDetails.hasAttribute('data-static-group')) displayDetails.querySelector(':scope > summary')?.click();
       const displayFontScale = document.querySelector('#gui-font-scale');
       const displayConversationWidth = document.querySelector('#gui-conversation-width');
       const displayReduceMotion = document.querySelector('#gui-reduce-motion');
@@ -9348,7 +9362,7 @@ async function runGuiLocaleSmoke() {
       const displaySettingsRenderedAfterRestore = await measureRenderedConversation(originalGuiDisplaySettings);
       reportLocaleSmokeStage('English display settings changed, saved, read back, and restored');
       const agentProfileToolsDetails = document.querySelector('#agent-profile-tools-details');
-      if (!agentProfileToolsDetails.open) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
+      if (!agentProfileToolsDetails.hasAttribute('data-static-group')) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
       const agentProfileImportButton = document.querySelector('#agent-profile-import-sillytavern');
       const agentProfileImportDialog = document.querySelector('#agent-profile-import-dialog');
       const agentProfileImportJson = document.querySelector('#agent-profile-import-json');
@@ -9512,7 +9526,7 @@ async function runGuiLocaleSmoke() {
       englishProfileActions?.hidePopover();
       englishProjectActionsMenu?.hidePopover();
       reportLocaleSmokeStage('English Session profile menu selection completed');
-      const sidebar = document.querySelector('#project-sidebar').getBoundingClientRect();
+      const sidebar = document.querySelector('#project-panel').getBoundingClientRect();
       const primary = document.querySelector('#conversation-panel').getBoundingClientRect();
       const documentWidth = { clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth };
       const bounds = { sidebar: { left: sidebar.left, right: sidebar.right, width: sidebar.width },
@@ -9561,7 +9575,7 @@ async function runGuiLocaleSmoke() {
       if (localeSettingsTab.getAttribute('aria-selected') !== 'true') localeSettingsTab.click();
       await waitFor(() => !localeSettingsPanel.hidden && localeSettingsTab.getAttribute('aria-selected') === 'true'
         && localeSettingsPage.hidden === false);
-      if (!agentProfileToolsDetails.open) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
+      if (!agentProfileToolsDetails.hasAttribute('data-static-group')) agentProfileToolsDetails.querySelector(':scope > summary')?.click();
       const profileCatalogBeforeOpen = await window.ataraxia.agentProfiles.list();
       const profileManageOpen = document.querySelector('#agent-profile-manage-open');
       const profileManageDialog = document.querySelector('#agent-profile-manage-dialog');
@@ -9580,7 +9594,7 @@ async function runGuiLocaleSmoke() {
           : profileManageActiveElement === document.body ? 'document-root' : 'other-control',
         targetVisible: profileManageOpen?.getClientRects().length > 0,
         targetDisabled: profileManageOpen?.disabled === true,
-        detailsOpen: agentProfileToolsDetails?.open === true,
+        detailsOpen: agentProfileToolsDetails?.hasAttribute('data-static-group') === true,
         displayPageVisible: document.querySelector('#settings-page-display')?.hidden === false,
         settingsPanelVisible: !document.querySelector('#settings-panel')?.hidden };
       const profileManageFocusReturned = profileManageClosed && profileManageFocusDiagnostics.returned;
@@ -9607,7 +9621,7 @@ async function runGuiLocaleSmoke() {
           : openWebUiImportActiveElement === document.body ? 'document-root' : 'other-control',
         targetVisible: openWebUiImportButton?.getClientRects().length > 0,
         targetDisabled: openWebUiImportButton?.disabled === true,
-        detailsOpen: agentProfileToolsDetails?.open === true,
+        detailsOpen: agentProfileToolsDetails?.hasAttribute('data-static-group') === true,
         displayPageVisible: document.querySelector('#settings-page-display')?.hidden === false,
         settingsPanelVisible: !document.querySelector('#settings-panel')?.hidden };
       const openWebUiImportCancelled = openWebUiImportClosed && openWebUiImportFocusDiagnostics.returned;
@@ -9739,12 +9753,9 @@ async function runGuiLocaleSmoke() {
         }
       })();
       const inputTools = document.querySelector('#composer-input-tools');
-      const inputToolsInitiallyOpen = inputTools.open;
-      if (!inputTools.open) inputTools.querySelector('summary').click();
       const referenceToolsOperated = Boolean(document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })
         && document.querySelector('#conversation-composer-tools #personal-memory-insert')?.checkVisibility({ checkVisibilityCSS: true }));
       const mediaToolsOperated = Boolean(document.querySelector('#media-tools-open')?.checkVisibility({ checkVisibilityCSS: true }));
-      if (!inputToolsInitiallyOpen) inputTools.querySelector('summary').click();
       reportLocaleSmokeStage('navigation and dialog checks completed');
       const workspaceReferenceButton = document.querySelector('#conversation-attachment-pick');
       const workspaceReferenceList = document.querySelector('#workspace-reference-list');
@@ -9779,7 +9790,7 @@ async function runGuiLocaleSmoke() {
           || !localeMediaTools.microphoneTranscriptShown) throw new Error('English reference or media controls failed: '
             + JSON.stringify({ webOpened: localeWebOpened, memoryOpened: localeMemoryOpened, media: localeMediaTools }));
       const localeComposer = document.querySelector('#conversation-request');
-      const localeWorkspaceNavigation = document.querySelector('#workspace-sidebar-toggle');
+      const localeWorkspaceNavigation = document.querySelector('#workspace-project-toggle');
       const localeNavigationExpanded = localeWorkspaceNavigation?.getAttribute('aria-expanded');
       localeWorkspaceNavigation?.click();
       await waitFor(() => localeWorkspaceNavigation?.getAttribute('aria-expanded') !== localeNavigationExpanded);
@@ -9803,9 +9814,6 @@ async function runGuiLocaleSmoke() {
       const localeTextComparisonButton = document.querySelector('#compare-text-revision');
       const localeTextComparisonDialog = document.querySelector('#text-comparison-dialog');
       const localeTextComparisonProposal = document.querySelector('#text-comparison-proposal');
-      const localeComposerTools = document.querySelector('#composer-assistance-tools');
-      const localeComposerToolsWasOpen = localeComposerTools?.open === true;
-      if (!localeComposerToolsWasOpen) localeComposerTools?.querySelector('summary')?.click();
       localeTextComparisonButton?.focus();
       localeTextComparisonButton?.click();
       const localeTextComparisonOpened = await waitFor(() => localeTextComparisonDialog?.open
@@ -9855,7 +9863,6 @@ async function runGuiLocaleSmoke() {
         && localeTextComparisonCancelFocusDiagnostics.returned && localeTextComparisonCancelFocusDiagnostics.composerValuePreserved;
       const localeTextComparisonOperation = localeTextComparisonOpened && localeTextComparisonPreview
         && localeTextComparisonApplied && localeTextComparisonCancelOpened && localeTextComparisonCancelled;
-      if (!localeComposerToolsWasOpen) localeComposerTools?.querySelector('summary')?.click();
       window.__ataraxiaGuiSmokeSetValue(localeComposer, '');
       reportLocaleSmokeStage('workspace and emoji interactions completed');
       const emptyConversationAllowed = localeComposer.checkValidity()
@@ -9911,13 +9918,11 @@ async function runGuiLocaleSmoke() {
           && button.getAttribute('aria-label')?.includes(entry.projectName));
         window.__ataraxiaGuiSmokeMarkInspected(button, 'recent-session-row-identity', matches);
       }
-      const inputUsageDisclosure = document.querySelector('#conversation-input-usage');
-      const inputUsageSummary = inputUsageDisclosure?.querySelector(':scope > summary');
-      if (!inputUsageSummary || inputUsageDisclosure.open) throw new Error('Input usage disclosure is unavailable.');
-      inputUsageSummary.click();
-      const inputUsageOpened = inputUsageDisclosure.open && Boolean(inputUsageDisclosure.querySelector('output')?.textContent.trim());
-      inputUsageSummary.click();
-      if (!inputUsageOpened || inputUsageDisclosure.open) throw new Error('Input usage disclosure did not open and close.');
+      const inputUsageDialog = document.querySelector('#conversation-input-usage-dialog');
+      document.querySelector('#conversation-input-usage').click();
+      const inputUsageOpened = inputUsageDialog.open && Boolean(inputUsageDialog.querySelector('output')?.textContent.trim());
+      document.querySelector('#conversation-input-usage-close').click();
+      if (!inputUsageOpened || inputUsageDialog.open) throw new Error('Input usage dialog did not open and close.');
       const permissionOpener = document.querySelector('#conversation-agent-permissions');
       if (!permissionOpener || permissionOpener.disabled) throw new Error('English permission control is unavailable.');
       permissionOpener.click();
@@ -12286,7 +12291,29 @@ async function start() {
       return backgroundPicker.selectFolder();
     },
   });
-  registerGuiBackgroundIpc({ ipcMain, getMainWindow: () => mainWindow, application: guiBackgroundApplication });
+  const scopedBackground = createScopedBackgroundSelection({
+    getGlobal: () => ({ image: appConfig.gui.background_image ?? '', view: appConfig.gui.background_view,
+      folders: appConfig.gui.background_folders ?? [] }),
+    saveGlobal: ({ image, ...view }) => configurationSettings.update(current => ({ ...current,
+      gui: { ...current.gui, background_image: image, background_view: view } })),
+    readProject: project => projectStore.getPromptVersionMetadata(project),
+    readSession: (project, session) => sessionStore.getPromptVersionMetadata(project, session),
+    mutateProject: (project, mutate) => projectStore.mutatePromptVersionMetadata(project, mutate),
+    mutateSession: (project, session, mutate) => sessionStore.mutatePromptVersionMetadata(project, session, mutate),
+    list: folders => guiBackgroundStore.list(folders), readMedia: (id, folders) => guiBackgroundStore.readImage(id, folders),
+    folderId: guiBackgroundStore.folderId,
+  });
+  const backgroundTags = createBackgroundTagApplication({
+    store: createBackgroundTagStore({ directory: nodePaths.join(desktopDataPaths.data, 'backgrounds'), pathApi: nodePaths, fileSystem: fsPromises }),
+    listMedia: folders => guiBackgroundStore.list(folders), getFolders: () => appConfig.gui.background_folders ?? [],
+    getConfig: () => isGuiSmokeMode() ? { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
+      protocol: 'openai-chat-completions', input_media_types: ['image'], model_id: 'synthetic-vision' }
+      : modelSettingsApplication.getCompletionConfig(),
+    sendCompletion: isGuiSmokeMode() ? async () => ({ choices: [{ finish_reason: 'stop',
+      message: { content: '["synthetic", "background"]' } }] }) : createTrackedCompletionHttpAdapter({ timeoutMs: 60_000, maxResponseBytes: 8192 }),
+  });
+  registerGuiBackgroundIpc({ ipcMain, getMainWindow: () => mainWindow,
+    application: { ...guiBackgroundApplication, ...scopedBackground, ...backgroundTags } });
   const diagnoseModelSettings = createModelSettingDiagnostics({
     getSettings: () => modelSettingsApplication.getSettings(), observe: observeLocalMemory,
     observeGpu: createElectronMediaGpuInventory({ getGPUInfo: type => app.getGPUInfo(type) }),
@@ -12660,7 +12687,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           return { rendered, searchOperated, searchCleared, settingsLoaded: Boolean(settings), returned: true };
         })()`, true);
         hiddenMeasurements.checkpoint('background');
-        result.guiBackground = await mainWindow.webContents.executeJavaScript(`(${inspectGuiBackground.toString()})(true, ${guiObservedWaitExpression})`, true);
+        result.guiBackground = await mainWindow.webContents.executeJavaScript(`(${inspectGuiBackground.toString()})(true, ${guiObservedWaitExpression}, undefined, false)`, true);
         if (!result.guiBackground.passed) throw new Error('Background UI smoke failed.');
         const shortcutsMenuItem = Menu.getApplicationMenu()?.getMenuItemById('keyboard-shortcuts');
         if (!shortcutsMenuItem?.click) throw new Error('Keyboard shortcuts menu item is not registered.');
@@ -12941,14 +12968,13 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         }
         hiddenMeasurements.checkpoint('contrast-and-targets');
         result.inputUsageDisclosureOperated = await mainWindow.webContents.executeJavaScript(`(() => {
-          const disclosure = document.querySelector('#conversation-input-usage');
-          const summary = disclosure?.querySelector(':scope > summary');
-          const output = disclosure?.querySelector('output');
-          if (!summary || !output || disclosure.open) return false;
-          summary.click();
-          const opened = disclosure.open && Boolean(output.textContent.trim());
-          summary.click();
-          return opened && !disclosure.open;
+          const button = document.querySelector('#conversation-input-usage');
+          const dialog = document.querySelector('#conversation-input-usage-dialog');
+          if (!button || !dialog || dialog.open) return false;
+          button.click();
+          const opened = dialog.open && Boolean(dialog.querySelector('output')?.textContent.trim());
+          document.querySelector('#conversation-input-usage-close').click();
+          return opened && !dialog.open;
         })()`, true);
         if (!result.inputUsageDisclosureOperated) throw new Error('Input usage disclosure did not open and close.');
         result.colorContrast = await mainWindow.webContents.executeJavaScript(

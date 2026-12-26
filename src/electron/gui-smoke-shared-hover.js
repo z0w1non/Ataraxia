@@ -465,7 +465,7 @@ export async function inspectSharedHoverLayouts(webContents) {
   const click = (selector) => webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)})?.click()`, true);
   const waitFor = (expression) => webContents.executeJavaScript(createHoverStateWaitSource(expression), true);
   const views = {};
-  views.projects = await inspectView(webContents, '#project-sidebar');
+  views.projects = await inspectView(webContents, '#project-panel');
   views.conversation = await inspectView(webContents, '#conversation-panel');
   try {
     await click('#settings-view-toggle');

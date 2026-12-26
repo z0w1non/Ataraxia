@@ -797,9 +797,9 @@ test('GUI smoke summary exposes measured region and dialog geometry without dump
         composer: { display: 'grid', gridTemplateColumns: '700px 120px' } },
       interactionTargets: { buttons: { count: 8, undersizedCount: 0, minimumWidth: 44, minimumHeight: 44 } },
       elements: {
-        projectSidebar: { left: 16, top: 24, width: 368, height: 215, visible: true },
+        projectPanel: { left: 16, top: 24, width: 368, height: 215, visible: true },
         projectList: { left: 32, top: 900, width: 330, height: 400, visible: true,
-          scrollContainers: [{ id: 'project-sidebar', clientHeight: 215, scrollHeight: 440, scrollTop: 10 }] },
+          scrollContainers: [{ id: 'project-panel', clientHeight: 215, scrollHeight: 440, scrollTop: 10 }] },
         composer: { left: 16, top: 900, width: 800, height: 52, visible: true },
         submit: { left: 828, top: 900, width: 44, height: 44, visible: true },
       },
@@ -862,9 +862,9 @@ test('GUI smoke summary exposes measured region and dialog geometry without dump
   };
 
   const summary = createGuiSmokeSummary(result);
-  assert.equal(summary.layout.samples[0].regions.projectSidebar[2], 368);
+  assert.equal(summary.layout.samples[0].regions.projectPanel[2], 368);
   assert.deepEqual(summary.layout.samples[0].projectListScroll,
-    [{ ancestor: 'project-sidebar', client: 215, content: 440, top: 10 }]);
+    [{ ancestor: 'project-panel', client: 215, content: 440, top: 10 }]);
   assert.equal(summary.layout.samples[0].document.horizontalOverflow, 0);
   assert.equal(summary.layout.samples[0].regions.submit[0], 828);
   assert.deepEqual(summary.layout.samples[0].gridTracks, {

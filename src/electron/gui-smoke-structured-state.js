@@ -23,7 +23,10 @@ export async function inspectStructuredStateSmoke(project, session) {
     document.querySelector('#settings-tab-structured-state').click();
     document.querySelector('#structured-state-manage').click();
     const catalogDialog = await wait(() => document.querySelector('[data-structured-state-dialog="catalog"][open]'));
-    catalogDialog.querySelector('textarea').value = JSON.stringify({ schema_version: 1, definitions });
+    // 詳細編集で合成定義を読み込み、その後はフォームを操作する。
+    const catalogJson = catalogDialog.querySelector('details > .ui-field textarea');
+    catalogJson.value = JSON.stringify({ schema_version: 1, definitions });
+    catalogJson.dispatchEvent(new Event('input', { bubbles: true }));
     catalogDialog.querySelector('.dialog-actions button:last-child').click();
     await wait(() => !catalogDialog.isConnected);
     saved = await api.catalog();
@@ -37,7 +40,9 @@ export async function inspectStructuredStateSmoke(project, session) {
     const sessionDialog = await wait(() => document.querySelector('[data-structured-state-dialog="session"][open]'));
     const check = sessionDialog.querySelector('[data-structured-state-id="affinity"]');
     check.click();
-    sessionDialog.querySelector('textarea').value = JSON.stringify({ affinity: 'friendly' });
+    const affinity = sessionDialog.querySelector('[data-structured-state-value="affinity"] input[type="text"]');
+    affinity.value = 'friendly';
+    affinity.dispatchEvent(new Event('input', { bubbles: true }));
     sessionDialog.querySelector('.dialog-actions button:last-child').click();
     await wait(() => !sessionDialog.isConnected);
     const selected = await api.get(project, session);

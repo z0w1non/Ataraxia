@@ -20,6 +20,7 @@ export function createGuiBackgroundApplication({ store, getSettings, saveSetting
   async function save(settings) { await saveSettings(settings); return state(settings); }
   return Object.freeze({
     get: () => run(() => state()),
+    getMedia: (id) => run(() => store.readImage(id, getSettings().folders)),
     getThumbnail: (id) => run(async () => {
       if (typeof id !== 'string' || !id) throw new TypeError('Invalid background image.');
       return makeThumbnail(await store.readImage(id, getSettings().folders));

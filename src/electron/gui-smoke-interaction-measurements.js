@@ -161,3 +161,35 @@ export function assessInteractionMeasurements(result) {
       result.operations.filter((entry) => entry.id === id && JSON.stringify(entry.steps) === JSON.stringify(steps)
         && Number.isFinite(entry.elapsed_ms) && entry.elapsed_ms >= 0).length === 1);
 }
+
+// プロセス識別子は差分照合だけに使い、測定結果には含めない。
+export function summarizeGuiResourceUsage(before, after, elapsedMs) {
+  const valid = (entries) => Array.isArray(entries) && entries.length > 0
+    && entries.every((entry) => Number.isSafeInteger(entry?.pid))
+    && new Set(entries.map((entry) => entry.pid)).size === entries.length;
+  if (!valid(before) || !valid(after) || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  const sum = (entries, read) => {
+    const values = entries.map(read);
+    return values.every((value) => Number.isFinite(value) && value >= 0)
+      ? values.reduce((total, value) => total + value, 0) : null;
+  };
+  const memory = (entries) => sum(entries, (entry) => entry.memory?.workingSetSize);
+  const beforeMemory = memory(before), afterMemory = memory(after);
+  const previous = new Map(before.map((entry) => [entry.pid, entry.cpu?.cumulativeCPUUsage]));
+  const sameProcesses = before.length === after.length && after.every((entry) => previous.has(entry.pid));
+  const cpuDeltas = after.map((entry) => entry.cpu?.cumulativeCPUUsage - previous.get(entry.pid));
+  return { elapsed_ms: Math.round(elapsedMs), before_processes: before.length, after_processes: after.length,
+    before_working_set_kib: beforeMemory, after_working_set_kib: afterMemory,
+    working_set_delta_kib: beforeMemory === null || afterMemory === null ? null : afterMemory - beforeMemory,
+    cpu_seconds: sameProcesses && cpuDeltas.every((value) => Number.isFinite(value) && value >= 0)
+      ? cpuDeltas.reduce((total, value) => total + value, 0) : null };
+}
+
+export function assessGuiResourceUsage(result) {
+  const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
+  return Boolean(result && Number.isFinite(result.elapsed_ms) && result.elapsed_ms >= 0
+    && positiveInteger(result.before_processes) && positiveInteger(result.after_processes)
+    && positiveInteger(result.before_working_set_kib) && positiveInteger(result.after_working_set_kib)
+    && result.working_set_delta_kib === result.after_working_set_kib - result.before_working_set_kib
+    && (result.cpu_seconds === null || (Number.isFinite(result.cpu_seconds) && result.cpu_seconds >= 0)));
+}

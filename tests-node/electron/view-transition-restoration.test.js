@@ -12,7 +12,7 @@ test('設定検査が失敗しても会話画面とフォーカスを復元す�
     click() { panel.hidden = false; sidebar.hidden = true; this.attributes['aria-expanded'] = 'true'; document.activeElement = search; } };
   const close = { click() { panel.hidden = true; sidebar.hidden = false; toggle.attributes['aria-expanded'] = 'false'; document.activeElement = request; } };
   const controls = new Map([['#settings-panel', panel], ['#settings-view-toggle', toggle], ['#settings-close', close],
-    ['#project-sidebar', sidebar], ['#settings-search', search], ['#conversation-request', request],
+    ['#project-panel', sidebar], ['#settings-search', search], ['#conversation-request', request],
     ['#project-session-search', sessionSearch]]);
   const document = { activeElement: request, querySelector: (selector) => controls.get(selector) };
   const previous = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame,
@@ -61,7 +61,7 @@ test('画面遷移は要素の差替えとフォーカス成立を待ち、現�
     document.activeElement = request;
   }); } };
   for (const [id, element] of Object.entries({ 'settings-panel': { id: 'settings-panel', hidden: true },
-    'settings-view-toggle': toggle, 'settings-close': close, 'project-sidebar': sidebar,
+    'settings-view-toggle': toggle, 'settings-close': close, 'project-panel': sidebar,
     'settings-search': search, 'conversation-request': request, 'project-session-search': { id: 'project-session-search' } })) {
     elements.set(id, element);
   }

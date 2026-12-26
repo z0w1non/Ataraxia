@@ -66,6 +66,7 @@ function settingsHarness({ corruptReset = false } = {}) {
   }
   const status = add('application-config-status', { textContent: '確認' });
   add('project-status', { textContent: status.textContent });
+  add('operation-toast-container', { hidden: false });
   const review = add('settings-change-review', { open: false });
   const reviewItems = Object.fromEntries(['current', 'next', 'default', 'scope', 'reset', 'cancel']
     .map((key) => [key, { textContent: key === 'scope' ? '全体' : '' }]));
@@ -93,6 +94,7 @@ function settingsHarness({ corruptReset = false } = {}) {
       parameters.value = JSON.stringify(state.koboldcpp.startup_parameters, null, 2);
     }
   };
+  add('startup-parameter-save', { click() { parameters.dispatchEvent(new Event('change')); } });
   const window = { ataraxia: { configuration: {
     get: async () => { reads++; return structuredClone(state); }, getDefault: async () => 'DefaultProject',
   } } };

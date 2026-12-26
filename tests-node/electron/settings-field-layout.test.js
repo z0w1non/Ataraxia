@@ -31,7 +31,7 @@ test('KoboldCppの起動操作と状態を同じ領域に配置し背景とビ�
     assert.match(tag, /aria-label="[^"]+"/u);
   }
   assert.match(html, /<button[^>]*id="koboldcpp-build-detect"[^>]*>候補を調べる<\/button>/u);
-  assert.doesNotMatch(html, /id="gui-background-import"/u);
+  assert.match(html, /id="gui-background-import"[^>]*class="ui-button"/u);
   assert.match(html, /id="settings-page-background"[\s\S]*?id="gui-background-images"/u);
   assert.match(html, /id="gui-background-add-folder"[^>]*data-icon="add-model-directory"/u);
   assert.match(await read('assets/ui-icons/landscape.svg'), /<svg/u);

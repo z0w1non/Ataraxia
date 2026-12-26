@@ -8,11 +8,11 @@ test('プロジェクトと両セッション一覧は共通の行外観と名�
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const [css, renderer, row] = await Promise.all(['styles.css', 'project-ui.js', 'react-session-row.js'].map((file) =>
     readFile(path.join(root, 'src/electron', file), 'utf8')));
-  assert.match(renderer, /projectRow\.className = 'project-row sidebar-list-row'/u);
-  assert.match(row, /className: 'session-row sidebar-list-row'/u);
+  assert.match(renderer, /projectRow\.className = 'project-row project-panel-list-row'/u);
+  assert.match(row, /className: 'session-row project-panel-list-row'/u);
   assert.match(row, /'data-session-label': ''/u);
-  assert.match(css, /\.sidebar-list-row\s*\{[^}]*border-radius:\s*var\(--sidebar-row-radius\)/su);
-  assert.match(css, /\.sidebar-list-row:has\([^}]*aria-pressed="true"[^}]*background:/su);
+  assert.match(css, /\.project-panel-list-row\s*\{[^}]*border-radius:\s*var\(--sidebar-row-radius\)/su);
+  assert.match(css, /\.project-panel-list-row:has\([^}]*aria-pressed="true"[^}]*background:/su);
   assert.match(css, /\.session-row[^{}]*\{[^}]*text-align:\s*left/su);
   assert.match(css, /\.session-row[^{}]*\{[^}]*padding-inline-start:\s*var\(--sidebar-label-inset\)/su);
 });

@@ -51,7 +51,7 @@ function compactProfileLayout(layout) {
 
 function compactTargetAudit(audit) {
   if (!audit || typeof audit !== 'object') return undefined;
-  const result = Object.fromEntries(['projectSidebarHiddenInSettings', 'viewRestored', 'viewControlRelationshipValid',
+  const result = Object.fromEntries(['projectPanelHiddenInSettings', 'viewRestored', 'viewControlRelationshipValid',
     'viewTransitionFocusValid', 'settingsDrawersOperated'].filter((key) => typeof audit[key] === 'boolean')
     .map((key) => [key, audit[key]]));
   for (const key of ['mainView', 'settingsView', 'mountedDom']) {

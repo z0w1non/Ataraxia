@@ -1,4 +1,4 @@
-const states = new Set(['承認済み', '実施中', '検証済み']);
+const states = new Set(['候補', '承認済み', '実施中', '検証済み']);
 const validId = (id) => typeof id === 'string' && /^DEV-\d{3,}$/u.test(id);
 const text = (value) => typeof value === 'string' && Boolean(value.trim());
 const changeScopes = new Set(['テスト基盤', '開発検証', '会話', 'ワークフロー', '計画選択']);
@@ -43,6 +43,7 @@ function validate(items, rules) {
       throw new Error('検証資源が不正です: ' + id);
     }
     if (rule.serialReason !== undefined && !text(rule.serialReason)) throw new Error('直列化理由が不正です: ' + id);
+    if (rule.decisionRequired !== undefined && typeof rule.decisionRequired !== 'boolean') throw new Error('判断条件が不正です: ' + id);
     if (rule.verificationAfter !== undefined && (!Array.isArray(rule.verificationAfter)
         || new Set(rule.verificationAfter).size !== rule.verificationAfter.length
         || rule.verificationAfter.some((dependency) => dependency === id || !byId.has(dependency)))) {
@@ -73,6 +74,7 @@ function explain(id, byId, rules, running, verifying = []) {
   const reasons = [];
   const integrationRisks = [];
   if (!states.has(item.state)) reasons.push('状態: ' + item.state);
+  if (rule?.decisionRequired) reasons.push('明示判断待ち');
   for (const requirement of rule?.requires ?? []) {
     const prior = byId.get(requirement.id);
     const satisfied = requirement.complete === true ? prior.state === '完了'

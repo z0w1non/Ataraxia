@@ -8,6 +8,39 @@ import { createGuiBackgroundStore } from '../../src/platform/gui-background-stor
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { readPngMetadata, writePngMetadata } from '../../src/platform/png-metadata.js';
 
+test('動画は形式と容量を確認し、登録範囲内で元のバイト列を保持する', async () => {
+  const pathApi = createNodePathAdapter({ platform: 'linux' }).pathApi;
+  const video = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const files = new Map([['/source/movie.mp4', video], ['/source/bad.webm', Buffer.from('invalid')]]);
+  const fileSystem = {
+    async mkdir() {},
+    async lstat(file) {
+      if (!files.has(file)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return { size: files.get(file).length, isFile: () => true, isSymbolicLink: () => false };
+    },
+    async readFile(file) { return files.get(file); },
+    async writeFile(file, bytes) {
+      if (files.has(file)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+      files.set(file, Buffer.from(bytes));
+    },
+    async readdir(folder) {
+      return [...files.keys()].filter(file => pathApi.dirname(file) === folder)
+        .map(file => ({ name: pathApi.basename(file), isFile: () => true }));
+    },
+  };
+  const store = createGuiBackgroundStore({ directory: '/managed', fileSystem, platform: 'linux', pathApi });
+  await assert.rejects(store.importFiles(['/source/bad.webm']));
+  await store.importFiles(['/source/movie.mp4']);
+  const [imported] = await store.list([]);
+  assert.equal(imported.kind, 'video');
+  assert.equal(await store.readImage(imported.id, []), 'data:video/mp4;base64,' + video.toString('base64'));
+  const scoped = await store.list(['/source']);
+  const external = scoped.find(item => item.name === 'movie.mp4' && item.id !== imported.id);
+  assert.ok(external);
+  await assert.rejects(store.readImage(external.id, []));
+  assert.deepEqual(files.get('/source/movie.mp4'), video);
+});
+
 test('PNGメタ情報は画像を保持して更新し、不正なPNGを拒否する', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   const first = writePngMetadata(png, { kind: 'persona', name: '利用者' });

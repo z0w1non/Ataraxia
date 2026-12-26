@@ -246,7 +246,7 @@ test('プロジェクトボタンのアイコンとラベルを含む全体は�
 
 test('プロジェクト行全体はホバー時も枠線を描画しない', () => {
   const row = styles.match(/\.project-row\s*\{([^}]*)\}/u)?.[1] ?? '';
-  const hover = styles.match(/\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const hover = styles.match(/\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(hover, /background:\s*var\(--icon-hover/u);
   for (const rule of [row]) {
     assert.match(rule, /border-style:\s*none;/u);
@@ -266,7 +266,7 @@ test('プロジェクト行の外側の項目にも枠線や影を描画しな�
   for (const declaration of ['border: 0', 'box-shadow: none', 'outline: 0']) {
     assert.ok(rule.includes(declaration), `プロジェクト項目全体に ${declaration} を適用する`);
   }
-  assert.match(styles, /#project-sidebar #project-list > li\[data-project-row\],[\s\S]*?\{\s*background: transparent;/u);
+  assert.match(styles, /#project-panel #project-list > li\[data-project-row\],[\s\S]*?\{\s*background: transparent;/u);
 });
 
 test('プロジェクトボタンの外周は行と子要素を含めて描画しない', () => {
@@ -287,7 +287,7 @@ test('プロジェクトボタンの実画面検証は外周のアウトライ�
 });
 
 test('プロジェクト行の操作ボタンもフォーカス時に外周の枠線を表示しない', () => {
-  const rule = styles.match(/#project-sidebar \.project-row \.project-actions-trigger:focus-visible\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const rule = styles.match(/#project-panel \.project-row \.project-actions-trigger:focus-visible\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.match(rule, /outline:\s*(?:0|none);/u);
   assert.match(rule, /background:\s*var\(--icon-hover/u, 'キーボードフォーカスは背景色で示す');
 });
@@ -313,7 +313,7 @@ test('プロジェクト行の操作アイコンを含む全体を枠線と影�
 });
 
 test('プロジェクトボタンは操作状態にかかわらず全体とラベルの枠線を描画しない', () => {
-  const rule = styles.match(/(#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger:hover,[\s\S]*?)\{([^}]*)\}/u);
+  const rule = styles.match(/(#project-panel \.project-row > button\.ui-button\.project-accordion-trigger:hover,[\s\S]*?)\{([^}]*)\}/u);
   assert.ok(rule, '通常・ホバー・押下・フォーカスを共通規則で指定する');
   for (const state of [':hover', ':active', ':focus-visible', '[aria-expanded="true"]']) {
     assert.ok(rule[1].includes(state), `${state} に枠線なし規則を適用する`);
@@ -361,7 +361,7 @@ test('プロジェクトボタンの外周と内側の操作領域は共通の�
 test('プロジェクトボタン全体と行は全状態で枠線を描画せず実画面でも確認する', async () => {
   const zoom = await readFile(new URL('../../src/electron/gui-smoke-zoom-layout.js', import.meta.url), 'utf8');
   assert.match(styles, /\.project-row\s*\{[^}]*border:\s*0;/u);
-  assert.match(styles, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger(?:\s*,[^{}]+)*\s*\{[^}]*border-style:\s*none;[^}]*background:\s*transparent;/u);
+  assert.match(styles, /#project-panel \.project-row > button\.ui-button\.project-accordion-trigger(?:\s*,[^{}]+)*\s*\{[^}]*border-style:\s*none;[^}]*background:\s*transparent;/u);
   assert.match(zoom, /projectButtonBorderless/u);
   assert.match(zoom, /!zoomEvaluation\.projectButtonBorderless/u);
   assert.match(zoom, /projectButtonFocusBorderless/u, '実際にフォーカスしたボタンも検査する');
@@ -381,10 +381,10 @@ test('プロジェクトとセッションの動的行ボタンは共通ui-butto
 test('プロジェクト行がhover面を持ち、全幅アコーディオンとhover表示の操作buttonを配置する', () => {
   has(styles, /#project-list > li\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0/su, 'project liは透過・枠線なしにする');
   has(styles, /\.project-row\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;[^}]*width:\s*100%/su, 'project rowを全幅にして操作列を確保する');
-  has(styles, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover面を共有行が受ける');
+  has(styles, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover面を共有行が受ける');
   has(styles, /\.project-row \.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*[\s\S]*?width:\s*100%/su, '共通button枠線に上書きされないようproject accordion全体を枠線なし・全幅にする');
-  has(styles, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none/su, '共通ボタンの全状態で枠線と影を消す');
-  const projectButtonOverride = styles.lastIndexOf('#project-sidebar .project-row > button.ui-button.project-accordion-trigger {');
+  has(styles, /#project-panel \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none/su, '共通ボタンの全状態で枠線と影を消す');
+  const projectButtonOverride = styles.lastIndexOf('#project-panel .project-row > button.ui-button.project-accordion-trigger {');
   assert.ok(projectButtonOverride > styles.indexOf('button.ui-button,\ntextarea.ui-textarea'), 'プロジェクトボタンの枠線なし規則は共通ボタン枠線規則より後に置く');
   has(styles.slice(projectButtonOverride), /appearance:\s*none;[\s\S]*?border:\s*0;[\s\S]*?border-style:\s*none;[\s\S]*?box-shadow:\s*none/su, 'プロジェクトボタン全体でブラウザー既定外観・枠線・影を無効にする');
   has(styles, /\.project-accordion-trigger\[aria-expanded="false"\]::before[^}]*dialog-folder\.svg/su, '閉じたprojectは閉じたfolder iconを使う');
@@ -400,13 +400,13 @@ test('プロジェクト行がhover面を持ち、全幅アコーディオンと
 
 test('セッション選択buttonが行幅全体を占め、選択状態と補助表示を継承する', () => {
   has(styles, /#project-list \.project-sessions\s*>\s*ul\s*>\s*li\s*\{[^}]*display:\s*grid;[\s\S]{0,180}gap:\s*0;[\s\S]{0,180}grid-template-columns:\s*minmax\(0,\s*1fr\);[\s\S]{0,180}padding:\s*0;[\s\S]{0,180}width:\s*100%/su, 'session rowは内側余白なしの1fr gridにする');
-  has(styles, /#project-sidebar \.session-row > :is\([^}]*width:\s*100%[^}]*background:\s*transparent/su, '選択buttonを透過・全幅にする');
-  has(styles, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover時に行全体をハイライトする');
-  has(styles, /\.sidebar-list-row:has\(> :is\(\[data-session-select\], \[data-recent-session-select\]\)\[aria-pressed="true"\]\)\s*\{[^}]*background:\s*var\(--accent-icon-hover[^}]*color:\s*var\(--accent-text/su, '選択行の共有色');
-  has(styles, /\.sidebar-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/su, '選択中hoverにも完成色を使う');
+  has(styles, /#project-panel \.session-row > :is\([^}]*width:\s*100%[^}]*background:\s*transparent/su, '選択buttonを透過・全幅にする');
+  has(styles, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su, 'hover時に行全体をハイライトする');
+  has(styles, /\.project-panel-list-row:has\(> :is\(\[data-session-select\], \[data-recent-session-select\]\)\[aria-pressed="true"\]\)\s*\{[^}]*background:\s*var\(--accent-icon-hover[^}]*color:\s*var\(--accent-text/su, '選択行の共有色');
+  has(styles, /\.project-panel-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/su, '選択中hoverにも完成色を使う');
   has(styles, /\.session-row > :is\([^}]*> :is\(span, small\)\s*\{[^}]*background:\s*transparent/su, 'session名の子要素は透過する');
-  has(styles, /#project-sidebar \.session-row small\s*\{[^}]*color:\s*var\(--secondary-text/su, '補助情報はsecondary textを使う');
-  has(styles, /#project-sidebar \.sidebar-list-row:has\([^}]*small\s*\{[^}]*color:\s*inherit/su, '選択中の補助情報は選択前景色を継承する');
+  has(styles, /#project-panel \.session-row small\s*\{[^}]*color:\s*var\(--secondary-text/su, '補助情報はsecondary textを使う');
+  has(styles, /#project-panel \.project-panel-list-row:has\([^}]*small\s*\{[^}]*color:\s*inherit/su, '選択中の補助情報は選択前景色を継承する');
 });
 
 test('セッションの「…」buttonは行上に重ね、通常は隠してhover・focusで表示する', () => {
@@ -424,7 +424,7 @@ test('プロジェクトとセッション一覧の縦余白を詰めつつ文�
   has(styles, /\.project-row \.project-actions-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*min-width:\s*2\.75rem/su, 'プロジェクト操作アイコンに44 CSS px以上の操作領域を確保する');
   has(styles, /\.project-sessions\s*\{[^}]*row-gap:\s*0\.25rem;[^}]*padding-top:\s*0\.25rem/su, 'プロジェクト名からセッション一覧までの間隔を詰める');
   has(styles, /\.project-sessions ul\s*\{[^}]*row-gap:\s*0\.2rem/su, 'セッション項目間の縦間隔を小さくする');
-  has(styles, /#project-sidebar \.session-row > :is\([^}]*gap:\s*0\.1rem;[^}]*padding-inline-start:\s*var\(--sidebar-label-inset/su, '名前の共有位置と余白を維持する');
+  has(styles, /#project-panel \.session-row > :is\([^}]*gap:\s*0\.1rem;[^}]*padding-inline-start:\s*var\(--sidebar-label-inset/su, '名前の共有位置と余白を維持する');
   has(styles, /\.session-actions-trigger\s*\{[^}]*min-height:\s*2\.75rem;[^}]*min-width:\s*2\.75rem/su, 'セッション操作アイコンに44 CSS px以上の操作領域を確保する');
   const sessionButton = styles.match(/\.project-sessions button\.ui-button\[data-session-select\]\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.doesNotMatch(sessionButton, /font-size\s*:/u, '密度調整でセッション名の文字サイズを縮小しない');

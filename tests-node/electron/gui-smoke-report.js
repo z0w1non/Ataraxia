@@ -156,8 +156,8 @@ function summarizeLayoutSample(sample) {
   const rawElements = sample.elements ?? {};
   const row = rawElements.sessionRow;
   const names = sample.name.includes('settings')
-    ? ['projectSidebar', 'settingsPanel', 'settingsSearch', 'displaySettings', 'modelSettings', 'modelParameterEditor']
-    : ['main', 'projectSidebar', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit'];
+    ? ['projectPanel', 'settingsPanel', 'settingsSearch', 'displaySettings', 'modelSettings', 'modelParameterEditor']
+    : ['main', 'projectPanel', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit'];
   const regions = Object.fromEntries(names.filter((name) => rawElements[name]?.visible)
     .map((name) => [name, [rawElements[name].left, rawElements[name].top, rawElements[name].width, rawElements[name].height]
       .map((number) => Number.isFinite(number) ? Math.round(number * 10) / 10 : null)]));

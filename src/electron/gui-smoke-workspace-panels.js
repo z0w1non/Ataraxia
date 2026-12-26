@@ -50,23 +50,98 @@ export async function inspectWorkspacePanels() {
     toggle.click(); await waitFor('details_open', true);
     const panel = find('workspace-details');
     if (panel.hidden || toggle.getAttribute('aria-expanded') !== 'true') throw new Error('Details did not open.');
-    for (const tab of panel.querySelectorAll('[data-detail-tab]')) {
-      tab.click();
-      if (tab.getAttribute('aria-pressed') !== 'true' || panel.querySelector(`[data-detail-page="${tab.dataset.detailTab}"]`).hidden) {
-        throw new Error('Details section did not open.');
-      }
+    if (panel.querySelector('[data-detail-tab], [data-detail-page], #workspace-settings-open')) {
+      throw new Error('Details contains a tab or duplicate settings action.');
     }
-    find('conversation-find-toggle').click();
+    const resize = find('workspace-details-resize');
+    const resizeRect = resize.getBoundingClientRect(), detailsRect = panel.getBoundingClientRect();
+    const closeRect = close.getBoundingClientRect();
+    if (Math.abs(resizeRect.top) > 1 || Math.abs(resizeRect.height - window.innerHeight) > 2
+        || closeRect.top < 0 || closeRect.bottom > 80
+        || Math.abs(resizeRect.left + resizeRect.width / 2 - detailsRect.left) > 2) {
+      throw new Error('Details resize handle is not aligned with the panel boundary.');
+    }
+    const originalWidth = original.details_width;
+    const increase = originalWidth < 480;
+    resize.dispatchEvent(new KeyboardEvent('keydown', { key: increase ? 'ArrowLeft' : 'ArrowRight', bubbles: true, cancelable: true }));
+    const changedWidth = originalWidth + (increase ? 10 : -10);
+    await waitFor('details_width', changedWidth);
+    const defaultWidth = await api.getDefault('gui.details_width');
+    if (originalWidth === defaultWidth) resize.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    else resize.dispatchEvent(new KeyboardEvent('keydown', { key: increase ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }));
+    await waitFor('details_width', originalWidth);
+    const sections = [...panel.querySelectorAll('.workspace-detail-section')];
+    if (sections.length !== 2 || sections.some(section => !section.querySelector('h3') || !section.getClientRects().length)
+        || !find('workspace-execution-status').textContent
+        || (find('workspace-artifacts-open').hidden === find('workspace-artifacts-empty').hidden)) {
+      throw new Error('Details sections are not visible together.');
+    }
+    const conversation = find('conversation-panel');
+    const beforeSearch = conversation.getBoundingClientRect();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+    const afterSearch = conversation.getBoundingClientRect();
+    if (beforeSearch.x !== afterSearch.x || beforeSearch.y !== afterSearch.y || beforeSearch.width !== afterSearch.width
+        || getComputedStyle(find('conversation-find')).position !== 'absolute') {
+      throw new Error('Conversation search changed the panel position.');
+    }
     const query = find('conversation-find-input');
     query.value = 'synthetic'; query.dispatchEvent(new Event('input', { bubbles: true }));
     if (find('conversation-find').hidden || document.activeElement !== query) throw new Error('Conversation search did not focus.');
     query.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     if (!find('conversation-find').hidden) throw new Error('Conversation search did not close.');
+    const shortcut = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(shortcut);
+    if (!shortcut.defaultPrevented || document.activeElement !== query || find('conversation-find').hidden) {
+      throw new Error('Conversation search shortcut did not focus the input.');
+    }
+    find('conversation-find-next').focus();
+    if (find('conversation-find').hidden) throw new Error('Search closed while moving between search controls.');
+    find('conversation-find-previous').click();
+    find('workspace-command-open').focus();
+    if (!document.hasFocus() && !find('conversation-find').hidden) {
+      query.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: find('workspace-command-open') }));
+    }
+    if (!find('conversation-find').hidden) throw new Error('Search did not close on focus outside.');
+    const sidebar = find('workspace-project-toggle');
+    const sidebarClose = find('workspace-project-close');
+    const sidebarResize = find('workspace-project-resize');
+    const sidebarState = sidebar.getAttribute('aria-expanded');
+    if (sidebar.hidden !== (sidebarState === 'true') || sidebarClose.hidden === sidebar.hidden) throw new Error('Project drawer controls do not match state.');
+    const projectHandleRect = sidebarResize.getBoundingClientRect();
+    const projectButtonRect = (sidebarState === 'true' ? sidebarClose : sidebar).getBoundingClientRect();
+    const projectSurface = getComputedStyle(find('project-panel'));
+    if (projectSurface.backgroundColor !== 'rgba(0, 0, 0, 0)' || projectSurface.borderTopWidth !== '0px'
+        || projectSurface.borderTopLeftRadius !== '0px' || projectSurface.boxShadow !== 'none') {
+      throw new Error('Project panel must have a transparent, square, borderless surface.');
+    }
+    if (!sidebarResize.hidden) {
+      const line = getComputedStyle(sidebarResize, '::before');
+      if (Number.parseFloat(line.width) > 1.5 || Number.parseFloat(line.borderTopLeftRadius) < 1
+          || (!sidebarResize.matches(':hover') && line.backgroundColor !== 'rgba(0, 0, 0, 0)')) {
+        throw new Error('Project boundary line does not match the hover presentation.');
+      }
+    }
+    if ((sidebarState === 'true' && (sidebarResize.hidden || Math.abs(projectHandleRect.top) > 1
+        || Math.abs(projectHandleRect.height - window.innerHeight) > 2))
+        || (sidebarState !== 'true' && !sidebarResize.hidden)
+        || Math.abs(projectButtonRect.top - closeRect.top) > 1) {
+      throw new Error('Project drawer boundary or button position is invalid.');
+    }
+    (sidebarState === 'true' ? sidebarClose : sidebar).click();
+    if (sidebar.getAttribute('aria-expanded') === sidebarState) throw new Error('Project drawer did not change state.');
+    (sidebarState === 'true' ? sidebar : sidebarClose).click();
     find('workspace-command-open').click();
     const palette = find('workspace-command-palette'), commandSearch = find('workspace-command-search');
     if (!palette.open || document.activeElement !== commandSearch) throw new Error('Action search did not open.');
+    const paletteRect = palette.getBoundingClientRect();
     commandSearch.value = 'settings'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
     if (!find('workspace-command-list').querySelector('button')) throw new Error('Action search did not find settings.');
+    const resultRect = palette.getBoundingClientRect();
+    const resultStyle = getComputedStyle(find('workspace-command-list').querySelector('button'));
+    if (paletteRect.x !== resultRect.x || paletteRect.y !== resultRect.y || paletteRect.width !== resultRect.width
+        || paletteRect.height !== resultRect.height || resultStyle.borderTopWidth !== '0px' || resultStyle.paddingTop !== '0px') {
+      throw new Error('Action search geometry or button styling changed.');
+    }
     commandSearch.value = 'library'; commandSearch.dispatchEvent(new Event('input', { bubbles: true }));
     find('workspace-command-list').querySelector('button')?.click();
     if (!find('workspace-library').open) throw new Error('Library did not open.');
@@ -187,8 +262,6 @@ export async function inspectWorkspacePanels() {
       if (original.details_open) toggle.click(); else close.click();
       await waitFor('details_open', original.details_open);
     }
-    const overview = document.querySelector('[data-detail-tab="overview"]');
-    overview.click();
     if (settingsWasOpen) find('settings-view-toggle').click();
   }
   return { passed };
@@ -368,7 +441,6 @@ export async function inspectScopedModelSettings() {
   find('composer-model-settings').click();
   find('settings-tab-generation').click();
   const details = find('model-scoped-details');
-  if (!details.open) details.querySelector('summary').click();
   const level = find('model-scoped-level'), json = find('model-scoped-json');
   try {
     for (const scope of ['request', 'project', 'session']) {
@@ -386,7 +458,6 @@ export async function inspectScopedModelSettings() {
       }
     }
   } finally {
-    if (details.open) details.querySelector('summary').click();
     find('settings-close').click();
   }
   const composer = find('conversation-request'), originalDraft = composer.value;

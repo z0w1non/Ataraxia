@@ -145,6 +145,7 @@ test('実画面が必要な明示検証は対話ログオンで実行する', ()
 
 test('Sandboxには通知本文を含め廃止したランチャーと利用者データを含めない', () => {
   assert.ok(sandboxSourcePaths.includes('licenses'));
+  assert.ok(sandboxSourcePaths.includes('LICENSE'));
   assert.ok(!sandboxSourcePaths.includes('launcher'));
   assert.ok(!sandboxRequiredDirectories.includes('launcher'));
   assert.ok(!sandboxSourcePaths.includes('projects'));

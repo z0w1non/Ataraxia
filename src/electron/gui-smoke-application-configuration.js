@@ -148,8 +148,9 @@ export async function inspectApplicationConfiguration(waitForState) {
             && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
           const afterInvalid = await window.ataraxia.configuration.get();
           const status = document.querySelector('#application-config-status');
+          const toast = document.querySelector('#operation-toast-container');
           rejected = JSON.stringify(beforeInvalid) === JSON.stringify(afterInvalid)
-            && Boolean(status?.textContent.trim()) && !status.hidden && !status.closest('[aria-hidden="true"]');
+            && Boolean(status?.textContent.trim()) && Boolean(toast && !toast.hidden);
         } finally {
           if (controlValue(control) !== original) {
             if (control.disabled) await waitFor(() => !control.disabled);
@@ -211,7 +212,8 @@ export async function inspectApplicationConfiguration(waitForState) {
     const rejectText = async (text) => {
       waitPhase = 'parameters';
       parameters.value = text;
-      parameters.dispatchEvent(new Event('change', { bubbles: true }));
+      parameters.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('startup-parameter-save').click();
       await waitFor(() => !parameters.disabled && parameters.value === JSON.stringify(originalParameters, null, 2)
         && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
       return equal(await window.ataraxia.configuration.get(), beforeInvalid);

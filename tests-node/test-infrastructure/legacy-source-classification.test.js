@@ -179,6 +179,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/audit-style-overrides.js', 'test-infrastructure/style-overrides', '操作部品の外観規則をコメントと関数内の区切りを保って抽出する'],
     ['scripts/build-local-web.js', 'application/local-web-read-runtime', 'WebビルドはローカルのReact資産を生成先へ出力する'],
     ['scripts/test-wait-trace-preload.js', 'test-infrastructure/wait-trace', '待機診断の記録先と保存内容を所有領域に限定する'],
     ['scripts/trace-test-waits.js', 'test-infrastructure/wait-trace', '待機診断はテスト領域外と不正な対象を起動しない'],

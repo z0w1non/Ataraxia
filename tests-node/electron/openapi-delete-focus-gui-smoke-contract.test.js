@@ -60,8 +60,8 @@ test('OpenAPI credentials smokeは対象drawerとdetailsを表示状態にして
   assert.ok(start >= 0 && end > start && main.includes('inspectOpenApiSettings.toString()'));
   assert.match(flow, /const settingsPanel = document\.querySelector\('#settings-panel'\);[\s\S]{0,260}if \(settingsPanel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u,
     'OpenAPI tabを操作する前に設定画面を実際に表示してください');
-  assert.match(flow, /if \(openApiDetails && !openApiDetails\.open\) openApiDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    '認証入力を隠すdetailsを操作前に開いてください');
+  assert.doesNotMatch(flow, /openApiDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
+    '常時表示の認証設定に開閉操作を要求しないでください');
   assert.ok(flow.includes("if (openApiTab?.getAttribute('aria-selected') !== 'true') openApiTab?.click();")
     && /const openApiPageVisible = await waitFor\(\(\) => settingsPanel\.hidden === false[\s\S]*?openApiPage\?\.hidden === false/u.test(flow),
     '資格情報操作前にOpenAPI tabとpageが選択表示状態になったことを待ってください');

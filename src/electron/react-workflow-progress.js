@@ -13,10 +13,10 @@ export function WorkflowProgress({ progress, expanded = [], translate }) {
     return element('details', { key: index, className: 'ui-disclosure', open: expanded[index] ?? false,
       'data-workflow-timeline-step': step.status, 'data-role': step.role },
       element('summary', { className: 'ui-disclosure-trigger', 'aria-live': 'polite' },
-        step.heading + ' · ' + translate(statusLabels[step.status] ?? '実行中')),
+        step.heading + ' · ' + translate(statusLabels[step.status] ?? '実行中'),
+        hasMetrics ? element('small', { className: 'conversation-generation-duration' },
+          (elapsed === null ? translate('未計測') : elapsed + ' ms') + (retries === null ? '' : ' ' + retries + ' / ' + (limit === -1 ? '∞' : limit ?? '?'))) : null),
       body ? element('pre', null, body) : null,
-      hasMetrics ? element('p', { className: 'conversation-generation-duration' },
-        (elapsed === null ? translate('未計測') : elapsed + ' ms') + (retries === null ? '' : ' ' + retries + ' / ' + (limit === -1 ? '∞' : limit ?? '?'))) : null,
       hasMetrics && reason != null ? element('p', null, translate('理由') + ': ' + reason) : null);
   });
 }

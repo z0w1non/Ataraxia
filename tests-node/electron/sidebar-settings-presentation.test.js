@@ -38,8 +38,8 @@ test('ペルソナとキャラクターの追加にはプラスを使う', async
   assert.match(roleplay, /button\('追加', 'add', \(\) => onAdd\(kind\)/u);
 });
 
-test('設定と送信の重要操作には共有の反転スタイルを適用する', () => {
-  assert.match(css, /#settings-panel button\.ui-button[^{}]*\{[^}]*background:\s*var\(--accent/u);
-  assert.match(css, /#conversation-submit\.ui-button[^{}]*\{[^}]*background:\s*var\(--accent/u);
+test('設定と送信は共通の透過ボタンを使い、送信時の操作状態を区別する', () => {
+  assert.match(css, /button\.ui-button\s*\{[^}]*background:\s*transparent[^}]*color:\s*var\(--primary-text/u);
+  assert.match(css, /#conversation-submit\.ui-button:hover[^{}]*\{[^}]*background:\s*var\(--icon-hover/u);
   assert.match(css, /\.session-group-spacing\s*\{[^}]*padding-block:/u);
 });

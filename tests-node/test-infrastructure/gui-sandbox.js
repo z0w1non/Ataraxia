@@ -8,7 +8,7 @@ export function isTransientSandboxReadError(error) {
 
 export const sandboxSourcePaths = Object.freeze(['src', 'scripts', 'tests-node', 'tests', 'config.json', 'locales',
   'assets', 'data/default-user', 'docs', 'licenses', '.agents', '.github', 'AGENTS.md',
-  'README.md', '.gitignore', 'package.json', 'package-lock.json']);
+  'README.md', 'LICENSE', '.gitignore', 'package.json', 'package-lock.json']);
 // Gitが追跡しない空ディレクトリが必要な場合は、配置前に実在を検証する。
 export const sandboxRequiredDirectories = Object.freeze([]);
 

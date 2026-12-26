@@ -502,7 +502,8 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.roleplay), ['list', 'save', 'remove', 'icon', 'iconSource', 'chooseIcon', 'getSession', 'setSession']);
   await bridge.roleplay.getSession('Research', 'session-a');
   assert.deepEqual(calls.at(-1), ['ataraxia:roleplay:getSession', 'Research', 'session-a']);
-  assert.deepEqual(Object.keys(bridge.guiBackground), ['get', 'getThumbnail', 'importImages', 'addFolder', 'removeFolder', 'selectImage']);
+  assert.deepEqual(Object.keys(bridge.guiBackground), ['get', 'getThumbnail', 'getMedia', 'importImages', 'addFolder', 'removeFolder', 'selectImage', 'getScoped', 'setScoped',
+    'getTags', 'saveTags', 'setAutoTag', 'proposeTags', 'cancelTags', 'chooseTagged']);
   await bridge.guiBackground.selectImage('image-id');
   assert.deepEqual(calls.at(-1), ['ataraxia:gui-background:selectImage', 'image-id']);
   assert.deepEqual(Object.keys(bridge.ui), ['getLocale', 'copyStatus', 'exportLibraryJson', 'getCoreWorkflowEnabled', 'setCoreWorkflowEnabled', 'onMenuKeyboardShortcuts']);

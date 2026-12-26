@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installInteractionMeasurements, assessInteractionMeasurements, INTERACTION_OPERATION_STEPS } from '../../src/electron/gui-smoke-interaction-measurements.js';
+import { installInteractionMeasurements, assessInteractionMeasurements, summarizeGuiResourceUsage, assessGuiResourceUsage, INTERACTION_OPERATION_STEPS } from '../../src/electron/gui-smoke-interaction-measurements.js';
+
+test('GUI資源差分は同じプロセスだけを比較し、欠測と識別子を混同しない', () => {
+  const metric = (pid, workingSetSize, cumulativeCPUUsage) => ({ pid, memory: { workingSetSize }, cpu: { cumulativeCPUUsage } });
+  const before = [metric(1, 100, 2), metric(2, 200, 3)];
+  assert.deepEqual(summarizeGuiResourceUsage(before, [metric(2, 210, 4), metric(1, 120, 2.5)], 100), {
+    elapsed_ms: 100, before_processes: 2, after_processes: 2, before_working_set_kib: 300,
+    after_working_set_kib: 330, working_set_delta_kib: 30, cpu_seconds: 1.5,
+  });
+  const changed = summarizeGuiResourceUsage(before, [metric(3, undefined, 1)], 10);
+  assert.equal(changed.working_set_delta_kib, null);
+  assert.equal(changed.cpu_seconds, null);
+  assert.equal(assessGuiResourceUsage(changed), false);
+  assert.equal(assessGuiResourceUsage(summarizeGuiResourceUsage(before, before, 10)), true);
+  assert.equal(summarizeGuiResourceUsage([], before, 10), null);
+});
 
 test('interaction evidence requires all states, scopes and measured actions', () => {
   const scopes = ['project', 'session', 'conversation', 'input', 'settings', 'approval'];

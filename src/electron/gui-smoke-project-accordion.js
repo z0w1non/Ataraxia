@@ -459,25 +459,16 @@ export async function inspectQuickRequestRoundTrip(projectName, observedWait) {
   return { importPreviewShown, importPreviewCancelled, quickRequestPersisted };
 }
 export function inspectRecentSessionsDisclosure() {
-  const summary = document.querySelector('#recent-sessions-details > summary');
+  const summary = document.querySelector('#recent-sessions-details > h3');
   const details = summary?.parentElement;
   if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
     throw new Error('Recent sessions disclosure is not visible for the operation check.');
   }
-  const original = details.open;
-  try {
-    summary.scrollIntoView?.({ block: 'nearest' });
-    summary.click();
-    if (details.open === original) throw new Error('Recent sessions disclosure did not toggle open.');
-    if (!document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) {
-      throw new Error('Recent sessions disclosure has no entries.');
-    }
-    summary.click();
-    if (details.open !== original) throw new Error('Recent sessions disclosure did not restore its original state.');
-    return true;
-  } finally {
-    if (details.open !== original) summary.click();
+  summary.scrollIntoView?.({ block: 'nearest' });
+  if (!document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) {
+    throw new Error('Recent sessions list has no entries.');
   }
+  return true;
 }
 
 export async function inspectSidebarRowStyles() {
@@ -490,7 +481,7 @@ export async function inspectSidebarRowStyles() {
   const previous = document.querySelector('[data-session-select][aria-pressed="true"]');
   const probe = document.createElement('span');
   probe.hidden = true;
-  document.querySelector('#project-sidebar').append(probe);
+  document.querySelector('#project-panel').append(probe);
   try {
     const recent = [...document.querySelectorAll('#recent-session-list [data-recent-session-select]')]
       .sort((left, right) => Number(right.dataset.sessionId === previous?.dataset.sessionId) - Number(left.dataset.sessionId === previous?.dataset.sessionId))
@@ -515,7 +506,7 @@ export async function inspectSidebarRowStyles() {
     }
     // 選択色の遷移がある場合だけ、その完了を待つ。
     const selectedRows = [findSession(), document.querySelector('#recent-session-list [data-recent-session-select][data-session-id="' + recent.dataset.sessionId + '"]')]
-      .map((button) => button?.closest('.sidebar-list-row')).filter(Boolean);
+      .map((button) => button?.closest('.project-panel-list-row')).filter(Boolean);
     for (const row of selectedRows) getComputedStyle(row).backgroundColor;
     await Promise.all(selectedRows.flatMap((row) => row.getAnimations())
       .map((animation) => animation.finished.catch(() => {}))); 
@@ -528,7 +519,7 @@ export async function inspectSidebarRowStyles() {
     const projectStyle = getComputedStyle(projectRow);
     const projectLeft = projectLabel.getBoundingClientRect().left;
     const evidence = buttons.map((button) => {
-      const row = button.closest('.sidebar-list-row');
+      const row = button.closest('.project-panel-list-row');
       const label = button.querySelector('[data-session-label]');
       const style = row && getComputedStyle(row);
       const buttonStyle = getComputedStyle(button);

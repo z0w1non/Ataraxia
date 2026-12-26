@@ -9,6 +9,8 @@ function fail(message) { throw new TypeError(message); }
 function matchesSeedShape(seed, value, prefix = 'settings') {
   if (!record(seed) || !record(value)) return false;
   for (const [key, fallback] of Object.entries(seed)) {
+    if (prefix === 'settings.gui' && key === 'background_view' && !Object.hasOwn(value, key)) continue;
+    if (prefix === 'settings.gui.background_view' && key === 'autoSelect' && !Object.hasOwn(value, key)) continue;
     if (!Object.hasOwn(value, key)) return false;
     const candidate = value[key];
     if (Array.isArray(fallback)) {
@@ -23,6 +25,11 @@ function matchesSeedShape(seed, value, prefix = 'settings') {
 }
 
 function validateConfig(value, validateParameters) {
+  const view = value.gui?.background_view;
+  if (view !== undefined && (!record(view) || !Number.isFinite(view.x) || view.x < 0 || view.x > 1
+      || !Number.isFinite(view.y) || view.y < 0 || view.y > 1 || !Number.isFinite(view.scale)
+      || view.scale < 1 || view.scale > 4 || typeof view.playing !== 'boolean'
+      || (view.autoSelect !== undefined && typeof view.autoSelect !== 'boolean'))) return false;
   try { if (value.workflow_budget !== undefined) validateWorkflowBudgetSettings(value.workflow_budget); }
   catch { return false; }
   if (value.api_type !== 'koboldcpp' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.project_name)

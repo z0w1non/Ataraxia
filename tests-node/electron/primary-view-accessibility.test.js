@@ -13,19 +13,19 @@ test('初期表示は生成画面で、設定画面には生成へ戻る閉じ�
   const toggle = html.match(/<button\b(?=[^>]*\bid="settings-view-toggle")[^>]*>/u)?.[0] ?? '';
   const panel = html.match(/<div\b(?=[^>]*\bid="settings-panel")[^>]*>/u)?.[0] ?? '';
   const close = html.match(/<button\b(?=[^>]*\bid="settings-close")[^>]*>/u)?.[0] ?? '';
-  const sidebar = html.match(/<nav\b(?=[^>]*\bid="project-sidebar")[^>]*>/u)?.[0] ?? '';
+  const sidebar = html.match(/<nav\b(?=[^>]*\bid="project-panel")[^>]*>/u)?.[0] ?? '';
   const conversation = html.match(/<section\b(?=[^>]*\bid="conversation-panel")[^>]*>/u)?.[0] ?? '';
   assert.match(toggle, /aria-expanded="false"/u);
   assert.match(toggle, /aria-label="設定を開く"/u);
   assert.match(toggle, /aria-controls="settings-panel"/u,
     '設定を開く操作から設定画面を参照可能にしてください');
   assert.match(close, /aria-label="生成画面に戻る"/u, '設定画面に閉じる操作を置いてください');
-  assert.match(close, /class="[^"]*icon-button/u, '閉じる操作をアイコンボタンとして表示してください');
+  assert.match(close, /data-icon="arrow-left"/u, '戻る操作に左向き矢印を表示してください');
   assert.match(close, /\bhidden\b/u, '生成画面では閉じる操作を隠してください');
   assert.match(panel, /\bhidden\b/u, '起動時はaria-expanded=falseと設定panelの非表示状態を一致させてください');
   assert.doesNotMatch(sidebar, /\bhidden\b/u, '生成画面の初期表示ではプロジェクト欄を表示してください');
   assert.doesNotMatch(conversation, /\bhidden\b/u, '生成画面の初期表示では会話欄を表示してください');
-  assert.match(styles, /#project-sidebar\[hidden\][\s\S]{0,90}display:\s*none\s*!important/u,
+  assert.match(styles, /#project-panel\[hidden\][\s\S]{0,90}display:\s*none\s*!important/u,
     'CSSでhidden状態が上書きされても設定中のプロジェクト欄を確実に隠してください');
   assert.match(styles, /\[hidden\]\s*\{\s*display:\s*none\s*!important/u,
     'hidden属性を持つボタンやpanelも常にレイアウトから除外してください');
@@ -46,7 +46,7 @@ test('プロジェクトと会話はsecondary-viewに属し、settings-panelとp
   const conversationHeaderEnd = html.indexOf('</header>', conversationHeaderStart) + '</header>'.length;
   assert.match(primaryChildren, /^\s*<div id="secondary-view"/u,
     'secondary-viewとsettings-panelをprimary-viewの同じ階層に置いてください');
-  assert.match(primaryChildren, /<nav id="project-sidebar"[\s\S]*?<section id="conversation-panel"/u,
+  assert.match(primaryChildren, /<nav id="project-panel"[\s\S]*?<section id="conversation-panel"/u,
     'プロジェクト欄と会話欄をsecondary-viewの子にしてください');
   assert.ok(conversationHeaderStart > conversationStart && conversationHeaderEnd > conversationHeaderStart
     && html.slice(conversationHeaderStart, conversationHeaderEnd).includes('id="settings-view-toggle"'),
@@ -66,7 +66,7 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   const settingsSearch = createElement();
   const conversationRequest = createElement();
   const projectSessionSearch = createElement();
-  const projectSidebar = createElement();
+  const projectPanel = createElement();
   const workspace = { classList: { toggle(name, value) { this[name] = value; } } };
   const document = { querySelector: () => workspace };
   const settingsViewToggle = { ...createElement(), setAttribute(name, value) { this.attributes[name] = value; } };
@@ -75,17 +75,17 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   let usageClearCount = 0;
   const conversationLatestAction = { refresh: () => { latestRefreshCount += 1; } };
   const lastInputUsageBySession = { clear: () => { usageClearCount += 1; } };
-  const setPrimaryView = new Function('document', 'settingsPanel', 'secondaryView', 'conversationPanel', 'projectSidebar', 'settingsSearch', 'conversationRequest',
+  const setPrimaryView = new Function('document', 'settingsPanel', 'secondaryView', 'conversationPanel', 'projectPanel', 'settingsSearch', 'conversationRequest',
     'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'conversationLatestAction', 'translate', 'lastInputUsageBySession', 'renderInputUsage', 'workspacePanels',
     `${declaration}; return setPrimaryView;`)(document, settingsPanel,
-    secondaryView, conversationPanel, projectSidebar, settingsSearch, conversationRequest, projectSessionSearch, settingsViewToggle, settingsClose,
+    secondaryView, conversationPanel, projectPanel, settingsSearch, conversationRequest, projectSessionSearch, settingsViewToggle, settingsClose,
     conversationLatestAction, (value) => value, lastInputUsageBySession, () => {}, { revealSidebar() {} });
 
   setPrimaryView('settings');
   assert.equal(settingsPanel.hidden, false);
   assert.equal(secondaryView.hidden, true, '設定画面ではsecondary-view全体を隠してください');
   assert.equal(conversationPanel.hidden, true);
-  assert.equal(projectSidebar.hidden, true, '設定表示中はProject/Session欄を隠してください');
+  assert.equal(projectPanel.hidden, true, '設定表示中はProject/Session欄を隠してください');
   assert.equal(workspace.classList['settings-open'], true, '設定panelを全幅表示へ切り替えてください');
   assert.equal(settingsViewToggle.attributes['aria-expanded'], 'true');
   assert.equal(settingsViewToggle.hidden, true, '設定ボタンは生成画面にだけ表示してください');
@@ -99,7 +99,7 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   assert.equal(settingsPanel.hidden, true);
   assert.equal(secondaryView.hidden, false);
   assert.equal(conversationPanel.hidden, false);
-  assert.equal(projectSidebar.hidden, false);
+  assert.equal(projectPanel.hidden, false);
   assert.equal(workspace.classList['settings-open'], false);
   assert.equal(settingsViewToggle.attributes['aria-expanded'], 'false');
   assert.equal(settingsViewToggle.hidden, false);
@@ -122,48 +122,39 @@ test('可視GUI smokeは切替操作後のfocusを実DOMで確認して合否へ
 });
 
 test('Project／Session選択領域を名前付きnavigation landmarkとして公開する', () => {
-  const navigation = html.match(/<nav\b(?=[^>]*\bid="project-sidebar")[^>]*>/u)?.[0] ?? '';
-  assert.match(navigation, /aria-label="プロジェクトとセッション"/u,
+  const navigation = html.match(/<nav\b(?=[^>]*\bid="project-panel")[^>]*>/u)?.[0] ?? '';
+  assert.match(navigation, /aria-label="プロジェクトパネル"/u,
     '主なProject／Session移動領域を補足landmarkではなく名前付きnavigation landmarkとして公開してください');
-  assert.doesNotMatch(html, /<aside\b(?=[^>]*\bid="project-sidebar")/u,
+  assert.doesNotMatch(html, /<aside\b(?=[^>]*\bid="project-panel")/u,
     'Project／Sessionの主要移動領域をcomplementary landmarkにしないでください');
-  assert.equal(englishStaticLabels['プロジェクトとセッション'], 'Projects and sessions',
+  assert.equal(englishStaticLabels['プロジェクトパネル'], 'Project panel',
     'English localeでもnavigation landmarkを区別できる名前を表示してください');
 });
 
-test('低頻度のプロフィール管理・取込操作を閉じたnavigation disclosureへまとめる', async () => {
-  assert.match(html, /<details id="agent-profile-tools-details" class="settings-profile-tools ui-disclosure">\s*<summary class="ui-disclosure-trigger">作業プロフィール<\/summary>/u);
-  const disclosure = html.match(/<details id="agent-profile-tools-details"[^>]*>([\s\S]*?)<\/details>/u)?.[1] ?? '';
+test('プロフィール管理・取込操作を設定画面の常時表示グループへまとめる', async () => {
+  assert.match(html, /<div id="agent-profile-tools-details"[^>]*data-static-group>\s*<h3>作業プロフィール<\/h3>/u);
+  const disclosure = html.match(/<div id="agent-profile-tools-details"[^>]*>([\s\S]*?)<\/div>/u)?.[1] ?? '';
   for (const control of ['agent-profile-manage-open', 'agent-profile-import-sillytavern', 'agent-profile-import-openwebui']) {
     assert.ok(disclosure.includes(`id="${control}"`), `${control}を同じ段階表示へまとめてください`);
   }
-  const sidebar = html.match(/<nav id="project-sidebar"[\s\S]*?<\/nav>/u)?.[0] ?? '';
+  const sidebar = html.match(/<nav id="project-panel"[\s\S]*?<\/nav>/u)?.[0] ?? '';
   assert.doesNotMatch(sidebar, /agent-profile-tools-details/u, 'プロフィール管理をプロジェクト欄から設定画面へ移してください');
   const displaySettings = html.match(/<section id="settings-page-display"[\s\S]*?<\/section>/u)?.[0] ?? '';
   assert.ok(displaySettings.includes('agent-profile-tools-details'), '作業プロフィールを表示設定画面内に配置してください');
-  assert.ok(!/\bopen(?:\s|>)/u.test(html.match(/<details id="agent-profile-tools-details"[^>]*>/u)?.[0] ?? ''));
-  const details = electronMain;
-  const operation = details.indexOf("const profileManageButton = document.querySelector('#agent-profile-manage-open')");
-  assert.ok(details.lastIndexOf("agentProfileToolsDetails.querySelector(':scope > summary')?.click()", operation) >= 0,
-    'プロフィール操作smokeはdetailsを開いてから操作してください');
-  const localeOperation = details.indexOf("const agentProfileImportButton = document.querySelector('#agent-profile-import-sillytavern')");
-  assert.ok(details.lastIndexOf("agentProfileToolsDetails.querySelector(':scope > summary')?.click()", localeOperation) >= 0,
-    'English locale smokeもdetailsを開いてから操作してください');
-  assert.match(styles, /\.settings-profile-tools\[open\]\s*\{[^}]*display:\s*grid;[^}]*gap:\s*0\.5rem/su);
+  assert.match(styles, /\.settings-profile-tools\s*\{[^}]*margin-top:/u);
 });
 
 test('画面テーマはProject navigationから表示設定へ属し、GUI smokeは設定画面を遷移して操作する', () => {
-  const displaySettings = html.match(/<details id="display-settings-details"[^>]*>([\s\S]*?)<\/details>/u)?.[1] ?? '';
+  const displaySettings = html.match(/<div id="display-settings-details"[^>]*>([\s\S]*?)<\/div>/u)?.[1] ?? '';
   assert.ok(displaySettings.includes('id="gui-theme-select"') && displaySettings.includes('id="project-status"') === false,
     '全体テーマを表示設定へまとめ、操作通知は設定内に置かないでください');
-  const sidebar = html.match(/<nav id="project-sidebar"[\s\S]*?<\/nav>/u)?.[0] ?? '';
+  const sidebar = html.match(/<nav id="project-panel"[\s\S]*?<\/nav>/u)?.[0] ?? '';
   assert.doesNotMatch(sidebar, /id="gui-theme-select"|id="gui-theme-status"/u,
     'Project/Session navigationへ無関係な全体表示設定を置かないでください');
   const themeOperation = electronMain.slice(electronMain.indexOf('const rendererResult = await'), electronMain.indexOf("reportGuiSmokeStage('画面初期化')"));
   assert.match(themeOperation, /settings-view-toggle[\s\S]{0,160}\.click\(\)/u,
     'GUI smokeで設定画面へ実際に切り替えてから表示項目を操作してください');
-  assert.match(themeOperation, /display-settings-details[\s\S]{0,240}querySelector\(':scope > summary'\)\.click\(\)/u,
-    'GUI smokeで表示設定のsummaryを操作してからテーマと表示を変更してください');
+  assert.match(html, /<div id="display-settings-details"[^>]*data-static-group>/u);
 });
 
 test('English localeでnavigation landmarkとskip linkのaccessible nameを翻訳する', () => {

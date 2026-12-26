@@ -12,10 +12,10 @@ test('Session行は名称とアイコンを横並びにし、Popover内の状態
   assert.match(row, /gap:\s*0;/u);
   assert.match(row, /padding:\s*0;/u);
   assert.match(styles, /\.project-sessions ul\s*\{[^}]*display:\s*flex/su);
-  assert.match(styles, /#project-sidebar \.session-row > :is\([^}]*grid-column:\s*1;/su);
+  assert.match(styles, /#project-panel \.session-row > :is\([^}]*grid-column:\s*1;/su);
   assert.match(styles, /\.session-actions-trigger\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/su);
-  assert.match(styles, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/u);
-  assert.match(styles, /\.sidebar-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/u);
+  assert.match(styles, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/u);
+  assert.match(styles, /\.project-panel-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/u);
   assert.match(styles, /\.session-row > :is\([^}]*> :is\(span, small\)\s*\{[^}]*background:\s*transparent/su);
   assert.match(styles, /\.session-management-menu\[popover\][\s\S]{0,1000}position:\s*fixed/su);
 });

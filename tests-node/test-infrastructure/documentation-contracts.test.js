@@ -41,7 +41,7 @@ test('検証段階の案内は必須コマンドと失敗時の境界を保持�
   for (const command of ['test:all', 'test:all:links', 'test:ui', 'package:desktop', 'smoke:packaged-electron']) {
     assert.ok(guide.includes('npm run ' + command) && typeof scripts[command] === 'string', command);
   }
-  for (const boundary of ['依存を確定できない', '必須の最終検証を省略しない', '実行主体や接続先', '非表示検証で代替しない']) {
+  for (const boundary of ['依存を確定できない', '必須の最終検証を省略しない', 'テスト実行権限', '非表示検証で代替しない']) {
     assert.ok(guide.includes(boundary), boundary);
   }
 });
@@ -49,6 +49,21 @@ test('検証段階の案内は必須コマンドと失敗時の境界を保持�
 function hasNpmCommand(text, command) {
   return new RegExp('npm run ' + command + '(?![\\w:-])', 'u').test(text);
 }
+
+test('テスト実行権限は可視入口とリンク専用の初回許可を案内する', async () => {
+  const guide = await read('tests-node/EVIDENCE_RETENTION.md');
+  const scripts = JSON.parse(await read('package.json')).scripts;
+  const section = guide.split('## テスト実行権限')[1]?.split('\n## ')[0] ?? '';
+  const rows = section.split(/\r?\n/u).filter((line) => line.startsWith('| '));
+  for (const command of ['test:all:links', 'test:ui', 'smoke:electron', 'smoke:electron-runtime',
+    'smoke:packaged-electron', 'integration:native-picker', 'integration:native-confirmation']) {
+    assert.equal(typeof scripts[command], 'string', command);
+    const row = rows.find((line) => line.includes('`npm run ' + command + '`') || line.includes('`' + command + '`'));
+    assert.ok(row?.includes('初回') && row.includes('require_escalated'), command);
+  }
+  const regular = rows.find((line) => line.includes('`npm run test:all`'));
+  assert.ok(regular?.includes('通常実行'));
+});
 
 function verificationContractIssues(guide, scripts) {
   const stages = guide.split(/\r?\n/u).filter((line) => /^\| (全体|GUI検証|配布ビルド|配布スモーク) \|/u.test(line));
@@ -69,12 +84,12 @@ function verificationContractIssues(guide, scripts) {
   if (!stages[0]?.includes('npm run test:all:links') || !stages[0]?.includes('別々')) issues.push('全体');
   if (!stages[1]?.includes('npm run smoke:electron')) issues.push('GUI検証');
   if (!stages[3]?.includes('独立した') || !stages[3]?.includes('一時')) issues.push('配布物の識別');
-  const permissions = guide.split(/\r?\n/u).filter((line) => line.startsWith('- '));
-  if (!permissions.some((line) => ['通常suite', 'リンク専用', 'require_escalated'].every((word) => line.includes(word)))) {
+  const permissions = guide.split('## 権限')[1]?.split('## 配布先の復旧')[0] ?? '';
+  if (!['通常のNode suite', 'リンク専用', 'require_escalated', 'テスト実行権限'].every((word) => permissions.includes(word))) {
     issues.push('リンク権限');
   }
-  if (!permissions.some((line) => ['loopback', '外部通信', '拒否'].every((word) => line.includes(word)))) issues.push('通信権限');
-  if (!permissions.some((line) => ['GUI', '対話', '許可'].every((word) => line.includes(word)))) issues.push('GUI権限');
+  if (!['loopback', '外部通信の許可', '拒否'].every((word) => permissions.includes(word))) issues.push('通信権限');
+  if (!['GUI', '対話デスクトップ', '許可'].every((word) => permissions.includes(word))) issues.push('GUI権限');
   return issues;
 }
 

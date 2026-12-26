@@ -3,7 +3,7 @@ export async function inspectGuiViewTransitions(inspectSettings = async () => nu
   const find = (id) => document.querySelector('#' + id);
   const panel = () => find('settings-panel');
   const toggle = () => find('settings-view-toggle');
-  const sidebar = () => find('project-sidebar');
+  const sidebar = () => find('project-panel');
   const waitForView = (open) => waitForDom(() => {
     const currentPanel = panel();
     const request = find('conversation-request');
@@ -12,7 +12,7 @@ export async function inspectGuiViewTransitions(inspectSettings = async () => nu
       && toggle()?.getAttribute('aria-expanded') === String(open)
       && expectedFocus && document.activeElement === expectedFocus;
   }, { timeoutMs: 5000, events: ['focusin'] });
-  if (!['settings-panel', 'settings-view-toggle', 'settings-close', 'project-sidebar', 'settings-search',
+  if (!['settings-panel', 'settings-view-toggle', 'settings-close', 'project-panel', 'settings-search',
     'conversation-request', 'project-session-search'].every(find)) {
     throw new Error('View transition controls are missing.');
   }
@@ -44,7 +44,7 @@ export async function inspectGuiViewTransitions(inspectSettings = async () => nu
     viewControlRelationshipValid: Object.values(viewControlRelationship).every((state) =>
       state.controlsSettingsPanel && state.expandedMatchesVisibility),
     viewTransitionFocus: { settings: settingsFocus, conversation: conversationFocus },
-    projectSidebarHiddenInSettings: sidebarHidden,
+    projectPanelHiddenInSettings: sidebarHidden,
     viewTransitionFocusValid: settingsFocus.focused && conversationFocus.focused && sidebarHidden && panel().hidden,
     viewRestored: panel().hidden, settingsInspection };
 }

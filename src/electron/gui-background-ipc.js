@@ -1,5 +1,6 @@
 export function registerGuiBackgroundIpc({ ipcMain, getMainWindow, application }) {
-  const operations = ['get', 'getThumbnail', 'importImages', 'addFolder', 'removeFolder', 'selectImage'];
+  const operations = ['get', 'getThumbnail', 'getMedia', 'importImages', 'addFolder', 'removeFolder', 'selectImage', 'getScoped', 'setScoped',
+    'getTags', 'saveTags', 'setAutoTag', 'proposeTags', 'cancelTags', 'chooseTagged'];
   for (const operation of operations) {
     ipcMain.handle(`ataraxia:gui-background:${operation}`, (event, value) => {
       const window = getMainWindow();

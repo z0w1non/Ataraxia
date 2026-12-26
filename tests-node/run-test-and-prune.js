@@ -21,6 +21,7 @@ import { createTestPhaseRecorder, systemBusyFraction, testEvidenceFingerprint } 
 import { performanceContext, readSystemCpuTimes, savePerformanceRecord, readResourceSnapshot, summarizeResourceObservation } from './test-infrastructure/test-performance-store.js';
 import { decodeGuiSuiteSelection } from './test-infrastructure/gui-suite-selection.js';
 import { checkpointPolicyFiles, parseTestSourceEvidenceArguments, snapshotTestSourceEvidence } from './test-infrastructure/test-source-evidence.js';
+import { runIndependentTestBatches } from './test-infrastructure/independent-test-batches.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -196,11 +197,10 @@ function capture(stream, chunks) {
 const testUserData = createTestUserDataEnvironment(repositoryRoot);
 try {
   const executionStarted = performance.now();
-  let result = { code: 0, signal: null, timedOut: false };
-  for (const batch of batches) {
+  const result = await runIndependentTestBatches(batches, async (batch) => {
     const testArguments = buildNodeTestArguments(batch.files, batch.pattern ?? partitionSelection.namePattern);
     testArguments[1] = '--test-reporter=' + reporter;
-    result = await runChild(process.execPath, testArguments, {
+    const batchResult = await runChild(process.execPath, testArguments, {
       cwd: repositoryRoot, label: `Node.js ${suiteId} suite`,
       timeoutMs: Math.max(1, testSuiteTimeoutMs - Math.round(performance.now() - executionStarted)),
       env: createNodeTestExecutionEnvironment(testUserData.env, parsedArguments.executionPartition),
@@ -210,8 +210,8 @@ try {
       },
     });
     executedBatches += 1;
-    if (result.code !== 0) break;
-  }
+    return batchResult;
+  }, UNCONFIRMED_PROCESS_EXIT_CODE);
   testExitCode = result.code;
   unconfirmedProcess = result.code === UNCONFIRMED_PROCESS_EXIT_CODE;
   testSignal = result.signal;

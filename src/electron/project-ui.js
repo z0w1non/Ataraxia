@@ -11,7 +11,9 @@ import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '.
 import { connectGuiThemeSelection } from './gui-theme-selection.js';
 import { applyGuiPanelSurface } from './gui-panel-surface.js';
 import { connectGuiBackground } from './gui-background-ui.js';
+import { lastConfirmedBackgroundAnswer } from '../domain/background-tags.js';
 import { connectSettingsChangeReview } from './settings-change-review.js';
+import { isModelPresetReviewCurrent } from './model-parameter-preset-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createStructuredStateUi } from './structured-state-ui.js';
 import { createAgentPermissionUi, proposePermissionFromDraft } from './agent-permission-ui.js';
@@ -63,6 +65,10 @@ import { resolveContextMenuPosition, resolveAnchoredContextMenuPosition } from '
 import { projectPendingConversationRequest, getConversationDisplayPage, renderConversationEntries, setConversationNarrationState } from './conversation-entry-renderer.js';
 import { connectConversationLatestAction } from './conversation-latest-action.js';
 import { createModelParameterFields } from './model-parameter-fields.js';
+import { connectCommandPolicyEditor } from './command-policy-editor.js';
+import { connectStartupParametersEditor } from './startup-parameters-editor.js';
+import { connectScopedModelEditor } from './scoped-model-editor.js';
+import { connectTextCatalogEditor } from './text-catalog-editor.js';
 import { createModelParameterEditorState } from './model-parameter-editor-state.js';
 import { renderMarkdown, renderStreamingMarkdown } from './markdown-renderer.js';
 import { createStreamingTextQueue } from './streaming-text-queue.js';
@@ -337,37 +343,14 @@ connectDialogFocusReturn(projectCreateDialog, () => projectCreateOpen);
 const projectCreateCancel = document.querySelector('#project-create-cancel');
 const keyboardShortcutsDialog = document.querySelector('#keyboard-shortcuts-dialog');
 const keyboardShortcutsClose = document.querySelector('#keyboard-shortcuts-close');
-const projectSidebar = document.querySelector('#project-sidebar');
+const projectPanel = document.querySelector('#project-panel');
 const guiThemeSelect = document.querySelector('#gui-theme-select');
 const projectNameInput = document.querySelector('#project-name');
 const projectStatus = document.querySelector('#project-status');
-const projectFeedback = document.querySelector('#workspace-operation-feedback');
-const projectFeedbackMessage = document.querySelector('#workspace-operation-feedback-message');
-const projectFeedbackParent = projectFeedback.parentElement;
-let projectFeedbackDialog;
-let projectFeedbackOrigin;
 function reportProjectOperationFailure(message) {
-  projectFeedbackOrigin = document.activeElement;
-  const dialog = document.querySelector('dialog:modal');
-  if (dialog && dialog !== projectFeedbackDialog) {
-    dialog.append(projectFeedback);
-    projectFeedbackDialog = dialog;
-  }
   projectStatus.textContent = '';
-  projectFeedback.hidden = false;
-  projectFeedbackMessage.textContent = message;
+  operationToast.notify(message);
 }
-document.addEventListener('close', event => {
-  if (event.target !== projectFeedbackDialog) return;
-  projectFeedbackParent.append(projectFeedback);
-  projectFeedbackDialog = undefined;
-}, true);
-document.querySelector('#workspace-operation-feedback-close').addEventListener('click', () => {
-  projectFeedback.hidden = true;
-  projectFeedbackMessage.textContent = '';
-  if (projectFeedbackOrigin?.isConnected) projectFeedbackOrigin.focus();
-  projectFeedbackOrigin = undefined;
-});
 const operationToast = initializeOperationToast(projectStatus, window, {
   container: document.querySelector('#operation-toast-container'), copyButton: document.querySelector('#operation-toast-copy'),
   undoButton: document.querySelector('#operation-toast-undo'),
@@ -491,6 +474,8 @@ let agentProfileImportFocusRevision = 0;
 connectDialogFocusReturn(agentProfileImportDialog, () => agentProfileImportFocusTarget);
 const agentProfileImportForm = document.querySelector('#agent-profile-import-form');
 const agentProfileImportJson = document.querySelector('#agent-profile-import-json');
+const agentProfileCatalogEditor = connectTextCatalogEditor({ json: agentProfileCatalogJson, kind: 'profile-catalog', translate });
+const agentProfileImportEditor = connectTextCatalogEditor({ json: agentProfileImportJson, kind: 'profiles', translate });
 const agentProfileImportSummary = document.querySelector('#agent-profile-import-summary');
 const agentProfileImportStatus = document.querySelector('#agent-profile-import-status');
 const agentProfileImportCancel = document.querySelector('#agent-profile-import-cancel');
@@ -573,6 +558,7 @@ const conversationImportChoiceCancel = document.querySelector('#conversation-imp
 const promptComponentImportDialog = document.querySelector('#prompt-component-import-dialog');
 const promptComponentImportForm = document.querySelector('#prompt-component-import-form');
 const promptComponentImportJson = document.querySelector('#prompt-component-import-json');
+const promptComponentEditor = connectTextCatalogEditor({ json: promptComponentImportJson, kind: 'components', translate });
 const promptComponentImportSummary = document.querySelector('#prompt-component-import-summary');
 const promptComponentImportStatus = document.querySelector('#prompt-component-import-status');
 const promptComponentImportCancel = document.querySelector('#prompt-component-import-cancel');
@@ -717,13 +703,18 @@ const scopedEffective = document.querySelector('#model-scoped-effective');
 const scopedStatus = document.querySelector('#model-scoped-status');
 const scopedSave = document.querySelector('#model-scoped-save');
 const scopedClear = document.querySelector('#model-scoped-clear');
+const scopedEditor = connectScopedModelEditor({
+  container: document.querySelector('#model-scoped-fields'), json: scopedJson, translate,
+});
+scopedJson.addEventListener('input', scopedEditor.sync);
 let scopedSnapshot;
 const nextRequestParameters = new Map();
 const scopedKey = context => JSON.stringify(context);
 const scopedContext = () => selectedSession ? { project: selectedSession.projectName, session: selectedSession.id } : null;
 function resetScopedEditor() {
   scopedSnapshot = undefined; scopedJson.disabled = true; scopedSave.disabled = true; scopedClear.disabled = true;
-  scopedJson.value = ''; scopedEffective.textContent = ''; scopedStatus.textContent = '';
+  scopedEditor.load({}); scopedJson.value = ''; scopedEffective.textContent = ''; scopedStatus.textContent = '';
+  document.querySelector('#model-scoped-fields').hidden = true;
 }
 async function loadScopedEditor() {
   resetScopedEditor();
@@ -734,7 +725,8 @@ async function loadScopedEditor() {
     if (JSON.stringify(context) !== JSON.stringify(scopedContext()) || scope !== scopedLevel.value) return;
     const value = scope === 'request' ? nextRequestParameters.get(scopedKey(context)) ?? {} : result[scope];
     scopedSnapshot = { context, scope, expected: value };
-    scopedJson.value = JSON.stringify(value, null, 2);
+    scopedEditor.load(value, result.sources);
+    document.querySelector('#model-scoped-fields').hidden = false;
     scopedEffective.textContent = JSON.stringify({ effective: result.effective, sources: result.sources }, null, 2);
     scopedJson.disabled = false; scopedSave.disabled = false; scopedClear.disabled = false;
   } catch { setPersistentOperationFeedback(scopedStatus, translate('設定を読み込めませんでした。')); }
@@ -746,7 +738,7 @@ async function saveScopedEditor(clear) {
   }
   scopedSave.disabled = true; scopedClear.disabled = true;
   try {
-    const value = clear ? null : JSON.parse(scopedJson.value);
+    const value = clear ? null : scopedEditor.read();
     if (snapshot.scope === 'request') {
       if (value !== null) {
         if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -1249,6 +1241,11 @@ const commandPolicyForm = document.querySelector('#command-policy-form');
 const commandPolicyJson = document.querySelector('#command-policy-json');
 const commandPolicySave = document.querySelector('#command-policy-save');
 const commandPolicyStatus = document.querySelector('#command-policy-status');
+const commandPolicyEditor = connectCommandPolicyEditor({
+  container: document.querySelector('#command-policy-rules'), json: commandPolicyJson,
+  add: document.querySelector('#command-policy-add'), translate,
+});
+document.querySelector('#command-policy-add').addEventListener('click', commandPolicyEditor.addRule);
 let selectedSession;
 let sessionSelectionRevision = 0;
 let commandApprovalRefreshRevision = 0;
@@ -1634,7 +1631,7 @@ function setPrimaryView(view) {
   secondaryView.hidden = settingsVisible;
   conversationPanel.hidden = settingsVisible;
   conversationLatestAction.refresh();
-  projectSidebar.hidden = settingsVisible;
+  projectPanel.hidden = settingsVisible;
   settingsViewToggle.hidden = settingsVisible;
   settingsClose.hidden = !settingsVisible;
   settingsViewToggle.setAttribute('aria-expanded', String(settingsVisible));
@@ -1726,6 +1723,14 @@ roleplayCoreWorkflowEnabled.addEventListener('change', updateCoreWorkflow);
 
 const applicationConfigControls = [...document.querySelectorAll('[data-config-path]')];
 const applicationConfigStatus = document.querySelector('#application-config-status');
+const startupParametersEditor = connectStartupParametersEditor({
+  container: document.querySelector('#startup-parameter-rows'),
+  json: document.querySelector('#koboldcpp-startup-parameters'),
+  add: document.querySelector('#startup-parameter-add'),
+  save: document.querySelector('#startup-parameter-save'), translate,
+});
+document.querySelector('#startup-parameter-add').addEventListener('click', startupParametersEditor.addParameter);
+document.querySelector('#startup-parameter-save').addEventListener('click', startupParametersEditor.saveParameters);
 const reviewApplicationConfigChange = connectSettingsChangeReview({
   dialog: document.querySelector('#settings-change-review'),
   getDefault: (path) => window.ataraxia.configuration.getDefault(path),
@@ -1837,9 +1842,11 @@ function setApplicationConfigControlValue(control, value) {
   if (control.type === 'checkbox') control.checked = value === true;
   else if (control.dataset.configFormat === 'json') control.value = JSON.stringify(value ?? [], null, 2);
   else control.value = value == null ? '' : String(value);
+  if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.load();
   languageSelectControllers.get(control)?.sync();
 }
 function getApplicationConfigControlValue(control) {
+  if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.assertSupported();
   if (control.type === 'checkbox') return control.checked;
   if (control.type === 'number') return control.value === '' ? null : Number(control.value);
   if (control.dataset.configFormat === 'json') return JSON.parse(control.value);
@@ -1859,6 +1866,7 @@ try {
 for (const control of applicationConfigControls) control.addEventListener('change', async () => {
   const path = control.dataset.configPath;
   control.disabled = true;
+  if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.setDisabled(true);
   try {
     const current = path.split('.').reduce((value, key) => value?.[key], applicationConfig);
     const label = control.labels?.[0]?.textContent.trim();
@@ -1880,7 +1888,10 @@ for (const control of applicationConfigControls) control.addEventListener('chang
   } catch {
     setApplicationConfigControlValue(control, path.split('.').reduce((current, key) => current?.[key], applicationConfig));
     setPersistentOperationFeedback(applicationConfigStatus, translate('設定を保存できませんでした。'));
-  } finally { control.disabled = false; }
+  } finally {
+    control.disabled = false;
+    if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.setDisabled(false);
+  }
 });
 const configResetDialog = document.querySelector('#config-reset-dialog');
 document.querySelector('#data-directory-open').addEventListener('click', async () => {
@@ -1974,6 +1985,7 @@ projectDeleteConfirm.addEventListener('click', async () => {
       sessionSelectionRevision += 1;
       clearPromptInspection();
       selectedSession = undefined;
+      document.dispatchEvent(new Event('gui-background-context-changed'));
       document.querySelector('#conversation-agent-permissions').disabled = true;
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
@@ -2103,6 +2115,7 @@ sessionDeleteConfirm.addEventListener('click', async () => {
       sessionSelectionRevision += 1;
       clearPromptInspection();
       selectedSession = undefined;
+      document.dispatchEvent(new Event('gui-background-context-changed'));
       document.querySelector('#conversation-agent-permissions').disabled = true;
       sessionHistoryLoader.cancel();
       conversationSessionControls.hidden = true;
@@ -2658,21 +2671,8 @@ async function applyProjectSessionFilter(query = projectSessionSearch.value, rev
 
 function connectConversationQuoteSource(wrapper, text, sourceId) {
   const body = wrapper.querySelector('[data-quote-source-id]');
-  const action = wrapper.querySelector('[data-quote-selection]');
   renderMarkdown(document, body, text);
-  const onMouseDown = (event) => {
-    event.preventDefault();
-    const selection = window.getSelection();
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
-    const selectedNode = range?.commonAncestorContainer;
-    if (range && selectedNode && body.contains(selectedNode) && !selection.isCollapsed) {
-      pendingConversationQuoteSelection = { sourceId: body.dataset.quoteSourceId, excerpt: selection.toString(), action,
-        ...resolveConversationQuoteSelection(savedComposerQuoteSelection, conversationRequest.value,
-          conversationRequest.selectionStart, conversationRequest.selectionEnd) };
-    }
-  };
-  action.addEventListener('mousedown', onMouseDown);
-  return () => action.removeEventListener('mousedown', onMouseDown);
+  return () => {};
 }
 
 function appendReactPendingConversationRequest(request) {
@@ -2699,6 +2699,10 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
     narrationAdapter?.stop();
   }
   currentConversation = conversation;
+  const backgroundAnswer = lastConfirmedBackgroundAnswer(conversation.entries);
+  if (selectedSession && backgroundAnswer) document.dispatchEvent(new CustomEvent('gui-background-final-answer', {
+    detail: { ...backgroundAnswer, context: { project: selectedSession.projectName, session: selectedSession.id } },
+  }));
   const pageSession = selectedSession ? sessionKey(selectedSession) : '';
   if (pageSession !== conversationPageSession) {
     conversationPageSession = pageSession;
@@ -3329,6 +3333,11 @@ async function cancelModelComparison() {
     const origin = pending.origin?.isConnected ? pending.origin
       : conversationList.querySelector(`[data-compare-models-request-id="${CSS.escape(pending.requestId)}"]`);
     origin?.focus();
+    window.requestAnimationFrame(() => {
+      if (document.querySelector('dialog:modal') || (origin?.isConnected && document.activeElement === origin)) return;
+      if (document.activeElement !== document.body && document.activeElement?.isConnected) return;
+      conversationList.querySelector(`[data-compare-models-request-id="${CSS.escape(pending.requestId)}"]`)?.focus();
+    });
   }
 }
 
@@ -3897,6 +3906,23 @@ function openConversationEntryContextMenu(event, item, returnFocus = item) {
   if (!menuTarget || !entry) return false;
   const add = (id, label, attributes = {}, run, icon, disabled = false) =>
     actions.push(createMenuOperation({ id, label, attributes, run, icon, disabled, target: menuTarget }));
+  const selection = window.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+  const selectedNode = range?.commonAncestorContainer;
+  const source = (selectedNode?.nodeType === Node.ELEMENT_NODE ? selectedNode : selectedNode?.parentElement)
+    ?.closest?.('[data-quote-source-id]');
+  const excerpt = selection?.toString() ?? '';
+  const quoteAction = source?.parentElement?.querySelector('[data-quote-selection]');
+  if (source && item.contains(source) && quoteAction && !selection.isCollapsed && excerpt.trim() && excerpt.length <= 1500) {
+    const draft = resolveConversationQuoteSelection(savedComposerQuoteSelection, conversationRequest.value,
+      conversationRequest.selectionStart, conversationRequest.selectionEnd);
+    add('quote', translate('適用箇所を引用'), {}, () => {
+      pendingConversationQuoteSelection = { sourceId: source.dataset.quoteSourceId, excerpt, action: quoteAction, ...draft };
+      removeConversationMenu(menu);
+      quoteAction.disabled = false;
+      quoteAction.click();
+    }, 'edit-last');
+  }
   menu.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
@@ -4180,31 +4206,6 @@ document.addEventListener('click', (event) => {
   closeConversationMenus();
 });
 
-document.addEventListener('selectionchange', () => {
-  const selection = window.getSelection();
-  const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
-  const selectedNode = range?.commonAncestorContainer;
-  const source = selectedNode
-    ? (selectedNode.nodeType === Node.ELEMENT_NODE ? selectedNode : selectedNode.parentElement)?.closest?.('[data-quote-source-id]')
-    : undefined;
-  const excerpt = selection?.toString() ?? '';
-  const eligible = Boolean(source && range && source.contains(selectedNode) && !selection.isCollapsed
-    && excerpt.trim() && excerpt.length <= 1500);
-  if (pendingConversationQuoteSelection && !excerpt) {
-    for (const action of conversationList.querySelectorAll('button[data-quote-selection="true"]')) {
-      const matches = action === pendingConversationQuoteSelection.action;
-      action.hidden = !matches;
-      action.disabled = !matches;
-    }
-    return;
-  }
-  for (const action of conversationList.querySelectorAll('button[data-quote-selection="true"]')) {
-    const matches = eligible && action.parentElement?.querySelector('[data-quote-source-id]') === source;
-    action.hidden = !matches;
-    action.disabled = !matches;
-  }
-});
-
 workspaceArtifactPreviewClose.addEventListener('click', () => {
   pendingWorkspaceArtifactPreview = null;
   workspaceArtifactPreviewDialog.close('cancel');
@@ -4438,10 +4439,10 @@ async function selectSession(projectName, session) {
       submittedBody === conversationRequest.value ? '' : conversationRequest.value);
   }
   selectedSession = { projectName, id: session.id, title: session.title };
+  document.dispatchEvent(new Event('gui-background-context-changed'));
   const permissionButton = document.querySelector('#conversation-agent-permissions');
   permissionButton.disabled = false;
   delete permissionButton.dataset.pending;
-  permissionButton.textContent = translate('権限設定');
   void refreshConversationRoleplayIcons(projectName, session.id);
   selectedSessionView.update(formatUi`${projectName} / ${session.title}`);
   conversationSessionControls.hidden = false;
@@ -4899,7 +4900,7 @@ function showCommandApprovalLoading() {
 async function loadCommandPolicy() {
   commandPolicySave.disabled = true;
   try {
-    commandPolicyJson.value = JSON.stringify(await window.ataraxia.commands.getPolicy(), null, 2);
+    commandPolicyEditor.load(await window.ataraxia.commands.getPolicy());
     commandPolicyStatus.textContent = '';
   } catch {
     setPersistentOperationFeedback(commandPolicyStatus, translate('コマンド許可規則を読み込めませんでした。'));
@@ -5236,7 +5237,27 @@ modelParameterPresetSelect.addEventListener('change', () => renderModelParameter
 modelParameterPresetApply.addEventListener('click', async () => {
   modelParameterPresetApply.disabled = true;
   try {
-    modelParameterPresetCatalog = await window.ataraxia.models.selectParameterPreset(modelParameterPresetSelect.value);
+    const selectedId = modelParameterPresetSelect.value;
+    const selected = modelParameterPresetCatalog.presets.find((preset) => preset.id === selectedId);
+    if (!selected) return;
+    const activePresetId = modelParameterPresetCatalog.active_preset_id;
+    const current = await window.ataraxia.models.getSettings();
+    const expected = { activePresetId, selectedId, requestParameters: current.request_parameters,
+      selectedParameters: selected.request_parameters };
+    const review = await reviewApplicationConfigChange('model.request_parameters',
+      { preset_id: activePresetId, request_parameters: current.request_parameters },
+      { preset_id: selectedId, request_parameters: selected.request_parameters }, modelParameterPresetApply.textContent.trim(),
+      { allowReset: false, skipDefault: true, appliesAt: 'next_request' });
+    if (!review.accepted) return;
+    const [latest, latestCatalog] = await Promise.all([
+      window.ataraxia.models.getSettings(), window.ataraxia.models.getParameterPresets(),
+    ]);
+    if (!isModelPresetReviewCurrent(expected, { settings: latest, catalog: latestCatalog,
+      selectedId: modelParameterPresetSelect.value })) {
+      setPersistentOperationFeedback(modelSettingsStatus, translate('設定が変更されたか、保存できませんでした。'));
+      return;
+    }
+    modelParameterPresetCatalog = await window.ataraxia.models.selectParameterPreset(selectedId);
     const settings = await window.ataraxia.models.getSettings();
     renderModelSettings(settings); renderModelParameterPresets(modelParameterPresetCatalog);
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_preset_applied');
@@ -5976,13 +5997,14 @@ async function openPromptComponentEditor(scope, target, trigger, draft, duplicat
 async function reviewPromptComponents(scope, target, trigger, preview, editing) {
     document.querySelector('#prompt-component-import-title').textContent = translate(editing ? 'プロンプト部品を編集' : 'SillyTavern Prompt Managerを取り込む');
     promptComponentImportJson.value = JSON.stringify(preview.components, null, 2);
+    promptComponentEditor.load();
     const ignored = preview.ignored_entries?.length ?? 0;
     promptComponentImportSummary.textContent = editing ? formatUi`プロンプト部品 ${preview.components.length} 件。JSONを編集して保存できます。`
       : formatUi`取り込み候補 ${preview.imported_count} 件、保存後合計 ${preview.component_count} 件、未対応または無効な項目 ${ignored} 件。`;
     promptComponentImportStatus.textContent = ignored > 0
       ? formatUi`未対応・無効項目: ${preview.ignored_entries.map((entry) => typeof entry === 'string' ? entry : entry.name || entry.reason || '項目').join('、')}` : '';
     promptComponentImportDialog.showModal();
-    promptComponentImportJson.focus();
+    promptComponentEditor.focus();
 
     await new Promise((resolve) => {
       let saving = false;
@@ -6010,7 +6032,7 @@ async function reviewPromptComponents(scope, target, trigger, preview, editing) 
         promptComponentImportSave.disabled = true;
         promptComponentImportCancel.disabled = true;
         try {
-          const components = JSON.parse(promptComponentImportJson.value);
+          const components = promptComponentEditor.read();
           const saved = await window.ataraxia.promptComponents.saveImport({
             scope, target, catalogFingerprint: preview.catalog_fingerprint, components,
           });
@@ -6213,9 +6235,10 @@ async function openAgentProfileManagement(draft, duplicateId) {
     const preview = await window.ataraxia.agentProfiles.preview();
     if (duplicateId) draft = duplicateLibraryEntry(preview.catalog.profiles, duplicateId);
     agentProfileCatalogJson.value = JSON.stringify(Array.isArray(draft) ? { ...preview.catalog, profiles: draft } : preview.catalog, null, 2);
+    agentProfileCatalogEditor.load();
     agentProfileManageStatus.textContent = '';
     agentProfileManageDialog.showModal();
-    agentProfileCatalogJson.focus();
+    agentProfileCatalogEditor.focus();
     await new Promise((resolve) => {
       const finish = () => {
         agentProfileManageForm.removeEventListener('submit', submit);
@@ -6231,6 +6254,7 @@ async function openAgentProfileManagement(draft, duplicateId) {
       const submit = async (event) => {
         event.preventDefault(); agentProfileManageSave.disabled = true;
         try {
+          agentProfileCatalogEditor.read();
           const saved = await window.ataraxia.agentProfiles.save({ fingerprint: preview.fingerprint, json: agentProfileCatalogJson.value });
           projectStatus.textContent = formatUi`作業プロフィールを${saved.profiles.length}件保存しました。`;
           agentProfileManageDialog.close('saved'); finish(); await refreshProjects();
@@ -6263,6 +6287,7 @@ async function openAgentProfileImport(kind, trigger) {
       : await window.ataraxia.agentProfiles.previewOpenWebUiSkillsImport();
     if (!preview) return;
     agentProfileImportJson.value = JSON.stringify(preview.profiles, null, 2);
+    agentProfileImportEditor.load();
     const excluded = [...(preview.ignored_fields ?? []).map((name) => `field: ${name}`), ...(preview.ignored_files ?? []).map((name) => `file: ${name}`)];
     if (preview.character_book) excluded.push('Character Book（Lorebook）は取り込みません');
     agentProfileImportSummary.textContent = formatUi`${preview.source_format} · ${preview.profiles.length}件。除外: ${excluded.length ? excluded.join('、') : translate('なし')}`;
@@ -6270,7 +6295,7 @@ async function openAgentProfileImport(kind, trigger) {
     agentProfileImportFocusTarget = trigger;
     focusRevision = ++agentProfileImportFocusRevision;
     agentProfileImportDialog.showModal();
-    agentProfileImportJson.focus();
+    agentProfileImportEditor.focus();
     await new Promise((resolve) => {
       const finish = () => {
         agentProfileImportForm.removeEventListener('submit', submit);
@@ -6287,7 +6312,7 @@ async function openAgentProfileImport(kind, trigger) {
         event.preventDefault(); agentProfileImportSave.disabled = true;
         try {
           const saved = await window.ataraxia.agentProfiles.saveImport({ fingerprint: preview.fingerprint,
-            candidateProfiles: preview.profiles, reviewedProfiles: JSON.parse(agentProfileImportJson.value) });
+            candidateProfiles: preview.profiles, reviewedProfiles: agentProfileImportEditor.read() });
           if (saved.status === 'rejected') throw Object.assign(new Error('Profile import review was rejected.'), { code: saved.code });
           const savedStatus = saved.status === 'empty' ? translate('保存するプロフィールがありません。')
             : formatUi`作業プロフィールを${saved.imported_count}件取り込みました。セッションで選択するまで適用されません。`;
@@ -6441,7 +6466,7 @@ function populateProjectRow(name, item, refreshRevision) {
     item.dataset.projectName = name;
     item.dataset.projectRow = '';
     const projectRow = document.createElement('div');
-    projectRow.className = 'project-row sidebar-list-row';
+    projectRow.className = 'project-row project-panel-list-row';
     renderReactElements(projectRow, [reactRuntime.createElement(reactRuntime.ProjectRowHeader, {
       name, moreLabel: translate('プロジェクトの操作'), createLabel: translate('新しいセッション'),
       createAccessible: formatUi`${name}に新しいセッションを作成`,
@@ -7099,9 +7124,9 @@ commandPolicyForm.addEventListener('submit', async (event) => {
   if (!commandPolicyForm.reportValidity()) return;
   commandPolicySave.disabled = true;
   try {
-    const candidate = JSON.parse(commandPolicyJson.value);
+    const candidate = commandPolicyEditor.read();
     const result = await window.ataraxia.commands.updatePolicy(candidate);
-    commandPolicyJson.value = JSON.stringify(result.allowed_commands, null, 2);
+    commandPolicyEditor.load(result.allowed_commands);
     commandPolicyStatus.textContent = translate('コマンド許可規則を保存しました。変更した規則はSessionごとに再承認が必要です。');
     if (selectedSession) await refreshCommandApprovals();
   } catch {
@@ -7437,13 +7462,18 @@ document.querySelector('#web-search-close').addEventListener('click', () => {
 
 await loadGuiTheme();
 const workspacePanels = connectWorkspacePanels({ document, window,
+  translate,
   initial: (await window.ataraxia.configuration.get()).gui,
-  getSession: () => selectedSession,
-  openSummary: (session, target) => void openSessionSummary(session.projectName, session, target),
-  openSettings: () => setPrimaryView('settings'),
+  defaultWidths: { sidebar: await window.ataraxia.configuration.getDefault('gui.sidebar_width'),
+    details: await window.ataraxia.configuration.getDefault('gui.details_width') },
   openModel: () => { setPrimaryView('settings'); selectSettingsPage('model-connection', true); },
   saveSetting: (path, value) => window.ataraxia.configuration.set(path, value),
 });
+const inputUsageButton = document.querySelector('#conversation-input-usage');
+const inputUsageDialog = document.querySelector('#conversation-input-usage-dialog');
+inputUsageButton.addEventListener('click', () => { renderInputUsage(); inputUsageDialog.showModal(); });
+document.querySelector('#conversation-input-usage-close').addEventListener('click', () => inputUsageDialog.close());
+inputUsageDialog.addEventListener('close', () => inputUsageButton.focus());
 window.addEventListener('pagehide', workspacePanels.dispose, { once: true });
 const commandTrigger = document.querySelector('#workspace-command-open');
 const sessionAvailable = () => Boolean(selectedSession);
@@ -7726,9 +7756,6 @@ const commandList = [
     run: () => agentPermissionUi.open({ level: 'session', project: selectedSession.projectName, session: selectedSession.id }, commandTrigger) },
   { id: 'model', label: translate('モデル'), keywords: ['モデル', 'model'], available: () => true,
     run: () => document.querySelector('#composer-model-settings').click() },
-  { id: 'search', label: translate('会話内検索'), keywords: ['検索', 'search'], available: sessionAvailable,
-    run: () => { const toggle = document.querySelector('#conversation-find-toggle');
-      if (document.querySelector('#conversation-find').hidden) toggle.click(); else document.querySelector('#conversation-find-input').focus(); } },
   { id: 'memory', label: translate('個人メモリを管理'), keywords: ['メモリ', 'memory'], available: sessionAvailable,
     run: () => openPersonalMemoryManagement(commandTrigger) },
   { id: 'summary', label: translate('セッション要約'), keywords: ['要約', 'summary'], available: sessionAvailable,
@@ -7752,13 +7779,20 @@ const roleplayUi = connectRoleplayUi({ document, api: window.ataraxia.roleplay, 
     if (selectedSession?.projectName === project && selectedSession?.id === session) void refreshConversationRoleplayIcons(project, session);
   } });
 window.addEventListener('pagehide', () => roleplayUi.dispose(), { once: true });
-const disposeGuiBackground = await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate, reactRuntime });
+const disposeGuiBackground = await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate, reactRuntime,
+  getContext: () => selectedSession ? { project: selectedSession.projectName, session: selectedSession.id } : {} });
 window.addEventListener('pagehide', disposeGuiBackground, { once: true });
 await refreshProjects();
 await loadCommandPolicy();
 await loadModelSettings();
-const disposeMcpUi = await initializeMcpSettingsUi(document, window.ataraxia, localizedUi.translate, reactRuntime);
-const disposeOpenApiUi = await initializeOpenApiUi(document, window.ataraxia, localizedUi.translate, reactRuntime);
+const mcpSettingsEditor = connectTextCatalogEditor({
+  json: document.querySelector('#mcp-settings-json'), kind: 'mcp', translate,
+});
+const openApiSettingsEditor = connectTextCatalogEditor({
+  json: document.querySelector('#openapi-settings-json'), kind: 'openapi', translate,
+});
+const disposeMcpUi = await initializeMcpSettingsUi(document, window.ataraxia, localizedUi.translate, reactRuntime, mcpSettingsEditor);
+const disposeOpenApiUi = await initializeOpenApiUi(document, window.ataraxia, localizedUi.translate, reactRuntime, openApiSettingsEditor);
 const capacityNumberFormat = new Intl.NumberFormat(localeData.language, { maximumFractionDigits: 2 });
 const mediaCapacityCheck = document.querySelector('#media-capacity-check');
 const mediaCapacityUi = connectMediaCapacityDiagnostics({

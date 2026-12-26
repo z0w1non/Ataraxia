@@ -177,13 +177,13 @@ export function summarizePackagedGuiSmokeOutput(output) {
     const settingsView = name.includes('settings');
     const hasPrimaryRegion = settingsView ? sample?.regions?.settingsPanel : sample?.regions?.primaryView;
     const hasViewport = Array.isArray(sample?.viewport) && sample.viewport.every(Number.isFinite);
-    const hasProjectSidebar = Array.isArray(sample?.regions?.projectSidebar);
-    const sidebarRequirementMet = settingsView ? !hasProjectSidebar : hasProjectSidebar;
+    const hasProjectPanel = Array.isArray(sample?.regions?.projectPanel);
+    const sidebarRequirementMet = settingsView ? !hasProjectPanel : hasProjectPanel;
     const hasRequiredRegion = Array.isArray(hasPrimaryRegion);
     const hasHorizontalOverflow = Number.isFinite(sample?.document?.horizontalOverflow);
     requireCondition(hasViewport
       && sidebarRequirementMet && hasRequiredRegion && hasHorizontalOverflow,
-    `layout geometry evidence for ${name}; observed state: ${JSON.stringify({ hasViewport, hasProjectSidebar, sidebarRequirementMet,
+    `layout geometry evidence for ${name}; observed state: ${JSON.stringify({ hasViewport, hasProjectPanel, sidebarRequirementMet,
       hasPrimaryRegion: hasRequiredRegion, hasHorizontalOverflow })}`);
   }
   const searchInputLayout = summary.layout.searchInputs;
@@ -296,7 +296,7 @@ export function summarizePackagedGuiSmokeOutput(output) {
       conversationFontSizePx: sample.conversationFontSizePx,
       conversationTextProbe: sample.conversationTextProbe,
       workspaceColumns: sample.gridTracks?.workspace?.columns,
-      projectSidebar: sample.regions?.projectSidebar,
+      projectPanel: sample.regions?.projectPanel,
       primaryView: sample.regions?.primaryView,
       settingsPanel: sample.regions?.settingsPanel,
       horizontalOverflow: sample.document?.horizontalOverflow,

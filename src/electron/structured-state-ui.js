@@ -1,4 +1,6 @@
 import { findStructuredStateDefinitionImpacts } from '../domain/structured-state.js';
+import { connectSchemaArgumentEditor } from './schema-argument-editor.js';
+import { connectStructuredDefinitionEditor } from './structured-definition-editor.js';
 
 export function createStructuredStateUi({ document, api, translate }) {
   function element(tag, text, className = '') {
@@ -52,10 +54,17 @@ export function createStructuredStateUi({ document, api, translate }) {
     const modal = dialog('構造化状態の定義', trigger);
     modal.dataset.structuredStateDialog = 'catalog';
     const input = editor(modal, '共有定義（JSON）', original);
+    const field = input.parentElement;
+    const details = element('details', '', 'ui-disclosure');
+    details.append(element('summary', '詳細編集', 'ui-disclosure-trigger'), field);
+    const fields = element('div');
+    modal.append(fields, details);
+    const definitionEditor = connectStructuredDefinitionEditor({ container: fields, json: input, translate });
+    definitionEditor.load(original);
     let reviewed;
     input.addEventListener('input', () => { reviewed = undefined; });
     actions(modal, async (status) => {
-      const candidate = JSON.parse(input.value);
+      const candidate = definitionEditor.read();
       const impacts = findStructuredStateDefinitionImpacts(original, candidate);
       if (impacts.length && reviewed !== input.value) {
         reviewed = input.value;
@@ -65,7 +74,7 @@ export function createStructuredStateUi({ document, api, translate }) {
       }
       await api.saveCatalog(candidate, original);
     });
-    modal.showModal(); input.focus();
+    modal.showModal(); fields.querySelector('input, button')?.focus();
   }
   async function session(project, id, trigger) {
     const current = await api.get(project, id);
@@ -74,27 +83,56 @@ export function createStructuredStateUi({ document, api, translate }) {
     const checks = element('fieldset', '', 'ui-group');
     checks.append(element('legend', '使用する定義'));
     const selected = new Set(current.state.selected_ids.filter((key) => current.catalog.definitions.some((entry) => entry.id === key)));
+    const editors = new Map();
+    const valuesArea = element('div');
+    function showValue(definition, visible) {
+      let entry = editors.get(definition.id);
+      if (!entry && visible) {
+        const section = element('fieldset', '', 'ui-group');
+        section.dataset.structuredStateValue = definition.id;
+        section.append(element('legend'));
+        section.firstChild.textContent = definition.name;
+        const details = element('details', '', 'ui-disclosure');
+        details.append(element('summary', '詳細編集', 'ui-disclosure-trigger'));
+        const input = element('textarea', '', 'ui-textarea');
+        input.setAttribute('aria-label', definition.name);
+        details.append(input);
+        section.append(details);
+        valuesArea.append(section);
+        const editor = connectSchemaArgumentEditor({ input, translate });
+        const value = structuredClone(current.state.values[definition.id] ?? definition.initial_value);
+        editor.load({ type: 'object', properties: { value: definition.schema }, required: ['value'],
+          additionalProperties: false }, { value });
+        entry = { section, input, editor, original: JSON.stringify(value) };
+        editors.set(definition.id, entry);
+      }
+      if (entry) entry.section.hidden = !visible;
+    }
     for (const definition of current.catalog.definitions) {
       const label = element('label', '', 'ui-label');
       const check = element('input', '', 'ui-input');
       check.type = 'checkbox'; check.checked = selected.has(definition.id);
       check.dataset.structuredStateId = definition.id;
-      check.addEventListener('change', () => check.checked ? selected.add(definition.id) : selected.delete(definition.id));
+      check.addEventListener('change', () => {
+        if (check.checked) selected.add(definition.id); else selected.delete(definition.id);
+        showValue(definition, check.checked);
+      });
       label.append(check, document.createTextNode(' ' + definition.name)); checks.append(label);
+      if (check.checked) showValue(definition, true);
     }
-    modal.append(checks);
-    const input = editor(modal, '選択中の現在値（JSON）', Object.fromEntries(
-      Object.entries(current.state.values).filter(([key]) => selected.has(key))));
+    modal.append(checks, valuesArea);
     if (current.incompatible.length) modal.append(element('p', '定義と互換性のない保存値があります。既存値は保持されます。'));
     actions(modal, async () => {
-      const values = JSON.parse(input.value);
-      if (!values || typeof values !== 'object' || Array.isArray(values)
-          || Object.keys(values).some((key) => !selected.has(key) && !current.state.selected_ids.includes(key))) throw new TypeError();
-      const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) =>
-        selected.has(key) && JSON.stringify(value) !== JSON.stringify(current.state.values[key])));
+      const changes = {};
+      for (const [key, entry] of editors) {
+        if (!selected.has(key)) continue;
+        const raw = JSON.parse(entry.input.value);
+        if (JSON.stringify(raw.value) === entry.original) continue;
+        changes[key] = entry.editor.read().value;
+      }
       await api.configure(project, id, [...selected], changes, current.state.revision);
     });
-    modal.showModal(); input.focus();
+    modal.showModal(); checks.querySelector('input')?.focus();
   }
   return Object.freeze({ manage, session });
 }

@@ -77,20 +77,20 @@ function declaredHex(declaration, property) {
   return value?.length === 4 ? `#${[...value.slice(1)].map((channel) => channel + channel).join('')}` : value ?? null;
 }
 
-test('通常buttonは補助色、submitと明示CTAはアクセント色を使う', () => {
+test('通常ボタンと送信は透過背景と本文色を使う', () => {
   const secondary = declarations('button');
-  assert.match(secondary, /background:\s*var\(--surface/u);
+  assert.match(secondary, /background:\s*transparent/u);
   assert.match(secondary, /color:\s*var\(--primary-text/u);
   const primary = declarations('button[type="submit"],\nbutton.primary-action');
-  assert.match(primary, /background:\s*var\(--accent/u);
-  assert.match(primary, /color:\s*var\(--accent-text/u);
+  assert.match(primary, /background:\s*transparent/u);
+  assert.match(primary, /color:\s*var\(--primary-text/u);
 });
 
 test('通常・主操作・破壊操作それぞれにhoverと押下の完成色を割り当てる', () => {
   assert.match(declarations('button:hover'), /background:\s*var\(--icon-hover/u);
   assert.match(declarations('button:active'), /background:\s*var\(--panel/u);
-  assert.match(declarations('button[type="submit"]:hover,\nbutton.primary-action:hover'), /accent-icon-hover/u);
-  assert.match(declarations('button[type="submit"]:active,\nbutton.primary-action:active'), /accent-pressed/u);
+  assert.match(declarations('button[type="submit"]:hover,\nbutton.primary-action:hover'), /icon-hover/u);
+  assert.match(declarations('button[type="submit"]:active,\nbutton.primary-action:active'), /var\(--panel/u);
   assert.match(declarations('#model-profile-delete-confirm,\n#model-profile-delete-confirm:hover,\nbutton.danger,\nbutton.danger:hover'), /background:\s*#8f3038/iu);
   assert.match(declarations('#model-profile-delete-confirm:active,\nbutton.danger:active'), /background:\s*#76262d/iu);
 });
@@ -240,19 +240,19 @@ test('無効状態は全コントロールで可読性を保ち、hoverやactive
 });
 
 test('Session選択行は共通の選択背景と前景色を使う', () => {
-  const selected = declarations('.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
+  const selected = declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
   assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
   assert.match(selected, /color:\s*var\(--accent-text/u);
-  assert.match(declarations('#project-sidebar .sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
+  assert.match(declarations('#project-panel .project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
 });
 test('最近Session一覧も選択行の共通スタイルを使用する', () => {
-  const selected = declarations('.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
+  const selected = declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])');
   assert.match(selected, /background:\s*var\(--accent-icon-hover/u);
   assert.match(selected, /color:\s*var\(--accent-text/u);
-  assert.match(declarations('#project-sidebar .sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
+  assert.match(declarations('#project-panel .project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small'), /color:\s*inherit/u);
 });
 test('選択中Session行のホバー色と無効ボタンの共有規則を使う', () => {
-  assert.match(declarations('.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within)'), /background:\s*var\(--accent-pressed/u);
+  assert.match(declarations('.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within)'), /background:\s*var\(--accent-pressed/u);
   assert.match(declarationsContaining('.project-sessions button[aria-pressed="true"]:disabled:hover'), /background:\s*transparent/u);
 });
 test('keyboard focus-visibleは共有accent色の3px輪郭と外側offsetで見分けられる', () => {
@@ -269,15 +269,15 @@ test('range入力は標準操作を保ち、共有テーマのtrack・thumbと�
   assert.match(control, /cursor:\s*ew-resize/u);
 
   const track = declarations('input[type="range"]::-webkit-slider-runnable-track');
-  assert.match(track, /background:\s*transparent/u);
-  assert.match(track, /border:\s*1px\s+solid\s+var\(--border/u);
+  assert.match(track, /background:\s*var\(--border/u);
+  assert.match(track, /border:\s*0/u);
   assert.match(track, /border-radius:\s*999px/u);
   assert.match(track, /height:\s*0\.375rem/u);
 
   const thumb = declarations('input[type="range"]::-webkit-slider-thumb');
   assert.match(thumb, /appearance:\s*none/u);
   assert.match(thumb, /background:\s*var\(--accent/u);
-  assert.match(thumb, /border:\s*2px\s+solid\s+var\(--surface/u);
+  assert.match(thumb, /border:\s*0/u);
   assert.match(thumb, /border-radius:\s*50%/u);
   assert.match(thumb, /height:\s*1\.25rem/u);
   assert.match(thumb, /width:\s*1\.25rem/u);

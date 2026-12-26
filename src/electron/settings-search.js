@@ -221,7 +221,7 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
     if (!query && expandedBeforeSearch !== null) {
       restoreNavigationState(navigationBeforeSearch);
       for (const [id, element] of Object.entries(groups)) {
-        if (element) element.open = expandedBeforeSearch.get(id) ?? false;
+        if (element && !element.hasAttribute?.('data-static-group')) element.open = expandedBeforeSearch.get(id) ?? false;
       }
       if (scrollContainer && scrollTopBeforeSearch !== null) {
         const restoreScrollTop = scrollTopBeforeSearch;
@@ -243,15 +243,16 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
       for (const parent of settingsGroups.find((item) => item.id === id)?.parents ?? []) expandedGroups.add(parent);
     }
     for (const [id, element] of Object.entries(groups)) {
-      if (element) element.open = expandedGroups.has(id);
+      if (element && !element.hasAttribute?.('data-static-group')) element.open = expandedGroups.has(id);
     }
     focusTarget = null;
     if (matchingGroups.length === 1) {
       const targetId = resolveSettingsSearchTarget(query);
       const specificTarget = targetId ? targets[targetId] : null;
-      const fallbackTarget = groups[matchingGroups[0]]?.querySelector?.(':scope > summary');
+      const fallbackTarget = groups[matchingGroups[0]]?.querySelector?.(':scope > h3, :scope > summary');
       focusTarget = specificTarget && !specificTarget.disabled && !specificTarget.matches?.(':disabled')
         ? specificTarget : fallbackTarget ?? null;
+      if (focusTarget === fallbackTarget && fallbackTarget?.tagName === 'H3') fallbackTarget.tabIndex = -1;
     }
     status.textContent = matchingGroups.length > 1
       ? translate('複数の設定に該当しました。該当する設定をご確認ください。')
@@ -262,6 +263,9 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
       const targetId = resolveSettingsSearchTarget(query);
       const target = targetId ? targets[targetId] : null;
       const destination = target ?? groups[navigationTarget];
+      for (let parent = target?.parentElement; parent; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+      }
       const scroll = (immediate = false) => {
         if (revision !== searchRevision) return;
         refreshScrollInset();

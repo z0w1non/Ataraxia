@@ -30,7 +30,7 @@ test('空のプロジェクト検索状態は一覧との間に余白を確保�
   assert.match(status, /margin:\s*0\s*;/u);
   assert.match(list, /margin:\s*0\s*;/u);
   assert.match(styles, /#project-session-search-status:empty\s*\{[^}]*display:\s*none\s*;/u);
-  assert.match(styles, /\.project-search-results\s*\{[^}]*display:\s*grid;[^}]*gap:\s*0\s*;/u);
+  assert.match(styles, /#project-panel\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/u);
 });
 
 test('スクロールバーは領域のホバー時だけ丸い棒として表示する', () => {
@@ -112,7 +112,7 @@ test('SVGアイコンの色とボタン面を分離し、hover時にアイコン
 
 test('共通アイコンボタンは通常・hover・押下でglyphの前景色を保つ', () => {
   const close = html.match(/<button\b(?=[^>]*\bid="settings-close")[^>]*>/u)?.[0] ?? '';
-  assert.match(close, /data-icon="dialog-close"/u);
+  assert.match(close, /data-icon="arrow-left"/u);
   assert.doesNotMatch(close, /settings-close-button/u, '個別ボタン用の色スタイルを使わない');
   assert.match(styles, /\.icon-button\[data-icon\]::before[^}]*background-color:\s*currentColor/su);
   assert.match(styles, /\.icon-button\[data-icon="dialog-close"\]::before[^}]*dialog-close\.svg/su);
@@ -272,7 +272,7 @@ test('メディア操作とコードコピーに用途の合う既存SVGを使�
 });
 
 test('作業プロフィールの管理と取込は設定画面に置く', () => {
-  const sidebar = html.match(/<nav id="project-sidebar"[\s\S]*?<\/nav>/u)?.[0] ?? '';
+  const sidebar = html.match(/<nav id="project-panel"[\s\S]*?<\/nav>/u)?.[0] ?? '';
   const displaySettings = html.match(/<section id="settings-page-display"[\s\S]*?<\/section>/u)?.[0] ?? '';
   assert.doesNotMatch(sidebar, /agent-profile-tools-details/u);
   assert.match(displaySettings, /id="agent-profile-tools-details"/u);

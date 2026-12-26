@@ -8,6 +8,18 @@ const item = (id, state = '承認済み', evidence = '記録') => ({ id, state, 
 const rule = (priority, requires = [], parallel = true) => ({ priority, requires, parallel, resources: [],
   remaining: '受け入れ確認', environment: 'Windows', resume: '条件充足', scope: '対象範囲' });
 
+test('候補は先行条件を満たせば選択し明示判断待ちと保留は除く', () => {
+  const items = [item('DEV-001', '候補'), item('DEV-002', '候補'), item('DEV-003', '保留'), item('DEV-004', '候補')];
+  const rules = { 'DEV-001': rule(1), 'DEV-002': { ...rule(1), decisionRequired: true },
+    'DEV-003': rule(1), 'DEV-004': rule(1, [{ id: 'DEV-001', complete: true }]) };
+  assert.deepEqual(selectAvailableWork(items, rules, 5).map(({ id }) => id), ['DEV-001']);
+  assert.ok(explainWork(items, rules, 'DEV-002').reasons.includes('明示判断待ち'));
+  items[0].state = '完了';
+  assert.deepEqual(selectAvailableWork(items, rules, 5).map(({ id }) => id), ['DEV-004']);
+  rules['DEV-002'].decisionRequired = 'true';
+  assert.throws(() => selectAvailableWork(items, rules, 5), /判断条件/u);
+});
+
 test('依存の完了と個別成果を区別し優先度と計画順で独立作業を選ぶ', () => {
   const items = [item('DEV-001', '実施中', '読取経路を検証した'), item('DEV-002'), item('DEV-003'),
     item('DEV-004'), item('DEV-005', '保留')];

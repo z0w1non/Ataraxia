@@ -267,7 +267,7 @@ test('設定ボタンの英語名は実際のaria-labelで検証する', async (
 test('左右分割の受け入れ測定はproject sidebarとconversation panelを比較する', async () => {
   const main = await readFile(path.join(repositoryRoot, 'src', 'electron', 'main.js'), 'utf8');
   const localeFlow = main.slice(main.indexOf('async function runGuiLocaleSmoke()'));
-  assert.match(localeFlow, /const sidebar = document\.querySelector\('#project-sidebar'\)\.getBoundingClientRect\(\);\s*const primary = document\.querySelector\('#conversation-panel'\)\.getBoundingClientRect\(\)/u,
+  assert.match(localeFlow, /const sidebar = document\.querySelector\('#project-panel'\)\.getBoundingClientRect\(\);\s*const primary = document\.querySelector\('#conversation-panel'\)\.getBoundingClientRect\(\)/u,
     '現在のsecondary-view分割でproject sidebarと会話paneの境界を検証してください');
   assert.doesNotMatch(localeFlow, /const primary = document\.querySelector\('#primary-view'\)\.getBoundingClientRect\(\)/u,
     'primary-view全体の矩形を左右の会話paneとして扱わないでください');
@@ -319,7 +319,7 @@ test('英語localeの作業プロフィール操作は設定画面の表示中�
   assert.match(profileFlow, /if \(localeSettingsPanel\.hidden\) localeSettingsToggle\.click\(\)/u);
   assert.match(profileFlow, /localeSettingsTab\.click\(\)/u);
   assert.match(profileFlow, /await waitFor\(\(\) => !localeSettingsPanel\.hidden[\s\S]{0,220}localeSettingsPage\.hidden === false/u);
-  assert.match(profileFlow, /if \(!agentProfileToolsDetails\.open\) agentProfileToolsDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
+  assert.match(profileFlow, /agentProfileToolsDetails\?\.hasAttribute\('data-static-group'\)/u);
   assert.match(profileFlow, /const openWebUiImportClosed = await waitFor\(\(\) => !agentProfileImportDialog\?\.open\)/u);
   assert.match(profileFlow, /openWebUiImportFocusDiagnostics/u,
     '取込dialog close後のfocus先とtrigger到達状態を安全な分類で残してください');

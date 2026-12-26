@@ -46,8 +46,8 @@ test('MCP OAuth smokeは設定画面とdrawerを表示状態にして実操作�
   const flow = main.slice(start, end);
   assert.match(tools, /const settingsPanel = document\.querySelector\('#settings-panel'\);[\s\S]{0,260}if \(settingsPanel\.hidden\) document\.querySelector\('#settings-view-toggle'\)\.click\(\)/u,
     '非表示の設定項目をDOMから操作せず設定画面を実際に表示してください');
-  assert.match(tools, /if \(!details\.open\) details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    '既定で開いているMCP detailsを操作開始時に閉じないでください');
+  assert.doesNotMatch(tools, /details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
+    '常時表示のMCP設定に開閉操作を要求しないでください');
   assert.doesNotMatch(tools + flow, /^\s*details\.querySelector\(':scope > summary'\)\?\.click\(\);/mu,
     '現在の開閉状態を反転する無条件クリックを使わないでください');
 });

@@ -126,7 +126,7 @@ async function createRendererHarness({ misroute = false } = {}) {
     renderReactElements(target, rows) {
       target.replaceChildren(...rows.map((props) => {
         const row = element('li');
-        row.classList.add('session-row', 'sidebar-list-row');
+        row.classList.add('session-row', 'project-panel-list-row');
         row.dataset.sessionBranchDepth = String(props.session.branch_depth);
         const button = element('button');
         button.dataset.sessionId = props.session.id;

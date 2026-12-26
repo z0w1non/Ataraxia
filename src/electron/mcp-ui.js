@@ -3,8 +3,9 @@ import { createExternalDataPresentation } from './external-data-presentation.js'
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
 import { createReactOptionsRenderer } from './react-options-renderer.js';
 import { createReactList } from './react-list.js';
+import { connectSchemaArgumentEditor } from './schema-argument-editor.js';
 
-export function initializeMcpSettingsUi(document, bridge, translate = (value) => value, reactRuntime) {
+export function initializeMcpSettingsUi(document, bridge, translate = (value) => value, reactRuntime, settingsEditor) {
   const options = createReactOptionsRenderer(reactRuntime);
   const formatUi = createLocalizedTemplateTag(translate);
   const externalData = createExternalDataPresentation(translate);
@@ -59,6 +60,8 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   const promptSelect = document.querySelector('#mcp-prompt-select');
   const promptSchema = document.querySelector('#mcp-prompt-schema');
   const promptArguments = document.querySelector('#mcp-prompt-arguments');
+  const toolArgumentsEditor = connectSchemaArgumentEditor({ input: argumentsInput, translate });
+  const promptArgumentsEditor = connectSchemaArgumentEditor({ input: promptArguments, translate });
   const promptDiscover = document.querySelector('#mcp-prompt-discover');
   const promptGet = document.querySelector('#mcp-prompt-get');
   const promptPreview = document.querySelector('#mcp-prompt-preview');
@@ -161,6 +164,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     advertisedTools = [];
     advertisedToolsServerId = '';
     options.update(toolSelect, []);
+    toolArgumentsEditor.load(null);
     toolSelect.disabled = true;
     toolReview.disabled = true;
     result.textContent = translate('');
@@ -222,6 +226,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       oauthOperationId = null;
       servers = await bridge.mcpServers.list();
       json.value = JSON.stringify(servers, null, 2);
+      settingsEditor?.load();
       renderServers();
       oauthStatus.textContent = translate('OAuth接続済みです。認可scope: {scopes}')
         .replace('{scopes}', (connected.grantedScopes ?? []).join(' ') || translate('なし'));
@@ -270,6 +275,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       await bridge.mcpServers.disconnectOAuth(serverId);
       servers = await bridge.mcpServers.list();
       json.value = JSON.stringify(servers, null, 2);
+      settingsEditor?.load();
       oauthConnected = false;
       oauthDisconnectDialog.close();
       renderServers();
@@ -292,9 +298,10 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     if (!form.reportValidity()) return;
     save.disabled = true;
     try {
-      const candidate = JSON.parse(json.value);
+      const candidate = settingsEditor ? settingsEditor.read() : JSON.parse(json.value);
       servers = await bridge.mcpServers.update(candidate);
       json.value = JSON.stringify(servers, null, 2);
+      settingsEditor?.load();
       renderServers();
       status.textContent = translate('MCP設定を保存しました。');
     } catch {
@@ -322,6 +329,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
       result.textContent = JSON.stringify(tools, null, 2);
       options.update(toolSelect, tools.map((tool) => ({ value: tool.name, label: `${tool.title} (${tool.name})` })));
       toolSelect.disabled = tools.length === 0;
+      toolArgumentsEditor.load(tools[0]?.inputSchema);
       toolReview.disabled = tools.length === 0;
       status.textContent = translate('{count}件のMCPツールを取得しました。').replace('{count}', String(tools.length));
     } catch {
@@ -331,6 +339,10 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     } finally {
       if (refreshRevision === toolDiscoveryRevision) renderServers();
     }
+  });
+
+  toolSelect.addEventListener('change', () => {
+    toolArgumentsEditor.load(advertisedTools.find(tool => tool.name === toolSelect.value)?.inputSchema);
   });
 
   function cancelPendingCall() {
@@ -351,7 +363,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     }
     let args;
     try {
-      args = JSON.parse(argumentsInput.value);
+      args = toolArgumentsEditor.read();
       if (!args || typeof args !== 'object' || Array.isArray(args)) throw new TypeError();
     } catch {
       callStatus.textContent = translate('引数はJSONオブジェクトで入力してください。');
@@ -537,6 +549,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   function clearPromptResult() { selectedPrompt = null; promptPreview.value = ''; promptInsert.disabled = true; }
   function renderPromptSelection() {
     const prompt = promptEntries[Number(promptSelect.value)];
+    promptArgumentsEditor.load(prompt?.inputSchema);
     promptSchema.textContent = prompt ? JSON.stringify(prompt.inputSchema, null, 2) : '';
     promptGet.disabled = !prompt || promptServerId !== select.value || Boolean(promptOperationId);
   }
@@ -574,7 +587,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
     const prompt = promptEntries[Number(promptSelect.value)];
     if (!prompt || promptServerId !== select.value) { promptStatus.textContent = translate('prompt一覧を取得し直してください。'); return; }
     let args;
-    try { args = JSON.parse(promptArguments.value); if (!args || typeof args !== 'object' || Array.isArray(args)) throw new TypeError(); }
+    try { args = promptArgumentsEditor.read(); if (!args || typeof args !== 'object' || Array.isArray(args)) throw new TypeError(); }
     catch { promptStatus.textContent = translate('引数はJSONオブジェクトで入力してください。'); return; }
     clearPromptResult(); const operationId = crypto.randomUUID(); promptOperationId = operationId;
     promptGet.disabled = true; promptDiscover.disabled = true; promptStatus.textContent = translate('MCP promptを取得しています。');
@@ -645,6 +658,7 @@ export function initializeMcpSettingsUi(document, bridge, translate = (value) =>
   return bridge.mcpServers.list().then((loaded) => {
     servers = loaded;
     json.value = JSON.stringify(servers, null, 2);
+    settingsEditor?.load();
     renderServers();
   }).catch(() => {
     status.textContent = translate('MCP設定を読み込めませんでした。');

@@ -19,7 +19,7 @@ test('引用操作の完了はクリック通知で確認し購読を解除す�
   t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
   const action = new EventTarget();
   const source = { textContent: 'synthetic', parentElement: { querySelector: () => action } };
-  globalThis.document = { querySelectorAll: () => [source] };
+  globalThis.document = { querySelector: () => action };
   let subscribed = 0, removed = 0;
   const wait = (read, predicate, options) => {
     assert.equal(options.intervalMs, null);
@@ -53,10 +53,10 @@ const [renderer, main, runner, summary, english] = await Promise.all([
 test('conversation selection quote is bounded to one message and changes only the composer draft', async () => {
   const quote = await readFile(new URL('../../src/electron/react-conversation-quote.js', import.meta.url), 'utf8');
   assert.match(renderer, /createConversationQuoteInsertion\(\{\s*excerpt,[\s\S]{0,300}?draftText:\s*pending\?\.action\s*===\s*quoteButton\s*\?\s*pending\.draftText\s*:\s*conversationRequest\.value/u);
-  assert.match(renderer, /source\.contains\(selectedNode\)/u);
-  assert.match(renderer, /const onMouseDown = \(event\) => \{[\s\S]{0,600}?pendingConversationQuoteSelection\s*=\s*\{\s*sourceId:\s*body\.dataset\.quoteSourceId,\s*excerpt:\s*selection\.toString\(\),\s*action,\s*\.\.\.resolveConversationQuoteSelection\(savedComposerQuoteSelection, conversationRequest\.value,/u,
-    'Chromiumがmousedownでselectionを解除する前に会話本文とComposer選択範囲を捕捉してください');
-  assert.match(renderer, /action\.addEventListener\('mousedown', onMouseDown\)/u);
+  assert.match(renderer, /source && item\.contains\(source\) && quoteAction && !selection\.isCollapsed/u);
+  assert.match(renderer, /add\('quote', translate\('適用箇所を引用'\)/u);
+  assert.match(renderer, /pendingConversationQuoteSelection = \{ sourceId: source\.dataset\.quoteSourceId, excerpt, action: quoteAction, \.\.\.draft \}/u);
+  assert.match(renderer, /quoteAction\.disabled = false;\s*quoteAction\.click\(\)/u);
   assert.match(renderer, /savedComposerQuoteSelection\s*=\s*\{\s*draftText:\s*conversationRequest\.value,[\s\S]{0,200}?selectionLength:\s*conversationRequest\.selectionEnd\s*-\s*conversationRequest\.selectionStart/u);
   assert.match(renderer, /conversationRequest\.dispatchEvent\(new Event\('input'/u);
   assert.match(renderer, /conversationRequest\.setSelectionRange\(insertion\.caret_index/u);

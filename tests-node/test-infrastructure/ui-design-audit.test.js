@@ -10,7 +10,7 @@ test('共有CSSの合成変異を代表規則と全規則の両方で検出す�
   const mutations = [
     ['icon-button-border', 'button.ui-button.icon-button { border: 2px solid red; }'],
     ['settings-search-sticky', '#settings-search-area { position: static; top: 0; }'],
-    ['project-row-hover', '.sidebar-list-row:is(:hover, :focus-within) { background: red; }'],
+    ['project-row-hover', '.project-panel-list-row:is(:hover, :focus-within) { background: red; }'],
     ['project-actions-visibility', '.project-row .project-actions-trigger { opacity: 1; }'],
     ['stable-state-layout', '.synthetic-row:hover { padding: 8px; }'],
   ];
@@ -138,7 +138,7 @@ test('UI監査は共有CSSのアイコン枠と設定検索の固定領域を検
   const css = 'button.ui-button.icon-button { border: 0; padding: 0; } #settings-search-area { position: sticky; top: 0; }'
     + ' #conversation-panel button.ui-button.icon-button:not(:hover):not(:active) { background: transparent; }'
     + ' #conversation-panel button.ui-button.icon-button:not(:hover):not(:active):not(:disabled) { color: var(--primary-text); }'
-    + ' .sidebar-list-row:is(:hover, :focus-within) { background: var(--icon-hover); } .project-row .project-accordion-trigger:hover { background: transparent; }'
+    + ' .project-panel-list-row:is(:hover, :focus-within) { background: var(--icon-hover); } .project-row .project-accordion-trigger:hover { background: transparent; }'
     + ' .project-row .project-actions-trigger { opacity: 0; } .project-row:is(:hover, :focus-within) :is(.project-quick-create-session, .project-actions-trigger) { opacity: 1; }'
     + ' textarea.ui-textarea { background: var(--drawer); color: var(--primary-text); }';
   assert.deepEqual(inspectUiStyleContracts(css).filter((check) => !check.passed), []);

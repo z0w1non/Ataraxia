@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // テストの子プロセスには専用のホームとアプリデータ領域だけを渡す。
@@ -67,7 +67,12 @@ export function createTestUserDataEnvironment(repositoryRoot, environment = proc
         || !lstatSync(markerPath).isFile() || lstatSync(markerPath).isSymbolicLink()
         || readFileSync(markerPath, 'utf8') !== marker) throw new Error('テスト領域の所有権を確認できません。');
     verifyTree(root);
-    rmSync(root, { recursive: true });
+    // 清掃失敗時も所有権を検証できるよう、マーカーは最後に除去する。
+    for (const name of readdirSync(root)) {
+      if (name !== '.owner') rmSync(path.join(root, name), { recursive: true, maxRetries: 10, retryDelay: 200 });
+    }
+    rmSync(markerPath);
+    rmdirSync(root);
   }
   return { env, root, cleanup };
 }

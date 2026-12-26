@@ -52,7 +52,6 @@ export async function inspectWebResearch(messages) {
     && !document.querySelector('#web-search-settings-save')?.disabled);
   if (!ready) return { passed: false, ready };
   const webSearchDetails = document.querySelector('#web-search-settings-details');
-  if (webSearchDetails && !webSearchDetails.open) webSearchDetails.querySelector(':scope > summary')?.click();
   setChecked('#web-search-enabled', true);
   setValue('#web-search-endpoint', 'https://search.example.test');
   setValue('#web-search-maximum-results', '5');
@@ -60,8 +59,6 @@ export async function inspectWebResearch(messages) {
   const settingsSaved = await waitFor(() => document.querySelector('#web-search-settings-status').textContent === messages['Web検索設定を保存しました。']);
   if (!settingsPanel.hidden) document.querySelector('#settings-close').click();
   const inputTools = document.querySelector('#composer-input-tools');
-  const inputToolsInitiallyOpen = inputTools.open;
-  if (!inputTools.open) inputTools.querySelector('summary').click();
   if (!document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })) throw new Error('Web search control is hidden.');
   const composer = document.querySelector('#conversation-request');
   const composerBefore = composer.value;
@@ -121,7 +118,6 @@ export async function inspectWebResearch(messages) {
   const resultCount = document.querySelectorAll('#web-search-results input[type=checkbox]').length;
   const dialogClosedAfterInsert = !dialog.open;
   const pageStayedUninsertedUntilAction = noAutomaticInsertion && pageInserted;
-  if (!inputToolsInitiallyOpen) inputTools.querySelector('summary').click();
   return { passed: Boolean(settingsSaved && resultsShown && resultCount === 1 && closedSearchCanRetry
     && pageReadEnabledForSingleSelection && pageShown && pageStayedUninsertedUntilAction && pageInsertDidNotSend
     && referenceInserted && referenceInsertDidNotSend && dialogClosedAfterInsert),

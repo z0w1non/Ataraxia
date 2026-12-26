@@ -66,7 +66,7 @@ export async function inspectZoomLayout(mainWindow) {
           throw new Error('Zoom layout control did not reach its expected state.');
         }
       };
-      const sidebarToggle = document.querySelector('#workspace-sidebar-toggle');
+      const sidebarToggle = document.querySelector('#workspace-project-toggle');
       const sidebarInitiallyOpen = sidebarToggle?.getAttribute('aria-expanded') === 'true';
       if (!sidebarInitiallyOpen) {
         sidebarToggle?.click();
@@ -88,7 +88,7 @@ export async function inspectZoomLayout(mainWindow) {
           clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, scrollTop: element.scrollTop,
           overflowY: style.overflowY, visible: bounds.width > 0 && bounds.height > 0 };
       };
-      const sidebar = rect(document.querySelector('#project-sidebar'));
+      const sidebar = rect(document.querySelector('#project-panel'));
       const projectList = rect(document.querySelector('#project-list'));
       const projectRow = rect(document.querySelector('#project-list > li[data-project-name]'));
       const projectButtons = [...document.querySelectorAll('#project-list .project-row > [data-project-accordion]')];
@@ -175,7 +175,7 @@ export async function inspectZoomLayout(mainWindow) {
         .filter((control) => control?.visible);
       const sessionRow = sessionRowElement ? { ...rect(sessionRowElement), controls: sessionControls } : null;
       if (sessionRow) {
-        const sidebarElement = document.querySelector('#project-sidebar');
+        const sidebarElement = document.querySelector('#project-panel');
         const scrollportRect = () => {
           const bounds = sidebarElement.getBoundingClientRect();
           const left = bounds.left + sidebarElement.clientLeft;
@@ -217,7 +217,7 @@ export async function inspectZoomLayout(mainWindow) {
         scrollWidth: document.documentElement.scrollWidth, clientHeight: document.documentElement.clientHeight,
         scrollHeight: document.documentElement.scrollHeight };
       return { viewport: { width: innerWidth, height: innerHeight }, layoutMode: matchMedia('(min-width: 55rem)').matches ? 'split' : 'stacked',
-        sidebarOverlay: ['fixed', 'absolute'].includes(getComputedStyle(document.querySelector('#project-sidebar')).position),
+        sidebarOverlay: ['fixed', 'absolute'].includes(getComputedStyle(document.querySelector('#project-panel')).position),
         sidebar, projectList, projectRow, projectButtonBorderless, projectButtonFocusBorderless, exportMenu, sessionRow, primary, request, submit, composerControlsOverlap,
         zoomTarget, sessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select]').length,
         selectedSessionDomCount: document.querySelectorAll('#project-list .project-sessions:not(.archived-session-browser) [data-session-select][aria-pressed="true"]').length,
@@ -230,7 +230,7 @@ export async function inspectZoomLayout(mainWindow) {
         projectSessionInventory, document: documentBounds };
       } finally {
         if (!sidebarInitiallyOpen && sidebarToggle?.getAttribute('aria-expanded') === 'true') {
-          document.querySelector('#workspace-sidebar-close')?.click();
+          document.querySelector('#workspace-project-close')?.click();
         }
       }
     })()`, true);

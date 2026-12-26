@@ -1,8 +1,9 @@
 import { createReactOptionsRenderer } from './react-options-renderer.js';
 import { connectDialogFocusReturn } from './dialog-focus-return.js';
 import { createExternalDataPresentation } from './external-data-presentation.js';
+import { connectSchemaArgumentEditor } from './schema-argument-editor.js';
 
-export async function initializeOpenApiUi(document, bridge, translate = (value) => value, reactRuntime) {
+export async function initializeOpenApiUi(document, bridge, translate = (value) => value, reactRuntime, settingsEditor) {
   const options = createReactOptionsRenderer(reactRuntime);
   const externalData = createExternalDataPresentation(translate);
   const form = document.querySelector('#openapi-settings-form');
@@ -24,6 +25,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
   const schemaDisplay = document.querySelector('#openapi-operation-schema');
   const runForm = document.querySelector('#openapi-run-form');
   const argumentsInput = document.querySelector('#openapi-operation-arguments');
+  const argumentsEditor = connectSchemaArgumentEditor({ input: argumentsInput, translate });
   const runButton = document.querySelector('#openapi-run');
   const operationStatus = document.querySelector('#openapi-operation-status');
   const resultDisplay = document.querySelector('#openapi-operation-result');
@@ -52,6 +54,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
 
   function renderServers(preferred = serverSelect.value) {
     settingsInput.value = JSON.stringify(servers, null, 2);
+    settingsEditor?.load();
     options.update(serverSelect, servers.map((server) => ({ value: server.id,
       label: `${server.name}${server.enabled ? '' : translate('（無効）')}`, disabled: !server.enabled })));
     if (servers.some((server) => server.id === preferred && server.enabled)) serverSelect.value = preferred;
@@ -66,7 +69,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    try { servers = await bridge.openApi.updateServers(JSON.parse(settingsInput.value)); renderServers(); settingsStatus.textContent = translate('OpenAPI設定を保存しました。'); }
+    try { servers = await bridge.openApi.updateServers(settingsEditor ? settingsEditor.read() : JSON.parse(settingsInput.value)); renderServers(); settingsStatus.textContent = translate('OpenAPI設定を保存しました。'); }
     catch { settingsStatus.textContent = translate('OpenAPI設定を保存できませんでした。JSON配列とHTTPS/loopback URLを確認してください。'); }
   });
   serverSelect.addEventListener('change', () => renderServers(serverSelect.value));
@@ -122,6 +125,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
   });
   function renderOperation() {
     const operation = selectedOperation();
+    argumentsEditor.load(operation?.inputSchema);
     schemaDisplay.textContent = operation ? JSON.stringify(operation.inputSchema, null, 2) : '';
     runButton.disabled = !operation;
   }
@@ -132,7 +136,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
     if (!server || !operation) return;
     runButton.disabled = true; operationStatus.textContent = translate('要求確認後にHTTP要求を送信します。');
     try {
-      const result = await bridge.openApi.run(server.id, operation.operationId, JSON.parse(argumentsInput.value));
+      const result = await bridge.openApi.run(server.id, operation.operationId, argumentsEditor.read());
       if (result.status === 'cancelled') { operationStatus.textContent = translate('要求は送信されませんでした。'); return; }
       resultText = `HTTP ${result.statusCode} ${result.contentType}${result.isError ? '（エラー応答）' : ''}\n${result.body}`;
       resultDisplay.textContent = resultText; resultInsert.disabled = false;

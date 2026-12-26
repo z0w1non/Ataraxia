@@ -8,7 +8,7 @@ export function SessionRow({ projectName, session, recent = false, selected, run
   const suffix = recent ? '-recent' : '';
   const statusId = `session-workflow-status-${session.id}${suffix}`;
   const state = [session.unread ? labels.unread : '', recent ? projectName : ''].filter(Boolean).join(' · ');
-  return element('li', { className: 'session-row sidebar-list-row', 'data-session-branch-depth': session.branch_depth,
+  return element('li', { className: 'session-row project-panel-list-row', 'data-session-branch-depth': session.branch_depth,
     onContextMenu: (event) => {
       event.preventDefault(); event.stopPropagation(); controller.current?.openAt(event.clientX, event.clientY);
     } },

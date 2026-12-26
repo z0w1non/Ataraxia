@@ -328,6 +328,11 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
   let notifications = 0;
   const input = { value: JSON.stringify(original), dispatchEvent() {} };
   const status = { textContent: '' };
+  const timeout = { value: '10', dispatchEvent() {
+    const candidate = JSON.parse(input.value);
+    candidate[0].timeout_seconds = Number(this.value);
+    input.value = JSON.stringify(candidate);
+  } };
   const save = { disabled: false, click() {
     this.disabled = true;
     queueMicrotask(() => {
@@ -347,6 +352,7 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
     '#command-policy-json': input,
     '#command-policy-save': save,
     '#command-policy-status': status,
+    '#command-policy-rule-0-timeout_seconds': timeout,
   };
   const waitForDom = async (predicate) => {
     notifications++;

@@ -343,7 +343,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
   const mainRight = viewportWidth - 24;
   const projectLeft = mainLeft;
   const projectRight = split ? projectLeft + 368 : mainRight;
-  const primaryLeft = split ? projectRight + 20 : mainLeft;
+  const primaryLeft = split ? projectRight : mainLeft;
   const primaryRight = mainRight;
   const conversationLeft = primaryLeft;
   const conversationRight = primaryRight;
@@ -355,11 +355,11 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     height: bottom - top, visible: true });
   const elements = {
     main: element(mainLeft, mainRight, 0, 1100),
-    projectSidebar: element(projectLeft, projectRight, 0, projectsBottom),
+    projectPanel: element(projectLeft, projectRight, 0, projectsBottom),
     projectCreate: element(projectLeft, projectRight, 20, 45),
     projectList: element(projectLeft, projectRight, 80, split ? 1030 : 230),
-    primaryView: element(primaryLeft, primaryRight, split ? 0 : projectsBottom + 20, 1100),
-    conversationPanel: element(conversationLeft, conversationRight, split ? 20 : projectsBottom + 20, 1060),
+    primaryView: element(primaryLeft, primaryRight, split ? 0 : projectsBottom, 1100),
+    conversationPanel: element(conversationLeft, conversationRight, split ? 20 : projectsBottom, 1060),
     conversationEntries: element(conversationLeft + 20, conversationRight - 20, split ? 70 : 300, split ? 460 : 690),
     composerTools: element(conversationLeft + 20, conversationRight - 20, split ? 625 : 855, split ? 635 : 865),
     composer: element(conversationLeft + 20, conversationRight - 160, split ? 480 : 710, split ? 620 : 850),
@@ -389,7 +389,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
   ] };
   const settingsView = name.endsWith('-settings');
   if (settingsView) {
-    for (const selector of ['projectSidebar', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
+    for (const selector of ['projectPanel', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
       'conversationEntries', 'composerTools', 'composer', 'submit']) {
       elements[selector].visible = false;
       elements[selector] = { ...elements[selector], left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
@@ -407,7 +407,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     elements.modelParameterEditor.visible = false;
   }
   elements.projectList.scrollContainers = elements.projectList.bottom > projectsBottom
-    ? [{ id: 'project-sidebar', clientHeight: projectsBottom,
+    ? [{ id: 'project-panel', clientHeight: projectsBottom,
       scrollHeight: Math.max(projectsBottom + 2, elements.projectList.bottom), scrollTop: 0 }]
     : [];
   return { name, activeSettingsPage: name.endsWith('-settings') ? 'display' : undefined, zoomFactor: name.startsWith('zoom-') ? 2 : 1,
@@ -433,7 +433,7 @@ function snapshot(name, windowWidth, windowHeight, viewportWidth, viewportHeight
     document: { clientWidth: viewportWidth, scrollWidth: viewportWidth, scrollHeight: settingsView ? 1200 : 1100 },
     layoutMode: split ? 'split' : 'stacked',
     layoutRules: { workspace: { display: 'grid', gridTemplateColumns: split
-      ? `368px ${primaryRight - primaryLeft}px` : `${mainRight - mainLeft}px`, columnGap: '20px', rowGap: '20px' },
+      ? `368px ${primaryRight - primaryLeft}px` : `${mainRight - mainLeft}px`, columnGap: '0px', rowGap: '0px' },
       composer: { display: 'grid', gridTemplateColumns: viewportWidth <= 480 ? '400px' : '700px 120px' } }, elements };
 }
 
@@ -513,8 +513,8 @@ test('設定画面は選択中のdrawer内容だけを監査しProjectと会話�
   modelSample.elements.modelParameterEditor.visible = true;
   assert.equal(assessLayoutSamples(samples).valid, true,
     assessLayoutSamples(samples).failures.join('\n'));
-  modelSample.elements.projectSidebar.visible = true;
-  assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('projectSidebar remains visible')));
+  modelSample.elements.projectPanel.visible = true;
+  assert.ok(assessLayoutSamples(samples).failures.some((failure) => failure.includes('projectPanel remains visible')));
 });
 
 test('200 percent layout audit rejects a wide or incorrectly recorded zoom sample', () => {
@@ -642,8 +642,8 @@ test('サイドバー内でscrollできるProject一覧は文書高さを越え�
   sample.document.scrollHeight = 1100;
   sample.elements.projectList.top = 500;
   sample.elements.projectList.bottom = 1300;
-  sample.elements.projectList.scrollContainers = [{ id: 'project-sidebar', clientHeight: 600, scrollHeight: 1200, scrollTop: 0 }];
-  sample.elements.projectSidebar.bottom = 850;
+  sample.elements.projectList.scrollContainers = [{ id: 'project-panel', clientHeight: 600, scrollHeight: 1200, scrollTop: 0 }];
+  sample.elements.projectPanel.bottom = 850;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, true, result.failures.join('\n'));
 });
@@ -655,7 +655,7 @@ test('狭幅の一覧オーバーレイは会話領域の幅を維持し、画�
   zoom.elements.primaryView.top = zoom.elements.main.top;
   const initial = assessLayoutSamples(samples).failures.join('\n');
   assert.doesNotMatch(initial, /zoom-main layout (?:overlay sidebar|stacked workspace regions|stacked layout)/u);
-  zoom.elements.projectSidebar.right = zoom.viewport.width + 20;
+  zoom.elements.projectPanel.right = zoom.viewport.width + 20;
   assert.match(assessLayoutSamples(samples).failures.join('\n'), /zoom-main layout overlay sidebar/u);
 });
 
@@ -665,9 +665,9 @@ test('stacked配置ではProject欄の高さをviewport内に制限し、内部s
   minimum.expandedDetails = [];
   minimum.elements.sessionRow = samples.find((sample) => sample.name === 'minimum-collapsed').elements.sessionRow;
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
-  minimum.elements.projectSidebar.height = minimum.viewport.height * 2;
-  minimum.elements.projectSidebar.bottom = minimum.elements.projectSidebar.top + minimum.elements.projectSidebar.height;
-  minimum.elements.primaryView.top = minimum.elements.projectSidebar.bottom + 20;
+  minimum.elements.projectPanel.height = minimum.viewport.height * 2;
+  minimum.elements.projectPanel.bottom = minimum.elements.projectPanel.top + minimum.elements.projectPanel.height;
+  minimum.elements.primaryView.top = minimum.elements.projectPanel.bottom + 20;
   minimum.elements.conversationPanel.top = minimum.elements.primaryView.top;
   minimum.elements.main.bottom = 2400;
   minimum.elements.primaryView.bottom = 2300;
@@ -675,7 +675,7 @@ test('stacked配置ではProject欄の高さをviewport内に制限し、内部s
   minimum.document.scrollHeight = 2400;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /stacked projectSidebar exceeds its viewport height budget/u);
+  assert.match(result.failures.join('\n'), /stacked projectPanel exceeds its viewport height budget/u);
 });
 
 test('stacked配置ではscroll領域内のProject一覧全体を会話領域との文書順比較に使わない', () => {
@@ -693,11 +693,11 @@ test('stacked配置ではscroll領域内のProject一覧全体を会話領域と
   samples[samples.findIndex((sample) => sample.name === 'minimum-collapsed')] = minimum;
   minimum.elements.projectList.top = 900;
   minimum.elements.projectList.bottom = 1400;
-  minimum.elements.projectSidebar.height = 200;
-  minimum.elements.projectSidebar.bottom = 200;
-  minimum.elements.projectList.scrollContainers = [{ id: 'project-sidebar', clientHeight: 200,
+  minimum.elements.projectPanel.height = 200;
+  minimum.elements.projectPanel.bottom = 200;
+  minimum.elements.projectList.scrollContainers = [{ id: 'project-panel', clientHeight: 200,
     scrollHeight: 1400, scrollTop: 0 }];
-  minimum.elements.primaryView.top = 220;
+  minimum.elements.primaryView.top = 200;
   minimum.elements.conversationPanel.top = 240;
   minimum.elements.conversationEntries.top = 280;
   minimum.elements.conversationEntries.bottom = 400;
@@ -903,8 +903,8 @@ test('広いWindowでProject一覧と会話領域が一列に縦積みされる�
   assert.equal(result.valid, false);
   assert.match(result.failures.join('\n'), /requires split layout mode/u);
   const overlappingSplit = { ...regular, layoutMode: 'split', elements: { ...regular.elements,
-    primaryView: { ...regular.elements.primaryView, left: regular.elements.projectSidebar.left,
-      right: regular.elements.projectSidebar.right } } };
+    primaryView: { ...regular.elements.primaryView, left: regular.elements.projectPanel.left,
+      right: regular.elements.projectPanel.right } } };
   const overlapResult = assessLayoutSamples([overlappingSplit, minimum, ...collapsed]);
   assert.equal(overlapResult.valid, false);
   assert.match(overlapResult.failures.join('\n'), /split layout must place primaryView/u);
@@ -914,15 +914,15 @@ test('split workspace grid measures usable sidebar width and validates tracks ag
   const samples = completeSnapshots();
   const wide = samples.find((sample) => sample.name === 'regular');
   wide.layoutRules.workspace.gridTemplateColumns = '700px 544px';
-  wide.elements.projectSidebar.left = 0;
-  wide.elements.projectSidebar.right = 700;
-  wide.elements.projectSidebar.width = 700;
+  wide.elements.projectPanel.left = 0;
+  wide.elements.projectPanel.right = 700;
+  wide.elements.projectPanel.width = 700;
   wide.elements.primaryView.left = 720;
   wide.elements.primaryView.right = 1264;
   wide.elements.primaryView.width = 544;
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /projectSidebar track is outside its 18–23 rem width/u);
+  assert.match(result.failures.join('\n'), /projectPanel track is outside its 18–23 rem width/u);
 
   const mismatched = completeSnapshots();
   const mismatchedWide = mismatched.find((sample) => sample.name === 'regular');
@@ -937,31 +937,31 @@ test('分割表示でsidebar内に収まらないProject一覧には計測可能
   samples[0].elements.projectList.scrollContainers = [];
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /no measurable project-sidebar scroll path/u);
+  assert.match(result.failures.join('\n'), /no measurable project-panel scroll path/u);
 });
 
 test('Project一覧のスクロール経路は実際のスクロール範囲を持つ場合だけ有効とする', () => {
   const samples = completeSnapshots();
   const regular = samples.find((sample) => sample.name === 'regular');
   regular.elements.projectList.scrollContainers = [{
-    id: 'project-sidebar', clientHeight: 400, scrollHeight: 400, scrollTop: 0,
+    id: 'project-panel', clientHeight: 400, scrollHeight: 400, scrollTop: 0,
   }];
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /no measurable project-sidebar scroll path/u);
+  assert.match(result.failures.join('\n'), /no measurable project-panel scroll path/u);
 });
 
 test('Project一覧の最大スクロール距離がsidebarからのはみ出し量に足りない場合は拒否する', () => {
   const samples = completeSnapshots();
   const regular = samples.find((sample) => sample.name === 'regular');
-  const clippedBy = regular.elements.projectList.bottom - regular.elements.projectSidebar.bottom;
+  const clippedBy = regular.elements.projectList.bottom - regular.elements.projectPanel.bottom;
   regular.elements.projectList.scrollContainers = [{
-    id: 'project-sidebar', clientHeight: 400, scrollHeight: 410, scrollTop: 0,
+    id: 'project-panel', clientHeight: 400, scrollHeight: 410, scrollTop: 0,
   }];
   assert.ok(clippedBy > 11, 'fixture must clip by more than the reported maximum scroll distance');
   const result = assessLayoutSamples(samples);
   assert.equal(result.valid, false);
-  assert.match(result.failures.join('\n'), /no measurable project-sidebar scroll path/u);
+  assert.match(result.failures.join('\n'), /no measurable project-panel scroll path/u);
 });
 
 test('設定画面の通常・最小Window実寸を必須とし入力領域の幅と縦順を検証する', () => {

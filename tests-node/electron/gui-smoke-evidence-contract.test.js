@@ -611,7 +611,8 @@ test('GUI cold-start smoke は実再起動の引数保持と終了確認を要�
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.ok(main.includes('cold-start-relaunch-result.json'));
   assert.match(main, /const restartApplication = createElectronRestart\(app,/u);
-  assert.match(main, /parameters\.dispatchEvent\(new Event\('change'/u);
+  assert.match(main, /parameters\.dispatchEvent\(new Event\('input'/u);
+  assert.match(main, /querySelector\('#startup-parameter-save'\)\.click\(\)/u);
   assert.ok(smokeRunner.includes('coldRelaunchExited'));
   assert.ok(smokeRunner.includes('coldStartRelaunchVerified'));
 });
@@ -1209,8 +1210,8 @@ test('MCP resource/prompt smokeはclose buttonで取消し、draftとfocusを保
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const flow = await readFile(new URL('../../src/electron/gui-smoke-mcp-resources.js', import.meta.url), 'utf8');
   assert.match(main, /inspectMcpResourcePrompt\.toString\(\)/u);
-  assert.match(flow, /mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,1400}mcpSettingsSummary\?\.click\(\)[\s\S]{0,420}mcpSettingsDetailsOpened/u,
-    'MCP操作前に設定画面へ移動し、MCP disclosureを実際のsummary操作で開いてください');
+  assert.match(flow, /mcpSettingsPanel\.hidden\)\s*mcpSettingsToggle\.click\(\)[\s\S]{0,1400}mcpSettingsDetailsOpened/u,
+    'MCP操作前に設定画面へ移動し、常時表示の設定を確認してください');
   assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton;[\s\S]{0,1800}?resourceOpenButton\.click\(\)/u,
     'resource dialogは起動buttonにfocusしてから開いてください');
   assert.match(flow, /resourceOpenButton\.focus\(\);\s*const resourceOpenerFocusedBeforeOpen\s*=\s*document\.activeElement\s*===\s*resourceOpenButton/u,

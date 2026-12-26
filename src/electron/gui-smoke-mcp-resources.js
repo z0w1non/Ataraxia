@@ -43,12 +43,10 @@ export async function inspectMcpResourcePrompt(projectName, sessionId, trace = (
     throw new Error('MCP settings tab did not open.');
   }
   const mcpSettingsViewOpened = !mcpSettingsPanel.hidden;
-  const mcpSettingsDetails = resourceOpenButton.closest('details');
-  const mcpSettingsSummary = mcpSettingsDetails?.querySelector(':scope > summary');
-  if (mcpSettingsDetails && !mcpSettingsDetails.open) mcpSettingsSummary?.click();
+  const mcpSettingsDetails = resourceOpenButton.closest('[data-static-group]');
   const mcpDetailsDeadline = Date.now() + 3000;
-  await waitUntil(() => !mcpSettingsDetails || mcpSettingsDetails.open, mcpDetailsDeadline);
-  const mcpSettingsDetailsOpened = mcpSettingsDetails?.open === true;
+  await waitUntil(() => mcpSettingsDetails?.checkVisibility(), mcpDetailsDeadline);
+  const mcpSettingsDetailsOpened = mcpSettingsDetails?.checkVisibility() === true;
   if (![...resourceServerSelect.options].some((option) => option.value === 'smoke_http')) {
     const json = document.querySelector('#mcp-settings-json');
     const save = document.querySelector('#mcp-settings-save');

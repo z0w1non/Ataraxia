@@ -89,6 +89,7 @@
 | [`UI_DYNAMIC_MENU_CONTRACTS.md`](UI_DYNAMIC_MENU_CONTRACTS.md) | 動的メニューの表示条件、操作対象、権限境界と保存・取消の対応。 |
 | [`STARTUP_FAILURE_REPORT.md`](STARTUP_FAILURE_REPORT.md) | GUI起動障害の観測、原因調査、修正、再確認の履歴。 |
 | [`COMMAND_EXECUTION_BLOCKS.md`](COMMAND_EXECUTION_BLOCKS.md) | 実行を阻害されたコマンドについて、観測事実と制約を記録する台帳。 |
+| [`VISIBLE_TEST_PERMISSIONS.md`](VISIBLE_TEST_PERMISSIONS.md) | 表示ありテストの実行先、必要な権限、失敗記録と切り分け。 |
 | [`RAG_RETRIEVAL_REVIEW.md`](RAG_RETRIEVAL_REVIEW.md) | RAG検索集合の読取レビューと評価上の制約。 |
 
 検証記録は記載された環境・日時・範囲に対する証拠として読む。過去の成功や阻害記録だけから、現在の状態や後続操作の許可を推定しない。
@@ -118,9 +119,9 @@
 
 | 種別 | 形式 | 主な管理先 | 割当済み最大ID |
 |---|---|---|---|
-| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-019` |
+| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-023` |
 | 設計方針 | `POL-NNN` | `docs/DESIGN_PRINCIPLES.md` | `POL-021` |
 | 開発知見 | `KNW-NNN` | `docs/ENGINEERING_KNOWLEDGE.md` | `KNW-078` |
 | アーキテクチャ移行段階 | `MIG-NN` | `docs/ARCHITECTURE_REDESIGN.md` | `MIG-20` |
 | 改善案 | `IMP-NNN` | 各改善案・履歴の管理資料 | `IMP-075` |
-| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-352` |
+| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-353` |

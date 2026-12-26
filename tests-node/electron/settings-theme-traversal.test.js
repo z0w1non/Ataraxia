@@ -82,7 +82,7 @@ test('設定の機能別検査は左メニュー順に従い、共通検査を�
 
 test('セッション行の選択とホバーは操作ボタン領域まで背景を共有する', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.sidebar-list-row:has\([^}]*\[data-recent-session-select\][^}]*background:\s*var\(--accent-icon-hover/su);
-  assert.match(css, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su);
-  assert.match(css, /\.sidebar-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/su);
+  assert.match(css, /\.project-panel-list-row:has\([^}]*\[data-recent-session-select\][^}]*background:\s*var\(--accent-icon-hover/su);
+  assert.match(css, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  assert.match(css, /\.project-panel-list-row:has\([^}]*:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--accent-pressed/su);
 });

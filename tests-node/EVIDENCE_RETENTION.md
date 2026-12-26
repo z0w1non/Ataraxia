@@ -8,9 +8,31 @@
 | 最終受け入れまたは影響不明 | Windowsで `npm run test:all` と、許可条件を満たした環境で `npm run test:all:links` を別々に実行する。 |
 | GUI変更 | 通常・リンク専用検証に加え `npm run test:ui` を実行する。実フォーカス、可視性、ネイティブ操作に影響する場合は表示スモークを追加する。 |
 | GUI実行成果物に影響する変更 | 必須テスト成功後に `npm run package:desktop` で標準配布先を更新する。配布経路に影響する操作は `npm run smoke:packaged-electron` で確認する。 |
-| 検証失敗・環境制約 | 原因と未確認範囲を記録する。許可を拒否された経路は実行主体や接続先を変えて再試行しない。 |
+| 検証失敗・環境制約 | 原因と未確認範囲を記録し、必要な権限を確保して再実行する。 |
 
-通常のnpm検証入口はホストで実行する。保存したWindows Sandbox用資産を明示実行した場合は専用領域で結果を回収し、起動失敗時にホストへ切り替えない。
+通常suiteはホストで実行する。可視5入口は時刻設定に従ってホストまたはWindows Sandboxへ振り分ける。Sandbox実行では専用領域で結果を回収する。
+
+## テスト実行権限
+
+Windowsでは次の実測・実装に基づき、必要な実行許可を初回から既存の許可機構で確保する。Codexの通常実行は低整合性、許可された実行は中整合性で、いずれもAdministratorsはdeny-onlyだった。`require_escalated` はCodexの実行環境の許可を要求する指定であり、Windows管理者権限の付与を意味しない。許可機構の判断は適用される。
+
+| 対象 | 初回の実行条件と根拠 |
+|---|---|
+| `npm run test:all`、`npm test`、純粋なNode単体検査 | 通常実行。合成領域のファイル読書きとNode子プロセスを使う。リンク操作は専用suiteに分離される。 |
+| `npm run test:all:links` | 所有GUID付きfixtureでhardlink・junction等を作成するため、初回から `require_escalated`。過去の通常実行では7件が `EPERM`、許可実行では7件成功。 |
+| `npm run test:ui`、`npm run test:ui:changed`、`npm run smoke:electron:hidden` | 初回から `require_escalated`。WindowsのElectron起動、合成領域のACL設定・読書き・子プロセス終了を許可範囲とする。過去の非表示GUIは許可実行で成功している。 |
+| `npm run test:electron-node` | Electron同梱Nodeを `ELECTRON_RUN_AS_NODE=1` で起動する。通常の低整合性ではElectron実行ファイルの起動失敗が記録されているため、初回から `require_escalated` を指定する。このNode専用経路の今回の実測はない。 |
+| `npm run smoke:electron`、`npm run smoke:electron-runtime` | 初回から `require_escalated`。現行設定では土日および平日7〜9時・19〜24時にWSBを使い、通常実行の `wsb` 起動は拒否、許可実行で起動・可視ランタイム成功。平日9〜19時のホスト実行でも対話デスクトップとElectron起動を含む許可を確保する。 |
+| `npm run integration:native-picker`、`npm run integration:native-confirmation` | 初回から `require_escalated`。WSBまたはホストの対話デスクトップ、所有プロセスの照会とウィンドウメッセージを使う。許可実行で確認は成功、選択はダイアログ検出失敗。追加昇格で選択が成功する証拠はない。 |
+| `npm run smoke:packaged-electron` | 初回から `require_escalated`。可視GUIと所有一時配布先の生成・実行を許可する。今回WSB内の配布生成は成功、GUI受け入れは失敗。 |
+| `npm run package:desktop` | ローカル配置済み資産と出力先を使用する。取得が必要な場合は外部HTTPSの許可を別に確保する。過去に通常実行で `github.com` の `ENOTFOUND` が発生し、許可実行で成功した。取得を伴う場合は初回から取得先の許可を含める。 |
+| `smoke:electron-safe-storage` | Electron起動とOS暗号化機能、合成資格情報の保存を使う。WindowsのElectron起動とACL操作を含む `require_escalated` を初回から指定する。 |
+| `smoke:node-cli-workflow-loopback`、`smoke:workspace-embedding-loopback`、`smoke:mcp-http-loopback`、`smoke:mcp-oauth-loopback`、`smoke:web-research-loopback`、`smoke:audio-transcription-loopback`、`smoke:prompt-autocomplete-loopback`、`smoke:koboldcpp-completion-loopback`、`smoke:model-comparison-loopback` | 所有listenerのloopback待受・接続と対象子プロセスの許可を初回から `require_escalated` で確保する。過去にloopbackの `EACCES` を観測。 |
+| `smoke:command`、`smoke:node-cli`、`smoke:session-lock`、`smoke:executor-process`、`smoke:mcp-stdio`、`smoke:legacy-project-migration`、`integration:windows-hidden-console`、`integration:backend-lifecycle-process` | 通常実行。所有合成領域の読書きと子プロセス起動・終了を使用する。 |
+| `integration:local-web` | Electron、Edgeのheadless起動、loopback待受・接続を含めて初回から `require_escalated`。 |
+| `smoke:koboldcpp-process`、`integration:koboldcpp-local-model`、`integration:koboldcpp-workflow-e2e`、`integration:whisper-local` | 所有プロセスとloopbackの許可を初回から確保する。実モデル・GPU・外部資源の使用はそれぞれの承認範囲に従う。 |
+
+起動後の製品検査失敗は権限不足と区別する。修正や実行条件の変更後は必要な範囲を再実行できる。許可が必要な再実行では既存機構で権限を確保する。実表示の実測は [権限調査](../docs/VISIBLE_TEST_PERMISSIONS.md) に記録した。
 
 対象が重なる場合も必須の最終検証を省略しない。成功再利用は監査済みの純粋テストを差分実行する場合に限る。GUIの表示・配布検証を非表示検証で代替しない。
 
@@ -100,7 +122,7 @@ CIでは同じ記録と集計を既存のArtifactへ14日間保存する。CIの
 
 ## test内のhardlink・symlink境界操作
 
-Windowsのsnapshot testはGUID付きtest fixture内にhardlinkを作り、model inventory testは同じ所有fixture内にdirectory symlink／junctionを作る。これら5ケースは`npm run test:all:links`に分離し、残りのケースは`npm run test:all`で通常権限のまま実行する。Codexから実行するときは通常suiteを先に実行し、リンク操作suiteだけへ昇格実行権限を要求する。許可範囲はここに列挙したtestが作成・所有するGUID付き一時fixture内のlinkに限り、製品・利用者データや任意の既存pathには広げない。承認を得られない場合はリンクsuiteを未確認として扱い、通常suite全体を昇格しない。各testは所有マーカー、絶対path、再解析ポイントを確認してfixtureをcleanupする。cleanupを確認できない実行は成功扱いにしない。
+Windowsのsnapshot testはGUID付きtest fixture内にhardlinkを作り、model inventory testは同じ所有fixture内にdirectory symlink／junctionを作る。これらは `npm run test:all:links` に分離する。初回権限は [テスト実行権限](#テスト実行権限) に従う。許可対象は各testが作成・所有するGUID付き一時fixture内のlinkとする。各testは所有マーカー、絶対path、再解析ポイントを確認してfixtureをcleanupする。cleanupを確認できない実行は成功扱いにしない。
 
 ## Windows GUI smokeのウィンドウ表示
 
@@ -123,7 +145,7 @@ Node実行器は選択したテスト定義、パッケージ設定、テスト�
 
 失敗時の `NODE_SUITE_DIAGNOSTICS` は、観測した例外コード、テスト位置、取得できた作業ツリー内のスタック位置を集約する。未知の例外は `unknown` とし、本文や未知コードを要約に含めない。位置は原因調査の手掛かりであり、根本原因の確定には詳細ログを確認する。
 
-修正後は対象を `node tests-node/run-test-and-prune.js --changed-path <相対パス>` で再実行する。未知の依存や削除では全件へ戻る。詳細が必要な再実行では `ATARAXIA_KEEP_TEST_EVIDENCE=1` を明示し、検証後に通常の所有・清掃規則を確認する。自動再試行は行わない。
+修正後は対象を `node tests-node/run-test-and-prune.js --changed-path <相対パス>` で再実行する。未知の依存や削除では全件へ戻る。詳細が必要な再実行では `ATARAXIA_KEEP_TEST_EVIDENCE=1` を明示し、検証後に通常の所有・清掃規則を確認する。権限不足の場合は必要な許可を確保して再実行する。
 
 ## GUI検証の要約
 

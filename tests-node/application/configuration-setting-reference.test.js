@@ -60,7 +60,9 @@ test('日本語・英語の参照定義は同じ安全な設定パスだけを�
   assert.equal(new Set(paths.English).size, paths.English.length);
   const hasPath = (path) => path.split('.').reduce((value, part) => value && Object.hasOwn(value, part) ? value[part] : undefined, defaults) !== undefined;
   assert.ok(paths.English.every(hasPath));
-  assert.deepEqual(paths.Japanese.filter((path) => path.startsWith('gui.')).sort(), Object.keys(defaults.gui).map((path) => `gui.${path}`).sort());
+  const guiPaths = Object.entries(defaults.gui).flatMap(([key, value]) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.keys(value).map(child => `gui.${key}.${child}`) : [`gui.${key}`]);
+  assert.deepEqual(paths.Japanese.filter((path) => path.startsWith('gui.')).sort(), guiPaths.sort());
   const safeGeneralSettings = ['json_retry_limit', 'streaming_enabled', 'workflow_budget.enabled', 'workflow_budget.max_model_calls',
     'workflow_budget.max_generated_tokens', 'workflow_budget.max_elapsed_ms', 'context_compression.enabled',
     'context_compression.trigger_tokens', 'context_compression.target_tokens', 'llm_input_format', 'json_pretty', 'json_indent',
@@ -110,9 +112,11 @@ test('日本語・英語の参照定義は同じ安全な設定パスだけを�
     'every baseline application configuration leaf must be explicitly referenceable or explicitly excluded');
   for (const entries of Object.values(catalog)) {
     assert.ok(entries.every((entry) => typeof entry.referenceable === 'boolean' && entry.editable === true));
-    assert.ok(entries.filter((entry) => entry.path === 'gui.background_image' || entry.path === 'gui.background_folders')
+    const privateBackground = entry => ['gui.background_image', 'gui.background_folders'].includes(entry.path)
+      || entry.path.startsWith('gui.background_view.');
+    assert.ok(entries.filter(privateBackground)
       .every((entry) => entry.referenceable === false));
-    assert.ok(entries.filter((entry) => !['gui.background_image', 'gui.background_folders'].includes(entry.path))
+    assert.ok(entries.filter(entry => !privateBackground(entry))
       .every((entry) => entry.referenceable === true));
   }
 });

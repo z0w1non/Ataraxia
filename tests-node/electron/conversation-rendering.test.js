@@ -232,7 +232,7 @@ test('実行状況は待機・取消・失敗と未計測を折りたたみ表�
   assert.equal(timeline.dataset.workflowTimeline, 'true');
   assert.equal(timeline.open ?? false, false);
   const list = timeline.children[1];
-  assert.deepEqual(list.children.map((item) => item.children[0]?.children[0]?.textContent ?? item.textContent),
+  assert.deepEqual(list.children.map((item) => item.children[0]?.children[0]?._textContent ?? item.textContent),
     ['core · 完了', 'verifier · 失敗', 'executor · 取消', '待機中']);
   assert.match(list.children[1].textContent, /未計測/u);
   assert.match(timeline.textContent, /再計画: 2/u);
@@ -247,10 +247,10 @@ test('所要時間と再試行回数を一行にまとめ、上限不明と無�
   const view = createView({ entries: [{ kind: 'assistant_report', body: '回答', workflow_result: { state: { history } } }] });
   const workflow = panelChildren(view.children[0]).find(child => child.tagName === 'DETAILS');
   const items = workflow.children.at(-1).children[1].children;
-  assert.equal(items[0].children[0].children[1].textContent, '25 ms 2 / 3');
-  assert.equal(items[0].children[0].children[1].className, 'conversation-generation-duration');
-  assert.equal(items[1].children[0].children[1].textContent, '0 ms 1 / ∞');
-  assert.equal(items[2].children[0].children[1].textContent, '未計測 0 / ?');
+  const metric = item => item.children[0].children[0].children.find(child => child.className === 'conversation-generation-duration');
+  assert.equal(metric(items[0]).textContent, '25 ms 2 / 3');
+  assert.equal(metric(items[1]).textContent, '0 ms 1 / ∞');
+  assert.equal(metric(items[2]).textContent, '未計測 0 / ?');
 });
 
 test('読み上げボタンは同じ要素で停止と開始を切り替える', () => {
@@ -490,7 +490,7 @@ test('完了した回答を先に表示し、ワークフロー全体は初期�
   assert.equal(workflow.children[0].textContent, 'ワークフローの詳細');
   const roles = workflow.children.filter((child) => child.dataset.workflowRole === 'true');
   assert.deepEqual(roles.map((role) => role.open), [false, false]);
-  assert.deepEqual(roles.map((role) => role.children[0].textContent), ['core', 'reporter']);
+  assert.deepEqual(roles.map((role) => role.children[0]._textContent), ['core', 'reporter']);
   assert.equal(plain.children.some((child) => child.tagName === 'DETAILS'), false);
 });
 
@@ -648,7 +648,7 @@ test('展開したロール結果は個別のUTC保存時刻を端末timezoneで
       status: 'complete', timestamp: roleTimestamp, elapsed_ms: 1234, result: { role_text: '根拠' } }] } } }] };
   const view = createView(conversation, new FakeElement('ol'), { locale: 'en-GB', timeZone: 'Asia/Tokyo' });
   const roleDetails = panelChildren(view.children[0]).find((child) => child.tagName === 'DETAILS').children.find((child) => child.tagName === 'DETAILS');
-  const roleTime = roleDetails?.children.find((child) => child.className === 'conversation-entry-timestamp');
+  const roleTime = roleDetails?.children[0].children.find((child) => child.className === 'conversation-generation-duration');
   assert.ok(roleTime, 'ロール結果の生成時間を表示する');
   assert.equal(roleTime.textContent, '1234 ms');
   assert.ok(!roleDetails.children.some((child) => child.tagName === 'TIME'));
@@ -760,14 +760,14 @@ test('バックエンド生成回答とReporterを含む各role結果を会話DO
   assert.equal(candidateRow, undefined, '回答候補本文を重複表示しないでください');
   assert.equal(request.children.some((child) => child.classNames.has('conversation-candidate')), false);
   const roleDetails = panelChildren(report).find((child) => child.tagName === 'DETAILS').children.filter((child) => child.dataset.workflowRole === 'true');
-  assert.deepEqual(roleDetails.map((details) => details.children[0].textContent),
+  assert.deepEqual(roleDetails.map((details) => details.children[0]._textContent),
     ['根拠を調査しています', '変更を確認しています', '回答をまとめています'], '完了したrole結果を段階名で実行順に並べてください');
-  assert.deepEqual(roleDetails.map((details) => quoteBody(details.children[2])?.textContent),
+  assert.deepEqual(roleDetails.map((details) => quoteBody(details.children[1])?.textContent),
     ['根拠を調査しました。', '内容を検証しました。', '最終結果をまとめました。'],
     '各roleのrole_textを対応する展開項目に描画してください');
   assert.deepEqual(roleDetails.map((details) => details.open), [false, false, false], 'ロール結果は初期状態で閉じてください');
-  assert.deepEqual(roleDetails.map((details) => details.children[2].dataset.tokenCountBody),
-    roleDetails.map((details) => quoteBody(details.children[2])?.textContent), '表示したロール本文をトークン計測へ渡してください');
+  assert.deepEqual(roleDetails.map((details) => details.children[1].dataset.tokenCountBody),
+    roleDetails.map((details) => quoteBody(details.children[1])?.textContent), '表示したロール本文をトークン計測へ渡してください');
 });
 
 test('会話項目メニューから開く依頼編集dialogは保存済み本文をIPC経由で更新する', async () => {

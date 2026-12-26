@@ -1203,7 +1203,8 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     }
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
       assertTrustedSender(event);
-      if (['gui.background_image', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)) {
+      if (['gui.background_image', 'gui.background_view', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)
+          || (typeof path === 'string' && path.startsWith('gui.background_view.'))) {
         throw new TypeError('Use the background controls.');
       }
       const result = await configurationSettings.set(path, value);

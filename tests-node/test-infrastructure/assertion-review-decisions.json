@@ -736,7 +736,7 @@
 {"file":"tests-node/platform/node-runtime-legacy-boundary.test.js","target":"構造保持","reason":"製品入口とJS実装のPowerShell・WPF実行依存禁止を確認する。","lines":[41],"sha256":"41bdfd7813f636f76afc6b6af8e7d3966bbbe7714ad483f6a197db553ef4a51b"},
 {"file":"tests-node/platform/role-prompt-resolver.test.js","target":"動作保持","reason":"全ロールIDの実JSONと本文への解決を確認する。","lines":[165],"sha256":"25eca901c9ec746ca30ccf313dd1b8f20cc072c3213704e060651bcec0344484"},
 {"file":"tests-node/platform/smoke-wrapper-timeout-contract.test.js","target":"構造保持","reason":"各laneの有限期限と子プロセスツリー終了を確認する。","lines":[24],"sha256":"9eadeff459bb8f0686d4976b411a20cee462b56b42fc22943f1ffba439acb79d"},
-{"file":"tests-node/platform/third-party-license-coverage.test.js","target":"構造保持","reason":"配布内のElectron・Chromium・Node通知の説明を確認する。","lines":[59],"sha256":"8f21ca7f0b588ff7488947e9c405d9694592655eaf693093b9966d7cf3c7f507"},
+{"file":"tests-node/platform/third-party-license-coverage.test.js","target":"構造保持","reason":"配布内のElectron・Chromium・Node通知の説明を確認する。","lines":[83],"sha256":"6f7a59778b959403dc3f2b90121659b54e9b13dc8ca99f9c612528c2cf46e6e8"},
 {"file":"tests-node/platform/workspace-change-adapter.test.js","target":"動作保持","reason":"上限付き文書読取とbyte hash保持・非対応形式報告を確認する。","lines":[278],"sha256":"889655f61fcb817a320d9455dc279ee030c8bd5d73e08b424f98185e6feb243e"},
 {"file":"tests-node/test-infrastructure/dependency-graph-cache.test.js","target":"動作保持","reason":"変更内容だけ再解析して全再構築と一致を確認する。","lines":[27],"sha256":"a4d57a96f6835dfa5cd369bb87702628d2324f42509b4d5aa0497d443d208d2a"},
 {"file":"tests-node/test-infrastructure/development-test-output-summary.test.js","target":"動作保持","reason":"GUI段階と終了結果の未完了・失敗の区別を確認する。","lines":[14],"sha256":"b6406b49dc46de37d81e6027b2b100e395abc83ad906a15eaedf741c70abbb0e"},

@@ -1,6 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectSettingsChangeReview, createSettingsChangeReview, formatSettingsReviewValue } from '../../src/electron/settings-change-review.js';
+import { isModelPresetReviewCurrent } from '../../src/electron/model-parameter-preset-review.js';
+
+test('生成プリセットの確認後は共有値、選択、対象の変更と削除を拒否する', () => {
+  const expected = { activePresetId: 'old', selectedId: 'new', requestParameters: { temperature: 0.5 },
+    selectedParameters: { temperature: 0.8 } };
+  const current = { selectedId: 'new', settings: { request_parameters: { temperature: 0.5 } },
+    catalog: { active_preset_id: 'old', presets: [{ id: 'new', request_parameters: { temperature: 0.8 } }] } };
+  assert.equal(isModelPresetReviewCurrent(expected, current), true);
+  for (const change of [
+    (value) => { value.selectedId = 'other'; },
+    (value) => { value.settings.request_parameters.temperature = 0.6; },
+    (value) => { value.catalog.active_preset_id = 'other'; },
+    (value) => { value.catalog.presets[0].request_parameters.temperature = 0.9; },
+    (value) => { value.catalog.presets = []; },
+  ]) {
+    const changed = structuredClone(current);
+    change(changed);
+    assert.equal(isModelPresetReviewCurrent(expected, changed), false);
+  }
+});
+
+test('生成プリセットの確認は既定値照会を省き、取消では変更を承認しない', async () => {
+  class Control extends EventTarget { textContent = ''; disabled = false; }
+  class Dialog extends EventTarget {
+    controls = Object.fromEntries(['label', 'current', 'next', 'default', 'scope', 'reset', 'cancel', 'save'].map((key) => [key, new Control()]));
+    querySelector(selector) { return this.controls[selector.match(/"([^"]+)"/u)[1]] ?? null; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event('close')); }
+  }
+  const dialog = new Dialog();
+  let defaults = 0;
+  const review = connectSettingsChangeReview({ dialog, getDefault: async () => { defaults++; }, translateKey: String });
+  const current = { preset_id: 'old', request_parameters: { temperature: 0.5 } };
+  const next = { preset_id: 'new', request_parameters: { temperature: 0.8 } };
+  const pending = review('model.request_parameters', current, next, '生成設定',
+    { allowReset: false, skipDefault: true, appliesAt: 'next_request' });
+  for (let i = 0; i < 10 && !dialog.open; i++) await Promise.resolve();
+  assert.equal(dialog.open, true);
+  assert.equal(defaults, 0);
+  assert.equal(dialog.controls.reset.disabled, true);
+  assert.equal(dialog.controls.scope.textContent, 'gui_review_next_request');
+  assert.deepEqual(JSON.parse(dialog.controls.current.textContent), current);
+  assert.deepEqual(JSON.parse(dialog.controls.next.textContent), next);
+  dialog.controls.cancel.dispatchEvent(new Event('click'));
+  assert.deepEqual(await pending, { accepted: false });
+});
 
 test('設定の適用時点と初期値を変更単位で区別する', () => {
   const immediate = createSettingsChangeReview('gui.show_request_time', false, true, false);

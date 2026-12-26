@@ -1,5 +1,5 @@
 // 表示版と非表示版で背景選択・保存・描画を検査する。
-export async function inspectGuiBackground(exerciseSources = false, waitForState, measureFrames) {
+export async function inspectGuiBackground(exerciseSources = false, waitForState, measureFrames, verifyVideo = true) {
   const find = (id) => document.getElementById(id);
   const wait = (predicate) => waitForState(predicate, { timeoutMs: 15000,
     message: "Background UI state timed out: " + String(predicate) });
@@ -8,10 +8,8 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
   const api = window.ataraxia.guiBackground;
   const previous = await api.get();
   const backgroundDetails = find("background-settings-details");
-  const backgroundWasOpen = backgroundDetails.open;
   const openBackground = () => {
     find("settings-tab-background").click();
-    if (!backgroundDetails.open) backgroundDetails.querySelector(':scope > summary').click();
   };
   const imageButton = (name) => [...find("gui-background-images").querySelectorAll("button")].find((button) => button.textContent.trim() === name);
   const clickImage = async (name, selected) => {
@@ -49,6 +47,98 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
     await wait(() => document.documentElement.dataset.guiBackground === "true");
     const saved = await api.get();
     const rendered = getComputedStyle(document.documentElement).backgroundImage.includes('data:image/png');
+    const scope = find('gui-background-scope');
+    scope.value = 'global'; scope.dispatchEvent(new Event('change', { bubbles: true }));
+    const scoped = await api.getScoped({});
+    const position = find('gui-background-position'), dialog = find('gui-background-position-dialog');
+    await wait(() => !position.disabled && Boolean(document.documentElement.style.getPropertyValue('--gui-background-size')));
+    position.click();
+    const canvas = find('gui-background-preview'), scale = find('gui-background-scale');
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    scale.value = '2'; scale.dispatchEvent(new Event('input', { bubbles: true }));
+    find('gui-background-center').click();
+    find('gui-background-position-cancel').click();
+    const positionCancelled = !dialog.open && (await api.getScoped({})).scopes.global.scale === scoped.scopes.global.scale;
+    position.click(); scale.value = '1.5'; scale.dispatchEvent(new Event('input', { bubbles: true }));
+    find('gui-background-position-save').click();
+    await wait(async () => (await api.getScoped({})).scopes.global.scale === 1.5);
+    const positionSaved = !dialog.open && document.documentElement.style.getPropertyValue('--gui-background-size').length > 0;
+    const updated = await api.getScoped({});
+    await api.setScoped({ scope: 'global', expected: updated.scopes.global, value: scoped.scopes.global });
+    document.dispatchEvent(new Event('gui-background-context-changed'));
+    if (!positionCancelled || !positionSaved) throw new Error('Background position controls failed.');
+    if (exerciseSources && document.hidden === false) {
+      const autoSelect = find('gui-background-auto-select');
+      await wait(() => !autoSelect.disabled);
+      autoSelect.click();
+      await wait(async () => (await api.getScoped({})).scopes.global.autoSelect === true);
+      const automatic = await api.getScoped({});
+      await api.setScoped({ scope: 'global', expected: automatic.scopes.global, value: scoped.scopes.global });
+      document.dispatchEvent(new Event('gui-background-context-changed'));
+      const tagDialog = find('gui-background-tags-dialog'), tagMedia = find('gui-background-tag-media');
+      const originalTags = (await api.getTags()).tags[sample.id] ?? [];
+      find('gui-background-tags').click();
+      await wait(() => tagDialog.open);
+      tagMedia.value = sample.id; tagMedia.dispatchEvent(new Event('change', { bubbles: true }));
+      const tagText = find('gui-background-tag-text'); tagText.value = 'manual';
+      find('gui-background-tag-save').click();
+      await wait(async () => (await api.getTags()).tags[sample.id]?.[0] === 'manual');
+      find('gui-background-tag-propose').click();
+      await wait(() => !find('gui-background-tag-review').hidden);
+      find('gui-background-tag-discard').click();
+      if ((await api.getTags()).tags[sample.id]?.[0] !== 'manual') throw new Error('Manual background tags were changed.');
+      find('gui-background-tag-propose').click();
+      await wait(() => !find('gui-background-tag-review').hidden);
+      find('gui-background-tag-replace').click();
+      await wait(async () => (await api.getTags()).tags[sample.id]?.includes('synthetic'));
+      if (await api.chooseTagged({ answer: 'synthetic', current: '' }) !== sample.id) throw new Error('Background tag matching failed.');
+      const stored = (await api.getTags()).tags[sample.id] ?? [];
+      await api.saveTags({ id: sample.id, expected: stored, tags: originalTags });
+      find('gui-background-tag-close').click();
+      // 非表示ウィンドウでは Chromium が canvas の動画フレームを生成しない場合がある。
+      if (verifyVideo && !document.hidden) {
+      const { createBackgroundViewportUi, validateBackgroundMedia } = await import('./background-viewport-ui.js');
+      const fixture = document.createElement('canvas'); fixture.width = 64; fixture.height = 48;
+      const paint = fixture.getContext('2d'), stream = fixture.captureStream(10);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' }), chunks = [];
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      const recorded = new Promise((resolve, reject) => { recorder.onstop = resolve; recorder.onerror = reject; });
+      recorder.start();
+      let tick = 0;
+      const drawing = setInterval(() => { paint.fillStyle = (++tick % 2) ? '#247' : '#742'; paint.fillRect(0, 0, 64, 48); }, 50);
+      try { await new Promise(resolve => setTimeout(resolve, 500)); }
+      finally { clearInterval(drawing); recorder.stop(); stream.getTracks().forEach(track => track.stop()); }
+      await recorded;
+      const url = await new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject;
+        reader.readAsDataURL(new Blob(chunks, { type: 'video/webm' }));
+      });
+      await validateBackgroundMedia(document, url);
+      let rejected = false;
+      try { await validateBackgroundMedia(document, 'data:video/webm;base64,AAAA'); } catch { rejected = true; }
+      if (!rejected) throw new Error('Invalid background video was accepted.');
+      const frame = document.createElement('iframe'); frame.title = 'Synthetic background verification';
+      frame.style.cssText = 'position:fixed;width:120px;height:90px;bottom:0;right:0;pointer-events:none';
+      document.body.append(frame);
+      const inner = frame.contentDocument;
+      for (const id of ['gui-background-position', 'gui-background-position-dialog']) inner.body.append(find(id).cloneNode(true));
+      let failed = false;
+      const surface = createBackgroundViewportUi({ document: inner, onSave() {}, onError() { failed = true; },
+        getEditValue: () => ({ x: 0.5, y: 0.5, scale: 1, playing: true }) });
+      try {
+        const view = { x: 0.5, y: 0.5, scale: 1, playing: true };
+        surface.update(url, view);
+        const video = inner.querySelector('#gui-background-video-layer video');
+        await wait(() => failed || (video.videoWidth === 64 && !video.paused));
+        if (failed) throw new Error('Synthetic background video failed.');
+        const original = video.getAttribute('src');
+        surface.update(url, { ...view, scale: 2, x: 0.8, playing: false });
+        if (!video.paused || video.getAttribute('src') !== original || !video.muted || !video.loop) {
+          throw new Error('Background video position or playback was reset.');
+        }
+      } finally { surface.dispose(); frame.remove(); }
+      }
+    }
     find("settings-tab-display").click();
     const display = await window.ataraxia.guiTheme.getDisplaySettings();
     const theme = await window.ataraxia.guiTheme.get();
@@ -77,14 +167,14 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
     try {
       await wait(() => !opacity.disabled && !reset.disabled);
       await setSurface({ opacityPercent: 45, blurPixels: 12, blurDisabled: false });
-      const panels = ['conversation-panel', 'settings-panel', 'project-sidebar'].map((id) => find(id));
+      const panels = ['conversation-panel', 'settings-panel', 'project-panel'].map((id) => find(id));
       let blurred = true;
       for (const selection of ['light', 'dark']) {
         await setTheme(selection);
         blurred &&= panels.every((panel) => {
           const style = getComputedStyle(panel);
-          return style.backdropFilter === 'blur(12px)' && style.opacity === '1'
-            && /\/\s*0\.45\s*\)$/u.test(style.backgroundColor);
+          const expectedSurface = style.backgroundColor === 'rgba(0, 0, 0, 0)';
+          return style.backdropFilter === 'blur(12px)' && style.opacity === '1' && expectedSurface;
         });
       }
       if (measureFrames) {
@@ -137,7 +227,6 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
         if (original) await clickImage(original.name, original.id);
       }
     }
-    if (backgroundDetails.open !== backgroundWasOpen) backgroundDetails.querySelector(':scope > summary').click();
     if (wasHidden) find("settings-close").click();
     else find("settings-tab-display").click();
   }

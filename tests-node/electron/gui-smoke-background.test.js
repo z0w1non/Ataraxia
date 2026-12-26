@@ -5,7 +5,7 @@ import { createGuiObservedWait, waitForGuiSmokeState } from '../../src/electron/
 
 test('背景の共有スモークは選択と復元を行い、設定画面を元の状態へ戻す', async (t) => {
   let selected = '';
-  const panel = { hidden: true };
+  const panel = { id: 'settings-panel', hidden: true };
   const details = { open: false, querySelector: () => ({ click: () => { details.open = !details.open; } }) };
   const image = { textContent: "synthetic.png", getAttribute: () => String(selected === "sample"),
     click() { selected = selected ? "" : "sample"; document.documentElement.dataset.guiBackground = String(Boolean(selected));
@@ -27,17 +27,29 @@ test('背景の共有スモークは選択と復元を行い、設定画面を�
     'gui-background-images': gallery, 'settings-tab-background': { click() {} },
     'gui-theme-select': theme,
     'gui-panel-opacity': opacity, 'gui-panel-blur': blur, 'gui-panel-blur-disabled': disabled, 'gui-panel-surface-reset': reset,
-    'conversation-panel': {}, 'project-sidebar': {},
+    'conversation-panel': { id: 'conversation-panel' }, 'project-panel': { id: 'project-panel' },
     'settings-view-toggle': { click: () => { panel.hidden = false; } },
     'settings-tab-display': { click() {} }, 'settings-close': { click: () => { panel.hidden = true; } } };
-  const document = { getElementById: (id) => elements[id], documentElement: { dataset: {} }, body: { append() {} },
+  let view = { image: 'sample', x: 0.5, y: 0.5, scale: 1, playing: true };
+  const dialog = { open: false };
+  const scale = { value: '1', dispatchEvent() {} };
+  elements['gui-background-scope'] = { value: 'global', dispatchEvent() {} };
+  elements['gui-background-position-dialog'] = dialog;
+  elements['gui-background-position'] = { disabled: false, click() { dialog.open = true; } };
+  elements['gui-background-preview'] = { dispatchEvent() {} };
+  elements['gui-background-scale'] = scale;
+  elements['gui-background-center'] = { click() {} };
+  elements['gui-background-position-cancel'] = { click() { dialog.open = false; } };
+  elements['gui-background-position-save'] = { click() { dialog.open = false; view = { ...view, scale: Number(scale.value) }; } };
+  const document = { getElementById: (id) => elements[id], documentElement: { dataset: {}, style: { getPropertyValue: () => '10px' } }, body: { append() {} }, dispatchEvent() {},
     createElement: () => ({ setAttribute() {}, showPopover() {}, matches: () => true,
       getBoundingClientRect: () => ({ width: 10, height: 10 }), remove() {} }) };
-  const previous = { document: globalThis.document, window: globalThis.window, getComputedStyle: globalThis.getComputedStyle };
-  Object.assign(globalThis, { document, window: { ataraxia: { guiBackground: { get: async () => ({ selected, images: [{ id: 'sample', name: 'synthetic.png' }], folders: [] }) },
+  const previous = { document: globalThis.document, window: globalThis.window, getComputedStyle: globalThis.getComputedStyle, KeyboardEvent: globalThis.KeyboardEvent };
+  Object.assign(globalThis, { document, KeyboardEvent: Event, window: { ataraxia: { guiBackground: { get: async () => ({ selected, images: [{ id: 'sample', name: 'synthetic.png' }], folders: [] }),
+    getScoped: async () => ({ scopes: { global: view } }), setScoped: async ({ value }) => { view = value; } },
     guiTheme: { get: async () => ({ selection }), getDisplaySettings: async () => ({ panelSurface: surface }) } } },
-    getComputedStyle: () => ({ backgroundImage: 'url(data:image/png;base64,YQ==)', opacity: '1',
-      backgroundColor: `color(srgb 0 0 0 / ${surface.opacityPercent / 100})`,
+    getComputedStyle: (element) => ({ backgroundImage: 'url(data:image/png;base64,YQ==)', opacity: '1',
+      backgroundColor: 'rgba(0, 0, 0, 0)',
       backdropFilter: !surface.blurDisabled && surface.blurPixels ? `blur(${surface.blurPixels}px)` : 'none' }) });
   t.after(() => Object.assign(globalThis, previous));
   assert.deepEqual(await inspectGuiBackground(false, createGuiObservedWait(waitForGuiSmokeState,

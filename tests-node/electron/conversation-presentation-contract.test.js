@@ -26,7 +26,8 @@ test('会話の常用操作はアイコンに名前とツールチップを持�
 });
 
 test('最近のセッション一覧をプロジェクト一覧の後に置く', () => {
-  const section = html.match(/<section aria-label="プロジェクト">[\s\S]*?<\/section>/u)?.[0] ?? '';
+  const section = html.match(/<nav id="project-panel"[^>]*>[\s\S]*?<\/nav>/u)?.[0] ?? '';
+  assert.doesNotMatch(section, /<section\b/u, 'プロジェクト領域を追加しない');
   assert.ok(section.indexOf('id="project-list"') >= 0);
   assert.ok(section.indexOf('id="recent-sessions-details"') > section.indexOf('id="project-list"'),
     '最近のセッションはプロジェクト一覧の下に置いてください');

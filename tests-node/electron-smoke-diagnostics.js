@@ -246,7 +246,7 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
       if (viewFocus) sections.push(`View transition focus diagnostic: ${JSON.stringify(viewFocus)}`);
       const accessibility = findNamedObject(JSON.parse(checkFailureLine), 'accessibleNameAudit');
       if (accessibility) sections.push(`View transition details diagnostic: ${JSON.stringify({
-        projectSidebarHiddenInSettings: accessibility.projectSidebarHiddenInSettings,
+        projectPanelHiddenInSettings: accessibility.projectPanelHiddenInSettings,
         settingsDrawersOperated: accessibility.settingsDrawersOperated,
         settingsDrawerStates: (accessibility.settingsDrawerStates ?? []).filter((state) => !state.selected
           || !state.pageVisible || !state.searchAlwaysVisible || !state.generationVisible),

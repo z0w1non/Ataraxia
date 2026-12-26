@@ -124,7 +124,7 @@ test('設定タブと開閉操作は全ページの表示・選択・復元を�
     damage(value);
     assert.equal(assessGuiSettingsNavigation(value), false);
   }
-  assert.match(inspectGuiSettingsNavigation.toString(), /summary[\s\S]*click/u);
+  assert.match(inspectGuiSettingsNavigation.toString(), /data-static-group/u);
   assert.equal((source.match(/inspectGuiSettingsNavigation\.toString\(\)/gu) ?? []).length, 3);
 });
 
@@ -133,7 +133,8 @@ test('追加操作の検査は非表示スモークに接続され、実操作�
   assert.match(source, /inspectGuiSupplementalOperations\.toString\(\)/u);
   assert.equal((source.match(/inspectGuiSupplementalOperations\.toString\(\)/gu) ?? []).length, 3);
   assert.match(source, /if \(!Object\.values\(supplementalOperationsAudit\)\.every\(Boolean\)\)/u);
-  for (const selector of ['#skip-navigation-link', '#recent-sessions-details > summary', '#emoji-picker-open',
+  assert.match(probe, /recent\.querySelector\('h3'\)/u);
+  for (const selector of ['#skip-navigation-link', '#emoji-picker-open',
     '#conversation-attachment-pick', '#personal-memory-insert']) {
     assert.ok(probe.includes(`click('${selector}')`), selector);
   }
@@ -170,7 +171,7 @@ test('配色検査は欠落・低コントラスト・復元失敗を拒否す�
   const view = () => ({ controlCount: 2, visibleTextNodeCount: 3, failures: [], textFailures: [],
     indicatorContrast: { count: 1, failures: [] }, conversationIcons: [
       { id: 'settings-view-toggle', background: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', hovered: false, active: false },
-      { id: 'conversation-submit', background: 'rgb(208, 208, 208)', backgroundImage: 'none', hovered: false, active: false }
+      { id: 'conversation-submit', background: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', hovered: false, active: false }
     ] });
   const states = () => ({ normal: { visible: true, foreground: 'rgb(1, 2, 3)', background: 'rgb(4, 5, 6)', opacity: 1 },
     selected: { visible: true, foreground: 'rgb(7, 8, 9)', background: 'rgb(10, 11, 12)', selected: true },

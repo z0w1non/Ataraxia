@@ -52,3 +52,5 @@ PDF.jsの任意依存`@napi-rs/canvas`はPDF描画用で、抽出処理では不
 EPUBのXML解析には純JavaScriptの`fast-xml-parser`を用いる。`processEntities:false`とし、DTD／ENTITY宣言を拒否したうえでXML標準の組込み文字参照だけを復号する。ZIP展開とCRC検査にはNode.js標準ライブラリを使い、native moduleを追加しない。
 
 プロジェクトのMITライセンスは、依存のライセンスによって変更されない。依存関係・lockfile・配布方式を変更した場合は、本番依存closureと実配布物を再監査し、ライセンス本文・NOTICE・SBOMを更新する。標準の本番依存表は`package-lock.json`の`dev:false`かつ`optional:false`項目と一致させる。Windows x64 bundleではこの文書とnpm依存のライセンス本文をASAR内へ含め、Electron/Chromium/Node.js通知はASAR外のElectron runtime側に保持する。macOS/Linux bundleの実物検査は未完了。
+
+本番依存の検査は、収録本文をインストール済みnpm配布物のライセンスファイルとバイト単位で照合する。`@nodable/entities` 3.1.0のnpm配布物にはライセンスファイルがないため、収録済み本文のSHA-256を固定する。版または本文が変わる際は上流の著作権表示と許諾条件を再確認する。固定値は本文の出典を独立に証明するものではない。配布スモークではASAR内の通知と本文を収録元と照合する。

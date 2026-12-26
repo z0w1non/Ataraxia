@@ -2,69 +2,54 @@ import { createConversationQuoteInsertion } from '../domain/conversation-quote.j
 import { waitForGuiDomState, waitForGuiSmokeState } from './gui-smoke-state-wait.js';
 
 export async function prepareConversationQuote(requestText, waitForDom) {
-      const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
-        .find((item) => item.textContent.includes(requestText));
-      const walker = source && document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
-      const textNodes = [];
-      while (walker?.nextNode()) textNodes.push(walker.currentNode);
-      const textNode = textNodes.find((node) => node.textContent.includes(requestText));
-      if (!source || !textNode) {
-        return { targetFound: false, sourceCount: document.querySelectorAll('#conversation-entries [data-quote-source-id]').length,
-          actionCount: document.querySelectorAll('#conversation-entries button[data-quote-selection="true"]').length };
-      }
-      const composer = document.querySelector('#conversation-request');
-      const originalComposerDraft = composer.value;
-      const draftBefore = 'Existing synthetic quote draft';
-      composer.value = draftBefore;
-      composer.dispatchEvent(new Event('input', { bubbles: true }));
-      composer.focus({ preventScroll: true });
-      composer.setSelectionRange(draftBefore.length, draftBefore.length);
-      composer.dispatchEvent(new Event('select', { bubbles: true }));
-      source.scrollIntoView({ block: 'center', behavior: 'instant' });
-      const composerSelectionStart = composer.selectionStart;
-      const composerSelectionEnd = composer.selectionEnd;
-      const start = textNode.textContent.indexOf(requestText);
-      const range = document.createRange();
-      range.setStart(textNode, start);
-      range.setEnd(textNode, start + requestText.length);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      const action = source.parentElement.querySelector('button[data-quote-selection="true"]');
-      if (action) {
-        action.__ataraxiaSmokeClicked = false;
-        action.addEventListener('click', () => { action.__ataraxiaSmokeClicked = true; }, { once: true });
-      }
-      if (action?.hidden) await waitForDom(() => !action.hidden, { timeoutMs: 1000 });
-      const actionRect = action?.getBoundingClientRect();
-      const actionCenter = actionRect ? { x: Math.round(actionRect.left + actionRect.width / 2),
-        y: Math.round(actionRect.top + actionRect.height / 2) } : null;
-      const hit = actionCenter ? document.elementFromPoint(actionCenter.x, actionCenter.y) : null;
-      const actionStyle = action ? getComputedStyle(action) : null;
-      return { targetFound: true, originalComposerDraft, draftBefore,
-        composerSelectionStart, composerSelectionEnd,
-        actionAvailable: action && !action.hidden && !action.disabled,
-        targetHit: Boolean(action && (action === hit || action.contains(hit))), rect: actionCenter,
-        hitTag: hit?.tagName?.toLowerCase() ?? null, hitClass: typeof hit?.className === 'string' ? hit.className.slice(0, 80) : '',
-        actionPointerEvents: actionStyle?.pointerEvents ?? null, actionDisplay: actionStyle?.display ?? null,
-        actionRect: actionRect ? { left: actionRect.left, top: actionRect.top, width: actionRect.width, height: actionRect.height } : null,
-        viewport: { width: window.innerWidth, height: window.innerHeight } };
+  const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
+    .find(item => item.textContent.includes(requestText));
+  const walker = source && document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+  let textNode;
+  while (walker?.nextNode()) {
+    if (walker.currentNode.textContent.includes(requestText)) { textNode = walker.currentNode; break; }
+  }
+  if (!source || !textNode) return { targetFound: false };
+  const composer = document.querySelector('#conversation-request');
+  const originalComposerDraft = composer.value, draftBefore = 'Existing synthetic quote draft';
+  composer.value = draftBefore;
+  composer.dispatchEvent(new Event('input', { bubbles: true }));
+  composer.focus({ preventScroll: true });
+  composer.setSelectionRange(draftBefore.length, draftBefore.length);
+  composer.dispatchEvent(new Event('select', { bubbles: true }));
+  source.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const composerSelectionStart = composer.selectionStart, composerSelectionEnd = composer.selectionEnd;
+  const range = document.createRange(), start = textNode.textContent.indexOf(requestText);
+  range.setStart(textNode, start);
+  range.setEnd(textNode, start + requestText.length);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  source.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+  const action = document.querySelector('[data-menu-operation="quote"]');
+  globalThis.__ataraxiaSmokeQuoteAction = action;
+  if (action) {
+    action.__ataraxiaSmokeClicked = false;
+    action.addEventListener('click', () => { action.__ataraxiaSmokeClicked = true; }, { once: true });
+  }
+  if (!action) await waitForDom(() => document.querySelector('[data-menu-operation="quote"]'), { timeoutMs: 1000 });
+  const rect = action?.getBoundingClientRect();
+  const center = rect ? { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) } : null;
+  const hit = center ? document.elementFromPoint(center.x, center.y) : null;
+  return { targetFound: true, originalComposerDraft, draftBefore, composerSelectionStart, composerSelectionEnd,
+    actionAvailable: Boolean(action && !action.disabled), targetHit: Boolean(action && (action === hit || action.contains(hit))), rect: center,
+    hitTag: hit?.tagName?.toLowerCase() ?? null };
 }
 
-export function clickConversationQuote(requestText) {
-  const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
-    .find((item) => item.textContent.includes(requestText));
-  const action = source?.parentElement.querySelector('button[data-quote-selection="true"]');
-  if (!action || action.hidden || action.disabled) return false;
-  action.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+export function clickConversationQuote() {
+  const action = document.querySelector('[data-menu-operation="quote"]');
+  if (!action || action.disabled) return false;
   action.click();
   return true;
 }
 
 export async function wasConversationQuoteClicked(requestText, waitForState) {
-  const source = [...document.querySelectorAll('#conversation-entries [data-quote-source-id]')]
-    .find((item) => item.textContent.includes(requestText));
-  const action = source?.parentElement.querySelector('button[data-quote-selection="true"]');
+  const action = globalThis.__ataraxiaSmokeQuoteAction ?? document.querySelector('[data-menu-operation="quote"]');
   if (!action) return false;
   const result = await waitForState(() => action.__ataraxiaSmokeClicked === true, Boolean, {
     timeoutMs: 1500, intervalMs: null,
@@ -81,8 +66,7 @@ export async function finishConversationQuote(projectName, sessionId, target, ex
   const quoteTextMatchesExpectedResult = composer.value === expected.text;
   const caretMatchesExpectedResult = composer.selectionStart === expected.caret_index
     && composer.selectionEnd === expected.caret_index;
-  const action = [...document.querySelectorAll('#conversation-entries button[data-quote-selection="true"]')]
-    .find((item) => !item.hidden);
+  const action = document.querySelector('[data-menu-operation="quote"]');
   const after = await window.ataraxia.conversation.get(projectName, sessionId);
   const conversationUnchanged = JSON.stringify(after) === JSON.stringify(before);
   const draftAfter = composer.value;

@@ -71,20 +71,20 @@ export async function inspectFocusedSettingsSearch(waitForDom) {
   const panel = document.querySelector('#settings-panel');
   const scroll = document.scrollingElement;
   if (!input || !status || !target || !group || !panel || !scroll || input.value || panel.hidden) return false;
-  const initialOpen = group.open;
+  const initialOpen = group.checkVisibility();
   const initialScroll = scroll.scrollTop;
   let found = false;
   try {
     input.value = 'auto-scroll';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    found = await waitForDom(() => group.open && target.checkVisibility() && Boolean(status.textContent), { timeoutMs: 5000 });
+    found = await waitForDom(() => group.checkVisibility() && target.checkVisibility() && Boolean(status.textContent), { timeoutMs: 5000 });
   } finally {
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    await waitForDom(() => !status.textContent && group.open === initialOpen, { timeoutMs: 5000 });
+    await waitForDom(() => !status.textContent && group.checkVisibility() === initialOpen, { timeoutMs: 5000 });
     scroll.scrollTop = initialScroll;
   }
-  return found && !status.textContent && group.open === initialOpen;
+  return found && !status.textContent && group.checkVisibility() === initialOpen;
 }
 
 export const settingsSearchSmokeScript = `(async () => {
@@ -111,7 +111,8 @@ export const settingsSearchSmokeScript = `(async () => {
         'web-search': 'web-search', 'model-profile': 'model-connection' };
       if (!input || !status || Object.values(groups).some((group) => !group)) return { available: false, settingsViewVisible };
       if (!settingsViewVisible) return { available: false, settingsViewVisible };
-      const initialOpenStates = Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, group.open]));
+      const { resolveSettingsSearchGroups } = await import('./settings-search.js');
+      const initialOpenStates = Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, group.hasAttribute('data-static-group')]));
       const nextFrame = () => new Promise((resolve) => {
         const fallback = setTimeout(() => {
           cancelAnimationFrame(frame);
@@ -152,7 +153,7 @@ export const settingsSearchSmokeScript = `(async () => {
         // 設定の開示見出しは非表示のため、グループの先頭領域を測る。
         const measureTarget = (element) => {
           const rect = element?.getBoundingClientRect();
-          if (!rect || !element.matches('details')) return rect;
+          if (!rect || !element.matches('[data-static-group]')) return rect;
           const height = Math.min(rect.height, 44);
           return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.top + height,
             width: rect.width, height };
@@ -190,7 +191,7 @@ export const settingsSearchSmokeScript = `(async () => {
           const documentScroll = document.scrollingElement;
           for (const target of targetIds) {
             const control = target === targetId && targetControlId ? document.getElementById(targetControlId) : null;
-            const summary = groups[target]?.querySelector(':scope > summary');
+            const summary = groups[target]?.querySelector(':scope > h3');
             const measuredTarget = control ?? (target === targetIds[0] ? scrollTarget : null)
               ?? summary ?? document.querySelector('#settings-tab-' + settingsSearchGroupTabs[target]);
             const rect = measureTarget(measuredTarget);
@@ -213,7 +214,9 @@ export const settingsSearchSmokeScript = `(async () => {
           }
           timing.placementReadMs += performance.now() - placementStarted;
         }
-        return Object.fromEntries(Object.entries(groups).map(([id, group]) => [id, group.open]));
+        const matched = resolveSettingsSearchGroups(query);
+        return Object.fromEntries(Object.keys(groups).map(id => [id, matched.includes(id)
+          || matched.some(child => child === 'model-profile' && id === 'model')]));
       };
       const generalState = await search('auto-scroll', 'general');
       const generalOpened = generalState.general;
@@ -283,7 +286,7 @@ export const settingsSearchSmokeScript = `(async () => {
           const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
           input.dispatchEvent(enter);
           const expectedTarget = control.disabled || control.matches(':disabled')
-            ? groups[route.target]?.querySelector(':scope > summary') : control;
+            ? groups[route.target]?.querySelector(':scope > h3') : control;
           keyboardTargetFocused = enter.defaultPrevented && document.activeElement === expectedTarget;
         }
         settingsSearchLabelRoutes.push({ name: route.name, expectedGroup: route.target,
@@ -334,7 +337,7 @@ export const settingsSearchSmokeScript = `(async () => {
       const settingsSearchScrollRestored = Math.abs(finalScrollTop - initialScrollTop) <= 1;
       const settingsSearchLayoutValid = nativeScrollChecked && settingsSearchPlacements.length === labelRouteCases.length + 15
         && settingsSearchPlacements.every((placement) => placement.reachable);
-      const groupsRestored = Object.entries(groups).every(([id, group]) => group.open === initialOpenStates[id]);
+      const groupsRestored = Object.entries(groups).every(([id, group]) => group.hasAttribute('data-static-group') === initialOpenStates[id]);
       const statusCleared = status.textContent === '';
       return { available: true, settingsViewVisible, generalOpened, modelOpened, generationOpened, toolsOpened, mcpTokenOpened, genericTokenDisambiguated,
         ambiguousSearchKeepsFocus,

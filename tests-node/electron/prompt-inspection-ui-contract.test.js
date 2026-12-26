@@ -10,7 +10,8 @@ test('入力容量は下書きと直近の計測を分け、セッション切�
   assert.match(ui, /lastInputUsageBySession\.clear\(\)/u);
   assert.match(ui, /usage\.status === 'measured'/u);
   assert.match(workflow, /context_usage: \{ \.\.\.usage, reference_count:/u);
-  assert.match(await read('src/electron/styles.css'), /#conversation-input-usage\s*>\s*summary\s*\{[^}]*min-height:\s*44px/u);
+  assert.match(html, /<dialog id="conversation-input-usage-dialog"/u);
+  assert.match(ui, /inputUsageDialog\.showModal\(\)/u);
   assert.match(await read('src/electron/main.js'), /inputUsageDisclosureOperated/u);
 });
 import assert from 'node:assert/strict';

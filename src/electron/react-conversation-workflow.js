@@ -48,10 +48,10 @@ function Timeline({ timeline, translate }) {
       const limit = step.retryLimit === -1 ? '∞' : step.retryLimit ?? '?';
       const reason = step.retryReason ?? step.errorCode;
       return element('li', { key: index }, element('details', { className: 'ui-disclosure', 'data-workflow-timeline-step': step.status },
-        element('summary', { className: 'ui-disclosure-trigger' }, step.heading + ' · ' + translate(statusLabels[step.status])),
-        element('p', { className: 'conversation-generation-duration' },
-          (step.elapsedMs === null ? translate('未計測') : step.elapsedMs + ' ms')
-          + (step.retryCount === null ? '' : ' ' + step.retryCount + ' / ' + limit)),
+        element('summary', { className: 'ui-disclosure-trigger' }, step.heading + ' · ' + translate(statusLabels[step.status]),
+          element('small', { className: 'conversation-generation-duration' },
+            (step.elapsedMs === null ? translate('未計測') : step.elapsedMs + ' ms')
+            + (step.retryCount === null ? '' : ' ' + step.retryCount + ' / ' + limit))),
         reason == null ? null : element('p', null, translate('理由') + ': ' + reason),
         step.approvalCommandId ? element('p', null, translate('コマンド承認が必要です。') + ' ' + step.approvalCommandId) : null,
         step.changeReview ? element(ChangeReview, { review: step.changeReview, translate }) : null));
@@ -66,8 +66,9 @@ export function WorkflowDetailsContents({ roleResults, timeline, generating, tra
       translate(generating ? 'ワークフローを実行中' : 'ワークフローの詳細')),
     ...roleResults.map((role, index) => element('details', { key: 'role-' + index, className: 'ui-disclosure', 'data-workflow-role': 'true' },
       element('summary', { className: 'ui-disclosure-trigger', 'data-role-icon': role.roleIcon }, role.heading,
-        role.roleIcon ? element('span', { className: 'role-heading-icon', 'aria-hidden': 'true' }) : null),
-      element('p', { className: 'conversation-entry-timestamp' }, role.elapsedMs === null ? translate('未計測') : role.elapsedMs + ' ms'),
+        role.roleIcon ? element('span', { className: 'role-heading-icon', 'aria-hidden': 'true' }) : null,
+        element('small', { className: 'conversation-generation-duration' },
+          role.elapsedMs === null ? translate('未計測') : role.elapsedMs + ' ms')),
       element('div', { className: 'conversation-role-quote', 'data-token-count-body': role.body,
         'data-token-count-source-kind': 'role_result' }, element(ConversationQuote, {
         quote: { body: role.body, id: role.sourceId, primary: false }, label: translate('選択箇所を引用'), mountQuote,

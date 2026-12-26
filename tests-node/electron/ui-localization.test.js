@@ -512,7 +512,7 @@ test('Rendererの製品UI文字列は辞書で英語化し、外部データ出�
   const fallback = parseJson(fallbackSource);
   const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), fallback);
   for (const [name, source] of [['Project', projectSource], ['MCP', mcpSource], ['OpenAPI', openApiSource]]) {
-    if (name !== 'Project') assert.match(source, /initialize\w+\(document, bridge, translate = \(value\) => value, reactRuntime\)/u, `${name} accepts a UI translator`);
+    if (name !== 'Project') assert.match(source, /initialize\w+\(document, bridge, translate = \(value\) => value, reactRuntime(?:, settingsEditor)?\)/u, `${name} accepts a UI translator`);
     for (const line of source.split(/\r?\n/u).filter((item) => /(?:Status|status)\.textContent\s*=/.test(item))) {
       if (/['"][ぁ-んァ-ン一-龯]/u.test(line)) {
         assert.match(line, /translate\(/u, `${name} product status literals must be translated: ${line.trim()}`);

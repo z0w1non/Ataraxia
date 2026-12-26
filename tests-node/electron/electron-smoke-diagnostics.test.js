@@ -205,7 +205,7 @@ test('keeps Project and Session profile geometry when a GUI acceptance gate fail
 test('extracts settings search, focus, and notification evidence from failed GUI acceptance logs', () => {
   const log = JSON.stringify({ event: 'gui-smoke-check-failed', details: {
     failedChecks: { settingsSearchWorks: false, viewTransitionFocusValid: false, projectDeleteSuccessAnnounced: false },
-    accessibleNameAudit: { projectSidebarHiddenInSettings: true, settingsDrawersOperated: false,
+    accessibleNameAudit: { projectPanelHiddenInSettings: true, settingsDrawersOperated: false,
       settingsDrawerStates: [{ pageId: 'generation', selected: true, pageVisible: true,
         searchAlwaysVisible: true, generationVisible: false }], viewTransitionFocus: {
       settings: { expectedId: 'settings-search', actualId: 'settings-close', focused: false },

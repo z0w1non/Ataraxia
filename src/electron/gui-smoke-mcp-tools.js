@@ -40,7 +40,6 @@ export async function inspectMcpToolApproval(waitForDom, messages) {
   const deadline = Date.now() + 8000;
   await waitUntil(() => Boolean(json?.value) && !save.disabled, deadline);
   if (!details || !form || !json || !save || !select || !discover || !result || save.disabled) return { loaded: false, saved: false, discovered: false };
-  if (!details.open) details.querySelector(':scope > summary')?.click();
   setValue('#mcp-settings-json', JSON.stringify([
     { id: 'smoke_mcp', name: '合成MCP', enabled: true, transport: 'stdio',
       command_id: 'mcp_tools', arguments: ['synthetic-server.js'] },

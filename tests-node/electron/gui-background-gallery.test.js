@@ -28,6 +28,22 @@ function backgroundRuntime(document) {
       unmount() { target.replaceChildren(); } }; } };
 }
 
+function backgroundControls(nodes, Element, document) {
+  for (const name of ['scope', 'source', 'none', 'inherit', 'position', 'play', 'import', 'auto-select']) {
+    nodes.set('#gui-background-' + name, new Element());
+  }
+  const scope = nodes.get('#gui-background-scope');
+  scope.value = 'global'; scope.querySelector = () => ({ disabled: false });
+  document.addEventListener = document.removeEventListener = () => {};
+  return { createViewport: () => ({ update() {}, cancel() {}, dispose() {} }), validateMedia: async () => {},
+    connectTags: () => ({ processNew() {} }) };
+}
+
+function scopedState(state) {
+  const global = { image: state.selected, x: 0.5, y: 0.5, scale: 1, playing: true };
+  return { ...state, scopes: { global, project: null, session: null }, effective: { scope: 'global', value: global } };
+}
+
 test('背景フォルダ追加は操作の接続前に実行できない', async () => {
   const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
   assert.ok(/<button id="gui-background-add-folder"[^>]*\bdisabled\b[^>]*>/u.test(html));
@@ -47,10 +63,11 @@ test('背景画像一覧は選択と解除を切り替え探索ディレクト�
     documentElement: new Element(), dispatchEvent() {} };
   let state = { images: [{ id: 'a', name: 'a.png' }], folders: [{ id: 'f', name: 'C:\\images' }], selected: '', dataUrl: '' };
   const calls = [];
-  const api = { get: async () => state, getThumbnail: async () => 'data:image/png;base64,YQ==',
-    selectImage: async (id) => { calls.push(id); state = { ...state, selected: id }; return state; },
+  const api = { getScoped: async () => scopedState(state), getMedia: async () => '', getThumbnail: async () => 'data:image/png;base64,YQ==',
+    setScoped: async ({ value }) => { calls.push(value.image); state = { ...state, selected: value.image }; return state; },
     removeFolder: async (id) => { calls.push(id); state = { ...state, folders: [] }; return state; } };
-  await connectGuiBackground({ document, api, translate: (text) => text, reactRuntime: backgroundRuntime(document) });
+  const controls = backgroundControls(nodes, Element, document);
+  await connectGuiBackground({ document, api, translate: (text) => text, reactRuntime: backgroundRuntime(document), ...controls });
   const images = nodes.get('#gui-background-images');
   const folders = nodes.get('#gui-background-folders');
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -87,9 +104,11 @@ test('旧一覧の遅延サムネイルと監視通知は新しい一覧へ反�
   const image = { id: 'a', name: 'a.png' };
   const state = (images) => ({ images, folders: [], selected: '', dataUrl: '' });
   const thumbnails = [];
-  const api = { get: async () => state([image]), getThumbnail: (id) => new Promise((resolve) => thumbnails.push({ id, resolve })),
-    addFolder: async () => state([]) };
-  await connectGuiBackground({ document, api, translate: (value) => value, reactRuntime: backgroundRuntime(document) });
+  let displayed = state([image]);
+  const api = { getScoped: async () => scopedState(displayed), getThumbnail: (id) => new Promise((resolve) => thumbnails.push({ id, resolve })),
+    addFolder: async () => { displayed = state([]); } };
+  const controls = backgroundControls(nodes, Element, document);
+  await connectGuiBackground({ document, api, translate: (value) => value, reactRuntime: backgroundRuntime(document), ...controls });
   const images = nodes.get('#gui-background-images');
   const oldRow = images.children[0];
   observers[0].callback([{ isIntersecting: true, target: oldRow }]);
@@ -99,7 +118,7 @@ test('旧一覧の遅延サムネイルと監視通知は新しい一覧へ反�
     thumbnails[0].resolve('data:image/png;base64,YQ==');
     await new Promise((resolve) => setImmediate(resolve));
   }
-  api.addFolder = async () => state([image]);
+  api.addFolder = async () => { displayed = state([image]); };
   nodes.get('#gui-background-add-folder').click();
   await new Promise((resolve) => setImmediate(resolve));
   observers[0].callback([{ isIntersecting: true, target: oldRow }]);

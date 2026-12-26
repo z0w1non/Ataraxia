@@ -300,9 +300,13 @@ function hasSharedInputAdapterBinding(controlId, sources) {
       && /scopedJson\.value/u.test(source) && /scopedSave\.addEventListener\('click'/u.test(source)
       && /JSON\.parse\(scopedJson\.value\)/u.test(source));
   }
-  if (controlId === 'workspace-sidebar-close') {
+  if (controlId === 'workspace-project-close') {
     return sources.some(({ name, source }) => name === 'workspace-panels.js'
-      && /find\('workspace-sidebar-close'\)\.addEventListener\('click'/u.test(source));
+      && /find\('workspace-project-close'\)\.addEventListener\('click'/u.test(source));
+  }
+  if (['conversation-find-toggle', 'conversation-find-previous', 'conversation-find-next'].includes(controlId)) {
+    return sources.some(({ name, source }) => name === 'workspace-panels.js'
+      && source.includes("find('" + controlId + "').addEventListener('click'"));
   }
   if (controlId === 'operation-toast-undo') {
     return sources.some(({ name, source }) => name === 'project-ui.js'

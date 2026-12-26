@@ -25,6 +25,9 @@ export async function inspectCommandPolicy(waitForDom) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     save.click();
   };
+  const ruleIndex = original.findIndex(item => item.id === 'git_status');
+  const timeout = document.querySelector('#command-policy-rule-' + ruleIndex + '-timeout_seconds');
+  if (!timeout) throw new Error('Command policy timeout field is missing.');
   const read = () => window.ataraxia.commands.getPolicy();
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let changed = false;
@@ -32,7 +35,9 @@ export async function inspectCommandPolicy(waitForDom) {
   let restored = false;
   try {
     const initialStatus = status.textContent;
-    write(JSON.stringify(candidate, null, 2));
+    timeout.value = String(rule.timeout_seconds);
+    timeout.dispatchEvent(new Event('input', { bubbles: true }));
+    save.click();
     await waitFor(() => !save.disabled && status.textContent !== initialStatus, 'save');
     changed = equal(await read(), candidate);
     const previousStatus = status.textContent;

@@ -23,11 +23,11 @@ test('実画面配置記録のsplit/stacked境界はElectron CSS breakpointと�
 });
 
 test('split領域の幅計算はmain余白、sidebar範囲、gapを現行CSSから導く', () => {
-  const geometry = audit.match(/const workspaceGeometry = Object\.freeze\(\{\s*rootRemPx:\s*(\d+(?:\.\d+)?),\s*splitBreakpointRem:\s*(\d+(?:\.\d+)?),\s*mainInlineGutterRem:\s*(\d+(?:\.\d+)?),\s*projectSidebarMinimumRem:\s*(\d+(?:\.\d+)?),\s*projectSidebarMaximumRem:\s*(\d+(?:\.\d+)?),\s*workspaceGapRem:\s*(\d+(?:\.\d+)?),?\s*\}\)/u);
+  const geometry = audit.match(/const workspaceGeometry = Object\.freeze\(\{\s*rootRemPx:\s*(\d+(?:\.\d+)?),\s*splitBreakpointRem:\s*(\d+(?:\.\d+)?),\s*mainInlineGutterRem:\s*(\d+(?:\.\d+)?),\s*projectPanelMinimumRem:\s*(\d+(?:\.\d+)?),\s*projectPanelMaximumRem:\s*(\d+(?:\.\d+)?),\s*workspaceGapRem:\s*(\d+(?:\.\d+)?),?\s*\}\)/u);
   assert.ok(geometry, '配置監査はCSS由来の名前付き寸法からsplit幅を導いてください');
   const [rootRemPx, breakpointRem, mainGutterRem, sidebarMinimumRem, sidebarMaximumRem, gapRem] = geometry.slice(1).map(Number);
   const mainWidth = styles.match(/main\s*\{[^}]*width:\s*min\(88rem,\s*calc\(100vw\s*-\s*(\d+(?:\.\d+)?)rem\)\)/u);
-  const workspaceGap = styles.match(/#secondary-view\s*\{[^}]*gap:\s*(\d+(?:\.\d+)?)rem/u);
+  const workspaceGap = styles.match(/#secondary-view\s*\{[^}]*gap:\s*(\d+(?:\.\d+)?)(?:rem)?\s*;/u);
   const splitLayout = styles.match(/@media\s*\(min-width:\s*55rem\)[\s\S]*?#secondary-view\s*\{([^}]+)\}/u)?.[1] ?? '';
   const sidebarTracks = splitLayout.match(/grid-template-columns:\s*minmax\((\d+(?:\.\d+)?)rem,\s*(\d+(?:\.\d+)?)rem\)\s+minmax\(0,\s*1fr\)/u);
   assert.ok(mainWidth && workspaceGap && sidebarTracks, '現行CSSのmain幅、workspace gap、sidebar trackを取得してください');
@@ -38,5 +38,5 @@ test('split領域の幅計算はmain余白、sidebar範囲、gapを現行CSSか�
   assert.equal(breakpointRem, Number(styles.match(/@media\s*\(min-width:\s*(\d+(?:\.\d+)?)rem\)/u)?.[1]));
   const minimumMainAtBreakpoint = (breakpointRem - mainGutterRem) * rootRemPx;
   const minimumPrimaryTrack = minimumMainAtBreakpoint - sidebarMaximumRem * rootRemPx - gapRem * rootRemPx;
-  assert.equal(minimumPrimaryTrack, 444, '最小split幅からsidebar最大幅とgapを差し引いてください');
+  assert.equal(minimumPrimaryTrack, 464, '最小split幅からプロジェクトパネル最大幅とgapを差し引いてください');
 });

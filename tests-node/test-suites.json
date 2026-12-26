@@ -705,6 +705,18 @@
           ]
         },
         {
+          "path": "src/application/scoped-background-selection.js",
+          "tests": [
+            "application/scoped-background-selection.test.js"
+          ]
+        },
+        {
+          "path": "src/application/background-tag-application.js",
+          "tests": [
+            "application/background-tag-application.test.js"
+          ]
+        },
+        {
           "path": "src/application/request-transaction.js",
           "tests": [
             "application/request-transaction.test.js"
@@ -1116,6 +1128,12 @@
           ]
         },
         {
+          "path": "src/platform/background-tag-store.js",
+          "tests": [
+            "platform/background-tag-store.test.js"
+          ]
+        },
+        {
           "path": "src/platform/background-process-options.js",
           "tests": [
             "platform/node-process-runner.test.js",
@@ -1355,6 +1373,8 @@
         "test-infrastructure/gui-feature-selection.test.js",
         "test-infrastructure/crosswalk-execution-audit.test.js",
         "test-infrastructure/ui-design-audit.test.js",
+        "test-infrastructure/style-overrides.test.js",
+        "test-infrastructure/independent-test-batches.test.js",
         "test-infrastructure/ui-audit-comparison.test.js",
         "test-infrastructure/ui-operation-contracts.test.js",
         "test-infrastructure/ui-ux-evaluation.test.js",
@@ -1694,6 +1714,18 @@
           "tests": [
             "test-infrastructure/ui-design-audit.test.js",
             "test-infrastructure/ui-audit-comparison.test.js"
+          ]
+        },
+        {
+          "path": "scripts/audit-style-overrides.js",
+          "tests": [
+            "test-infrastructure/style-overrides.test.js"
+          ]
+        },
+        {
+          "path": "tests-node/test-infrastructure/independent-test-batches.js",
+          "tests": [
+            "test-infrastructure/independent-test-batches.test.js"
           ]
         },
         {
@@ -2052,6 +2084,7 @@
       "id": "gui-foundation",
       "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
       "roots": [
+        "electron/command-policy-editor.test.js",
         "electron/media-capacity-diagnostics-ui.test.js",
         "electron/agent-permission-wiring.test.js",
         "electron/settings-change-review.test.js",
@@ -2169,6 +2202,30 @@
         },
         {
           "path": "src/electron/settings-change-review.js",
+          "tests": [
+            "electron/settings-change-review.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/command-policy-editor.js",
+          "tests": [
+            "electron/command-policy-editor.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/startup-parameters-editor.js",
+          "tests": ["electron/application-config-ui-coverage.test.js"]
+        },
+        {
+          "path": "src/electron/scoped-model-editor.js",
+          "tests": ["electron/settings-change-review.test.js"]
+        },
+        {
+          "path": "src/electron/text-catalog-editor.js",
+          "tests": ["electron/settings-change-review.test.js"]
+        },
+        {
+          "path": "src/electron/model-parameter-preset-review.js",
           "tests": [
             "electron/settings-change-review.test.js"
           ]
@@ -2677,7 +2734,7 @@
         "electron/media-session-race-contract.test.js",
         "electron/media-session-selection-gui-smoke-contract.test.js",
         "electron/project-delete-contract.test.js",
-        "electron/project-sidebar-no-guide.test.js",
+        "electron/project-panel-no-guide.test.js",
         "electron/project-context-menu-dialog.test.js",
         "electron/project-accordion-interaction.test.js",
         "electron/project-session-create-list-refresh-failure.test.js",
@@ -2734,6 +2791,14 @@
           "tests": [
             "electron/structured-state-ui.test.js"
           ]
+        },
+        {
+          "path": "src/electron/schema-argument-editor.js",
+          "tests": ["electron/structured-state-ui.test.js"]
+        },
+        {
+          "path": "src/electron/structured-definition-editor.js",
+          "tests": ["electron/structured-state-ui.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-structured-state-restart.js",
@@ -3578,6 +3643,18 @@
           "path": "src/electron/gui-background-ui.js",
           "tests": [
             "electron/gui-background-ui.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/background-viewport-ui.js",
+          "tests": [
+            "electron/gui-background-ui.test.js"
+          ]
+        },
+        {
+          "path": "src/electron/background-tag-ui.js",
+          "tests": [
+            "electron/gui-background-gallery.test.js"
           ]
         },
         {

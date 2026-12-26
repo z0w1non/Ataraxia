@@ -6,7 +6,6 @@ export async function inspectDisplaySettings(expected) {
   if (wasHidden) find('settings-view-toggle').click();
   find('settings-tab-display').click();
   const details = find('display-settings-details');
-  if (details && !details.open) details.querySelector(':scope > summary')?.click();
   const api = window.ataraxia.guiTheme;
   const original = await api.getDisplaySettings();
   const keys = ['fontScalePercent', 'conversationWidthPercent', 'roleplayIconSize', 'reduceMotion', 'autoScroll'];

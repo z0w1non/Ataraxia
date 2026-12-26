@@ -44,7 +44,6 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
   const focus = document.activeElement;
   const hash = location.hash;
   const recent = find('#recent-sessions-details');
-  const recentOpen = recent.open;
   const results = {};
   const click = (selector) => {
     const element = find(selector);
@@ -60,9 +59,7 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
     click('#skip-navigation-link');
     results.skipNavigation = document.activeElement === find('#primary-view');
     history.replaceState(null, '', location.pathname + location.search + hash);
-    click('#recent-sessions-details > summary');
-    results.recentExpanded = recent.open !== recentOpen;
-    click('#recent-sessions-details > summary');
+    results.recentExpanded = Boolean(recent.querySelector('h3') && recent.querySelector('#recent-session-list'));
     click('#emoji-picker-open');
     results.emojiOpened = find('#emoji-picker-dialog').open;
     click('#emoji-picker-close');
@@ -96,7 +93,6 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
       '#workspace-media-attachment-list [data-remove-workspace-media-path]']) {
       for (const button of [...document.querySelectorAll(selector)]) button.click();
     }
-    if (recent.open !== recentOpen) recent.querySelector('summary').click();
     setDraft(draft);
     history.replaceState(null, '', location.pathname + location.search + hash);
     focus?.focus();
@@ -167,10 +163,15 @@ export async function inspectRoleplayProfiles() {
     stage = 'crop-close';
     await wait(() => !crop.isConnected);
     modal.querySelector('[data-roleplay-description]').value = '{{char}}';
+    modal.querySelector('[data-roleplay-name]').value = name + ' updated';
     modal.querySelector('[data-roleplay-save]').click();
     stage = 'profile-update';
     await wait(async () => (await api.list()).find((profile) => profile.id === owned.id && profile.description === '{{char}}'));
-    const updated = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
+    await wait(() => !modal.isConnected);
+    const updated = await wait(() => {
+      const row = document.querySelector('[data-roleplay-id="' + owned.id + '"]');
+      return row?.textContent.includes(name + ' updated') && row;
+    });
     stage = 'duplicate-cancel';
     updated.querySelector('[data-roleplay-duplicate]').click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
@@ -239,21 +240,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       const page = tab.dataset.settingsPage;
       tab.click();
       const content = document.querySelector('#settings-page-' + page);
-      const details = content?.querySelector('details');
-      const summary = details?.querySelector(':scope > summary');
-      let disclosure = false;
-      if (page === 'background') disclosure = Boolean(content?.querySelector('fieldset'));
-      if (summary && details) {
-        const initial = details.open;
-        try {
-          summary.click();
-          const toggled = details.open !== initial;
-          summary.click();
-          disclosure = toggled && details.open === initial;
-        } finally {
-          if (details.open !== initial) summary.click();
-        }
-      }
+      const disclosure = Boolean(content?.querySelector('[data-static-group] > h3'));
       pages.push({ page, selected: tab.getAttribute('aria-selected') === 'true',
         exclusive: document.querySelectorAll('#settings-tab-list [aria-selected="true"]').length === 1,
         visible: Boolean(content && !content.hidden && content.checkVisibility({ checkVisibilityCSS: true })),
@@ -265,7 +252,6 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
         const before = await window.ataraxia.configuration.get();
         const dialog = document.querySelector('#config-reset-dialog');
         try {
-          if (!wasOpen) details.querySelector(':scope > summary').click();
           const openData = content.querySelector('#data-directory-open');
           const dataDirectoryOpened = Boolean(openData && openData.checkVisibility())
             && await window.ataraxia.configuration.openDataDirectory() === '';
@@ -279,21 +265,11 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
             && JSON.stringify(before) === JSON.stringify(after);
         } finally {
           if (dialog.open) document.querySelector('#config-reset-cancel').click();
-          if (details.open !== wasOpen) details.querySelector(':scope > summary').click();
         }
       }
       if (page === 'generation') {
         const details = content.querySelector('#model-generation-settings-details');
-        const summary = details?.querySelector(':scope > summary');
-        if (details && summary) {
-          const wasOpen = details.open;
-          try {
-            summary.click();
-            const toggled = details.open !== wasOpen;
-            summary.click();
-            generationDisclosureOperated = toggled && details.open === wasOpen;
-          } finally { if (details.open !== wasOpen) summary.click(); }
-        }
+        generationDisclosureOperated = Boolean(details?.querySelector(':scope > h3') && details.checkVisibility());
       }
       if (page === 'model-connection') {
         const fields = ['koboldcpp-install-directory', 'koboldcpp-executable', 'koboldcpp-release-tag', 'koboldcpp-sha256'];

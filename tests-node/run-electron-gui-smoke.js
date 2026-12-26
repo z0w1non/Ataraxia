@@ -23,7 +23,7 @@ import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { assessWindowsStandardUserToken } from './electron/windows-standard-user-attestation.js';
 import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
-import { assessInteractionMeasurements } from '../src/electron/gui-smoke-interaction-measurements.js';
+import { assessInteractionMeasurements, assessGuiResourceUsage } from '../src/electron/gui-smoke-interaction-measurements.js';
 import { assessHiddenEnglishSettingsLayout } from '../src/electron/gui-smoke-settings-tab-layout.js';
 
 const require = createRequire(import.meta.url);
@@ -322,6 +322,11 @@ try {
   const interactionMeasurements = JSON.parse(interactionLine.slice('GUI_INTERACTION_MEASUREMENTS:'.length));
   if (!assessInteractionMeasurements(interactionMeasurements)) throw new Error('GUI操作の測定結果が不完全です。');
   console.log(interactionLine);
+  const resourceLine = childStdout.split(/\r?\n/u).find((line) => line.startsWith('GUI_INTERACTION_RESOURCES:'));
+  if (!resourceLine || !assessGuiResourceUsage(JSON.parse(resourceLine.slice('GUI_INTERACTION_RESOURCES:'.length)))) {
+    throw new Error('GUI資源の測定結果がありません、または不完全です。');
+  }
+  console.log(resourceLine);
   const configPath = customConfigPath;
   let smokeConfig;
   try {

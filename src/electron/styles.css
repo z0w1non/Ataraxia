@@ -90,7 +90,8 @@ textarea.ui-textarea {
 }
 
 button.ui-button {
-  background: var(--surface, #242424);
+  background: transparent;
+  border-color: transparent;
   border-radius: var(--control-radius);
   color: var(--primary-text, #f5f5f5);
   cursor: pointer;
@@ -102,23 +103,23 @@ button.ui-button:active { background: var(--panel, #303030); }
 
 button.ui-button[type="submit"],
 button.ui-button.primary-action {
-  background: var(--accent, #d0d0d0);
-  color: var(--accent-text, #171717);
+  background: transparent;
+  color: var(--primary-text, #f5f5f5);
 }
 
 button.ui-button[type="submit"]:hover,
 button.ui-button.primary-action:hover {
-  background: var(--accent-icon-hover, #c4c4c4);
-  color: var(--accent-text, #171717);
+  background: var(--icon-hover, #323232);
+  color: var(--primary-text, #f5f5f5);
 }
 
 button.ui-button[type="submit"]:active,
 button.ui-button.primary-action:active {
-  background: var(--accent-pressed, #aaaaaa);
-  color: var(--accent-text, #171717);
+  background: var(--panel, #303030);
+  color: var(--primary-text, #f5f5f5);
 }
 
-button.ui-button.icon-button-standard-tone { background: var(--surface, #242424); color: var(--primary-text, #f5f5f5); }
+button.ui-button.icon-button-standard-tone { background: transparent; color: var(--primary-text, #f5f5f5); }
 button.ui-button.icon-button-standard-tone:hover { background: var(--icon-hover, #323232); color: var(--primary-text, #f5f5f5); }
 button.ui-button.icon-button-standard-tone:active { background: var(--panel, #303030); color: var(--primary-text, #f5f5f5); }
 
@@ -179,18 +180,23 @@ body {
 :root[data-gui-background="true"] {
   background-image: linear-gradient(color-mix(in srgb, var(--app-background) var(--gui-background-overlay, 65%), transparent),
     color-mix(in srgb, var(--app-background) var(--gui-background-overlay, 65%), transparent)), var(--gui-background-image);
-  background-position: center;
-  background-size: cover;
+  background-position: center, var(--gui-background-position, center);
+  background-size: cover, var(--gui-background-size, cover);
   background-attachment: fixed;
 }
-:root[data-gui-background="true"] #conversation-panel,
-:root[data-gui-background="true"] #settings-panel {
+#gui-background-video-layer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+#gui-background-video-layer[hidden] { display: none; }
+#gui-background-video-layer video { position: absolute; max-width: none; }
+#gui-background-video-layer::after { content: ""; position: absolute; inset: 0;
+  background: color-mix(in srgb, var(--app-background) var(--gui-background-overlay, 65%), transparent); }
+body:has(#gui-background-video-layer:not([hidden])) > main { position: relative; z-index: 1; }
+#gui-background-preview { display: block; width: min(100%, 30rem); height: auto; touch-action: none; cursor: move; }
+.background-image-choice[data-kind="video"] .background-image-thumbnail { visibility: hidden; }
+.background-image-choice[data-kind="video"]::before { content: "▶"; position: absolute; }
+:root[data-gui-background="true"] .settings-group {
   background-color: color-mix(in srgb, var(--surface) var(--gui-panel-opacity, 80%), transparent);
 }
-:root[data-gui-background="true"] #project-sidebar {
-  background-color: color-mix(in srgb, var(--drawer) var(--gui-panel-opacity, 80%), transparent);
-}
-:root[data-gui-background="true"][data-gui-panel-blur="true"] :is(#conversation-panel, #settings-panel, #project-sidebar) {
+:root[data-gui-background="true"][data-gui-panel-blur="true"] :is(#conversation-panel, #settings-panel, #project-panel) {
   backdrop-filter: blur(var(--gui-panel-blur, 0px));
 }
 
@@ -411,6 +417,8 @@ dialog.ui-dialog {
   font: inherit;
 }
 
+button.ui-button { border-color: transparent; }
+
 dialog.ui-dialog:not([open]) { display: none; }
 
 dialog.ui-dialog::backdrop {
@@ -439,10 +447,14 @@ dialog.ui-dialog { scroll-padding-block-start: 3.5rem; }
 #temporary-chat-messages > [data-entry-kind="assistant_report"] { width: 100%; }
 .conversation-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0.25rem;
+  max-width: 100%;
+  overflow-x: auto;
 }
+.conversation-actions > *, .conversation-candidate-actions > * { flex: 0 0 auto; }
+.conversation-candidate-actions { flex-wrap: nowrap; }
 #conversation-entries > li[data-entry-kind="user_query"] > .conversation-actions {
   align-self: flex-end;
   justify-content: flex-end;
@@ -503,9 +515,9 @@ header { display: flex; justify-content: flex-end; }
 
 #settings-panel {
   align-items: start;
-  background: var(--surface, #242424);
-  border: 1px solid var(--border, #c8c8c8);
-  border-radius: var(--panel-radius);
+  background: transparent;
+  border: 0;
+  border-radius: unset;
   display: grid;
   gap: 1rem;
   grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
@@ -584,13 +596,13 @@ header { display: flex; justify-content: flex-end; }
 .global-workflow-setting { align-items: center; display: flex; gap: 0.5rem; margin-top: 0.4rem; }
 #settings-content > section { margin: 0; background: var(--surface, #fff); border-radius: var(--panel-radius); }
 #settings-content details.ui-disclosure > summary.ui-disclosure-trigger { display: none; }
-#settings-panel[hidden], #project-sidebar[hidden], #conversation-panel[hidden],
+#settings-panel[hidden], #project-panel[hidden], #conversation-panel[hidden],
 [data-settings-content][hidden] { display: none !important; }
 [hidden] { display: none !important; }
-.settings-header { display: flex; grid-column: 1 / -1; justify-content: flex-end; }
+.settings-header { display: flex; grid-column: 1 / -1; justify-content: flex-start; }
 .settings-profile-tools { margin-top: 1rem; }
-.settings-profile-tools[open] { display: grid; gap: 0.5rem; }
-.settings-profile-tools[open] > button { justify-self: start; max-width: 100%; }
+.settings-profile-tools { display: grid; gap: 0.5rem; }
+.settings-profile-tools > button { justify-self: start; max-width: 100%; }
 #display-settings-details[open] { display: grid; gap: 0.75rem; }
 .display-setting-control {
   align-items: center;
@@ -601,7 +613,7 @@ header { display: flex; justify-content: flex-end; }
 }
 .display-setting-control label { margin: 0; }
 .display-setting-control output { color: var(--secondary-text, #5d5d5d); font-variant-numeric: tabular-nums; }
-.display-setting-control input[type="range"] { grid-column: 1 / -1; margin: 0; width: 100%; }
+.display-setting-control > .ui-input { grid-column: 1 / -1; margin: 0; }
 .help-tooltip {
   box-sizing: border-box; display: none;
   inset: auto; margin: 0; padding: 0; border: 0; background: transparent;
@@ -809,6 +821,7 @@ header { display: flex; justify-content: flex-end; }
   align-items: center;
   background: transparent;
   border: 0;
+  box-shadow: none;
   border-radius: var(--control-radius);
   color: var(--primary-text, #f5f5f5);
   column-gap: 0.55rem;
@@ -845,7 +858,7 @@ header { display: flex; justify-content: flex-end; }
   outline: 2px solid var(--accent, #d0d0d0);
   outline-offset: 1px;
 }
-.project-context-menu button[data-icon]::before {
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon]::before {
   background-color: currentColor;
   content: "";
   flex: 0 0 1.35rem;
@@ -856,28 +869,28 @@ header { display: flex; justify-content: flex-end; }
   mask-size: contain;
   width: 1.35rem;
 }
-.project-context-menu button[data-icon="rename-project"]::before { mask-image: url("../../assets/ui-icons/rename-project.svg"); }
-.project-context-menu button[data-icon="rename-session"]::before { mask-image: url("../../assets/ui-icons/rename-session.svg"); }
-.project-context-menu button[data-icon="new-session"]::before { mask-image: url("../../assets/ui-icons/new-session.svg"); }
-.project-context-menu button[data-icon="trash"]::before { mask-image: url("../../assets/ui-icons/trash.svg"); }
-.project-context-menu button[data-icon="search"]::before { mask-image: url("../../assets/ui-icons/search.svg"); }
-.project-context-menu button[data-icon="save-as"]::before { mask-image: url("../../assets/ui-icons/save-as.svg"); }
-.project-context-menu button[data-icon="import"]::before { mask-image: url("../../assets/ui-icons/import.svg"); }
-.project-context-menu button[data-icon="edit-last"]::before { mask-image: url("../../assets/ui-icons/edit-last.svg"); }
-.project-context-menu button[data-icon="continue-response"]::before { mask-image: url("../../assets/ui-icons/continue-response.svg"); }
-.project-context-menu button[data-icon="project-prompt-button"]::before { mask-image: url("../../assets/ui-icons/project-prompt-button.svg"); }
-.project-context-menu button[data-icon="settings"]::before { mask-image: url("../../assets/ui-icons/settings.svg"); }
-.project-context-menu button[data-icon="checkbox-checked"]::before { mask-image: url("../../assets/ui-icons/checkbox-checked.svg"); }
-.project-context-menu button[data-icon="checkbox-unchecked"]::before { mask-image: url("../../assets/ui-icons/checkbox-unchecked.svg"); }
-.project-context-menu button[data-icon="pin"]::before { mask-image: url("../../assets/ui-icons/pin.svg"); }
-.project-context-menu button[data-icon="unpin"]::before { mask-image: url("../../assets/ui-icons/unpin.svg"); }
-.project-context-menu button[data-icon="dialog-info"]::before { mask-image: url("../../assets/ui-icons/dialog-info.svg"); }
-.project-context-menu button[data-icon="dialog-warning"]::before { mask-image: url("../../assets/ui-icons/dialog-warning.svg"); }
-.project-context-menu button[data-icon="folder-open"]::before { mask-image: url("../../assets/ui-icons/folder-open.svg"); }
-.project-context-menu button[data-icon="save"]::before { mask-image: url("../../assets/ui-icons/save.svg"); }
-.project-context-menu button[data-icon="side-chat"]::before { mask-image: url("../../assets/ui-icons/side-chat.svg"); }
-.project-context-menu button[data-icon="dialog-text"]::before { mask-image: url("../../assets/ui-icons/dialog-text.svg"); }
-.project-context-menu button[data-icon="session-prompt-button"]::before { mask-image: url("../../assets/ui-icons/session-prompt-button.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="rename-project"]::before { mask-image: url("../../assets/ui-icons/rename-project.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="rename-session"]::before { mask-image: url("../../assets/ui-icons/rename-session.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="new-session"]::before { mask-image: url("../../assets/ui-icons/new-session.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="trash"]::before { mask-image: url("../../assets/ui-icons/trash.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="search"]::before { mask-image: url("../../assets/ui-icons/search.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="save-as"]::before { mask-image: url("../../assets/ui-icons/save-as.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="import"]::before { mask-image: url("../../assets/ui-icons/import.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="edit-last"]::before { mask-image: url("../../assets/ui-icons/edit-last.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="continue-response"]::before { mask-image: url("../../assets/ui-icons/continue-response.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="project-prompt-button"]::before { mask-image: url("../../assets/ui-icons/project-prompt-button.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="settings"]::before { mask-image: url("../../assets/ui-icons/settings.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="checkbox-checked"]::before { mask-image: url("../../assets/ui-icons/checkbox-checked.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="checkbox-unchecked"]::before { mask-image: url("../../assets/ui-icons/checkbox-unchecked.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="pin"]::before { mask-image: url("../../assets/ui-icons/pin.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="unpin"]::before { mask-image: url("../../assets/ui-icons/unpin.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="dialog-info"]::before { mask-image: url("../../assets/ui-icons/dialog-info.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="dialog-warning"]::before { mask-image: url("../../assets/ui-icons/dialog-warning.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="folder-open"]::before { mask-image: url("../../assets/ui-icons/folder-open.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="save"]::before { mask-image: url("../../assets/ui-icons/save.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="side-chat"]::before { mask-image: url("../../assets/ui-icons/side-chat.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="dialog-text"]::before { mask-image: url("../../assets/ui-icons/dialog-text.svg"); }
+:is(.project-context-menu, .conversation-entry-context-menu) button[data-icon="session-prompt-button"]::before { mask-image: url("../../assets/ui-icons/session-prompt-button.svg"); }
 #app-workspace.settings-open { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 54.99rem) {
@@ -893,7 +906,7 @@ header { display: flex; justify-content: flex-end; }
   min-width: 0;
 }
 
-#project-sidebar,
+#project-panel,
 #primary-view,
 #secondary-view,
 #conversation-panel {
@@ -904,26 +917,118 @@ header { display: flex; justify-content: flex-end; }
 #secondary-view {
   align-items: start;
   display: grid;
-  gap: 1.25rem;
+  gap: 0;
   grid-template-columns: minmax(0, 1fr);
 }
 
-#secondary-view[data-sidebar-open="false"] > #project-sidebar { display: none; }
-#workspace-sidebar-close { display: none; }
-@media (max-width: 54.99rem) { #workspace-sidebar-close { display: inline-flex; } }
+#secondary-view[data-sidebar-open="false"] > #project-panel { display: none; }
 .workspace-details { min-width: 0; padding: 0.75rem; border-radius: var(--panel-radius); background: var(--sidebar-surface); }
 .workspace-details[hidden], .workspace-find[hidden] { display: none; }
-.workspace-details-header, #workspace-details-tabs, .workspace-find { display: flex; align-items: center; flex-wrap: wrap; gap: var(--field-gap); }
+.workspace-details-header, .workspace-find { display: flex; align-items: center; flex-wrap: wrap; gap: var(--field-gap); }
 .workspace-details-header { justify-content: space-between; }
 .workspace-details-header h2 { margin: 0; }
-.workspace-details section { display: grid; gap: var(--field-gap); }
-.workspace-details section[hidden] { display: none; }
+.workspace-details .workspace-detail-section { display: grid; gap: var(--field-gap); margin-block-start: 1rem; }
+.workspace-detail-section h3, .workspace-detail-section p { margin: 0; overflow-wrap: anywhere; }
+.workspace-detail-section [hidden] { display: none; }
 .workspace-details details label { display: grid; }
-.composer-tool-group { position: relative; }
-.composer-tool-group > summary { cursor: pointer; padding: var(--control-padding-block) var(--control-input-padding-inline); }
-.composer-tool-group[open] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--field-gap); }
+[data-static-group] { margin: 0; padding: 0; border: 0; background: transparent; min-width: 0; }
+[data-static-group] > h3 { margin-block: 0.5rem; }
+.composer-tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--field-gap); }
 .workspace-command-list:not([hidden]) { display: grid; gap: var(--field-gap); max-height: 20rem; overflow: auto; }
 .workspace-command-list .ui-button { text-align: start; }
+.workspace-command-list .ui-button { background: transparent; border: 0; box-shadow: none; padding: 0; }
+.workspace-command-list .ui-button:hover { background: var(--icon-hover); }
+#workspace-command-palette {
+  box-sizing: border-box;
+  width: min(40rem, calc(100vw - 2rem));
+  height: min(36rem, calc(100vh - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 2rem);
+}
+#workspace-command-palette[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+#workspace-command-list:not([hidden]) { min-height: 0; max-height: none; overflow: auto; align-content: start; }
+#conversation-panel { position: relative; }
+#conversation-find {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  background: var(--surface, var(--panel));
+  border-radius: var(--panel-radius);
+  box-shadow: var(--shadow-popover);
+}
+.conversation-find-input-wrap { position: relative; flex: 1 1 10rem; min-width: 0; }
+.conversation-find-input-wrap .ui-input { width: 100%; box-sizing: border-box; }
+.conversation-find-input-wrap:has(input:placeholder-shown)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1rem;
+  height: 1rem;
+  pointer-events: none;
+  background: var(--secondary-text);
+  mask: url("../../assets/ui-icons/search.svg") center / contain no-repeat;
+}
+.conversation-find-input-wrap input:placeholder-shown { padding-inline-start: 2.1rem; }
+.workspace-resize {
+  position: fixed; width: 8px; top: 0; height: 100vh; z-index: 60; cursor: col-resize; touch-action: none;
+  background: transparent;
+}
+.workspace-resize::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.25rem;
+  inset-inline: 3.5px;
+  border-radius: 999px;
+  background: transparent;
+  pointer-events: none;
+}
+#project-panel { anchor-name: --project-panel; }
+#workspace-details { anchor-name: --details-panel; }
+#workspace-project-resize { position-anchor: --project-panel; left: anchor(right); transform: translateX(-50%); }
+#workspace-details-resize { position-anchor: --details-panel; left: anchor(left); transform: translateX(-50%); }
+#conversation-panel { anchor-name: --conversation-panel; }
+.drawer-toggle {
+  position: fixed;
+  top: 1rem;
+  transform: translateX(-50%);
+  z-index: 65;
+}
+.drawer-toggle[hidden] { display: none !important; }
+#workspace-project-toggle { position-anchor: --conversation-panel; left: anchor(left); }
+#workspace-project-close { position-anchor: --project-panel; left: anchor(right); }
+#workspace-details-toggle { position-anchor: --conversation-panel; left: anchor(right); }
+#workspace-details-close { position-anchor: --details-panel; left: anchor(left); }
+.icon-button[data-icon="shield"]::before { mask-image: url("../../assets/ui-icons/shield.svg"); }
+.icon-button[data-icon="model"]::before { mask-image: url("../../assets/ui-icons/model.svg"); }
+:root #conversation-panel {
+  background: transparent;
+  border: 0;
+  border-radius: unset;
+}
+#project-panel { margin-inline-end: 0; }
+#conversation-panel { margin-inline: 0; }
+.workspace-details { margin-inline-start: 0; }
+#conversation-header-row { padding-inline: 1.5rem; box-sizing: border-box; }
+#settings-close[data-icon="arrow-left"]::before { mask-image: url("../../assets/ui-icons/arrow-left.svg"); }
+#conversation-entries:has(> .conversation-pending-workflow) { gap: 0.25rem; }
+#conversation-entries > .conversation-pending-workflow,
+#conversation-entries > .conversation-stream-preview { padding-block: 0; }
+.workspace-details, .workspace-detail-section {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+#conversation-panel :is(time, .conversation-entry-timestamp, .conversation-generation-duration) {
+  color: var(--secondary-text, #b8b8b8);
+}
+.workspace-resize[hidden] { display: none; }
+.workspace-resize:hover::before { background: var(--border); }
+.workspace-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .library-operation-guidance { display: block; color: var(--secondary-text, var(--primary-text, #f5f5f5)); font-size: 0.85em; }
 .workspace-command-list .ui-button[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
 #conversation-header-row > #selected-session { flex: 1 1 12rem; }
@@ -937,19 +1042,22 @@ header { display: flex; justify-content: flex-end; }
 .session-row [data-session-label] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-description-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
-#project-sidebar {
-  border-radius: var(--panel-radius);
-  background: var(--sidebar-surface, var(--drawer, #f7f7f7));
+#project-panel {
+  background: transparent;
+  border: 0;
+  border-radius: unset;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding-block-end: 0.5rem;
   max-height: min(40vh, 28rem);
   overflow-x: hidden;
   overflow-y: auto;
 }
 
-#project-sidebar > section {
-  margin-top: 0;
-  /* 検索結果がない場合も、共通 section の下余白を引き継がない。 */
-  padding-block-end: 0.5rem;
-}
+#project-panel > * { flex: 0 0 auto; }
+#project-panel > :is(#project-create-open, #temporary-chat-open) { align-self: flex-start; }
 
 @media (min-width: 55rem) {
   #secondary-view {
@@ -958,13 +1066,13 @@ header { display: flex; justify-content: flex-end; }
   }
 
   #secondary-view[data-sidebar-open="false"] { grid-template-columns: minmax(0, 1fr); }
-  #secondary-view[data-sidebar-open="true"] { grid-template-columns: minmax(18rem, var(--sidebar-width, 23rem)) minmax(0, 1fr); }
+  #secondary-view[data-sidebar-open="true"] { grid-template-columns: minmax(18rem, var(--project-panel-width, 23rem)) minmax(0, 1fr); }
   #secondary-view[data-details-open="true"] { grid-template-columns: minmax(0, 1fr) minmax(15rem, var(--details-width, 20rem)); }
   #secondary-view[data-sidebar-open="true"][data-details-open="true"] {
-    grid-template-columns: minmax(15rem, min(var(--sidebar-width, 23rem), 25vw)) minmax(0, 1fr) minmax(15rem, min(var(--details-width, 20rem), 25vw));
+    grid-template-columns: minmax(15rem, min(var(--project-panel-width, 23rem), max(15rem, calc((100vw - 26rem) / 2)))) minmax(0, 1fr) minmax(15rem, min(var(--details-width, 20rem), max(15rem, calc((100vw - 26rem) / 2))));
   }
 
-  #project-sidebar {
+  #project-panel {
     max-height: calc(100vh - 2rem);
     overflow-x: hidden;
     overflow-y: auto;
@@ -978,11 +1086,10 @@ header { display: flex; justify-content: flex-end; }
 }
 
 @media (max-width: 54.99rem) {
-  #secondary-view > #project-sidebar, #secondary-view > .workspace-details:not([hidden]) {
+  #secondary-view > #project-panel, #secondary-view > .workspace-details:not([hidden]) {
     position: fixed; z-index: 50; top: 1rem; bottom: 1rem; overflow: auto; max-height: none;
-    box-shadow: var(--shadow-popover);
   }
-  #secondary-view > #project-sidebar { left: 1rem; width: min(var(--sidebar-width, 23rem), calc(100vw - 2rem)); }
+  #secondary-view > #project-panel { left: 1rem; width: min(var(--project-panel-width, 23rem), calc(100vw - 2rem)); }
   #secondary-view > .workspace-details { right: 1rem; width: min(var(--details-width, 20rem), calc(100vw - 2rem)); }
 }
 
@@ -1056,27 +1163,17 @@ section {
   width: 1rem;
 }
 
-.project-search-results {
-  align-content: start;
-  align-items: stretch;
-  display: grid;
-  gap: 0;
-  grid-template-columns: minmax(0, 1fr);
-  margin-top: 0.5rem;
-  min-width: 0;
-}
-
 /* 状態文がある場合だけ検索結果との間隔を設ける。 */
-.project-search-results > #project-session-search-status:not(:empty) {
+#project-session-search-status:not(:empty) {
   margin-block-start: 0.125rem;
 }
 
 .project-session-search-input {
-  margin: 0;
+  margin: 0.5rem 0 0;
   background: transparent;
 }
-#project-sidebar button.ui-button:not(:hover):not(:active):not([aria-pressed="true"]):not([aria-expanded="true"]):not(.danger):not(.primary-action):not([type="submit"]),
-#project-sidebar select.ui-select:not(:hover):not(:focus) { background: transparent; }
+#project-panel button.ui-button:not(:hover):not(:active):not([aria-pressed="true"]):not([aria-expanded="true"]):not(.danger):not(.primary-action):not([type="submit"]),
+#project-panel select.ui-select:not(:hover):not(:focus) { background: transparent; }
 
 #project-session-search-status {
   margin: 0;
@@ -1093,7 +1190,7 @@ section {
 }
 
 /* 一覧がない場合は、次に表示する内容との間隔だけを残す。 */
-.project-search-results:not(:has(> #project-list > li:not([hidden]))) + #recent-sessions-details {
+#project-list:not(:has(> li:not([hidden]))) + #project-session-search-status + #recent-sessions-details {
   margin-block-start: 0.125rem;
 }
 
@@ -1369,10 +1466,6 @@ span.ui-status-indicator {
 .model-parameter-field input[type="number"],
 .model-parameter-stop textarea {
   box-sizing: border-box;
-  width: 100%;
-}
-
-.model-parameter-field input[type="range"] {
   width: 100%;
 }
 
@@ -1671,8 +1764,8 @@ input.ui-input[type="range"] {
 }
 
 input.ui-input[type="range"]::-webkit-slider-runnable-track {
-  background: transparent;
-  border: 1px solid var(--border, #808080);
+  background: var(--border, #808080);
+  border: 0;
   border-radius: 999px;
   box-sizing: border-box;
   height: 0.375rem;
@@ -1681,7 +1774,7 @@ input.ui-input[type="range"]::-webkit-slider-runnable-track {
 input.ui-input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   background: var(--accent, #d0d0d0);
-  border: 2px solid var(--surface, #242424);
+  border: 0;
   border-radius: 50%;
   box-sizing: border-box;
   cursor: ew-resize;
@@ -1705,7 +1798,6 @@ input.ui-input[type="range"]:disabled {
 
 input.ui-input[type="range"]:disabled::-webkit-slider-thumb {
   background: var(--panel, #303030);
-  border-color: var(--border, #808080);
   cursor: not-allowed;
 }
 
@@ -2181,9 +2273,7 @@ button.ui-button.danger:active {
   min-width: 0;
 }
 .session-menu-group + .session-menu-group {
-  border-block-start: 1px solid var(--border, #c8c8c8);
   margin-block-start: 0.25rem;
-  padding-block-start: 0.25rem;
 }
 
 .context-submenu[popover]:popover-open {
@@ -2554,6 +2644,16 @@ html[data-reduce-motion="true"] *::after {
 .conversation-workflow-details details > :not(summary) {
   margin-inline-start: 1rem;
 }
+.conversation-workflow-details, .conversation-workflow-details details,
+.conversation-pending-workflow-roles { display: block; }
+.conversation-workflow-details :is(p, pre, section, li, details),
+.conversation-pending-workflow-roles :is(p, pre, details) { margin-block: 0; }
+.conversation-workflow-details details > :not(summary),
+.conversation-pending-workflow-roles details > :not(summary) { margin-inline-start: 1.5rem; }
+.conversation-workflow-details summary .conversation-generation-duration,
+.conversation-pending-workflow-roles summary .conversation-generation-duration { flex: none; }
+.conversation-pending-workflow .workflow-running-heading + p { margin-block: 0; }
+.conversation-pending-workflow .conversation-workflow-details { padding-block: 0; }
 
 .conversation-workflow-details [data-workflow-timeline-step="running"] > summary {
   font-weight: bold;
@@ -2736,12 +2836,12 @@ summary[data-role-icon="session_namer"] { --role-icon: url("../../assets/role-ic
 #conversation-submit, #continue-reporter { min-width: 2.75rem; width: 2.75rem; min-height: 2.75rem; height: 2.75rem; padding: 0; }
 
 button#conversation-submit.ui-button:hover:not(:disabled) {
-  background: var(--accent-icon-hover, #c4c4c4);
-  color: var(--accent-text, #171717);
+  background: var(--icon-hover, #323232);
+  color: var(--primary-text, #f5f5f5);
 }
 button#conversation-submit.ui-button:active:not(:disabled) {
-  background: var(--accent-pressed, #aaaaaa);
-  color: var(--accent-text, #171717);
+  background: var(--panel, #303030);
+  color: var(--primary-text, #f5f5f5);
 }
 
 #conversation-composer-tools { margin-block: 0; }
@@ -3094,12 +3194,12 @@ button.ui-button.danger:disabled:active,
 }
 
 /* プロジェクトボタン共通の外周規則 */
-#project-sidebar #project-list > li[data-project-row],
-#project-sidebar #project-list .project-row,
-#project-sidebar #project-list .project-row > button.ui-button.project-accordion-trigger,
-#project-sidebar #project-list .project-row .project-accordion-trigger > [data-project-label],
-#project-sidebar #project-list .project-row > .project-actions,
-#project-sidebar #project-list .project-row .project-actions-trigger {
+#project-panel #project-list > li[data-project-row],
+#project-panel #project-list .project-row,
+#project-panel #project-list .project-row > button.ui-button.project-accordion-trigger,
+#project-panel #project-list .project-row .project-accordion-trigger > [data-project-label],
+#project-panel #project-list .project-row > .project-actions,
+#project-panel #project-list .project-row .project-actions-trigger {
   appearance: none;
   border: 0;
   border-image: none;
@@ -3108,17 +3208,17 @@ button.ui-button.danger:disabled:active,
 }
 
 /* 行だけが状態色を描画し、内側のボタンは透明にする。 */
-#project-sidebar #project-list > li[data-project-row],
-#project-sidebar #project-list .project-row > button.ui-button.project-accordion-trigger,
-#project-sidebar #project-list .project-row .project-accordion-trigger > [data-project-label] {
+#project-panel #project-list > li[data-project-row],
+#project-panel #project-list .project-row > button.ui-button.project-accordion-trigger,
+#project-panel #project-list .project-row .project-accordion-trigger > [data-project-label] {
   background: transparent;
 }
 
-#project-sidebar .project-row > button.ui-button.project-accordion-trigger:hover,
-#project-sidebar .project-row > button.ui-button.project-accordion-trigger:active,
-#project-sidebar .project-row > button.ui-button.project-accordion-trigger:focus-visible,
-#project-sidebar .project-row > button.ui-button.project-accordion-trigger[aria-expanded="true"],
-#project-sidebar .project-row > button.ui-button.project-accordion-trigger {
+#project-panel .project-row > button.ui-button.project-accordion-trigger:hover,
+#project-panel .project-row > button.ui-button.project-accordion-trigger:active,
+#project-panel .project-row > button.ui-button.project-accordion-trigger:focus-visible,
+#project-panel .project-row > button.ui-button.project-accordion-trigger[aria-expanded="true"],
+#project-panel .project-row > button.ui-button.project-accordion-trigger {
   appearance: none;
   border: 0;
   border-style: none;
@@ -3140,25 +3240,25 @@ button.ui-button.danger:disabled:active,
 }
 
 /* 操作アイコンも外周に枠線を出さず、キーボードフォーカスを背景色で示す。 */
-#project-sidebar .project-row .project-actions-trigger:focus-visible {
+#project-panel .project-row .project-actions-trigger:focus-visible {
   outline: 0;
   background: var(--icon-hover, #323232);
 }
 
 /* プロジェクト操作領域の全状態 */
-#project-sidebar .project-row:hover,
-#project-sidebar .project-row:focus-within,
-#project-sidebar .project-row > button.ui-button.project-accordion-trigger:active,
-#project-sidebar .project-row .project-actions-trigger:active,
-#project-sidebar .project-row .project-actions-trigger:focus-visible,
-#project-sidebar .project-row .project-accordion-trigger > [data-project-label] {
+#project-panel .project-row:hover,
+#project-panel .project-row:focus-within,
+#project-panel .project-row > button.ui-button.project-accordion-trigger:active,
+#project-panel .project-row .project-actions-trigger:active,
+#project-panel .project-row .project-actions-trigger:focus-visible,
+#project-panel .project-row .project-accordion-trigger > [data-project-label] {
   border: 0;
   box-shadow: none;
   outline: 0;
 }
 
 /* プロジェクトとセッションの行全体に共通の状態色と角丸を適用する。 */
-#project-sidebar {
+#project-panel {
   --sidebar-row-radius: var(--control-radius);
   --sidebar-row-padding: 0.75rem;
   --sidebar-icon-size: 1.25rem;
@@ -3166,22 +3266,22 @@ button.ui-button.danger:disabled:active,
   --sidebar-label-inset: calc(var(--sidebar-row-padding) + var(--sidebar-icon-size) + var(--sidebar-icon-gap));
 }
 
-.sidebar-list-row {
+.project-panel-list-row {
   background: transparent;
   border-radius: var(--sidebar-row-radius);
   transition: background-color 200ms ease;
 }
 
-.sidebar-list-row:is(:hover, :focus-within) {
+.project-panel-list-row:is(:hover, :focus-within) {
   background: var(--icon-hover, #323232);
 }
 
-.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) {
+.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) {
   background: var(--accent-icon-hover, #c4c4c4);
   color: var(--accent-text, #171717);
 }
 
-.sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within) {
+.project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]):is(:hover, :focus-within) {
   background: var(--accent-pressed, #aaaaaa);
 }
 
@@ -3205,7 +3305,7 @@ button.ui-button.danger:disabled:active,
   padding: 0;
 }
 
-#project-sidebar .session-row > :is([data-session-select], [data-recent-session-select]) {
+#project-panel .session-row > :is([data-session-select], [data-recent-session-select]) {
   position: relative;
   grid-column: 1;
   grid-row: 1;
@@ -3226,7 +3326,7 @@ button.ui-button.danger:disabled:active,
   box-shadow: none;
 }
 
-#project-sidebar .session-row > :is([data-session-select], [data-recent-session-select]):is(:hover, :active, [aria-pressed="true"]) {
+#project-panel .session-row > :is([data-session-select], [data-recent-session-select]):is(:hover, :active, [aria-pressed="true"]) {
   background: transparent;
   color: inherit;
 }
@@ -3241,12 +3341,12 @@ button.ui-button.danger:disabled:active,
   text-align: left;
 }
 
-#project-sidebar .session-row small {
+#project-panel .session-row small {
   color: var(--secondary-text, #b8b8b8);
   font-size: 0.78em;
 }
 
-#project-sidebar .sidebar-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small {
+#project-panel .project-panel-list-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"]) small {
   color: inherit;
 }
 
@@ -3268,12 +3368,12 @@ button.ui-button.danger:disabled:active,
   pointer-events: auto;
 }
 
-#project-sidebar .session-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])
+#project-panel .session-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])
   > .session-actions-trigger {
   background: transparent;
   color: var(--accent-text, #171717);
 }
-#project-sidebar .session-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])
+#project-panel .session-row:has(> :is([data-session-select], [data-recent-session-select])[aria-pressed="true"])
   > .session-actions-trigger:is(:hover, :focus-visible, :active, [aria-expanded="true"]) {
   background: var(--accent-pressed, #aaaaaa);
   color: var(--accent-text, #171717);
@@ -3292,13 +3392,13 @@ button.ui-button.danger:disabled:active,
   background: transparent;
   padding-block: 0.125rem;
 }
-#project-sidebar :is(#project-create-open, .project-row, .session-row, #temporary-chat-open) { margin-block: 0; }
+#project-panel :is(#project-create-open, .project-row, .session-row, #temporary-chat-open) { margin-block: 0; }
 #project-create-open.icon-button.project-create-icon {
   padding: 0.45rem;
   align-items: center;
 }
 #project-create-open.icon-button.project-create-icon::before { flex: none; }
-#project-sidebar :is(.project-actions-trigger, .session-actions-trigger):not(:hover):not(:active):not([aria-expanded="true"]) {
+#project-panel :is(.project-actions-trigger, .session-actions-trigger):not(:hover):not(:active):not([aria-expanded="true"]) {
   background: transparent;
 }
 .session-pin-indicator {
@@ -3313,22 +3413,6 @@ button.ui-button.danger:disabled:active,
   pointer-events: none;
 }
 
-/* 依頼送信と設定操作は反転配色を共有する。 */
-#conversation-panel button#conversation-submit.ui-button,
-#settings-panel button.ui-button:not([role="tab"]) {
-  background: var(--accent, #d0d0d0);
-  color: var(--accent-text, #171717);
-}
-#conversation-panel button#conversation-submit.ui-button:hover:not(:disabled),
-#settings-panel button.ui-button:not([role="tab"]):hover:not(:disabled) {
-  background: var(--accent-icon-hover, #c4c4c4);
-  color: var(--accent-text, #171717);
-}
-#conversation-panel button#conversation-submit.ui-button:active:not(:disabled),
-#settings-panel button.ui-button:not([role="tab"]):active:not(:disabled) {
-  background: var(--accent-pressed, #aaaaaa);
-  color: var(--accent-text, #171717);
-}
 #settings-panel button.ui-button.danger {
   background: #8f3038;
   color: #fff;
@@ -3337,7 +3421,7 @@ button.ui-button.danger:disabled:active,
 #settings-panel button.ui-button.danger:active:not(:disabled) { background: #76262d; }
 #settings-panel button.ui-button:disabled,
 #conversation-panel button#conversation-submit.ui-button:disabled {
-  background: var(--surface, #242424);
+  background: transparent;
   color: var(--secondary-text, #b8b8b8);
   cursor: default;
 }
@@ -3356,6 +3440,7 @@ button.ui-button.danger:disabled:active,
   mask: var(--settings-action-icon, url("../../assets/ui-icons/dialog-text.svg")) center / contain no-repeat;
 }
 #settings-panel button[data-icon="trash"] { --settings-action-icon: url("../../assets/ui-icons/trash.svg"); }
+#settings-panel button[data-icon="arrow-left"] { --settings-action-icon: url("../../assets/ui-icons/arrow-left.svg"); }
 #settings-panel button[data-icon="folder-open"] { --settings-action-icon: url("../../assets/ui-icons/folder-open.svg"); }
 #settings-panel button[data-icon="dialog-close"] { --settings-action-icon: url("../../assets/ui-icons/dialog-close.svg"); }
 #settings-panel button[data-icon="refresh"] { --settings-action-icon: url("../../assets/ui-icons/refresh.svg"); }
@@ -3406,9 +3491,6 @@ dialog.ui-dialog .conversation-header-actions {
 }
 dialog.ui-dialog .conversation-header-actions > button { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: start; }
 dialog.ui-dialog button.icon-button::before { flex: none; }
-input.ui-input[type="range"]::-webkit-slider-runnable-track {
-  background: transparent; border-color: var(--border);
-}
 .emoji-picker-options button[data-emoji]::before,
 .emoji-picker-options button[data-emoji]::after { content: none; }
 
@@ -3471,7 +3553,7 @@ li[data-entry-kind="user_query"] > .conversation-roleplay-avatar { left: calc(10
 @keyframes workflow-spin { to { transform: rotate(360deg); } }
 /* 通常時に背景を持たないアイコン操作は図柄に近い寸法にする。 */
 #conversation-panel button.ui-button.icon-button:not(#conversation-submit):not(#continue-reporter), button.ui-button.icon-button[data-icon="dialog-close"],
-#project-sidebar :is(.project-actions-trigger, .session-actions-trigger) {
+#project-panel :is(.project-actions-trigger, .session-actions-trigger) {
   min-width: 1.75rem; min-height: 1.75rem; padding: 0.2rem;
 }
 
@@ -3486,7 +3568,7 @@ li[data-entry-kind="user_query"] > .conversation-roleplay-avatar { left: calc(10
   background: transparent; color: var(--primary-text);
 }
 #conversation-panel .conversation-actions button.ui-button.icon-button:not(:hover):not(:active),
-#conversation-panel .conversation-candidate-actions button.ui-button.icon-button:not(:hover):not(:active) { color: var(--secondary-text); }
+#conversation-panel .conversation-candidate-actions button.ui-button.icon-button:not(:hover):not(:active) { color: var(--primary-text); }
 #conversation-panel .conversation-actions button.icon-button[data-icon]::before { width: 1.15rem; height: 1.15rem; }
 
 /* ダイアログの確定操作は右端に置き、キャンセルをその直前に並べる。 */
@@ -3524,12 +3606,7 @@ dialog.ui-dialog .dialog-actions {
 @keyframes streaming-text-appear { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .streaming-new-text { animation: none; } }
 :root[data-reduce-motion="true"] .streaming-new-text { animation: none; }
-#conversation-input-usage > summary {
-  min-height: 44px;
-  line-height: 44px;
-}
-
-#conversation-input-usage output {
+#conversation-input-usage-dialog output {
   display: block;
   overflow-wrap: anywhere;
 }

@@ -28,7 +28,7 @@ async function createSelectionHarness({ navigationOrigin = null, includeRecentTa
   const selectedSessionList = {};
   const sessionBranchMapOpen = { hidden: false };
   const permissionButton = { disabled: true, dataset: {}, textContent: '' };
-  const document = { body: {} };
+  const document = { body: {}, dispatchEvent() {} };
   document.querySelector = (selector) => selector === '#session-branch-map-open' ? sessionBranchMapOpen
     : selector === '#conversation-agent-permissions' ? permissionButton : null;
   const focusedControl = (selector, projectName, sessionId) => ({

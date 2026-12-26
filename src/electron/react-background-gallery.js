@@ -3,7 +3,7 @@ import { UiButton } from './react-ui-components.js';
 
 export function BackgroundImages({ images, selected, onSelect }) {
   return images.map((item) => element('li', { key: item.id, className: 'background-image-item' },
-    element('button', { type: 'button', className: 'background-image-choice', 'aria-pressed': String(selected === item.id),
+    element('button', { type: 'button', className: 'background-image-choice', 'data-kind': item.kind ?? 'image', 'aria-pressed': String(selected === item.id),
       'aria-label': item.name, 'data-tooltip': item.name, onClick: (event) => onSelect(item, event.currentTarget) },
     element('img', { className: 'background-image-thumbnail', alt: '' }),
     element('span', { className: 'background-image-name' }, item.name))));

@@ -30,6 +30,7 @@ async function startSave() {
   const controls = Object.fromEntries(names.map((name) => [name, new Control()]));
   const pending = [];
   const context = { ...controls, document: { querySelector: () => new Control() }, translate: (value) => value, formatUiTranslation, localeData,
+    promptComponentEditor: { load() {}, focus() {}, read: () => JSON.parse(controls.promptComponentImportJson.value) },
     formatUi: (parts, ...values) => String.raw({ raw: parts }, ...values),
     window: { ataraxia: { promptComponents: { saveImport: () => new Promise((resolve, reject) => { pending.push({ resolve, reject }); }) } } } };
   runInNewContext(body + '; globalThis.review = reviewPromptComponents;', context);

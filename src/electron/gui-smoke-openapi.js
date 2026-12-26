@@ -21,7 +21,6 @@ export async function inspectOpenApiEnglishWarning(waitForDom) {
   const tab = find('#settings-tab-openapi');
   const originalTab = find('#settings-tab-list [aria-selected="true"]');
   const details = find('#openapi-settings-details');
-  const wasOpen = details.open;
   const settings = find('#openapi-settings-json');
   const originalSettings = settings.value;
   const composer = find('#conversation-request');
@@ -36,7 +35,6 @@ export async function inspectOpenApiEnglishWarning(waitForDom) {
     tab.click();
     await waitFor(() => !panel.hidden && tab.getAttribute('aria-selected') === 'true'
       && !find('#settings-page-openapi').hidden, 'settings page');
-    if (!details.open) details.querySelector('summary').click();
     set('#openapi-settings-json', JSON.stringify([{ id, name: 'Locale synthetic server',
       spec_url: 'https://openapi.example.test/openapi.json', enabled: true }]));
     find('#openapi-settings-save').click();
@@ -75,7 +73,6 @@ export async function inspectOpenApiEnglishWarning(waitForDom) {
       find('#openapi-settings-save').click();
       await waitFor(() => ![...server.options].some((option) => option.value === id), 'restore settings');
     }
-    if (details.open !== wasOpen) details.querySelector('summary').click();
     originalTab.click();
     if (wasHidden) find('#settings-close').click();
   }
@@ -124,7 +121,6 @@ export async function inspectOpenApiSettings(waitForDom, messages) {
     return { controlsPresent: false };
   }
   const openApiDetails = document.querySelector('#openapi-settings-details');
-  if (openApiDetails && !openApiDetails.open) openApiDetails.querySelector(':scope > summary')?.click();
   const statusBeforeEmptySubmit = settingsStatus.textContent;
   setValue('#openapi-settings-json', '');
   const requiredValueMissing = settings.validity.valueMissing;
@@ -199,7 +195,6 @@ export async function inspectOpenApiOperations(waitForDom, messages) {
     && openApiTab?.getAttribute('aria-selected') === 'true' && openApiPage?.hidden === false, 2000);
   if (!openApiPageVisible) return { openApiPageVisible: false, deleteFocusReturned: false };
   const openApiDetails = document.querySelector('#openapi-settings-details');
-  if (openApiDetails && !openApiDetails.open) openApiDetails.querySelector(':scope > summary')?.click();
   const args = document.querySelector('#openapi-operation-arguments');
   const runForm = document.querySelector('#openapi-run-form');
   const status = document.querySelector('#openapi-operation-status');

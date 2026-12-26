@@ -226,10 +226,9 @@ export function assessGuiColorContrast(audit) {
   const views = ['mainView', 'settingsView', 'darkMainView', 'darkSettingsView'];
   const transparentConversationIcons = (icons) => Array.isArray(icons)
     && icons.some((icon) => icon.id === 'settings-view-toggle')
-    && icons.filter((icon) => icon.id === 'conversation-submit').every((icon) => icon.background !== 'rgba(0, 0, 0, 0)')
     && icons.some((icon) => icon.hovered === false && icon.active === false)
     && icons.every((icon) => typeof icon.hovered === 'boolean' && typeof icon.active === 'boolean'
-      && (icon.id === 'conversation-submit' || icon.hovered || icon.active
+      && (icon.hovered || icon.active
         || (icon.background === 'rgba(0, 0, 0, 0)' && icon.backgroundImage === 'none')));
   return Boolean(audit?.lightThemeApplied && audit.darkThemeApplied && audit.themeRestored && audit.viewRestored
     && assessGuiControlStateSamples(audit.lightStates) && assessGuiControlStateSamples(audit.darkStates)
@@ -256,8 +255,8 @@ export function summarizeGuiColorContrast(audit) {
     result[name] = view && { controlCount: view.controlCount, visibleTextNodeCount: view.visibleTextNodeCount,
       failures: view.failures?.map(summarizeFailure), textFailures: view.textFailures?.map(summarizeFailure),
       indicatorContrast: { count: view.indicatorContrast?.count, failures: view.indicatorContrast?.failures },
-      conversationIcons: view.conversationIcons?.filter((icon) => icon.id === 'conversation-submit'
-        || (!icon.hovered && !icon.active && (icon.background !== 'rgba(0, 0, 0, 0)' || icon.backgroundImage !== 'none'))) };
+      conversationIcons: view.conversationIcons?.filter((icon) =>
+        !icon.hovered && !icon.active && (icon.background !== 'rgba(0, 0, 0, 0)' || icon.backgroundImage !== 'none')) };
   }
   return result;
 }

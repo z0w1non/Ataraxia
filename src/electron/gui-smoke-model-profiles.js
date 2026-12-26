@@ -40,7 +40,6 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   if (settingsPanel.hidden) document.querySelector('#settings-view-toggle')?.click();
   document.querySelector('#settings-tab-model-connection')?.click();
   const modelSettingsDetails = document.querySelector('#model-settings-details');
-  if (modelSettingsDetails && !modelSettingsDetails.open) modelSettingsDetails.open = true;
   const capacityButton = document.querySelector('#media-capacity-check');
   const capacityResults = document.querySelector('#media-capacity-results');
   if (!capacityButton || !capacityResults || !capacityButton.checkVisibility()) throw new Error('Capacity diagnostics are unavailable.');
@@ -79,11 +78,10 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   const deleteConfirm = document.querySelector('#model-profile-delete-confirm');
   const initialOptionCount = managerSelect.options.length;
   const initialProfiles = (await window.ataraxia.models.getSettings()).connection_profiles;
-  if (!manager.open) manager.querySelector(':scope > summary')?.click();
   const managerDeadline = Date.now() + 3000;
-  await waitUntil(() => manager.open && manager.checkVisibility(), managerDeadline);
-  if (!manager.open || !manager.checkVisibility()) throw new Error('Model profile manager did not open: '
-    + JSON.stringify({ open: manager.open, settingsHidden: settingsPanel.hidden,
+  await waitUntil(() => manager.checkVisibility(), managerDeadline);
+  if (!manager.checkVisibility()) throw new Error('Model profile manager is not visible: '
+    + JSON.stringify({ visible: manager.checkVisibility(), settingsHidden: settingsPanel.hidden,
       selected: document.querySelector('#settings-tab-model-connection')?.getAttribute('aria-selected') }));
   const profileEndpointFieldIds = ['model-profile-generate-path', 'model-profile-token-path',
     'model-profile-embedding-id', 'model-profile-embedding-path'];

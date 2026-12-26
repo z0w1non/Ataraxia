@@ -1,7 +1,18 @@
 const persistentFeedback = new WeakMap();
+const notificationFeedback = new WeakMap();
 
 // 対応が必要な状態は、その操作箇所で次の更新まで表示する。
 export function setPersistentOperationFeedback(status, message) {
+  const CustomEvent = status.ownerDocument?.defaultView?.CustomEvent;
+  if (CustomEvent && !status.dispatchEvent(new CustomEvent('operation-notification', {
+    bubbles: true, cancelable: true, detail: String(message).trim(),
+  }))) {
+    notificationFeedback.set(status, String(message).trim());
+    status.hidden = true;
+    status.setAttribute('aria-hidden', 'true');
+    status.textContent = message;
+    return;
+  }
   persistentFeedback.set(status, String(message).trim());
   status.hidden = false;
   status.removeAttribute?.('aria-hidden');
@@ -51,6 +62,12 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     if (timer !== undefined) clearTimer(timer);
     timer = hovered || focused ? undefined : setTimer(dismiss, durationMs);
   };
+  const onNotification = (event) => {
+    if (typeof event.detail !== 'string' || !event.detail.trim()) return;
+    event.preventDefault();
+    showToast(event.detail);
+  };
+  document.addEventListener?.('operation-notification', onNotification);
   const dismiss = () => {
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
@@ -121,6 +138,12 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
       const dialog = status.closest('dialog');
       if (dialog && !dialog.open) continue;
       const message = status.textContent.trim();
+      if (message && notificationFeedback.get(status) === message) {
+        status.hidden = true;
+        status.setAttribute('aria-hidden', 'true');
+        continue;
+      }
+      notificationFeedback.delete(status);
       if (message && persistentFeedback.get(status) === message) {
         previousSourceText.delete(status);
         const previousTimer = sourceTimers.get(status);
@@ -154,10 +177,11 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   const onDialogClose = (event) => { if (event.target === modalHost) dismiss(); };
   document.addEventListener?.('close', onDialogClose, true);
   dismiss();
-  return Object.freeze({ dismiss, offerUndo(message, action) {
+  return Object.freeze({ dismiss, notify(message) { if (String(message).trim()) showToast(String(message).trim()); }, offerUndo(message, action) {
     if (!undoButton || typeof action !== 'function' || !message) return;
     showToast(message); undoAction = action; undoButton.hidden = false;
   }, dispose() {
+    document.removeEventListener?.('operation-notification', onNotification);
     undoButton?.removeEventListener('click', undo);
     pause();
     restoreHost();

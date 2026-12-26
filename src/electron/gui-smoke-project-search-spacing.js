@@ -79,8 +79,7 @@ export async function inspectProjectSearchSpacing(mainWindow) {
       const input = document.querySelector('#project-session-search');
       const list = document.querySelector('#project-list');
       const status = document.querySelector('#project-session-search-status');
-      const region = input.closest('.project-search-results');
-      const section = input.closest('section');
+      const section = input.closest('#project-panel');
       const waitFor = async (predicate) => {
         if (!await (${waitForGuiDomState.toString()})(predicate)) throw new Error('Project search state did not settle.');
       };
@@ -92,15 +91,16 @@ export async function inspectProjectSearchSpacing(mainWindow) {
         const toast = document.querySelector('#operation-toast-container');
         const message = toast.getBoundingClientRect();
         const recent = document.querySelector('#recent-sessions-details');
-        const lastVisible = [...section.children].filter((element) => element.getBoundingClientRect().height > 0).at(-1) ?? region;
+        const lastVisible = [...section.children].filter((element) => element.getBoundingClientRect().height > 0).at(-1) ?? input;
+        const searchBottom = Math.max(field.bottom, list.getBoundingClientRect().bottom, status.getBoundingClientRect().bottom);
         return { listDisplay: getComputedStyle(list).display,
           statusVisible: Boolean(status.textContent && status.hidden && !toast.hidden && toast.textContent.includes(status.textContent)),
           toastInViewport: message.width > 0 && message.height > 0 && message.top >= 0 && message.right <= innerWidth,
           statusHeight: status.getBoundingClientRect().height,
           panelTrailingGap: section.getBoundingClientRect().bottom - lastVisible.getBoundingClientRect().bottom,
           trailingLimit: parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 + 2,
-          statusGap: region.getBoundingClientRect().bottom - field.bottom,
-          trailingGap: region.getBoundingClientRect().bottom - field.bottom,
+          statusGap: searchBottom - field.bottom,
+          trailingGap: searchBottom - field.bottom,
           recentHidden: getComputedStyle(recent).display === 'none',
           recentHasMatches: Boolean(recent.querySelector('#recent-session-list > li:not([hidden])')) };
       } finally {
@@ -132,7 +132,7 @@ export function inspectProjectLabelLayout() {
   const button = row?.querySelector('[data-project-accordion]');
   if (!row || !label || !action || !button) throw new Error('Project layout controls missing.');
   const original = label.textContent;
-  const parent = row.closest('#project-sidebar');
+  const parent = row.closest('#project-panel');
   const scrollTop = parent?.scrollTop;
   const contains = (outer, inner) => inner.width > 0 && inner.height > 0
     && inner.left >= outer.left - 1 && inner.right <= outer.right + 1

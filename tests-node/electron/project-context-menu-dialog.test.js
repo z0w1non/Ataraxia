@@ -154,7 +154,7 @@ test('Composer、emoji、Session名の配置を共通規則で明示する', asy
   const submit = html.match(/<button\b(?=[^>]*\bid="conversation-submit")[^>]*>([\s\S]*?)<\/button>/u)?.[0] ?? '';
   assert.match(submit, /aria-label="依頼を送信"[^>]*><\/button>/u);
   assert.ok(!/\b実行\b/u.test(submit), 'submitに実行の文字ラベルを付けないでください');
-  assert.ok(/#project-sidebar \.session-row > :is\([^}]*width:\s*100%/su.test(css), "Session名buttonを行方向へ伸長してください");
+  assert.ok(/#project-panel \.session-row > :is\([^}]*width:\s*100%/su.test(css), "Session名buttonを行方向へ伸長してください");
   assert.ok(/\.emoji-picker-options button\.ui-button\s*\{[^}]*display:\s*grid;[^}]*padding:\s*0;[^}]*place-items:\s*center/su.test(css), '絵文字を矩形中央に揃えてください');
 });
 
@@ -200,7 +200,7 @@ test('GUI smokeのProject renameはdialogを開閉してから保存する', asy
 test('プロジェクトmenu内の操作は枠線なしで中央揃えし、アイコンを読みやすい大きさにする', async () => {
   const css = await read('../../src/electron/styles.css');
   assert.match(css, /\.project-context-menu\[popover\] > button,\s*\.project-context-menu\[popover\] \.context-submenu-items > button,\s*\.project-context-menu\[popover\] \.session-menu-group > button\s*\{[^}]*align-items:\s*center;[^}]*border:\s*0/su);
-  assert.match(css, /\.project-context-menu button\[data-icon\]::before\s*\{[^}]*height:\s*1\.35rem;[^}]*width:\s*1\.35rem/su);
+  assert.match(css, /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\[data-icon\]::before\s*\{[^}]*height:\s*1\.35rem;[^}]*width:\s*1\.35rem/su);
   assert.doesNotMatch(css, /\.project-context-menu[^\{]*details|\.project-context-menu[^\{]*summary/u,
     'menu階層にdisclosureを使わないでください');
 });
@@ -214,7 +214,7 @@ test('Projectコンテキストメニューの操作は意味に合う左側SVG�
   ]) {
     assert.equal(icons.get(control), icon, `${control}に${icon}アイコンを付与してください`);
   }
-  assert.match(await read('../../src/electron/styles.css'), /project-context-menu button\[data-icon="session-prompt-button"\]::before[^}]*session-prompt-button\.svg/su);
+  assert.match(await read('../../src/electron/styles.css'), /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\[data-icon="session-prompt-button"\]::before[^}]*session-prompt-button\.svg/su);
 });
 
 test('Composer実行ボタンはQueue状態を含め可視テキストを一切持たない', async () => {

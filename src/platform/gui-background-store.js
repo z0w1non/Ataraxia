@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { readPngMetadata, writePngMetadata } from './png-metadata.js';
 
 const maxBytes = 12 * 1024 * 1024;
-const extensions = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const maxVideoBytes = 64 * 1024 * 1024;
+const extensions = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm']);
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 function imageType(bytes) {
@@ -11,6 +12,19 @@ function imageType(bytes) {
   if (bytes.length >= 6 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6))) return ['gif', 'image/gif'];
   if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return ['webp', 'image/webp'];
   throw new TypeError('Unsupported background image.');
+}
+
+function mediaType(bytes, extension) {
+  if (extension === '.mp4') {
+    if (bytes.length < 16 || bytes.toString('ascii', 4, 8) !== 'ftyp') throw new TypeError('Invalid MP4 background.');
+    return ['mp4', 'video/mp4', 'video'];
+  }
+  if (extension === '.webm') {
+    if (bytes.length < 16 || !bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
+        || !bytes.subarray(0, 4096).includes(Buffer.from('webm'))) throw new TypeError('Invalid WebM background.');
+    return ['webm', 'video/webm', 'video'];
+  }
+  return imageType(bytes);
 }
 
 export function createGuiBackgroundStore({ directory, fileSystem, platform, pathApi, toPng } = {}) {
@@ -22,22 +36,33 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
     const resolved = pathApi.resolve(value);
     return digest(platform === 'win32' ? resolved.toLowerCase() : resolved);
   };
-  async function readFile(file, limit = maxBytes) {
+  async function readFile(file, limit) {
+    const extension = pathApi.extname(file).toLowerCase();
+    limit ??= ['.mp4', '.webm'].includes(extension) ? maxVideoBytes : maxBytes;
     const info = await fileSystem.lstat(file);
     if (!info.isFile() || info.isSymbolicLink() || info.size > limit) throw new TypeError('Invalid background image file.');
     const bytes = await fileSystem.readFile(file);
     if (bytes.length > limit) throw new TypeError('Background image is too large.');
-    return { bytes, type: imageType(bytes) };
+    return { bytes, type: mediaType(bytes, extension) };
   }
   async function manage(file, id, sourceFolder = '', displayName) {
-    const { bytes } = await readFile(file);
+    const { bytes, type } = await readFile(file);
+    const name = displayName ?? pathApi.basename(file);
+    if (type[2] === 'video') {
+      const target = pathApi.join(directory, id + '--video--' + sourceFolder + '.' + type[0]);
+      await fileSystem.mkdir(directory, { recursive: true });
+      try { await fileSystem.writeFile(target, bytes, { flag: 'wx' }); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+      try { await fileSystem.writeFile(target + '.json', JSON.stringify({ kind: 'background-video', id, name }), { flag: 'wx' }); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+      return { file: target, name, kind: 'video' };
+    }
     let png = bytes;
     try { writePngMetadata(png, {}); }
     catch {
       if (typeof toPng !== 'function') throw new TypeError('A PNG image converter is required.');
       png = await toPng(bytes);
     }
-    const name = displayName ?? pathApi.basename(file);
     const metadata = { kind: 'background', id, name };
     const target = pathApi.join(directory, id + '--managed--' + sourceFolder + '.png');
     await fileSystem.mkdir(directory, { recursive: true });
@@ -56,6 +81,18 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
         if (!child.isFile() || !extensions.has(pathApi.extname(child.name).toLowerCase())) continue;
         const file = pathApi.join(folder, child.name);
         if (folder === directory) {
+          const video = /^([a-f0-9]{64})--video--([a-f0-9]{64}|)\.(mp4|webm)$/u.exec(child.name);
+          if (video) {
+            if (video[2] && !activeFolders.has(video[2])) continue;
+            try {
+              const info = await fileSystem.lstat(file + '.json');
+              if (!info.isFile() || info.isSymbolicLink() || info.size > 8192) continue;
+              const metadata = JSON.parse((await fileSystem.readFile(file + '.json')).toString('utf8'));
+              if (metadata.kind !== 'background-video' || metadata.id !== video[1] || typeof metadata.name !== 'string') continue;
+              entries.set(video[1], { file, name: metadata.name, kind: 'video' });
+            } catch (error) { if (!['ENOENT', 'EACCES', 'EPERM'].includes(error.code) && !(error instanceof SyntaxError)) throw error; }
+            continue;
+          }
           const managed = /^([a-f0-9]{64})--managed--([a-f0-9]{64}|)\.png$/u.exec(child.name);
           if (managed) {
             if (managed[2] && !activeFolders.has(managed[2])) continue;
@@ -96,7 +133,8 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
       try { await fileSystem.writeFile(marker, '1', { flag: 'wx' }); }
       catch (error) { if (error.code !== 'EEXIST') throw error; }
     },
-    async list(folders) { return [...await catalog(folders)].map(([id, entry]) => ({ id, name: entry.name })); },
+    async list(folders) { return [...await catalog(folders)].map(([id, entry]) => ({ id, name: entry.name,
+      ...(entry.kind === 'video' ? { kind: 'video' } : {}) })); },
     async importFiles(files) {
       const images = await Promise.all(files.map(async (file) => ({ ...await readFile(file), file })));
       for (const { bytes, file } of images) await manage(file, digest(bytes));

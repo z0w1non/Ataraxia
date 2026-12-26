@@ -69,5 +69,5 @@ export function inspectWorkspaceTextLayout(overlaps) {
     }
     return { visible, textCount: texts.length, overlaps: intersections, controlOverlaps };
   };
-  return { projects: inspect('#project-sidebar'), conversation: inspect('#conversation-panel') };
+  return { projects: inspect('#project-panel'), conversation: inspect('#conversation-panel') };
 }

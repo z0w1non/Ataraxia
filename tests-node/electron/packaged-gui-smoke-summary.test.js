@@ -117,7 +117,7 @@ const guiSummary = {
     gridTracks: { workspace: { columns: '368px 830px' } },
     regions: name.includes('settings')
       ? { settingsPanel: [404, 62, 830, 758] }
-      : { projectSidebar: [16, 62, 368, 758], primaryView: [404, 62, 830, 758] },
+      : { projectPanel: [16, 62, 368, 758], primaryView: [404, 62, 830, 758] },
     document: { horizontalOverflow: 0 },
   })) },
   openedDialogs: { valid: true, expectedDialogCount: 30, distinctDialogCount: 30, observedOpenCount: 47,
@@ -163,7 +163,7 @@ test('packaged GUI smoke preserves measured responsive and high-zoom dialog evid
     conversationFontSizePx: 14,
     conversationFontScalePercent: 100,
     conversationTextProbe: null,
-    workspaceColumns: '368px 830px', projectSidebar: [16, 62, 368, 758],
+    workspaceColumns: '368px 830px', projectPanel: [16, 62, 368, 758],
     primaryView: [404, 62, 830, 758], settingsPanel: undefined, horizontalOverflow: 0,
   });
   assert.equal(result.openedDialogs.expected, 30);
@@ -457,7 +457,7 @@ test('packaged GUI smoke summary rejects missing measured region geometry', () =
   const incomplete = structuredClone(guiSummary);
   incomplete.layout.samples.find((sample) => sample.name === 'minimum').regions.primaryView = undefined;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
-    /layout geometry evidence for minimum; observed state: \{"hasViewport":true,"hasProjectSidebar":true,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
+    /layout geometry evidence for minimum; observed state: \{"hasViewport":true,"hasProjectPanel":true,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
 });
 
 test('追加で計測されたダイアログがあっても必須ダイアログ証跡を受け入れる', () => {
@@ -472,11 +472,11 @@ test('追加で計測されたダイアログがあっても必須ダイアロ�
 test('settings layout evidence requires the settings panel and confirms the Project sidebar is absent', () => {
   const incomplete = structuredClone(guiSummary);
   const settings = incomplete.layout.samples.find((sample) => sample.name === 'minimum-settings');
-  settings.regions.projectSidebar = undefined;
+  settings.regions.projectPanel = undefined;
   assert.doesNotThrow(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`));
   settings.regions.settingsPanel = undefined;
   assert.throws(() => summarizePackagedGuiSmokeOutput(`PASS: ${JSON.stringify(incomplete)}`),
-    /layout geometry evidence for minimum-settings; observed state: \{"hasViewport":true,"hasProjectSidebar":false,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
+    /layout geometry evidence for minimum-settings; observed state: \{"hasViewport":true,"hasProjectPanel":false,"sidebarRequirementMet":true,"hasPrimaryRegion":false,"hasHorizontalOverflow":true\}/u);
 });
 
 test('設定画面ではセッション検索を非表示とし、設定検索だけの寸法を検証する', () => {

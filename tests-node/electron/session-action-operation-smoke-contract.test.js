@@ -302,15 +302,12 @@ test('設定smokeはコマンド・モデル・MCP・接続profile・OpenAPIのs
     'OpenAPI・Web検索設定もdetails.openを書き換えず、利用者が押すsummaryから開いてください');
   const openapi = await readFile(new URL('../../src/electron/gui-smoke-openapi.js', import.meta.url), 'utf8');
   assert.match(source, /inspectOpenApiSettings\.toString\(\)/u);
-  assert.match(openapi, /const openApiDetails = document\.querySelector\('#openapi-settings-details'\);\s*if \(openApiDetails && !openApiDetails\.open\) openApiDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
+  assert.doesNotMatch(openapi, /openApiDetails\.querySelector\(':scope > summary'\)/u);
   const web = await readFile(new URL('../../src/electron/gui-smoke-web-research.js', import.meta.url), 'utf8');
   assert.match(source, /inspectWebResearch\.toString\(\)/u);
-  assert.match(web, /const webSearchDetails = document\.querySelector\('#web-search-settings-details'\);\s*if \(webSearchDetails && !webSearchDetails\.open\) webSearchDetails\.querySelector\(':scope > summary'\)\?\.click\(\)/u);
-  assert.match(source, /details\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    '設定smokeでsummaryの実操作を行ってください');
+  assert.doesNotMatch(web, /webSearchDetails\.querySelector\(':scope > summary'\)/u);
   const profiles = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
-  assert.match(profiles, /manager\.querySelector\(':scope > summary'\)\?\.click\(\)/u,
-    '接続profile管理をsummaryの実操作で開いてください');
+  assert.match(profiles, /manager\.checkVisibility\(\)/u);
 });
 
 test('設定検索smokeは各遷移先summaryを画面内へ移動して実寸を検査する', () => {
@@ -338,7 +335,7 @@ test('設定検索smokeは検索解除後に開始時の開閉状態を復元し
   const flow = settingsSearchSmokeScript;
   assert.match(flow, /initialOpenStates/u, '検索開始時のdetails開閉状態を記録してください');
   assert.match(flow, /initialScrollTop/u, '検索開始時の文書スクロール位置を記録してください');
-  assert.match(flow, /Object\.entries\(groups\)\.every\(\(\[id, group\]\) => group\.open === initialOpenStates\[id\]/u,
+  assert.match(flow, /Object\.entries\(groups\)\.every\(\(\[id, group\]\) => group\.hasAttribute\('data-static-group'\) === initialOpenStates\[id\]/u,
     '検索解除後に各detailsが初期状態へ戻ったことを確認してください');
   assert.match(flow, /settingsSearchScrollRestored/u, '検索解除後に文書スクロール位置を復元したことを実測してください');
   assert.match(flow, /finalScrollTop/u, '復元の成否を実測した最終scroll値として保存してください');
@@ -353,7 +350,7 @@ test('設定detailsの全表示操作を実画面へ移動して到達性を監�
   assert.match(source, /const captureSettingsDetailLayout = async \(sampleName\)/u,
     '設定details内の表示可能な操作対象を実Rendererで監査してください');
   const flow = source.match(/const captureSettingsDetailLayout = async \(sampleName\)[\s\S]*?const settingsDetailLayoutResult[\s\S]*?const mcpSettingsResult/u)?.[0] ?? '';
-  assert.match(flow, /querySelectorAll\('details'\)/u,
+  assert.match(flow, /querySelectorAll\('\[data-static-group\]'\)/u,
     'model profile managerを含む全detailsを調べてください');
   assert.match(flow, /scrollIntoView\(\{ block: 'center'/u,
     '見出しと操作対象を実際にviewportへ移動してください');

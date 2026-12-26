@@ -44,6 +44,7 @@
     "show_workflow_details": true,
     "prompt_inspection": true,
     "background_image": "",
+    "background_view": { "x": 0.5, "y": 0.5, "scale": 1, "playing": true, "autoSelect": false },
     "background_folders": [],
     "panel_opacity": 80,
     "panel_blur": 0,

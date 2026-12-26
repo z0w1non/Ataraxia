@@ -6,7 +6,15 @@ export function inspectConversationActionUniqueness() {
     const icons = [...group.querySelectorAll('button[data-icon]')].map((button) => button.dataset.icon);
     return icons.filter((icon, index) => icons.indexOf(icon) !== index);
   });
-  return { passed: groups.length > 1 && duplicates.length === 0, duplicates };
+  const wrapped = groups.filter(group => {
+    const buttons = [...group.querySelectorAll('button[data-icon]')].filter(button => button.getClientRects().length);
+    const centers = buttons.map(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    });
+    return centers.length > 1 && Math.max(...centers) - Math.min(...centers) > 2;
+  }).length;
+  return { passed: groups.length > 1 && duplicates.length === 0 && wrapped === 0, duplicates, wrapped };
 }
 
 export async function inspectConversationMessageActions(projectName, sessionId, originalSessionId, waitForDom) {
@@ -336,8 +344,6 @@ export async function inspectConversationQueryEdit(projectName, sessionId, waitF
 
 export async function inspectTextComparison() {
   const group = document.querySelector('#composer-assistance-tools');
-  const groupWasOpen = group.open;
-  if (!groupWasOpen) group.querySelector('summary').click();
   const input = document.querySelector('#conversation-request');
   const button = document.querySelector('#compare-text-revision');
   const dialog = document.querySelector('#text-comparison-dialog');
@@ -393,7 +399,6 @@ export async function inspectTextComparison() {
     && document.activeElement === button && countRequests() === requestCount;
   dialog.removeEventListener('close', recordClose);
   setDraft(originalDraft);
-  if (!groupWasOpen) group.querySelector('summary').click();
   return { comparisonOpened, comparisonPreviewShown, comparisonStatus, comparisonDidNotSubmit, comparisonDraftApplied,
     comparisonDialogClosed, comparisonFocusReturnedToDraft, comparisonRequestCountPreserved, comparisonApplied,
     comparisonCancelOpened, comparisonCancelled };

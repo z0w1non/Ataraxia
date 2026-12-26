@@ -63,7 +63,7 @@ test('画面遷移検査は設定の排他表示とフォーカス復帰を確�
     const request = { id: 'conversation-request', disabled: scenario === 'disabled-request' };
     const sessionSearch = { id: 'project-session-search' };
     const document = { activeElement: request, querySelector: (selector) => ({
-      '#settings-panel': panel, '#project-sidebar': sidebar, '#settings-search': search,
+      '#settings-panel': panel, '#project-panel': sidebar, '#settings-search': search,
       '#conversation-request': request, '#project-session-search': sessionSearch,
       '#settings-view-toggle': toggle, '#settings-close': close,
     })[selector] };
@@ -149,7 +149,7 @@ test('設定タブの待機期限超過と例外でも表示設定へ戻す', as
 });
 
 test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナビを持つ', () => {
-  assert.match(ui, /projectSidebar\.hidden\s*=\s*settingsVisible/u);
+  assert.match(ui, /projectPanel\.hidden\s*=\s*settingsVisible/u);
   assert.match(html, /<nav id="settings-navigation" aria-label="設定項目">(?:(?!<\/nav>)[\s\S])*?<div id="settings-tab-list" role="tablist"[^>]*aria-orientation="vertical">/u,
     '設定drawerはnavigation landmarkの中にtablistを置き、二つの意味を保ってください');
   for (const id of ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']) {

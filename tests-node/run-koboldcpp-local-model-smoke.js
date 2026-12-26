@@ -16,6 +16,8 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createAudioTranscriptionHttpPort } from '../src/platform/audio-transcription-http-port.js';
 import { createWorkspaceEmbeddingPort } from '../src/platform/workspace-embedding-port.js';
 import { defaultModelCatalog } from '../src/application/default-model-setup.js';
+import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
+import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const evidenceDirectory = path.join(repositoryRoot, 'tests-node', 'evidence');
@@ -27,6 +29,7 @@ let completionResult;
 let executableSizeBytes = null;
 let modelSizeBytes = null;
 let failureCode = null;
+let startupFailure = null;
 let stopSucceeded = false;
 let workspaceCleaned = false;
 let smokeWorkspace = null;
@@ -35,6 +38,9 @@ let port = null;
 let startupElapsedMs = null;
 let completionElapsedMs = null;
 let companionResult = null;
+let completionRequests = 0;
+let budgetTimer;
+const cancellation = new AbortController();
 const events = [];
 
 async function choosePort() {
@@ -100,7 +106,8 @@ async function removeOwnedWorkspace() {
     throw Object.assign(new Error('Local model smoke workspace ownership could not be verified.'), { code: 'SMOKE_WORKSPACE_OWNER_MISMATCH' });
   }
   await verifyNoReparsePoints(actualPath);
-  await rm(actualPath, { recursive: true, force: false });
+  // Windows が終了直後のハンドルを解放するまで、所有領域だけを有限回再試行する。
+  await rm(actualPath, { recursive: true, force: false, maxRetries: 10, retryDelay: 200 });
   try { await lstat(actualPath); } catch (error) { if (error?.code === 'ENOENT') return true; throw error; }
   throw Object.assign(new Error('Local model smoke workspace still exists after cleanup.'), { code: 'SMOKE_WORKSPACE_CLEANUP_FAILED' });
 }
@@ -124,6 +131,13 @@ const role = {
 try {
   const executable = await requireRegularFile(process.env.ATARAXIA_KOBOLDCPP_EXECUTABLE, 'KoboldCpp executable');
   const model = await requireRegularFile(process.env.ATARAXIA_KOBOLDCPP_MODEL, 'GGUF model');
+  const budgetMs = process.env.ATARAXIA_KOBOLDCPP_BUDGET_MS === undefined ? 480_000
+    : Number(process.env.ATARAXIA_KOBOLDCPP_BUDGET_MS);
+  if (!Number.isSafeInteger(budgetMs) || budgetMs < 1000 || budgetMs > 480_000) throw new TypeError('Invalid smoke time budget.');
+  budgetTimer = setTimeout(() => {
+    cancellation.abort();
+    void processApplication?.stop().catch(() => {});
+  }, budgetMs);
   executableSizeBytes = executable.size;
   modelSizeBytes = model.size;
   if (paths.extname(model.path).toLowerCase() !== '.gguf') {
@@ -149,7 +163,13 @@ try {
     await requireRegularFile(paths.join(modelDirectory, transcriptionFile), 'Whisper model');
     await requireRegularFile(paths.join(modelDirectory, embeddingFile), 'Embedding model');
   }
-  const processPort = createKoboldCppProcessPort();
+  // 一式実行ファイルの子プロセスも、本番と同じ Windows Job で所有確認する。
+  const processPort = createKoboldCppProcessPort({ spawnImpl: createPlatformBackgroundSpawn({
+    platform: process.platform, reportChildPid: true,
+    resolveWindowsLauncher: () => buildWindowsHiddenConsoleLauncher({
+      outputPath: path.join(repositoryRoot, 'runtime', 'windows', 'hidden-console-launcher.exe'),
+    }),
+  }) });
   processApplication = createKoboldCppProcessApplication({
     getInstallation: async () => ({ executablePath: executable.path }),
     getSettings: async () => ({
@@ -161,8 +181,12 @@ try {
     getModelDirectory: async () => modelDirectory,
     startProcess: (plan) => processPort.startProcess({ ...plan, cwd: smokeWorkspace.path }),
     waitUntilReady: processPort.waitUntilReady,
+    ensurePortAvailable: processPort.ensurePortAvailable,
     stopProcess: processPort.stopProcess,
-    writeLog: async (entry) => events.push(entry.event),
+    writeLog: async (entry) => {
+      events.push(entry.event);
+      if (entry.event === 'koboldcpp-start-failed') startupFailure = entry.startupFailure ?? null;
+    },
     pathApi: paths,
   });
   process.once('SIGINT', stopOnSignal);
@@ -176,12 +200,16 @@ try {
     throw Object.assign(new Error('Local model smoke was interrupted during process startup.'), { code: 'SMOKE_INTERRUPTED' });
   }
   startupElapsedMs = Date.now() - startupStartedAt;
+  const sendCompletion = createCompletionHttpAdapter({ timeoutMs: 300_000, maxResponseBytes: 1_048_576 });
   const execute = createRoleExecutionApplication({
     resolveSystemPrompt: async () => 'Return a JSON object matching the provided schema. Put the exact phrase "ataraxia-local-model-smoke" in result and a short sentence in role_text.',
-    sendCompletion: createCompletionHttpAdapter({ timeoutMs: 300_000, maxResponseBytes: 1_048_576 }),
+    sendCompletion: (...args) => {
+      if (++completionRequests > 2) throw new Error('Smoke completion request budget exceeded.');
+      return sendCompletion(...args);
+    },
   });
   const completionStartedAt = Date.now();
-  completionResult = await execute({ role,
+  completionResult = await execute({ role, signal: cancellation.signal,
     input: { goal: 'Return result equal to ataraxia-local-model-smoke.', user_output_language: 'English', internal_language: 'English' },
     config: { api_server: `http://127.0.0.1:${port}`, generate_path: '/v1/chat/completions', protocol: 'koboldcpp',
       model_id: 'local-model-smoke', override: { max_tokens: 128, temperature: 0 }, json_retry_limit: 1,
@@ -216,6 +244,7 @@ try {
   failureCode = interrupted ? 'SMOKE_INTERRUPTED'
     : typeof error?.code === 'string' ? error.code : 'LOCAL_MODEL_SMOKE_FAILED';
 } finally {
+  clearTimeout(budgetTimer);
   process.removeListener('SIGINT', stopOnSignal);
   process.removeListener('SIGTERM', stopOnSignal);
   if (processApplication) {
@@ -246,7 +275,7 @@ const evidence = {
   role_text_nonempty: typeof completionResult?.role_text === 'string' && Boolean(completionResult.role_text.trim()),
   process_stopped: stopSucceeded, workspace_cleaned: workspaceCleaned,
   ...(smokeWorkspace && !workspaceCleaned ? { residual_workspace_path: smokeWorkspace.path } : {}),
-  process_events: events,
+  process_events: events, startup_failure: startupFailure, completion_requests: completionRequests,
   elapsed_ms: Date.now() - startedAt, error_code: failureCode,
 };
 const evidencePath = path.join(evidenceDirectory, `koboldcpp-local-model-smoke-${evidence.smoke_id}.json`);

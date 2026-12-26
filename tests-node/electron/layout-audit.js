@@ -1,5 +1,5 @@
 const requiredElements = Object.freeze([
-  'main', 'projectSidebar', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
+  'main', 'projectPanel', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
   'conversationEntries', 'composerTools', 'composer', 'submit', 'sessionSearchHelp', 'sessionSearchSyntaxDetails',
 ]);
 const settingsElements = Object.freeze([
@@ -9,17 +9,17 @@ const orderedElements = Object.freeze([
   'projectCreate', 'projectList', 'primaryView', 'conversationPanel', 'conversationEntries', 'composerTools', 'composer', 'submit',
 ]);
 const workspaceGeometry = Object.freeze({ rootRemPx: 16, splitBreakpointRem: 55, mainInlineGutterRem: 3,
-  projectSidebarMinimumRem: 18, projectSidebarMaximumRem: 23, workspaceGapRem: 1.25 });
+  projectPanelMinimumRem: 18, projectPanelMaximumRem: 23, workspaceGapRem: 0 });
 const splitBreakpointWidth = workspaceGeometry.splitBreakpointRem * workspaceGeometry.rootRemPx;
 const minimumPrimaryTrackWidth = (workspaceGeometry.splitBreakpointRem - workspaceGeometry.mainInlineGutterRem)
-  * workspaceGeometry.rootRemPx - workspaceGeometry.projectSidebarMaximumRem * workspaceGeometry.rootRemPx
+  * workspaceGeometry.rootRemPx - workspaceGeometry.projectPanelMaximumRem * workspaceGeometry.rootRemPx
   - workspaceGeometry.workspaceGapRem * workspaceGeometry.rootRemPx;
 
-function hasUsableProjectSidebarScrollPath(projectList, projectSidebar) {
-  if (!Number.isFinite(projectList?.bottom) || !Number.isFinite(projectSidebar?.bottom)) return false;
-  const clippedDistance = Math.max(0, projectList.bottom - projectSidebar.bottom);
+function hasUsableProjectPanelScrollPath(projectList, projectPanel) {
+  if (!Number.isFinite(projectList?.bottom) || !Number.isFinite(projectPanel?.bottom)) return false;
+  const clippedDistance = Math.max(0, projectList.bottom - projectPanel.bottom);
   return projectList?.scrollContainers?.some((container) => {
-    if (container?.id !== 'project-sidebar'
+    if (container?.id !== 'project-panel'
         || ![container.clientHeight, container.scrollHeight, container.scrollTop].every(Number.isFinite)
         || container.clientHeight <= 0 || container.scrollHeight <= container.clientHeight + 1) return false;
     const maximumScrollTop = container.scrollHeight - container.clientHeight;
@@ -354,7 +354,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
       failures.push(`${prefix} workspace grid tracks must match its ${expectedLayoutMode} layout rule.`);
     }
     const mainBounds = sample.elements?.main;
-    const projectBounds = sample.elements?.projectSidebar;
+    const projectBounds = sample.elements?.projectPanel;
     const primaryBounds = sample.elements?.primaryView;
     const columnGap = Number.parseFloat(sample.layoutRules?.workspace?.columnGap);
     const rowGap = Number.parseFloat(sample.layoutRules?.workspace?.rowGap);
@@ -364,9 +364,9 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
           columnGap, rowGap].every(Number.isFinite)) {
       const sidebarTrack = workspaceTrackValues[0];
       const primaryTrack = workspaceTrackValues[1];
-      if (sidebarTrack < workspaceGeometry.projectSidebarMinimumRem * workspaceGeometry.rootRemPx - 1
-          || sidebarTrack > workspaceGeometry.projectSidebarMaximumRem * workspaceGeometry.rootRemPx + 1) {
-        failures.push(`${prefix} projectSidebar track is outside its 18–23 rem width (${sidebarTrack}px).`);
+      if (sidebarTrack < workspaceGeometry.projectPanelMinimumRem * workspaceGeometry.rootRemPx - 1
+          || sidebarTrack > workspaceGeometry.projectPanelMaximumRem * workspaceGeometry.rootRemPx + 1) {
+        failures.push(`${prefix} projectPanel track is outside its 18–23 rem width (${sidebarTrack}px).`);
       }
       if (Math.abs(sidebarTrack - projectBounds.width) > 1 || Math.abs(primaryTrack - primaryBounds.width) > 1
           || Math.abs(sidebarTrack + primaryTrack + columnGap - mainBounds.width) > 1) {
@@ -445,7 +445,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
     if (isSettings) {
       if (!sample.activeSettingsPage) failures.push(`${prefix} is missing the selected Settings drawer page.`);
       if (sample.elements?.composer?.visible === true) failures.push(`${prefix} composer remains visible outside the active view.`);
-      for (const selector of ['projectSidebar', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
+      for (const selector of ['projectPanel', 'projectCreate', 'projectList', 'primaryView', 'conversationPanel',
         'conversationEntries', 'composerTools', 'composer', 'submit']) {
         if (sample.elements?.[selector]?.visible === true) failures.push(`${prefix} ${selector} remains visible outside the active Settings view.`);
       }
@@ -470,7 +470,7 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
         failures.push(`${prefix} ${selector} extends beyond the horizontal viewport.`);
       }
       const projectListHasMeasuredScrollPath = selector === 'projectList'
-        && hasUsableProjectSidebarScrollPath(bounds, sample.elements?.projectSidebar);
+        && hasUsableProjectPanelScrollPath(bounds, sample.elements?.projectPanel);
       if (bounds.top < -1 || (bounds.bottom > sample.document.scrollHeight + 1 && !projectListHasMeasuredScrollPath)) {
         failures.push(`${prefix} ${selector} extends beyond the scrollable document.`);
       }
@@ -601,37 +601,37 @@ export function assessLayoutSamples(samples, minimumWindow = { width: 1024, heig
       }
     }
     if (!isSettings && sample.layoutMode === 'split') {
-      const projects = sample.elements?.projectSidebar;
+      const projects = sample.elements?.projectPanel;
       const work = sample.elements?.primaryView;
       if (!projects || !work || !Number.isFinite(projects.right) || !Number.isFinite(work.left)
-          || work.left <= projects.right) {
-        failures.push(`${prefix} split layout must place primaryView to the right of projectSidebar.`);
+          || work.left < projects.right) {
+        failures.push(`${prefix} split layout must place primaryView to the right of projectPanel.`);
       }
       const projectList = sample.elements?.projectList;
       if (projects && projectList && Number.isFinite(projects.bottom) && Number.isFinite(projectList.bottom)
           && projectList.bottom > projects.bottom + 1) {
-        if (!hasUsableProjectSidebarScrollPath(projectList, projects)) {
-          failures.push(`${prefix} clipped projectList has no measurable project-sidebar scroll path.`);
+        if (!hasUsableProjectPanelScrollPath(projectList, projects)) {
+          failures.push(`${prefix} clipped projectList has no measurable project-panel scroll path.`);
         }
       }
     } else if (!isSettings && sample.layoutMode === 'stacked' && !overlaySidebar) {
-      const projects = sample.elements?.projectSidebar;
+      const projects = sample.elements?.projectPanel;
       const work = sample.elements?.primaryView;
       if (!projects || !work || !Number.isFinite(projects.bottom) || !Number.isFinite(work.top)
           || work.top < projects.bottom) {
-        failures.push(`${prefix} stacked layout must place primaryView below projectSidebar.`);
+        failures.push(`${prefix} stacked layout must place primaryView below projectPanel.`);
       }
       if (projects && Number.isFinite(projects.height) && Number.isFinite(sample.viewport?.height)
           && projects.height > sample.viewport.height * 0.4 + 1) {
-        failures.push(`${prefix} stacked projectSidebar exceeds its viewport height budget.`);
+        failures.push(`${prefix} stacked projectPanel exceeds its viewport height budget.`);
       }
     }
-    const projects = sample.elements?.projectSidebar;
+    const projects = sample.elements?.projectPanel;
     const projectList = sample.elements?.projectList;
     if (!isSettings && projects && projectList && Number.isFinite(projects.bottom) && Number.isFinite(projectList.bottom)
         && projectList.bottom > projects.bottom + 1) {
-      if (!hasUsableProjectSidebarScrollPath(projectList, projects)) {
-        failures.push(`${prefix} clipped projectList has no measurable project-sidebar scroll path.`);
+      if (!hasUsableProjectPanelScrollPath(projectList, projects)) {
+        failures.push(`${prefix} clipped projectList has no measurable project-panel scroll path.`);
       }
     }
     const composer = sample.elements?.composer;

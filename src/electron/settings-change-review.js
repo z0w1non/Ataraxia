@@ -18,9 +18,9 @@ export function formatSettingsReviewValue(value, { sensitive = false, booleanLab
 export function connectSettingsChangeReview({ dialog, getDefault, translateKey }) {
   const find = (name) => dialog.querySelector('[data-settings-review="' + name + '"]');
   let queue = Promise.resolve();
-  return function reviewChange(path, current, next, label, { editable = false, allowReset = true, appliesAt } = {}) {
+  return function reviewChange(path, current, next, label, { editable = false, allowReset = true, appliesAt, skipDefault = false } = {}) {
     const operation = queue.then(async () => {
-      const defaultValue = await getDefault(path);
+      const defaultValue = skipDefault ? undefined : await getDefault(path);
       const review = createSettingsChangeReview(path, current, next, defaultValue);
       if (!review.changed) return { accepted: false };
       let proposed = next;

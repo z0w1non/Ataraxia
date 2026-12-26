@@ -201,9 +201,16 @@ try {
     'Packaged ASAR must omit development command shims.');
   assert.ok(archiveEntries.includes('docs/THIRD_PARTY_NOTICES.md'), 'Packaged ASAR must include third-party notices.');
   const noticeText = await readFile(path.join(repositoryRoot, 'docs', 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  for (const file of ['LICENSE', 'docs/THIRD_PARTY_NOTICES.md']) {
+    assert.ok(archiveEntries.includes(file), `Packaged ASAR must include ${file}.`);
+    assert.deepEqual(extractFile(archivePath, file), await readFile(path.join(repositoryRoot, file)),
+      `Packaged ${file} must match the source.`);
+  }
   for (const [, licenseFile] of noticeText.matchAll(/\]\(\.\.\/licenses\/([^)]*)\)/gu)) {
     assert.ok(archiveEntries.includes(`licenses/${licenseFile}`),
       `Packaged ASAR must include the referenced license ${licenseFile}.`);
+    assert.deepEqual(extractFile(archivePath, `licenses/${licenseFile}`), await readFile(path.join(repositoryRoot, 'licenses', licenseFile)),
+      `Packaged license ${licenseFile} must match the source.`);
   }
   const electronLicensePath = await findBundleLicense(bundleDirectory, 'LICENSE', (text) => /Electron contributors/u.test(text));
   const chromiumLicensesPath = await findBundleLicense(bundleDirectory, 'LICENSES.chromium.html', (text) => /Chromium/u.test(text));

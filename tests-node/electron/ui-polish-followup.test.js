@@ -11,6 +11,12 @@ const menu = await readFile(new URL('../../src/electron/react-session-menu.js', 
 const submenuPosition = await readFile(new URL('../../src/electron/session-submenu-position.js', import.meta.url), 'utf8');
 const has = (source, pattern) => assert.ok(pattern.test(source), `契約が見つかりません: ${pattern}`);
 
+test('パネル境界の細い角丸線はホバー時だけ表示する', () => {
+  has(css, /\.workspace-resize::before\s*\{[^}]*inset-inline:\s*3\.5px[^}]*border-radius:\s*999px[^}]*background:\s*transparent/su);
+  has(css, /\.workspace-resize:hover::before\s*\{[^}]*background:\s*var\(--border/su);
+  assert.doesNotMatch(css, /\.workspace-resize:hover\s*\{/u);
+});
+
 test('ツールチップは吹き出し尾を表示せず、内容をスクロール領域内に保つ', () => {
   assert.doesNotMatch(css, /#shared-tooltip::before|tooltip-tail\.svg|data-tail-position/u);
   has(css, /\.help-tooltip\s*\{[^}]*overflow:\s*visible/su);
@@ -20,7 +26,7 @@ test('ツールチップは吹き出し尾を表示せず、内容をスクロ�
 
 test('プロジェクト行がhover面を所有し、子ボタンは透過、操作ボタンはhover時だけ表示する', () => {
   has(css, /\.project-row\s*\{[^}]*background:\s*transparent/su);
-  has(css, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  has(css, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su);
   has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-row\s+\.project-accordion-trigger:hover\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-row\s+\.project-actions-trigger\s*\{[^}]*background:\s*transparent/su);
@@ -33,12 +39,12 @@ test('textareaのポインター操作枠を抑え、キーボード焦点と設
   assert.doesNotMatch(css, /textarea:not\(:disabled\):focus/u);
   has(css, /textarea\.ui-textarea:focus:not\(:focus-visible\)[^}]*\{[^}]*outline:\s*0/su);
   has(css, /:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--accent/su);
-  has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--surface,/su);
+  has(css, /#settings-panel\s*\{[^}]*background:\s*transparent[^}]*border:\s*0/su);
   has(css, /section\s*\{[^}]*background:\s*var\(--surface,/su);
 });
 
 test('選択中Sessionの文字色と面色は選択状態で同時に指定する', () => {
-  has(css, /\.sidebar-list-row:has\([^}]*background:\s*var\(--accent-icon-hover[^}]*color:\s*var\(--accent-text/su);
+  has(css, /\.project-panel-list-row:has\([^}]*background:\s*var\(--accent-icon-hover[^}]*color:\s*var\(--accent-text/su);
 });
 
 test('Project行は枠線なし、内側のProjectボタンとSessionボタンは全幅', () => {
@@ -48,9 +54,9 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   assert.ok(accordion.includes('panel.hidden = !expanded'));
   has(css, /#project-list > li\s*\{[^}]*border:\s*0/su);
   has(css, /#project-list > li\s*\{[^}]*background:\s*transparent/su);
-  has(css, /#project-sidebar \.session-row > :is\([^}]*background:\s*transparent/su);
+  has(css, /#project-panel \.session-row > :is\([^}]*background:\s*transparent/su);
   has(css, /\.project-accordion-trigger\s*\{[^}]*background:\s*transparent/su);
-  has(css, /\.sidebar-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su);
+  has(css, /\.project-panel-list-row:is\(:hover, :focus-within\)\s*\{[^}]*background:\s*var\(--icon-hover/su);
   has(css, /\.project-row\s+\.project-accordion-trigger:hover\s*\{[^}]*background:\s*transparent/su);
   has(css, /\.project-accordion-trigger\[aria-expanded="false"\]::before[^}]*dialog-folder\.svg/su);
   has(css, /\.project-accordion-trigger\[aria-expanded="true"\]::before[^}]*folder-open\.svg/su);
@@ -60,22 +66,22 @@ test('Project行は枠線なし、内側のProjectボタンとSessionボタン�
   has(css, /button\.ui-button\.icon-button:hover\s*\{[^}]*background:\s*var\(--icon-hover/su);
   has(css, /\.project-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/su);
   has(css, /\.project-accordion-trigger > \[data-project-label\]\s*\{[^}]*min-width:\s*0;[^}]*text-overflow:\s*ellipsis;/su);
-  has(css, /\.sidebar-list-row:has\([^}]*color:\s*var\(--accent-text/su);
-  has(css, /#project-sidebar \.session-row > :is\([^}]*padding-inline-start:\s*var\(--sidebar-label-inset/su);
+  has(css, /\.project-panel-list-row:has\([^}]*color:\s*var\(--accent-text/su);
+  has(css, /#project-panel \.session-row > :is\([^}]*padding-inline-start:\s*var\(--sidebar-label-inset/su);
   has(css, /\.project-accordion-trigger[^}]*width:\s*100%/su);
-  has(css, /#project-sidebar \.session-row > :is\([^}]*width:\s*100%/su);
+  has(css, /#project-panel \.session-row > :is\([^}]*width:\s*100%/su);
   has(css, /\.icon-button\.project-create-icon\s*\{[^}]*border:\s*0/su);
   has(css, /\.project-actions-trigger, \.session-actions-trigger\s*\{[^}]*border:\s*0/su);
-  has(css, /#project-sidebar \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none;/su);
+  has(css, /#project-panel \.project-row > button\.ui-button\.project-accordion-trigger\s*\{[^}]*border:\s*0;[^}]*border-style:\s*none;[^}]*border-width:\s*0;[^}]*border-color:\s*transparent;[^}]*outline:\s*0;[^}]*box-shadow:\s*none;/su);
 });
 
 test('検索入力クリアは共有SVGアイコンを使う', () => {
   has(css, /::-webkit-search-cancel-button[^}]*mask-image:\s*url\([^)]*search-clear\.svg/su);
 });
 
-test('SettingsとProject欄は共有面色トークン、設定グループは共通角丸と通常太さ', () => {
-  has(css, /#settings-panel\s*\{[^}]*background:\s*var\(--surface,/su);
-  has(css, /#project-sidebar\s*\{[^}]*background:\s*var\(--sidebar-surface,/su);
+test('設定面とプロジェクトパネルは透過、設定グループは共通角丸と通常太さ', () => {
+  has(css, /#settings-panel\s*\{[^}]*background:\s*transparent/su);
+  has(css, /#project-panel\s*\{[^}]*background:\s*transparent[^}]*border:\s*0[^}]*border-radius:\s*unset/su);
   has(css, /:root\s*\{[^}]*--sidebar-surface:\s*var\(--drawer/su);
   has(css, /\.settings-group\s*\{[^}]*border-radius:\s*var\(--panel-radius\)/su);
   has(css, /\.settings-group\s*\{[^}]*font-weight:\s*400/su);
