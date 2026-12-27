@@ -3,15 +3,42 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld(
   'ataraxia',
   Object.freeze({
+      generatedImages: Object.freeze({
+        workflows: () => ipcRenderer.invoke('ataraxia:image-workflows:list'),
+        inspectWorkflow: input => ipcRenderer.invoke('ataraxia:image-workflows:inspect', input),
+        importWorkflow: () => ipcRenderer.invoke('ataraxia:image-workflows:import'),
+        saveWorkflow: (input, options) => ipcRenderer.invoke('ataraxia:image-workflows:save', input, options),
+        generate: input => ipcRenderer.invoke('ataraxia:generated-images:generate', input),
+        enqueue: input => ipcRenderer.invoke('ataraxia:generated-images:enqueue', input),
+        upscale: input => ipcRenderer.invoke('ataraxia:generated-images:upscale', input),
+        removeBackground: input => ipcRenderer.invoke('ataraxia:generated-images:remove-background', input),
+        cancel: () => ipcRenderer.invoke('ataraxia:generated-images:cancel'),
+        list: () => ipcRenderer.invoke('ataraxia:generated-images:list'),
+        importReference: () => ipcRenderer.invoke('ataraxia:generated-images:import-reference'),
+        setFavorite: (id, favorite) => ipcRenderer.invoke('ataraxia:generated-images:favorite', id, favorite),
+        thumbnail: id => ipcRenderer.invoke('ataraxia:generated-images:thumbnail', id),
+        preview: id => ipcRenderer.invoke('ataraxia:generated-images:preview', id),
+        export: id => ipcRenderer.invoke('ataraxia:generated-images:export', id),
+        jobs: () => ipcRenderer.invoke('ataraxia:generated-images:jobs'),
+        retry: id => ipcRenderer.invoke('ataraxia:generated-images:retry', id),
+        cancelJob: id => ipcRenderer.invoke('ataraxia:generated-images:cancel-job', id),
+      }),
     mediaModels: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:media-models:list'),
+      select: input => ipcRenderer.invoke('ataraxia:media-models:select', input),
+      copy: input => ipcRenderer.invoke('ataraxia:media-models:copy', input),
+        move: input => ipcRenderer.invoke('ataraxia:media-models:move', input),
+      removeLocation: input => ipcRenderer.invoke('ataraxia:media-models:removeLocation', input),
       register: input => ipcRenderer.invoke('ataraxia:media-models:register', input),
       unregister: id => ipcRenderer.invoke('ataraxia:media-models:unregister', id),
     }),
     managedMediaAssets: Object.freeze({
-      status: () => ipcRenderer.invoke('ataraxia:media-assets:status'),
-      install: resumeId => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId),
-      cancel: () => ipcRenderer.invoke('ataraxia:media-assets:cancel'),
+      backendStatus: () => ipcRenderer.invoke('ataraxia:comfy-management:status'),
+      backendAction: action => ipcRenderer.invoke('ataraxia:comfy-management:action', action),
+      status: id => ipcRenderer.invoke('ataraxia:media-assets:status', id),
+      repair: id => ipcRenderer.invoke('ataraxia:media-assets:repair', id),
+      install: (resumeId, id, token) => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId, id, token),
+      cancel: token => ipcRenderer.invoke('ataraxia:media-assets:cancel', token),
       onProgress: listener => {
         const handler = (_event, progress) => listener(progress);
         ipcRenderer.on('ataraxia:media-assets:progress', handler);
@@ -350,6 +377,9 @@ contextBridge.exposeInMainWorld(
       readPage: (url) => ipcRenderer.invoke('ataraxia:web:read-page', url),
     }),
     media: Object.freeze({
+      previewAttachment: (projectName, sessionId, entryId, index) => ipcRenderer.invoke(
+        'ataraxia:conversation:media-preview', projectName, sessionId, entryId, index,
+      ),
       pickAttachments: (projectName, sessionId) => ipcRenderer.invoke('ataraxia:conversation:pick-attachments', projectName, sessionId),
       processAttachment: (kind, media) => ipcRenderer.invoke('ataraxia:media:process-attachment', kind, media),
       pickWorkspaceFile: (projectName, sessionId, kind) => ipcRenderer.invoke(

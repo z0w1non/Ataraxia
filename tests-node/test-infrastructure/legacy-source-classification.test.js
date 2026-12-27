@@ -144,6 +144,9 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   const owners = [
+    ['src/platform/confirmed-nvidia-capacity-query.js', 'tests-node/platform/media-runtime-adapters.test.js', 'GPU照会は固定の実行物と読み取り引数だけを明示呼出しで使用する'],
+    ['src/platform/ffmpeg-media-processing.js', 'tests-node/platform/ffmpeg-media-processing.test.js', 'FFmpeg変換は固定引数と所有出力を使い、失敗時に清掃する'],
+    ['scripts/verify-approved-sdxl-generation.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する'],
     ['scripts/verify-local-backend-comparison.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する'],
     ['scripts/verify-windows-archive-extraction.js', 'tests-node/platform/windows-7z-extraction.test.js', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
     ['src/platform/comfyui-process-port.js', 'tests-node/application/comfyui-runtime.test.js', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
@@ -188,11 +191,22 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['src/platform/ffmpeg-media-processing.js', 'platform/ffmpeg-media-processing', 'FFmpeg変換は固定引数と所有出力を使い、失敗時に清掃する'],
+    ['scripts/verify-comfyui-managed-install.js', 'platform/ffmpeg-media-processing', 'FFmpeg変換は固定引数と所有出力を使い、失敗時に清掃する'],
     ['scripts/verify-local-goal-and-settings.js', 'platform/local-backend-comparison-verification', '目標実測入口は残り回数と構造化応答の検証を要求する'],
+    ['scripts/verify-approved-sdxl-generation.js', 'platform/local-backend-comparison-verification', '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する'],
+    ['scripts/verify-approved-text-evaluation.js', 'platform/local-backend-comparison-verification', '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する'],
     ['scripts/verify-local-backend-comparison.js', 'platform/local-backend-comparison-verification', '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する'],
     ['src/platform/safetensors-inspection.js', 'platform/safetensors-inspection', 'Safetensors の形状、領域、長さを実ファイルと照合する'],
     ['scripts/verify-windows-archive-extraction.js', 'platform/windows-7z-extraction', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
     ['src/platform/comfyui-process-port.js', 'application/comfyui-runtime', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
+    ['src/platform/confirmed-nvidia-capacity-query.js', 'platform/media-runtime-adapters', 'GPU照会は固定の実行物と読み取り引数だけを明示呼出しで使用する'],
+    ['src/platform/media-job-storage.js', 'platform/media-job-storage', '媒体ジョブ台帳は版競合と不正状態を拒否する'],
+    ['src/platform/generated-image-storage.js', 'platform/generated-image-storage', '生成画像は検証して保存し、再読込と書出しで内容を照合する'],
+    ['src/platform/read-image-workflow-file.js', 'platform/generated-image-storage', '工程ファイルの取込はサイズと構造を検査し、元ファイルを保持する'],
+    ['src/platform/image-workflow-storage.js', 'platform/media-job-storage', '画像工程台帳は版を保持し競合を拒否する'],
+    ['src/platform/comfy-image-reference-stage.js', 'platform/generated-image-storage', '生成画像は検証して保存し、再読込と書出しで内容を照合する'],
+    ['src/platform/comfyui-checkpoint-staging.js', 'platform/media-runtime-adapters', '画像モデルは検証して複製し、所有と内容を確認して再利用する'],
     ['src/platform/comfyui-workspace.js', 'application/comfyui-runtime', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
     ['src/platform/windows-7z-extraction.js', 'platform/windows-7z-extraction', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
     ['scripts/verify-local-media-capacity.js', 'platform/local-media-capacity-verification', 'GPU 実測の入口は明示実行と固定の読み取り照会に限定する'],
@@ -298,6 +312,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     'DomainとApplicationは通信Portを経由する');
   const owners = [
     ['verify-local-goal-and-settings', ['net', 'fetch'], '目標実測入口は残り回数と構造化応答の検証を要求する', 'local-backend-comparison-verification'],
+    ['verify-approved-text-evaluation', ['net', 'fetch'], '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する', 'local-backend-comparison-verification'],
     ['verify-local-backend-comparison', ['net', 'fetch'], '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する', 'local-backend-comparison-verification'],
     ['comfy-image-http-port', ['fetch'], '画像生成は固定工程、所有接続、容量判定と実 PNG 検証を通して保存する', '../application/comfy-image-generation'],
     ['comfyui-process-port', ['net', 'fetch'], '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する', '../application/comfyui-runtime'],
@@ -323,7 +338,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   ];
   assert.deepEqual(found.sort(([left], [right]) => left.localeCompare(right)),
     owners.map(([name, boundaries]) => [name.startsWith('local-web-') && ['local-web-entry', 'local-web-request-panel'].includes(name)
-      ? `src/web/${name}.js` : name.startsWith('verify-local-') ? `scripts/${name}.js` : `src/platform/${name}.js`, boundaries])
+      ? `src/web/${name}.js` : name.startsWith('verify-') ? `scripts/${name}.js` : `src/platform/${name}.js`, boundaries])
       .sort(([left], [right]) => left.localeCompare(right)), '新しい通信境界は検証先を分類する');
   for (const [name, , title, testName = name] of owners) {
     const source = await readFile(path.join(repositoryRoot, `tests-node/platform/${testName}.test.js`), 'utf8');

@@ -232,6 +232,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
   const toggle = document.querySelector('#settings-view-toggle');
   const close = document.querySelector('#settings-close');
   const originalTab = document.querySelector('#settings-tab-list [aria-selected="true"]');
+  const originalSubpage = document.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
   if (!panel || !toggle || !close || !originalTab) throw new Error('Settings navigation is unavailable.');
   const wasHidden = panel.hidden;
   const focus = document.activeElement;
@@ -297,6 +298,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
         generationDisclosureOperated = Boolean(details?.querySelector(':scope > h3') && details.checkVisibility());
       }
       if (page === 'model-connection') {
+        document.querySelector('[data-settings-subpage-button="runtime"]')?.click();
         const fields = ['koboldcpp-install-directory', 'koboldcpp-executable', 'koboldcpp-release-tag', 'koboldcpp-sha256'];
         const edited = fields.map((id) => {
           const field = content?.querySelector('#' + id);
@@ -342,6 +344,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
     }
   } finally {
     originalTab.click();
+    if (originalSubpage) document.querySelector('[data-settings-subpage-button="' + originalSubpage + '"]')?.click();
     if (wasHidden && !panel.hidden) close.click();
     focus?.focus();
   }

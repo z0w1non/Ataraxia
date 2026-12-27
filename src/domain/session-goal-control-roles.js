@@ -47,6 +47,10 @@ export function bindSessionGoalControlRole(definition, snapshot) {
   if (properties.proposal) {
     const proposal = properties.proposal.properties;
     proposal.revision.enum = [snapshot.goalRevision];
+    const allVerified = criteria.every(criterion => snapshot.evidence.some(item =>
+      item.criterion_id === criterion && item.revision === snapshot.goalRevision && item.outcome === 'passed')
+      && !snapshot.evidence.some(item => item.criterion_id === criterion && item.revision === snapshot.goalRevision && item.outcome === 'failed'));
+    if (allVerified) proposal.status = { ...proposal.status, enum: ['complete'] };
     const assessment = proposal.assessments.items.properties;
     assessment.criterion_id = { ...assessment.criterion_id, enum: criteria };
     if (evidence.length) assessment.evidence_ids.items = { ...assessment.evidence_ids.items, enum: evidence };

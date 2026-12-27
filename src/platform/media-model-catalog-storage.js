@@ -59,11 +59,16 @@ export function createMediaModelCatalogStore({ directory } = {}) {
 }
 
 // 管理ルート直下で作成したファイルだけに所有マーカーを付ける。
-export function createMediaModelFileStorage({ managedDirectory } = {}) {
-  if (!path.isAbsolute(managedDirectory ?? '')) throw new TypeError('An absolute managed directory is required.');
-  managedDirectory = path.resolve(managedDirectory);
-  const marker = file => path.join(managedDirectory, '.' + path.basename(file) + '.ataraxia-owner.json');
-  async function managedRoot(create = false) {
+export function createMediaModelFileStorage({ managedDirectory, managedDirectories = [] } = {}) {
+  if (!Array.isArray(managedDirectories) || managedDirectories.length > 7) throw new TypeError('Invalid managed directories.');
+  const suppliedRoots = [managedDirectory, ...managedDirectories];
+  if (suppliedRoots.some(root => typeof root !== 'string' || !path.isAbsolute(root))) throw new TypeError('Invalid managed directory.');
+  const roots = suppliedRoots.map(root => path.resolve(root));
+  if (new Set(roots.map(root => process.platform === 'win32' ? root.toLowerCase() : root)).size !== roots.length) {
+    throw new TypeError('Distinct managed directories are required.');
+  }
+  const marker = file => path.join(path.dirname(file), '.' + path.basename(file) + '.ataraxia-owner.json');
+  async function managedRoot(managedDirectory, create = false) {
     if (create) {
       try {
         await mkdir(managedDirectory);
@@ -76,12 +81,12 @@ export function createMediaModelFileStorage({ managedDirectory } = {}) {
   }
   function direct(file) {
     return typeof file === 'string' && path.isAbsolute(file) && path.resolve(file) === file
-      && path.dirname(file) === managedDirectory && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/u.test(path.basename(file));
+      && roots.includes(path.dirname(file)) && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/u.test(path.basename(file));
   }
   async function isOwned(file, observed) {
     if (!direct(file)) return false;
     try {
-      await managedRoot(); await realFile(marker(file));
+      await managedRoot(path.dirname(file)); await realFile(marker(file));
       const record = JSON.parse(await readFile(marker(file), 'utf8'));
       return record.owner === owner && record.file === path.basename(file) && record.sha256 === observed.sha256
         && record.bytes === observed.bytes;
@@ -97,7 +102,7 @@ export function createMediaModelFileStorage({ managedDirectory } = {}) {
   }
   return Object.freeze({ inspect, async copyVerified(ref, destination, expected) {
     if (!direct(destination) || ref === destination) throw new TypeError('Invalid managed destination.');
-    await managedRoot(true); await realFile(ref);
+    await managedRoot(path.dirname(destination), true); await realFile(ref);
     let created = false, marked = false, bytes = 0;
     const hash = createHash('sha256');
     const verify = new Transform({ transform(chunk, _encoding, callback) {

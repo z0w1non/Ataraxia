@@ -1,4 +1,5 @@
 import { ConversationRow } from '../../src/electron/react-conversation-row.js';
+import { conversationPreviewSource } from '../../src/electron/react-conversation-media-preview.js';
 import { createElement } from 'react';
 import { readConfigurationSection } from '../configuration-fixture.js';
 import test from 'node:test';
@@ -15,6 +16,21 @@ import { getConversationMenuAvailability } from '../../src/electron/conversation
 const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
 const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const electronMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+
+test('保存された対応メディアだけを明示プレビューの対象にする', () => {
+  const conversation = { entries: [{ kind: 'user_query', entry_id: 'entry-a', body: '依頼',
+    attachments: ['画像/a.PNG', '../secret.wav', 'audio/b.mp3', 'file.svg'] },
+  { kind: 'assistant_report', entry_id: 'entry-b', body: '回答', attachments: ['a.png'] }] };
+  const rows = projectConversationRows({ conversation, translate: String, formatUi: String.raw });
+  assert.deepEqual(rows[0].mediaPreviews, [
+    { entryId: 'entry-a', index: 0, path: '画像/a.PNG', kind: 'image' },
+    { entryId: 'entry-a', index: 2, path: 'audio/b.mp3', kind: 'audio' },
+  ]);
+  assert.equal(rows[1].mediaPreviews, undefined);
+  assert.equal(conversationPreviewSource({ kind: 'image', mimeType: 'image/png', base64: 'AAAA' }, 'image'), 'data:image/png;base64,AAAA');
+  assert.equal(conversationPreviewSource({ kind: 'image', mimeType: 'text/html', base64: 'AAAA' }, 'image'), null);
+  assert.equal(conversationPreviewSource({ kind: 'audio', mimeType: 'audio/wav', base64: 'AAAA' }, 'image'), null);
+});
 
 test('完了した最新回答だけに設定変更案を表示する', () => {
   const proposal = { changes: [{ path: 'gui.font_scale', current: 100, value: 110 }] };
@@ -645,7 +661,7 @@ test('展開したロール結果は個別のUTC保存時刻を端末timezoneで
   const roleDetails = panelChildren(view.children[0]).find((child) => child.tagName === 'DETAILS').children.find((child) => child.tagName === 'DETAILS');
   const roleTime = roleDetails?.children[0].children.find((child) => child.className === 'conversation-generation-duration');
   assert.ok(roleTime, 'ロール結果の生成時間を表示する');
-  assert.equal(roleTime.textContent, '1234 ms');
+  assert.equal(roleTime.textContent, '1 s');
   assert.ok(!roleDetails.children.some((child) => child.tagName === 'TIME'));
   assert.equal(conversation.entries[0].workflow_result.state.history[0].timestamp, roleTimestamp,
     '保存されたロール結果時刻を変更しない');
@@ -1010,4 +1026,23 @@ test('生成中と確定後の回答は同じ左端と余白を使う', async ()
   for (const rule of [/justify-self:\s*start/u, /margin-inline-end:\s*auto/u, /padding:\s*0/u, /border:\s*0/u]) assert.match(shared, rule);
   assert.match(ui, /preview\.dataset\.streamPreview = 'true'/u);
   assert.match(ui, /layout\.className = 'conversation-answer-layout'/u);
+  assert.match(ui, /content\.append\(status, body\)/u);
+  assert.match(ui, /spinner\.className = 'conversation-answer-spinner'/u);
+  assert.match(ui, /spinner\.setAttribute\('aria-hidden', 'true'\)/u);
+  assert.match(ui, /querySelector\('\.conversation-answer-generating'\)\?\.remove\(\)/u);
+  assert.match(styles, /\.conversation-answer-spinner::before\s*\{[^}]*animation:\s*workflow-spin/su);
+});
+
+test('削除は末尾の会話項目操作メニューの直前に置く', async () => {
+  const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  const row = await readFile(new URL('../../src/electron/react-conversation-row.js', import.meta.url), 'utf8');
+  assert.match(styles, /\.conversation-actions \[data-conversation-entry-action="delete"\]\s*\{\s*order:\s*90/u);
+  assert.match(styles, /\.conversation-actions \[data-conversation-actions-trigger\]\s*\{\s*order:\s*100/u);
+  assert.match(row, /element\(ConversationActions,[\s\S]*?'data-conversation-actions-trigger'/u);
+});
+
+test('パネルの展開操作はスクロール中も境界の同じ高さに留まる', async () => {
+  const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.workspace-boundary\s*\{[^}]*position:\s*sticky;\s*top:\s*0;\s*height:\s*100vh/su);
+  assert.match(styles, /\.drawer-toggle\s*\{[^}]*position:\s*sticky;\s*top:\s*1rem/su);
 });

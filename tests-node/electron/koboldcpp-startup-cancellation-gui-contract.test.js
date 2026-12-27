@@ -58,7 +58,7 @@ test('KoboldCpp起動は設定画面と同じ既定設定フォールバック�
     '起動処理は利用者設定が未作成でも統合済み既定設定を使う必要があります');
   assert.match(processComposition, /resolveApplicationModelsDirectory\(\)/u,
     'モデルdirectoryは一覧と同じ参照元から取得する必要があります');
-  assert.match(main, /koboldcppProcessApplication = createKoboldCppBackendLifecycle\(\{[\s\S]{0,300}processApplication: koboldcppProcessService/u,
+  assert.match(main, /koboldcppProcessApplication = mediaResources\.wrapBackend\(createKoboldCppBackendLifecycle\(\{[\s\S]{0,300}processApplication: koboldcppProcessService/u,
     '既存サービスはバックエンド管理契約を通じて接続してください');
 });
 

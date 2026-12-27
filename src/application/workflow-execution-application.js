@@ -236,7 +236,8 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
     ...(phase === 'Core' ? {
       available_roles: task.roles
         .filter((role) => !internalRoleIds.has(role.id))
-        .map(({ id, system_prompt, purpose }) => ({ id, system_prompt, purpose })),
+        .map(({ id, system_prompt, purpose, after_if_selected }) => ({ id, system_prompt, purpose,
+          ...(after_if_selected?.length ? { after_if_selected } : {}) })),
       required_workflow_roles: state.core_replans_this_query > 0 ? [] : getExpectedCoreWorkflowRoles(task.goal,
         task.roles.filter((role) => !internalRoleIds.has(role.id)).map((role) => role.id)),
     } : {}),

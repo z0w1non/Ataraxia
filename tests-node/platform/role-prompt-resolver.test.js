@@ -156,6 +156,15 @@ test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解
       .find((value) => typeof value === 'string' && value.trim())?.trim();
     assert.ok(expected, `${role.id}のprompt fileに読み込み可能な本文を用意してください`);
     assert.equal(await resolvePrompt(role), expected, `${role.id}のIDからsystem_prompt本文まで解決してください`);
+    const evidenceContracts = {
+      researcher: [/relevant earlier conversation/u, /directly observed facts, general knowledge, and inferences/u, /open_questions/u],
+      executor: [/proposed file changes from command results/u, /failed or timed-out commands/u],
+      reviewer: [/read-only or asks for review of applied changes/u, /missing evidence from a confirmed defect/u],
+      verifier: [/passed, failed, and not checked/u, /keep verified false/u],
+    };
+    for (const rule of evidenceContracts[role.id] ?? []) {
+      assert.match(await resolvePrompt(role), rule, `${role.id}の根拠引継ぎ契約を実プロンプトに反映してください`);
+    }
     if (role.id === 'reporter') {
       assert.doesNotMatch(expected, /\[ref:<reference_id>\]/u);
       assert.match(expected, /Without a citation catalog, do not emit reference markers/u);

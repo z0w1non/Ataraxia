@@ -201,3 +201,13 @@ test('設定確認用の初期値は許可された項目だけを複製して�
   assert.throws(() => settings.getDefault('agent_harness.secret'));
   assert.throws(() => settings.getDefault('__proto__'));
 });
+
+
+test('管理モデル保存先は絶対パスと件数を検証して保存する', async () => {
+  const defaults = { media_model_directories: [] };
+  const settings = createConfigurationSettings({ initial: defaults, defaults, save: async () => {} });
+  await settings.set('media_model_directories', ['C:\\models']);
+  for (const value of [['relative'], ['C:\\..\\other'], ['C:\\a', 'c:\\a'], Array(8).fill('C:\\x'), 'bad']) {
+    await assert.rejects(settings.set('media_model_directories', value));
+  }
+});

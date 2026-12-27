@@ -127,6 +127,18 @@ test('installs a role array as ordered internal stages followed by Reporter', ()
   assert.equal(task.workflow.stages.length, 1);
 });
 
+test('選択されたロール間の順序を照合し、単独のロールには前段を強制しない', () => {
+  const task = taskFixture();
+  task.roles.find(role => role.id === 'executor').after_if_selected = ['researcher'];
+  const install = roles => installDesignedWorkflow(task, { workflow: { roles: roles.map(role => ({ role, display_name: role })) } },
+    { maxWorkflowRoles: 15, createRequestId: () => 'a'.repeat(32) });
+  assert.doesNotThrow(() => install(['executor']));
+  assert.doesNotThrow(() => install(['researcher', 'executor']));
+  assert.throws(() => install(['executor', 'researcher']), /role order/u);
+  task.roles = task.roles.filter(role => role.id !== 'researcher');
+  assert.doesNotThrow(() => install(['executor']));
+});
+
 test('同じroleの反復にも一意なstage IDを割り当てdisplay_nameを変更せず保存する', () => {
   const repeatedName = `${'長い表示名\n'.repeat(2048)}末尾\0識別子`;
   const task = taskFixture();

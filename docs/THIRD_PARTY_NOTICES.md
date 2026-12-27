@@ -1,5 +1,14 @@
 # 第三者ソフトウェアのライセンス通知
 
+## 同梱フォント
+
+| フォント | 版 | ライセンス |
+|---|---|---|
+| [BIZ UDゴシック](https://github.com/googlefonts/morisawa-biz-ud-gothic) | Google Fonts 固定コミット `6ce172f74aa355ea43eb964fa4a91570a4d3064d` | [SIL OFL 1.1](../licenses/biz-ud-gothic-OFL.txt) |
+| [UDEV Gothic](https://github.com/yuru7/udev-gothic) | 2.2.0 通常版 | [SIL OFL 1.1](../licenses/udev-gothic-LICENSE.txt) |
+
+配布元とファイルのハッシュは [フォント台帳](../assets/fonts/manifest.json) を参照する。
+
 ## 実行時依存関係
 
 | パッケージ | 固定版 | ライセンス | 用途 | 同梱通知 |

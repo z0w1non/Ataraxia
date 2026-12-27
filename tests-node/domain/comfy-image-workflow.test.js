@@ -1,0 +1,149 @@
+import { inspectImageWorkflow } from '../../src/domain/image-workflow-catalog.js';
+import { findBackgroundPixels, validateBackgroundRemoval } from '../../src/domain/image-background-removal.js';
+import { validateImagePostprocessing } from '../../src/domain/image-postprocessing.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createComfyImageWorkflow, validateComfyImageOutput } from '../../src/domain/comfy-image-workflow.js';
+
+test('後処理は単一画像と対応寸法を要求し、工程順を固定する', () => {
+  const stages = { upscale: { modelId: 'upscaler', scale: 2 }, background: { color: '#FFFFFF', tolerance: 20 } };
+  assert.deepEqual(Object.keys(validateImagePostprocessing(stages, { width: 512, height: 512 })), ['upscale', 'background']);
+  assert.throws(() => validateImagePostprocessing(stages, { width: 512, height: 512, count: 2 }));
+  assert.throws(() => validateImagePostprocessing(stages, { width: 2048, height: 512 }));
+  assert.throws(() => validateImagePostprocessing({ unknown: {} }, { width: 512, height: 512 }));
+});
+
+test('背景透明化は外周につながる指定色だけを選び、元の画像を変更しない', () => {
+  const rgba = new Uint8Array(5 * 5 * 4).fill(255);
+  for (let y = 1; y < 4; y++) for (let x = 1; x < 4; x++) {
+    if (x === 1 || x === 3 || y === 1 || y === 3) rgba.fill(0, (y * 5 + x) * 4, (y * 5 + x) * 4 + 3);
+  }
+  const original = rgba.slice();
+  const mask = findBackgroundPixels({ rgba, width: 5, height: 5, color: '#ffffff', tolerance: 0 });
+  assert.equal(mask[0], 2); assert.equal(mask[12], 0); assert.equal(mask[6], 1);
+  assert.deepEqual(rgba, original);
+  assert.throws(() => validateBackgroundRemoval({ imageId: '../file', color: '#ffffff', tolerance: 0 }));
+  assert.throws(() => findBackgroundPixels({ rgba, width: 5, height: 5, color: '#ffffff', tolerance: 101 }));
+});
+
+test('画像工程は固定ノードと安全な出力だけを許可する', () => {
+  const request = { prompt: 'synthetic', width: 64, height: 64, seed: 1, steps: 2, cfg: 5 };
+  const options = { checkpoint: 'sample.safetensors', outputPrefix: 'ataraxia-1234567890123456' };
+  assert.equal(Object.keys(createComfyImageWorkflow(request, options)).length, 7);
+  assert.throws(() => createComfyImageWorkflow(request, { ...options, checkpoint: '../outside' }));
+  assert.throws(() => validateComfyImageOutput({ filename: '../outside.png', type: 'output', subfolder: '' }, options.outputPrefix));
+});
+
+test('参照画像と部分編集は固定ノード、範囲と強度を検証する', () => {
+  const request = { prompt: 'synthetic', width: 64, height: 64, seed: 1, steps: 2, cfg: 5 };
+  const options = { checkpoint: 'sample.safetensors', outputPrefix: 'ataraxia-1234567890123456',
+    referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' };
+  const reference = createComfyImageWorkflow({ ...request, edit: { mode: 'reference', denoise: 0.5 } }, options);
+  assert.equal(reference['4'].class_type, 'VAEEncode');
+  assert.equal(reference['5'].inputs.denoise, 0.5);
+  const edit = { mode: 'region', denoise: 0.8, region: { x: 8, y: 8, width: 16, height: 24 } };
+  const graph = createComfyImageWorkflow({ ...request, edit }, options);
+  assert.equal(graph['4'].class_type, 'VAEEncodeForInpaint');
+  assert.deepEqual(graph['7'].inputs.images, ['12', 0]);
+  assert.equal(graph['12'].class_type, 'ImageCompositeMasked');
+  assert.throws(() => createComfyImageWorkflow({ ...request, edit }, { ...options, referenceName: '../outside.png' }));
+  for (const region of [{ x: 1, y: 0, width: 8, height: 8 }, { x: 56, y: 0, width: 16, height: 8 }]) {
+    assert.throws(() => createComfyImageWorkflow({ ...request, edit: { ...edit, region } }, options));
+  }
+  assert.throws(() => createComfyImageWorkflow({ ...request, edit: { mode: 'reference', denoise: 0 } }, options));
+  const outpaint = { mode: 'outpaint', denoise: 1, padding: { left: 8, top: 0, right: 8, bottom: 0 } };
+  const expanded = createComfyImageWorkflow({ ...request, edit: outpaint }, options);
+  assert.equal(expanded['9'].class_type, 'ImagePadForOutpaint');
+  assert.deepEqual(expanded['7'].inputs.images, ['10', 0]);
+  assert.throws(() => createComfyImageWorkflow({ ...request, edit: { ...outpaint, padding: { left: 0, top: 0, right: 0, bottom: 0 } } }, options));
+});
+
+test('カスタム工程は構造を検証し、外部ノードとパスを拒否する', () => {
+  const graph = createComfyImageWorkflow({ prompt: 'synthetic', negative: '', width: 64, height: 64,
+    seed: 1, steps: 2, cfg: 5 }, { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456' });
+  graph['5'].inputs.scheduler = 'karras';
+  assert.equal(inspectImageWorkflow(graph).sampling.scheduler, 'karras');
+  const unsafe = structuredClone(graph); unsafe['8'] = { class_type: 'PythonCode', inputs: {} };
+  assert.throws(() => inspectImageWorkflow(unsafe), { code: 'WORKFLOW_UNSUPPORTED_NODES' });
+  const path = structuredClone(graph); path['7'].inputs.filename_prefix = '../outside';
+  assert.throws(() => inspectImageWorkflow(path));
+  const link = structuredClone(graph); link['5'].inputs.model = ['3', 0];
+  assert.throws(() => inspectImageWorkflow(link));
+});
+
+test('編集工程は各方式の接続を再構成して照合し、任意の入力パスを拒否する', () => {
+  const request = { prompt: 'synthetic', negative: '', width: 64, height: 64, seed: 1, steps: 2, cfg: 5 };
+  const options = { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456',
+    referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' };
+  for (const edit of [{ mode: 'reference', denoise: 0.5 },
+    { mode: 'region', denoise: 0.5, region: { x: 8, y: 8, width: 16, height: 16 } },
+    { mode: 'outpaint', denoise: 1, padding: { left: 8, top: 0, right: 8, bottom: 0 } }]) {
+    const graph = createComfyImageWorkflow({ ...request, edit }, options);
+    assert.equal(inspectImageWorkflow(graph).mode, edit.mode);
+    graph['8'].inputs.image = '../outside.png';
+    assert.throws(() => inspectImageWorkflow(graph));
+  }
+});
+
+test('ComfyUI API形式の任意のノード番号と表示名を接続で照合する', () => {
+  const graph = createComfyImageWorkflow({ prompt: 'sample', negative: '', width: 64, height: 64,
+    seed: 1, steps: 2, cfg: 5, edit: { mode: 'region', denoise: 0.5, region: { x: 8, y: 8, width: 16, height: 16 } } },
+  { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456',
+    referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' });
+  const remap = id => String(Number(id) * 7 + 20);
+  const imported = Object.fromEntries(Object.entries(graph).map(([id, node]) => [remap(id), {
+    ...node, _meta: { title: node.class_type }, inputs: Object.fromEntries(Object.entries(node.inputs).map(([key, value]) =>
+      [key, Array.isArray(value) ? [remap(value[0]), value[1]] : value]))
+  }]));
+  assert.equal(inspectImageWorkflow(imported).mode, 'region');
+  const dangling = structuredClone(imported); dangling[remap('5')].inputs.model = ['9999', 0];
+  assert.throws(() => inspectImageWorkflow(dangling));
+  const extra = structuredClone(imported); extra['9999'] = { class_type: 'SaveImage', inputs: {} };
+  assert.throws(() => inspectImageWorkflow(extra));
+  const metadata = structuredClone(imported); metadata[remap('1')]._meta.command = 'unsafe';
+  assert.throws(() => inspectImageWorkflow(metadata));
+});
+
+test('LoRAは検証済みの固定名と強度だけをモデルとCLIPへ接続する', () => {
+  const request = { prompt: 'synthetic', width: 64, height: 64, seed: 1, steps: 2, cfg: 5 };
+  const options = { checkpoint: 'sample.safetensors', outputPrefix: 'ataraxia-1234567890123456' };
+  const lora = { id: 'sample-lora', strength: 0.7, filename: 'a'.repeat(64) + '.safetensors' };
+  const graph = createComfyImageWorkflow({ ...request, lora: { id: lora.id, strength: lora.strength } }, { ...options, lora });
+  assert.equal(graph['20'].class_type, 'LoraLoader');
+  assert.deepEqual(graph['5'].inputs.model, ['20', 0]);
+  assert.deepEqual(graph['2'].inputs.clip, ['20', 1]);
+  assert.throws(() => createComfyImageWorkflow({ ...request, lora }, { ...options, lora: { ...lora, filename: '../file.safetensors' } }));
+  assert.throws(() => createComfyImageWorkflow({ ...request, lora }, options));
+  assert.throws(() => createComfyImageWorkflow({ ...request, lora }, { ...options, lora: { ...lora, strength: 3 } }));
+});
+
+test('ControlNetは検証済み資産と画像を条件接続し、不正な範囲とパスを拒否する', () => {
+  const request = { prompt: 'synthetic', width: 64, height: 64, seed: 1, steps: 2, cfg: 5 };
+  const options = { checkpoint: 'sample.safetensors', outputPrefix: 'ataraxia-1234567890123456' };
+  const control = { id: 'control-model', imageId: '12345678-1234-4234-8234-123456789abc', strength: 0.8, start: 0, end: 1,
+    filename: 'a'.repeat(64) + '.safetensors', referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' };
+  const graph = createComfyImageWorkflow({ ...request, control }, { ...options, control });
+  assert.deepEqual(graph['5'].inputs.positive, ['23', 0]);
+  assert.equal(graph['22'].class_type, 'ControlNetLoader');
+  assert.throws(() => createComfyImageWorkflow({ ...request, control }, options));
+  assert.throws(() => createComfyImageWorkflow({ ...request, control }, { ...options, control: { ...control, start: 1 } }));
+  assert.throws(() => createComfyImageWorkflow({ ...request, control }, { ...options, control: { ...control, referenceName: '../input.png' } }));
+});
+
+test('カスタム工程はLoRAとControlNetの接続と指紋を照合する', () => {
+  const lora = { id: 'sample-lora', strength: 0.7, filename: 'a'.repeat(64) + '.safetensors' };
+  const control = { id: 'sample-control', imageId: '12345678-1234-4234-8234-123456789abc', strength: 0.8,
+    start: 0.1, end: 0.9, filename: 'b'.repeat(64) + '.safetensors',
+    referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' };
+  const graph = createComfyImageWorkflow({ prompt: 'sample', width: 64, height: 64, seed: 1, steps: 2, cfg: 5, lora, control },
+    { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456', lora, control });
+  assert.deepEqual(inspectImageWorkflow(graph).assets, {
+    lora: { sha256: 'a'.repeat(64), strength: 0.7 }, control: { sha256: 'b'.repeat(64), strength: 0.8, start: 0.1, end: 0.9 }
+  });
+  const changed = structuredClone(graph); changed['20'].inputs.strength_clip = 2;
+  assert.throws(() => inspectImageWorkflow(changed));
+  const unsafe = structuredClone(graph); unsafe['22'].inputs.control_net_name = '../outside.safetensors';
+  assert.throws(() => inspectImageWorkflow(unsafe));
+  const disconnected = structuredClone(graph); disconnected['5'].inputs.negative = ['3', 0];
+  assert.throws(() => inspectImageWorkflow(disconnected));
+});

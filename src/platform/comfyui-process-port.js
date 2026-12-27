@@ -8,9 +8,13 @@ import { createProcessTreeTerminator } from './process-tree-termination.js';
 
 export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace, spawnImpl = spawn, createServerImpl = createServer,
   inspectPort = createKoboldCppPortOwnershipInspector(), terminate = createProcessTreeTerminator(),
-  fetchImpl = globalThis.fetch, wait = delay } = {}) {
+  fetchImpl = globalThis.fetch, wait = delay, gpuId, memoryMode = 'automatic' } = {}) {
   if (![inspectInstallation, prepareWorkspace, spawnImpl, createServerImpl, inspectPort, terminate, fetchImpl, wait]
     .every(port => typeof port === 'function')) throw new TypeError('ComfyUI process ports are required.');
+  if (gpuId !== undefined && (typeof gpuId !== 'string' || !/^GPU-[A-Za-z0-9-]+$/u.test(gpuId))) {
+    throw new TypeError('Invalid GPU identifier.');
+  }
+  if (!['automatic', 'low_memory'].includes(memoryMode)) throw new TypeError('Invalid memory mode.');
   const reservations = new WeakSet(), handles = new WeakSet();
   let installation, activeHandle;
   async function realFile(file) {
@@ -60,9 +64,13 @@ export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace
       const port = reservation.port;
       await releaseEndpoint(reservation);
       signal?.throwIfAborted();
-      const child = spawnImpl(python, ['-s', '-B', main, '--listen', '127.0.0.1', '--port', String(port),
-        '--disable-auto-launch', '--disable-all-custom-nodes', '--offline', '--disable-metadata', '--base-directory', workspace],
-      { cwd: root, shell: false, windowsHide: true, stdio: 'ignore' });
+      // 拡張長パスで埋込み Python の DLL ローダーの MAX_PATH 制限を回避する。
+      const child = spawnImpl(path.toNamespacedPath(python), ['-s', '-B', path.toNamespacedPath(main), '--listen', '127.0.0.1', '--port', String(port),
+        '--disable-auto-launch', '--disable-all-custom-nodes', '--offline', '--disable-metadata', '--base-directory', workspace,
+        ...(memoryMode === 'low_memory' ? ['--disable-dynamic-vram', '--lowvram', '--cpu-vae'] : [])],
+      { cwd: root, shell: false, windowsHide: true, stdio: 'ignore',
+        env: { ...process.env, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1',
+          ...(gpuId ? { CUDA_VISIBLE_DEVICES: gpuId } : {}) } });
       await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
       const handle = Object.freeze({ child, port });
       handles.add(handle);

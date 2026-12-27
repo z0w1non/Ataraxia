@@ -2,6 +2,8 @@
   "api_type": "koboldcpp",
   "project_name": "MyProject",
   "resources_root": "",
+  "media_model_directories": [],
+  "media_resource_policy": "automatic",
   "resources_user": "default-user",
   "json_retry_limit": 3,
   "streaming_enabled": true,
@@ -24,6 +26,7 @@
   "gui": {
     "theme": "system",
     "density": "standard",
+    "font_family": "accessible",
     "sidebar_open": true,
     "details_open": false,
     "sidebar_width": 360,
@@ -198,9 +201,24 @@
   "role_contracts": {
     "candidate_roles": {
       "enabled": [],
+      "after_if_selected": {
+        "storyboard_designer": ["media_planner"],
+        "prompt_designer": ["media_planner", "storyboard_designer"],
+        "audio_director": ["media_planner"],
+        "media_generator": ["media_planner", "storyboard_designer", "prompt_designer", "audio_director"],
+        "media_editor": ["media_generator"],
+        "media_reviewer": ["media_generator", "media_editor"]
+      },
       "input_schema_ref": "agent_researcher_input",
       "output_schema_ref": "agent_researcher_output",
       "purposes": {
+        "media_planner": "Plan media deliverables, dependencies and measurable acceptance criteria. Reuse existing assets where appropriate. Do not execute or authorize generation.",
+        "prompt_designer": "Propose generation prompts and structured parameters from the requested content and constraints. Preserve factual and stylistic requirements. Do not start generation.",
+        "media_generator": "Prepare validated media generation conditions for the requested capability. Execution and resource authorization belong to the application. Never claim an asset exists without evidence.",
+        "media_editor": "Propose bounded edits to supplied media, preserving the original and recording the requested transformation. Do not modify files or launch tools without authorization.",
+        "media_reviewer": "Evaluate supplied media against the requested criteria and available evidence. Identify uncertainty and propose corrections without initiating regeneration.",
+        "storyboard_designer": "Design ordered scenes with timing, framing and continuity from the supplied narrative. Preserve constraints and identify missing information.",
+        "audio_director": "Plan narration, music and sound placement, timing and levels from the supplied brief. Respect rights and permissions. Do not generate or transmit media.",
         "analyst": "Analyze supplied facts, assumptions and contradictions. Separate evidence from inference and report unresolved questions.",
         "creator": "Create requested content within the task constraints. Preserve supplied facts and identify creative assumptions.",
         "editor": "Propose edits within the requested scope while preserving the author's intent. Do not save changes.",

@@ -1,8 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { validateComfyImageOutput } from '../domain/comfy-image-workflow.js';
+import { createComfyUpscaleWorkflow } from '../domain/image-upscale.js';
+import { isDeepStrictEqual } from 'node:util';
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
-const classes = new Set(['CheckpointLoaderSimple', 'CLIPTextEncode', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage']);
+const classes = new Set(['CheckpointLoaderSimple', 'CLIPTextEncode', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage',
+  'LoadImage', 'VAEEncode', 'VAEEncodeForInpaint', 'SolidMask', 'MaskComposite', 'ImageCompositeMasked', 'ImagePadForOutpaint',
+  'LoraLoader', 'ControlNetLoader', 'ControlNetApplyAdvanced']);
 export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl = globalThis.fetch, wait = delay,
   timeoutMs = 600000 } = {}) {
   if (![ensure, verifyConnection, fetchImpl, wait].every(port => typeof port === 'function')
@@ -57,7 +61,13 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
   }
   return Object.freeze({ ensure,
     async submit(connection, workflow, { signal } = {}) {
-      if (!workflow || Object.keys(workflow).length !== 7 || Object.values(workflow).some(node => !classes.has(node?.class_type))) {
+      let upscale = false;
+      if (workflow?.['2']?.class_type === 'UpscaleModelLoader') {
+        const expected = createComfyUpscaleWorkflow({ filename: workflow['2'].inputs?.model_name,
+          referenceName: workflow['1']?.inputs?.image, outputPrefix: workflow['7']?.inputs?.filename_prefix });
+        upscale = isDeepStrictEqual(workflow, expected);
+      }
+      if (!upscale && (!workflow || Object.keys(workflow).length < 7 || Object.keys(workflow).length > 16 || Object.values(workflow).some(node => !classes.has(node?.class_type)))) {
         throw new TypeError('Unsupported ComfyUI workflow.');
       }
       const result = await request(connection, '/prompt', { body: { prompt: workflow }, signal });

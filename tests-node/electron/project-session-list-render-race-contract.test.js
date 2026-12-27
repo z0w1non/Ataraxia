@@ -383,12 +383,13 @@ test('一覧更新は親子順と深さを行に反映し、アーカイブし�
 test('Project行は遅いプロフィール・Quick Request・Session取得を待たずに一覧へ表示する', async () => {
   const source = await readFile(rendererPath, 'utf8');
   const renderProjects = source.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
-  const row = source.match(/function populateProjectRow\(name, item, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
+  const row = source.match(/function populateProjectRow\(name, item, refreshRevision, initiallyExpanded = true\) \{[\s\S]*?\n\}/u)?.[0] ?? '';
   assert.match(renderProjects, /disposeReactLists\([\s\S]*?renderReactElements\(projectList, names\.map/u,
     '古い一覧を破棄してからProject行を描画する');
-  assert.match(renderProjects, /for \(const item of projectList\.children\) populateProjectRow\(item\.dataset\.listKey, item, refreshRevision\)/u);
-  assert.match(row, /void refreshSessions\(name, sessionList\)/u,
+  assert.match(renderProjects, /map\(item => populateProjectRow\(item\.dataset\.listKey, item, refreshRevision/u);
+  assert.match(row, /const sessionsReady = refreshSessions\(name, sessionList\)/u,
     'Session一覧取得を待たずProject名と行を一覧へ追加する');
+  assert.doesNotMatch(renderProjects, /await Promise\.all\(sessionsReady\)/u);
   assert.match(row, /void Promise\.all\(\[window\.ataraxia\.agentProfiles\.list\(\)/u,
     'プロフィール設定の取得をProject行の表示前にawaitしない');
   assert.match(row, /void quickRequestManager\.loaded/u,

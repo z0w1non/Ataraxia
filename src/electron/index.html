@@ -828,6 +828,13 @@
             <button data-icon="refresh" id="gui-panel-surface-reset" type="button" class="ui-button" data-i18n="gui_panel_surface_reset" disabled>背景面の設定を初期化</button>
           </div>
           <div class="display-setting-control">
+            <label for="gui-font-family" class="ui-label" data-i18n="gui_font_family">表示フォント</label>
+            <select id="gui-font-family" class="ui-select">
+              <option value="accessible" data-i18n="gui_font_family_accessible">BIZ UDゴシック・UDEV Gothic</option>
+              <option value="system" data-i18n="gui_font_family_system">システムフォント</option>
+            </select>
+          </div>
+          <div class="display-setting-control">
             <label for="gui-font-scale" class="ui-label">会話の文字サイズ</label>
             <output id="gui-font-scale-value" for="gui-font-scale"></output>
             <input id="gui-font-scale" type="range" min="80" max="140" step="10"  class="ui-input"/>
@@ -872,7 +879,8 @@
         </div>
       </section>
       <section id="settings-page-roleplay" role="tabpanel" aria-labelledby="settings-tab-roleplay" data-settings-content="roleplay" hidden>
-        <label class="ui-label"><input id="roleplay-core-workflow-enabled" type="checkbox" class="ui-input"/> Coreワークフローを有効にする（全セッション共通）</label>
+        <label class="ui-label"><input id="roleplay-core-workflow-enabled" type="checkbox" class="ui-input" aria-describedby="roleplay-workflow-help"/> 作業手順を自動設計する（全セッション共通）</label>
+        <p id="roleplay-workflow-help">依頼に応じて役割と実行順序を決めます。無効時は直接回答します。</p>
         <p id="roleplay-core-workflow-status" role="status" aria-live="polite"></p>
         <div id="roleplay-settings-details" class="ui-disclosure" data-static-group>
           <h3>ロールプレイプロフィール</h3>
@@ -971,13 +979,13 @@
         </div>
       <dialog id="config-reset-dialog" aria-labelledby="config-reset-title" aria-describedby="config-reset-description config-reset-error" class="ui-dialog">
           <h2 id="config-reset-title">全設定を初期化</h2>
-          <p id="config-reset-description">config.jsonの全項目を初期値へ戻し、保存後にアプリを再起動します。Coreワークフローも初期状態に戻ります。この操作は取り消せません。</p>
+          <p id="config-reset-description">config.jsonの全項目を初期値へ戻し、保存後にアプリを再起動します。作業手順の自動設計も初期状態に戻ります。この操作は取り消せません。</p>
         <p id="config-reset-error" class="dialog-error" role="alert"></p>
           <div class="dialog-actions"><button data-icon="dialog-close" id="config-reset-cancel" type="button" autofocus class="ui-button">キャンセル</button><button data-icon="refresh" id="config-reset-confirm" class="danger ui-button" type="button">初期化する</button></div>
         </dialog>
       </section>
       <section id="settings-page-model-connection" role="tabpanel" aria-labelledby="settings-tab-model-connection" data-settings-content="model-connection" hidden>
-        <div class="ui-disclosure" data-static-group><h3>接続方式</h3>
+        <div class="ui-disclosure" data-static-group data-settings-subpage="connection"><h3>接続方式</h3>
           <div class="ui-field">
             <label for="config-api-type" class="ui-label">モデルAPI方式</label>
             <select id="config-api-type" data-config-path="api_type" class="ui-select">
@@ -987,24 +995,54 @@
         </div>
         <div id="model-settings-details" class="ui-disclosure" data-static-group>
           <h3>モデル接続</h3>
-          <fieldset class="settings-group ui-group">
+          <fieldset class="settings-group ui-group" data-settings-subpage="media">
             <legend data-i18n="gui_capacity_title">ハードウェアと容量</legend>
             <button id="media-capacity-check" type="button" class="ui-button" data-i18n="gui_capacity_check" data-icon="diagnose">容量を確認する</button>
             <ul id="media-capacity-results" role="status" aria-live="polite"></ul>
           </fieldset>
-          <fieldset class="settings-group ui-group" id="managed-media-assets">
-            <legend>ComfyUI</legend>
-            <p data-i18n="gui_managed_media_description">画像生成用の公式実行環境を取得・検証します。モデルは別途必要です。</p>
+          <fieldset class="settings-group ui-group" id="managed-media-assets" data-settings-subpage="media">
+            <legend data-i18n="gui_managed_media_title">媒体生成の実行環境</legend>
+            <p data-i18n="gui_managed_media_description">媒体生成用の実行環境を取得・検証します。モデルは別途必要です。</p>
+            <div class="ui-field">
+              <label for="managed-media-asset" class="ui-label" data-i18n="gui_managed_media_asset">実行環境・モデル</label>
+              <select id="managed-media-asset" class="ui-select">
+                <option value="comfyui-nvidia">ComfyUI</option>
+                <option value="ffmpeg-windows">FFmpeg</option>
+                <option value="sdxl-base-1">SDXL 1.0</option>
+              </select>
+            </div>
             <div class="ui-action-group">
               <button id="managed-media-check" type="button" class="ui-button" data-i18n="gui_managed_media_check">導入状態を確認</button>
               <button id="managed-media-install" type="button" class="ui-button" data-i18n="gui_managed_media_install">取得・導入</button>
+              <button id="managed-media-repair" type="button" class="ui-button" data-i18n="gui_managed_media_repair">修復・固定版に更新</button>
+              <button id="comfy-backend-status" class="ui-button" type="button" data-i18n="gui_comfy_status">ComfyUI 状態</button>
+              <button id="comfy-backend-start" class="ui-button" type="button" data-i18n="gui_comfy_start">ComfyUI 起動</button>
+              <button id="comfy-backend-stop" class="ui-button" type="button" data-i18n="gui_comfy_stop">ComfyUI 停止</button>
+              <button id="comfy-backend-restart" class="ui-button" type="button" data-i18n="gui_comfy_restart">ComfyUI 再起動</button>
               <button id="managed-media-cancel" type="button" class="ui-button" data-i18n="gui_managed_media_cancel" disabled>停止</button>
             </div>
             <p id="managed-media-status" role="status" aria-live="polite"></p>
           </fieldset>
-          <fieldset class="settings-group ui-group" id="media-model-catalog">
+          <fieldset class="settings-group ui-group" id="media-model-catalog" data-settings-subpage="media">
             <legend data-i18n="gui_media_catalog_title">画像モデルの台帳</legend>
+            <div class="ui-field"><label for="media-resource-policy" class="ui-label" data-i18n="gui_media_resource_policy">媒体生成の資源方針</label>
+              <select id="media-resource-policy" class="ui-select" data-config-path="media_resource_policy">
+                <option value="automatic" data-i18n="gui_media_policy_automatic">自動</option>
+                <option value="concurrent" data-i18n="gui_media_policy_concurrent">同時常駐</option>
+                <option value="generation_first" data-i18n="gui_media_policy_generation_first">生成優先</option>
+                <option value="conversation_first" data-i18n="gui_media_policy_conversation_first">会話優先</option>
+                <option value="low_memory" data-i18n="gui_media_policy_low_memory">省メモリ</option>
+                <option value="manual" data-i18n="gui_media_policy_manual">手動確認</option>
+              </select>
+              <p data-i18n="gui_media_policy_hint">生成優先と省メモリでは、所有する待機中の会話モデルを一時停止し、生成後に設定が変わっていなければ復帰します。</p></div>
+            <div class="ui-field"><label for="media-model-directories" class="ui-label" data-i18n="gui_media_model_directories">追加の管理保存先（絶対パスの配列、再起動後に適用）</label>
+              <textarea id="media-model-directories" data-config-path="media_model_directories" data-config-format="json" rows="3" spellcheck="false" class="ui-textarea"></textarea></div>
             <form id="media-model-register-form">
+              <div class="ui-field"><label for="media-model-kind" class="ui-label" data-i18n="gui_media_catalog_kind">資産の種類</label>
+                <select id="media-model-kind" class="ui-select"><option value="image" data-i18n="gui_media_catalog_kind_image">画像モデル</option>
+                  <option value="lora" data-i18n="gui_media_catalog_kind_lora">画像LoRA</option>
+                  <option value="controlnet" data-i18n="gui_media_catalog_kind_controlnet">ControlNet</option>
+                  <option value="upscale" data-i18n="gui_media_catalog_kind_upscale">超解像モデル</option></select></div>
               <div class="ui-field"><label for="media-model-label" class="ui-label" data-i18n="gui_media_catalog_name">名前</label>
                 <input id="media-model-label" class="ui-input" required maxlength="160"></div>
               <div class="ui-field"><label for="media-model-version" class="ui-label" data-i18n="gui_media_catalog_version">版</label>
@@ -1023,14 +1061,155 @@
             </form>
             <div class="ui-field"><label for="media-model-list" class="ui-label" data-i18n="gui_media_catalog_list">登録済みモデル</label>
               <select id="media-model-list" class="ui-select"></select></div>
+            <p id="media-model-details"></p>
+            <div class="ui-field"><label for="media-model-location" class="ui-label" data-i18n="gui_media_catalog_location">保存先</label>
+              <select id="media-model-location" class="ui-select"></select></div>
+            <div class="ui-field"><label for="media-model-mode" class="ui-label" data-i18n="gui_media_catalog_mode">選択方針</label>
+              <select id="media-model-mode" class="ui-select">
+                <option value="fastest" data-i18n="gui_media_catalog_fastest">最速</option>
+                <option value="speed" data-i18n="gui_media_catalog_speed_mode">速度優先</option>
+                <option value="balanced" data-i18n="gui_media_catalog_balanced">バランス</option>
+                <option value="quality" data-i18n="gui_media_catalog_quality_mode">品質優先</option>
+                <option value="highest" data-i18n="gui_media_catalog_highest">最高品質</option>
+                <option value="custom" data-i18n="gui_media_catalog_custom">一覧から指定</option>
+              </select></div>
+            <div class="ui-field"><label for="media-model-budget-ram" class="ui-label">RAM 上限 (GiB)</label>
+              <input id="media-model-budget-ram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="16"></div>
+            <div class="ui-field"><label for="media-model-budget-vram" class="ui-label">VRAM 上限 (GiB)</label>
+              <input id="media-model-budget-vram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="8"></div>
             <div class="ui-action-group">
+              <button id="media-model-select" class="ui-button" type="button" data-i18n="gui_media_catalog_select">適合モデルを選択</button>
+              <button id="media-model-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_acquire">固定モデルを取得・修復</button>
+              <button id="media-model-cancel-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_cancel_acquire" disabled>取得を停止</button>
+              <button id="media-model-copy" class="ui-button" type="button" data-i18n="gui_media_catalog_copy">管理領域にコピー</button>
+              <button id="media-model-move" class="ui-button" type="button" data-i18n="gui_media_catalog_move" disabled>管理領域内で移動</button>
+              <button id="media-model-remove-location" class="ui-button" type="button" data-i18n="gui_media_catalog_remove_location">保存先を解除</button>
               <button id="media-model-refresh" class="ui-button" type="button" data-i18n="gui_media_catalog_refresh">一覧を更新</button>
               <button id="media-model-remove" class="ui-button" type="button" data-i18n="gui_media_catalog_remove" disabled>登録を解除</button>
             </div>
             <p id="media-model-status" role="status" aria-live="polite"></p>
           </fieldset>
+          <fieldset class="settings-group ui-group" id="generated-images" data-settings-subpage="media">
+            <legend data-i18n="gui_generated_image_title">ローカル画像生成</legend>
+            <form id="generated-image-form">
+              <div class="ui-field"><label class="ui-label" for="generated-image-model" data-i18n="gui_generated_image_model">画像モデル</label>
+                <select id="generated-image-model" class="ui-select"></select></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-workflow" data-i18n="gui_image_workflow_select">画像工程</label>
+                <select id="generated-image-workflow" class="ui-select"></select></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-prompt" data-i18n="gui_generated_image_prompt">生成内容</label>
+                <textarea id="generated-image-prompt" class="ui-textarea" required maxlength="16000"></textarea></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-negative" data-i18n="gui_generated_image_negative">避ける内容</label>
+                <textarea id="generated-image-negative" class="ui-textarea" maxlength="16000"></textarea></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-width" data-i18n="gui_generated_image_width">幅</label>
+                <input id="generated-image-width" class="ui-input" type="number" min="64" max="2048" step="8" value="768" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-height" data-i18n="gui_generated_image_height">高さ</label>
+                <input id="generated-image-height" class="ui-input" type="number" min="64" max="2048" step="8" value="768" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-steps" data-i18n="gui_generated_image_steps">生成ステップ数</label>
+                <input id="generated-image-steps" class="ui-input" type="number" min="1" max="100" value="20" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-cfg">CFG</label>
+                <input id="generated-image-cfg" class="ui-input" type="number" min="0" max="30" step="0.5" value="6" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-seed">Seed</label>
+                <input id="generated-image-seed" class="ui-input" type="number" min="0" max="9007199254740991" value="1" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-count" data-i18n="gui_generated_image_count">候補数</label>
+                <input id="generated-image-count" class="ui-input" type="number" min="1" max="4" value="1" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-priority" data-i18n="gui_generated_image_priority">待ち行列の優先度</label>
+                <input id="generated-image-priority" class="ui-input" type="number" min="-100" max="100" value="0" required></div>
+              <div class="ui-field"><label><input id="generated-image-series" class="ui-input" type="checkbox"> <span data-i18n="gui_generated_image_series">直前画像を参照して連続生成</span></label></div>
+              <div class="ui-field"><label><input id="generated-image-postprocess-background" class="ui-input" type="checkbox"> <span data-i18n="gui_generated_image_postprocess_background">生成後に指定色の背景を透明化</span></label></div>
+              <div class="ui-field"><label><input id="generated-image-postprocess-upscale" class="ui-input" type="checkbox"> <span data-i18n="gui_generated_image_postprocess_upscale">生成後に選択モデルで超解像</span></label></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-series-denoise" data-i18n="gui_generated_image_series_denoise">連続生成の編集強度</label>
+                <input id="generated-image-series-denoise" class="ui-input" type="number" min="0.01" max="1" step="0.01" value="0.35" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-lora" data-i18n="gui_generated_image_lora">画像LoRA</label>
+                <select id="generated-image-lora" class="ui-select"></select></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-lora-strength" data-i18n="gui_generated_image_lora_strength">LoRA強度</label>
+                <input id="generated-image-lora-strength" class="ui-input" type="number" min="-2" max="2" step="0.1" value="1" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-control" data-i18n="gui_generated_image_control">ControlNet</label>
+                <select id="generated-image-control" class="ui-select"></select></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-control-image" data-i18n="gui_generated_image_select_control">制御画像</label>
+                <select id="generated-image-control-image" class="ui-select"></select></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-control-strength" data-i18n="gui_generated_image_control_strength">制御強度</label>
+                <input id="generated-image-control-strength" class="ui-input" type="number" min="0" max="2" step="0.1" value="1" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-control-start" data-i18n="gui_generated_image_control_start">制御開始割合</label>
+                <input id="generated-image-control-start" class="ui-input" type="number" min="0" max="1" step="0.01" value="0" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-control-end" data-i18n="gui_generated_image_control_end">制御終了割合</label>
+                <input id="generated-image-control-end" class="ui-input" type="number" min="0" max="1" step="0.01" value="1" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-edit" data-i18n="gui_image_edit_mode">編集方法</label>
+                <select id="generated-image-edit" class="ui-select">
+                  <option value="none" data-i18n="gui_image_edit_none">文章から生成</option>
+                  <option value="reference" data-i18n="gui_image_edit_reference">選択画像を参照</option>
+                  <option value="outpaint" data-i18n="gui_image_edit_outpaint">選択画像の外側を拡張</option>
+                  <option value="region" data-i18n="gui_image_edit_region">選択画像の範囲を編集</option>
+                </select></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-denoise" data-i18n="gui_image_edit_denoise">変更強度</label>
+                <input id="generated-image-denoise" class="ui-input" type="number" min="0.01" max="1" step="0.01" value="0.6" required></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-region" data-i18n="gui_image_edit_rectangle">範囲 x,y,幅,高さ（8の倍数）</label>
+                <input id="generated-image-region" class="ui-input" type="text" value="0,0,64,64" maxlength="40"></div>
+              <div class="ui-field"><label class="ui-label" for="generated-image-padding" data-i18n="gui_image_edit_padding">拡張幅 左,上,右,下（8の倍数）</label>
+                <input id="generated-image-padding" class="ui-input" type="text" value="64,0,64,0" maxlength="40"></div>
+              <div class="ui-action-group">
+                <button id="generated-image-generate" class="ui-button" type="submit" data-i18n="gui_generated_image_generate">画像を生成</button>
+                <button id="generated-image-queue" class="ui-button" type="button" data-i18n="gui_generated_image_queue">待ち行列に追加</button>
+                <button id="generated-image-cancel" class="ui-button" type="button" data-i18n="gui_generated_image_cancel" disabled>生成を停止</button>
+              </div>
+            </form>
+            <div class="ui-field"><label class="ui-label" for="generated-image-search" data-i18n="gui_generated_image_search">画像を検索</label>
+              <input id="generated-image-search" class="ui-input" type="search" maxlength="200"></div>
+            <div class="ui-field"><label><input id="generated-image-favorites" class="ui-input" type="checkbox"> <span data-i18n="gui_generated_image_favorites">お気に入りのみ</span></label></div>
+            <div class="ui-field"><label class="ui-label" for="generated-image-list" data-i18n="gui_generated_image_list">保存した画像</label>
+              <select id="generated-image-list" class="ui-select"></select></div>
+            <div id="generated-image-thumbnails" class="generated-image-thumbnails" aria-live="off"></div>
+            <img id="generated-image-preview" class="generated-image-preview" alt="" hidden>
+            <div class="ui-action-group">
+              <button id="generated-image-refresh" class="ui-button" type="button" data-i18n="gui_generated_image_refresh">一覧を更新</button>
+              <button id="generated-image-import" class="ui-button" type="button" data-i18n="gui_generated_image_import">参照PNGを追加</button>
+              <button id="generated-image-favorite" class="ui-button" type="button" data-i18n="gui_generated_image_favorite" aria-pressed="false" disabled>お気に入り</button>
+              <button id="generated-image-reuse" class="ui-button" type="button" data-i18n="gui_generated_image_reuse" disabled>条件を再利用</button>
+              <button id="generated-image-export" class="ui-button" type="button" data-i18n="gui_generated_image_export" disabled>PNG を保存</button>
+            </div>
+            <div class="ui-field"><label for="generated-image-upscale-model" data-i18n="gui_generated_image_upscale_model">超解像モデル</label>
+              <select id="generated-image-upscale-model" class="ui-select"></select></div>
+            <div class="ui-field"><label for="generated-image-upscale-scale" data-i18n="gui_generated_image_upscale_scale">拡大倍率</label>
+              <select id="generated-image-upscale-scale" class="ui-select"><option value="2">2×</option><option value="4">4×</option></select></div>
+            <button id="generated-image-upscale" class="ui-button" type="button" data-i18n="gui_generated_image_upscale" disabled>選択画像を超解像</button>
+            <div class="ui-field"><label for="generated-image-background-color" data-i18n="gui_generated_image_background_color">除去する背景色</label>
+              <input id="generated-image-background-color" class="ui-input" type="color" value="#ffffff"></div>
+            <div class="ui-field"><label for="generated-image-background-tolerance" data-i18n="gui_generated_image_background_tolerance">色の許容差（0〜100）</label>
+              <input id="generated-image-background-tolerance" class="ui-input" type="number" min="0" max="100" step="1" value="20"></div>
+            <button id="generated-image-background-remove" class="ui-button" type="button" data-i18n="gui_generated_image_background_remove" disabled>外周につながる背景を透明化</button>
+            <fieldset class="ui-group settings-group">
+              <legend data-i18n="gui_image_workflow_title">画像工程の管理</legend>
+              <form id="image-workflow-form">
+              <div class="ui-field"><label for="image-workflow-history" data-i18n="gui_image_workflow_history">編集する版</label>
+                <select id="image-workflow-history" class="ui-select" disabled></select></div>
+              <div class="ui-field"><label for="image-workflow-name" data-i18n="gui_image_workflow_name">工程名</label>
+                <input id="image-workflow-name" class="ui-input" maxlength="80"></div>
+              <div class="ui-field"><label for="image-workflow-graph" data-i18n="gui_image_workflow_graph">ComfyUI API 形式の工程 JSON</label>
+                <textarea id="image-workflow-graph" class="ui-textarea" rows="6"></textarea></div>
+              <div class="ui-field"><label><input id="image-workflow-automatic" type="checkbox" class="ui-input"> <span data-i18n="gui_image_workflow_automatic">選択モデルで自動使用</span></label></div>
+              <p data-i18n="gui_image_workflow_hint">画像モデルの選択欄で工程のモデルを指定します。対応する文章画像工程だけを登録できます。</p>
+              <div class="ui-action-group">
+                <button id="image-workflow-template" type="button" class="ui-button" data-i18n="gui_image_workflow_template">ひな形を表示</button>
+                <button id="image-workflow-import" type="button" class="ui-button" data-i18n="gui_image_workflow_import">工程 JSON を読み込む</button>
+                <button id="image-workflow-inspect" type="button" class="ui-button" data-i18n="gui_image_workflow_inspect">工程を検査</button>
+                <button id="image-workflow-save" type="button" class="ui-button" data-i18n="gui_image_workflow_save">新規登録</button>
+                <button id="image-workflow-version" type="button" class="ui-button" data-i18n="gui_image_workflow_version">選択工程の新版を保存</button>
+                <button id="image-workflow-duplicate" type="button" class="ui-button" data-i18n="gui_image_workflow_duplicate">選択工程を複製</button>
+                <button id="image-workflow-refresh" type="button" class="ui-button" data-i18n="gui_image_workflow_refresh">工程一覧を更新</button>
+              </div>
+              </form>
+              <p id="image-workflow-status" role="status" aria-live="polite"></p>
+            </fieldset>
+            <div class="ui-field"><label class="ui-label" for="generated-image-jobs" data-i18n="gui_generated_job_title">生成ジョブ</label>
+              <select id="generated-image-jobs" class="ui-select"></select></div>
+            <p id="generated-image-job-timing"></p>
+            <div class="ui-action-group">
+              <button id="generated-image-retry-job" class="ui-button" type="button" data-i18n="gui_generated_job_retry" disabled>ジョブを再試行</button>
+              <button id="generated-image-cancel-job" class="ui-button" type="button" data-i18n="gui_generated_job_cancel" disabled>ジョブを取消</button>
+            </div>
+            <p id="generated-image-status" role="status" aria-live="polite"></p>
+          </fieldset>
           <form id="model-settings-form">
-            <fieldset id="koboldcpp-model-file-selection" class="settings-group ui-group">
+            <fieldset id="koboldcpp-model-file-selection" class="settings-group ui-group" data-settings-subpage="models">
               <legend>KoboldCppモデル</legend>
               <fieldset class="settings-group ui-group model-settings-group">
                 <legend>生成モデル</legend>
@@ -1072,7 +1251,7 @@
                 </fieldset>
               </fieldset>
             </fieldset>
-            <fieldset id="koboldcpp-build-selection" class="settings-group ui-group">
+            <fieldset id="koboldcpp-build-selection" class="settings-group ui-group" data-settings-subpage="runtime">
               <legend>KoboldCpp実行ビルド候補</legend>
               <div class="ui-field">
             <label for="koboldcpp-build-request" class="ui-label">自動判定または明示選択</label>
@@ -1117,12 +1296,12 @@
                 <input id="koboldcpp-sha256" data-config-path="koboldcpp.sha256" type="text" class="ui-input" autocomplete="off" /></div>
               </fieldset>
             </fieldset>
-            <div class="ui-field">
+            <div class="ui-field" data-settings-subpage="profiles">
             <label for="model-profile-select" class="ui-label">ローカル接続プロファイル</label>
             <select id="model-profile-select" name="active_connection_profile_id" class="ui-select"></select></div>
           </form>
           <button data-icon="save" id="model-settings-save-connection" type="submit" form="model-settings-form" class="ui-button">モデル接続を保存</button>
-          <div id="model-profile-manager" class="ui-disclosure" data-static-group>
+          <div id="model-profile-manager" class="ui-disclosure" data-static-group data-settings-subpage="profiles">
             <h3>接続profileを管理</h3>
             <form id="model-profile-editor-form">
               <div class="ui-field">
@@ -1199,7 +1378,7 @@
         </div>
       </section>
       <section id="settings-page-generation" role="tabpanel" aria-labelledby="settings-tab-generation" data-settings-content="generation" hidden>
-        <div class="ui-disclosure" data-static-group><h3>生成応答とコンテキスト</h3>
+        <div class="ui-disclosure" data-static-group data-settings-subpage="workflow"><h3>生成応答とコンテキスト</h3>
           <label class="ui-label"><input id="config-streaming-enabled" data-config-path="streaming_enabled" type="checkbox" class="ui-input"/> ストリーミング受信を有効にする</label>
           <div class="ui-field">
             <label for="config-json-retry-limit" class="ui-label">JSON応答の再試行回数（-1で無制限）</label><input id="config-json-retry-limit" data-config-path="json_retry_limit" type="number" min="-1" step="1"  class="ui-input"/></div>
@@ -1228,7 +1407,7 @@
         </div>
         <div id="model-generation-settings-details" class="ui-disclosure" data-static-group>
           <h3>生成設定</h3>
-          <div class="ui-field">
+          <div class="ui-field" data-settings-subpage="diagnostics">
             <label for="model-diagnostic-objective" class="ui-label" data-i18n="workspace_diagnostic_objective">設定診断の目的</label>
             <select id="model-diagnostic-objective" class="ui-select">
               <option value="speed" data-i18n="workspace_diagnostic_speed">速度優先</option>
@@ -1244,7 +1423,7 @@
             <button id="model-trial-cancel" type="button" class="ui-button" data-i18n="workspace_trial_cancel" disabled data-icon="dialog-close">比較を中止</button>
             <pre id="model-trial-result" role="status" data-persistent-status="true"></pre>
           </div>
-          <div id="model-scoped-details" class="ui-disclosure" data-static-group>
+          <div id="model-scoped-details" class="ui-disclosure" data-static-group data-settings-subpage="scope">
             <h3>プロジェクト・セッションの生成設定</h3>
             <label for="model-scoped-level" class="ui-label" data-i18n="workspace_scoped_level">適用範囲</label>
             <select id="model-scoped-level" class="ui-select">
@@ -1263,10 +1442,11 @@
             <button id="model-scoped-clear" type="button" class="ui-button" data-i18n="workspace_scoped_clear" disabled data-icon="remove-directory-reference">上書きを解除</button>
             <p id="model-scoped-status" role="status" data-persistent-status="true"></p>
           </div>
-          <label class="global-workflow-setting ui-label"><input id="core-workflow-enabled" type="checkbox" aria-label="Coreワークフローを有効にする"  class="ui-input"/> Coreワークフローを有効にする</label>
-          <p id="core-workflow-status" role="status" aria-live="polite"></p>
-          <label class="ui-label"><input id="model-thinking-enabled" form="model-settings-form" type="checkbox"  class="ui-input"/> 思考モードを有効にする</label>
-          <div id="model-parameter-editor">
+          <label class="global-workflow-setting ui-label" data-settings-subpage="workflow"><input id="core-workflow-enabled" type="checkbox" aria-label="作業手順を自動設計する" aria-describedby="workflow-design-help" class="ui-input"/> 作業手順を自動設計する</label>
+          <p id="workflow-design-help" data-settings-subpage="workflow">依頼に応じて役割と実行順序を決めます。無効時は直接回答します。</p>
+          <p id="core-workflow-status" data-settings-subpage="workflow" role="status" aria-live="polite"></p>
+          <label class="ui-label" data-settings-subpage="parameters"><input id="model-thinking-enabled" form="model-settings-form" type="checkbox"  class="ui-input"/> 思考モードを有効にする</label>
+          <div id="model-parameter-editor" data-settings-subpage="parameters">
             <div id="model-parameter-grid" class="model-parameter-grid"></div>
             <div class="model-parameter-stop">
               <label id="model-parameter-stop-label" for="model-parameter-stop" class="ui-label">停止文字列</label>
@@ -1274,10 +1454,10 @@
             </div>
           </div>
           <textarea id="model-request-parameters" form="model-settings-form" name="request_parameters" hidden readonly aria-hidden="true" aria-label="モデル要求パラメータ内部状態" tabindex="-1" class="ui-textarea"></textarea>
-          <div class="ui-field">
+          <div class="ui-field" data-settings-subpage="presets">
             <label for="model-parameter-preset-select" class="ui-label">共有モデルパラメータプリセット</label>
           <select id="model-parameter-preset-select" form="model-settings-form" disabled class="ui-select"></select></div>
-          <div class="model-preset-actions">
+          <div class="model-preset-actions" data-settings-subpage="presets">
             <button data-icon="action-apply" id="model-parameter-preset-apply" type="button" disabled class="ui-button">選択したプリセットを適用</button>
             <input id="model-parameter-preset-name" type="text" maxlength="64" placeholder="個人プリセット名" aria-label="個人プリセット名"  class="ui-input"/>
             <button data-icon="save-as" id="model-parameter-preset-create" type="button" class="ui-button">現在の値を個人プリセットとして保存</button>

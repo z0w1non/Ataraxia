@@ -5940,7 +5940,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "設定タブは角丸なしで透過し、選択とホバーを文字装飾で区別する"
+          "title": "設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す"
         }
       ]
     },
@@ -5952,7 +5952,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "設定タブは角丸なしで透過し、選択とホバーを文字装飾で区別する"
+          "title": "設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す"
         }
       ]
     },

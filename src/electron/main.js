@@ -1,4 +1,5 @@
 import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../platform/gui-smoke-directory.js';
+import { formatWorkflowDuration } from './workflow-display.js';
 import { installGuiSmokeOperationAudit, assessGuiOperationCoverage } from './gui-smoke-operation-audit.js';
 import { waitForRendererUiReady } from './renderer-ui-ready.js';
 import { inspectGuiSupplementalOperations, inspectInputTokenUsage, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectRoleplayProfiles, inspectRelatedDirectories } from './gui-smoke-supplemental-operations.js';
@@ -199,6 +200,7 @@ import { createGuiBackgroundPicker } from './gui-background-picker.js';
 import { createElectronBackgroundThumbnail } from '../platform/electron-background-thumbnail.js';
 import { createDiagnosticLogger } from '../platform/diagnostic-logger.js';
 import { createCompletionHttpAdapter } from '../platform/completion-http-adapter.js';
+import { createMediaResourceCoordinator } from '../application/media-resource-coordinator.js';
 import { createTrackedBackendCompletion } from '../application/tracked-backend-completion.js';
 import { createLocalModelDiagnosticAdapter } from '../platform/local-model-diagnostic-adapter.js';
 import { createLocalModelTokenCountAdapter } from '../platform/local-model-token-count-adapter.js';
@@ -238,9 +240,21 @@ import { createKoboldCppReleaseApplication } from '../application/koboldcpp-rele
 import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adapter.js';
 import { createMediaCapacityObservation, createMediaCapacityRuntime } from '../composition/media-capacity-runtime.js';
 import { createManagedAssetRuntime } from '../composition/managed-asset-runtime.js';
-import { registerManagedMediaAssetsIpc } from './managed-media-assets-ipc.js';
+import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from './managed-media-assets-ipc.js';
+import { createComfyUiRuntime, createManagedComfyService } from '../composition/comfyui-runtime.js';
 import { registerMediaModelCatalogIpc } from './media-model-catalog-ipc.js';
 import { createMediaModelCatalogRuntime } from '../composition/media-model-catalog-runtime.js';
+import { createManagedImageGeneration } from '../composition/managed-image-generation-runtime.js';
+import { createQueuedImageGeneration } from '../composition/queued-image-generation.js';
+import { createConfirmedNvidiaCapacityQuery } from '../platform/confirmed-nvidia-capacity-query.js';
+import { createImageWorkflowCatalog } from '../application/image-workflow-catalog.js';
+import { createImageWorkflowStorage } from '../platform/image-workflow-storage.js';
+import { registerImageWorkflowIpc } from './image-workflow-ipc.js';
+import { readImageWorkflowFile } from '../platform/read-image-workflow-file.js';
+import { registerGeneratedImagesIpc } from './generated-images-ipc.js';
+import { createGeneratedImageThumbnail } from '../platform/electron-generated-image-thumbnail.js';
+import { createElectronBackgroundRemoval } from '../platform/electron-background-removal.js';
+import { readSelectedReferencePng } from '../platform/generated-image-storage.js';
 import { inspectSafetensors } from '../platform/safetensors-inspection.js';
 import { createSessionMediaCapacityObservation } from '../composition/approved-media-gpu-query.js';
 import { registerMediaCapacityDiagnosticsIpc } from './media-capacity-diagnostics-ipc.js';
@@ -352,10 +366,6 @@ let followUpSuggestionsApplication;
 let temporaryChatApplication;
 let disposeProjectIpc;
 let koboldcppProcessApplication;
-function createTrackedCompletionHttpAdapter(options) {
-  return createTrackedBackendCompletion({ sendCompletion: createCompletionHttpAdapter(options),
-    getBackend: () => koboldcppProcessApplication });
-}
 let guiThemeApplication;
 let syntheticThemeSaveFailure = false;
 let syntheticConfigResetFailure = false;
@@ -4419,7 +4429,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const timeline = workflow?.querySelector('[data-workflow-timeline]');
           const timelineVerified = !timeline && roleDetails.length > 0 && roleDetails.every((detail, index) => {
             const record = completedRoles[index];
-            return record && (record.elapsed_ms == null || detail.textContent.includes(String(record.elapsed_ms) + ' ms'))
+            return record && (record.elapsed_ms == null || detail.textContent.includes((
+              ${formatWorkflowDuration.toString()})(record.elapsed_ms)))
               && (record.retry_count == null || detail.textContent.includes(String(record.retry_count)));
           });
           roleDetails[0]?.querySelector(':scope > summary')?.click();
@@ -7696,7 +7707,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         return true;
       }
       try {
-        await waitFor(() => details.querySelector('summary')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+        await waitFor(() => details.querySelector('summary')?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+          && details.querySelector('#recent-session-list')?.checkVisibility({ checkVisibilityCSS: true }),
           { message: 'Recent sessions disclosure should be visible when entries exist.' });
       } catch (error) {
         const ancestors = [];
@@ -7705,13 +7717,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         }
         throw new Error(error.message + ' ' + JSON.stringify({ recentCount: recent.length,
           renderedCount: details.querySelectorAll('[data-recent-session-select]').length, ancestors }));
-      }
-      const summary = document.querySelector('#recent-sessions-details > summary');
-      if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
-        throw new Error('Recent sessions disclosure is not visible for the operation check.');
-      }
-      if (!details.querySelector('#recent-session-list')?.checkVisibility({ checkVisibilityCSS: true })) {
-        throw new Error('Recent sessions list is not visible.');
       }
       return true;
     })()`, true);
@@ -7763,15 +7768,19 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const projectDrawerOperated = await mainWindow.webContents.executeJavaScript(`(() => {
       const close = document.querySelector('#workspace-project-close');
       const open = document.querySelector('#workspace-project-toggle');
-      if (!close || !open || close.hidden) return false;
+      if (!close || !open) return false;
       const previous = document.activeElement;
+      const initiallyClosed = close.hidden && !open.hidden;
       try {
+        if (initiallyClosed) open.click();
+        if (close.hidden) return false;
         close.click();
         if (!close.hidden || open.hidden) return false;
         open.click();
         return !close.hidden && open.hidden;
       } finally {
         if (close.hidden && !open.hidden) open.click();
+        if (initiallyClosed && !close.hidden) close.click();
         previous?.focus({ preventScroll: true });
       }
     })()`, true);
@@ -9610,7 +9619,7 @@ async function runGuiLocaleSmoke() {
         && searchSyntaxTooltipText.includes(localizedSmokeText.searchSyntax) && searchSyntaxTooltipText.includes('OR')
         && !/[ぁ-んァ-ン一-龯]/u.test(searchSyntaxTooltipText);
       const searchSyntaxTooltipRestored = searchTooltip.restored;
-      const recentSessionsOpenedWithEntries = (${inspectRecentSessionsDisclosure.toString()})();
+      const recentSessionsOpenedWithEntries = await (${inspectRecentSessionsDisclosure.toString()})();
       const recentSessionsDisclosureRestored = recentSessionsOpenedWithEntries;
       const projectCreateValidation = await (${inspectProjectCreateValidation.toString()})();
       const { invalidProjectCreateRejected, projectCreateDialogClosed } = projectCreateValidation;
@@ -10740,6 +10749,20 @@ async function start() {
       await saveApplicationConfig(candidate);
     },
   });
+  const mediaResources = createMediaResourceCoordinator({
+    getPolicy: () => appConfig.media_resource_policy,
+    getIntent: () => JSON.stringify([appConfig.koboldcpp, modelSettingsApplication.getSettings()]),
+    confirm: async () => {
+      const result = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['実行する', '取消'],
+        defaultId: 1, cancelId: 1, message: '現在の資源状況で媒体生成を実行しますか？' });
+      return result.response === 0;
+    },
+    onRestoreFailure: error => logger.writeError('media-conversation-restore-failed', error)
+  });
+  function createTrackedCompletionHttpAdapter(options) {
+    return createTrackedBackendCompletion({ sendCompletion: createCompletionHttpAdapter(options),
+      getBackend: () => koboldcppProcessApplication, assertAvailable: mediaResources.assertConversationAvailable });
+  }
   const interfaceLocaleName = resolveInterfaceLocaleName(appConfig.interface_language);
   const interfaceLocale = await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', `${interfaceLocaleName}.json`));
   const configurationSettingReferenceLocales = await fileSystem.readJson(nodePaths.join(repositoryRoot, 'locales', 'configuration-setting-reference.json'));
@@ -11235,6 +11258,7 @@ async function start() {
     selection: appConfig.gui.theme ?? 'system',
     displaySettings: {
       density: appConfig.gui.density ?? 'standard',
+      fontFamily: appConfig.gui.font_family ?? 'accessible',
       fontScalePercent: appConfig.gui.font_scale ?? 100,
       conversationWidthPercent: appConfig.gui.conversation_width ?? 100,
       roleplayIconSize: appConfig.gui.roleplay_icon_size ?? 32,
@@ -11258,7 +11282,7 @@ async function start() {
     },
     saveDisplaySettings: async (settings) => {
       await configurationSettings.update((current) => ({ ...current, gui: { ...current.gui, font_scale: settings.fontScalePercent,
-        density: settings.density,
+        density: settings.density, font_family: settings.fontFamily,
         conversation_width: settings.conversationWidthPercent, roleplay_icon_size: settings.roleplayIconSize,
         reduce_motion: settings.reduceMotion, auto_scroll: settings.autoScroll, panel_opacity: settings.panelSurface.opacityPercent,
         panel_blur: settings.panelSurface.blurPixels, panel_blur_disabled: settings.panelSurface.blurDisabled } }));
@@ -11801,12 +11825,12 @@ async function start() {
       : koboldcppProcessPorts.stopProcess,
     writeLog: async (entry) => { if (!isGuiSmokeMode()) logger.write('koboldcpp-process', entry); },
   });
-  koboldcppProcessApplication = createKoboldCppBackendLifecycle({
+  koboldcppProcessApplication = mediaResources.wrapBackend(createKoboldCppBackendLifecycle({
     processApplication: koboldcppProcessService, inspectInstallation: inspectKoboldCppInstallation,
     inspectInstallationState: inspectKoboldCppInstallationState,
     // 既存の信頼済みIPCとアプリ終了経路の許可境界を保持する。
     authorize: () => true,
-  });
+  }));
   const ragSettingsApplication = createRagSettingsApplication({ defaults: harnessSettings.workspace,
     getProject: async (name) => (await projectStore.getProjectSettings(name)).rag_settings,
     getSession: sessionStore.getSessionRagSettings,
@@ -12296,6 +12320,13 @@ async function start() {
     goalModelRoute.dispose();
   };
   if (isGuiSmokeMode()) {
+    const bitmap = Buffer.alloc(36, 255);
+    bitmap.set([0, 0, 0, 255], 16);
+    const source = nativeImage.createFromBitmap(bitmap, { width: 3, height: 3, scaleFactor: 1 }).toPNG();
+    const removed = createElectronBackgroundRemoval(nativeImage)(source, {
+      imageId: '12345678-1234-4234-8234-123456789abc', color: '#ffffff', tolerance: 0 });
+    const pixels = nativeImage.createFromBuffer(removed).toBitmap({ scaleFactor: 1 });
+    if (pixels[3] !== 0 || pixels[19] !== 255 || pixels[16] !== 0) throw new Error('Background removal smoke failed.');
     const backgroundDirectory = nodePaths.join(desktopDataPaths.data, 'backgrounds');
     const backgroundFixture = nodePaths.join(userDataRoot, 'synthetic-background-folder');
     await fsPromises.mkdir(backgroundDirectory, { recursive: true });
@@ -12416,9 +12447,10 @@ async function start() {
   });
   app.once('will-quit', disposeMediaCapacityDiagnostics);
   const mediaAssetRoot = nodePaths.join(userDataRoot, 'media-backend-assets');
+  let mediaAssetReader;
   const disposeManagedMediaAssets = registerManagedMediaAssetsIpc({
     ipcMain, getMainWindow: () => mainWindow,
-    createInstaller: ({ authorize }) => createManagedAssetRuntime({
+    createInstaller: ({ authorize }) => mediaAssetReader = createManagedAssetRuntime({
       root: mediaAssetRoot, authorize,
       checkCapacity: createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) })
     }),
@@ -12426,7 +12458,8 @@ async function start() {
       if (!window || window.isDestroyed()) return false;
       const result = await dialog.showMessageBox(window, {
         type: 'question', buttons: ['取得する', '取消'], defaultId: 1, cancelId: 1,
-        message: 'ComfyUI ' + asset.version + ' を取得しますか？',
+        message: (asset.id === 'ffmpeg-windows' ? 'FFmpeg' : asset.id === 'sdxl-base-1' ? 'SDXL 1.0' : 'ComfyUI')
+          + ' ' + asset.version + ' を取得しますか？',
         detail: [asset.url, '取得量 ' + asset.bytes + ' bytes', '展開上限 ' + asset.expandedBytes + ' bytes',
           mediaAssetRoot, asset.license, asset.licenseUrl].join('\n')
       });
@@ -12435,9 +12468,33 @@ async function start() {
   });
   app.once('will-quit', disposeManagedMediaAssets);
   const mediaCatalog = createMediaModelCatalogRuntime({ directory: userDataRoot,
-    managedDirectory: nodePaths.join(userDataRoot, 'media-models'), authorize: async () => true });
+    managedDirectory: nodePaths.join(userDataRoot, 'media-models'),
+    managedDirectories: appConfig.media_model_directories ?? [], authorize: async () => true,
+    resolveCuratedLocation: async id => {
+      if (id !== 'sdxl-base-1') throw new Error('Unknown curated model.');
+      const installed = await mediaAssetReader.inspect(id);
+      return installed ? nodePaths.join(installed.directory, 'sd_xl_base_1.0.safetensors') : null;
+    } });
   const disposeMediaCatalog = registerMediaModelCatalogIpc({ ipcMain, getMainWindow: () => mainWindow,
     catalog: mediaCatalog, inspectFile: inspectSafetensors, createId: randomUUID,
+    createDestination: async window => {
+      const roots = [nodePaths.join(userDataRoot, 'media-models'), ...(appConfig.media_model_directories ?? [])];
+      let index = 0;
+      if (roots.length > 1) {
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: [...roots, '取消'],
+          defaultId: 0, cancelId: roots.length, message: '保存先を選択してください。' });
+        index = result.response;
+        if (index >= roots.length) return null;
+      }
+      return nodePaths.join(roots[index], randomUUID() + '.safetensors');
+    },
+    confirmFileAction: async (window, { action, label, deleteFile }) => {
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'],
+          defaultId: 1, cancelId: 1, message: label + (action === 'copy' ? ' を管理領域にコピーしますか？'
+            : action === 'move' ? ' を管理領域内の新しい保存先へ移動しますか？' : ' の保存先を解除しますか？'),
+        detail: deleteFile ? '所有を確認した管理ファイルを削除します。' : '元のファイルは保持します。' });
+      return result.response === 0;
+    },
     chooseFile: async window => {
       const result = await dialog.showOpenDialog(window, { properties: ['openFile'],
         filters: [{ name: 'Safetensors', extensions: ['safetensors'] }] });
@@ -12451,6 +12508,94 @@ async function start() {
     }
   });
   app.once('will-quit', disposeMediaCatalog);
+    const queryNvidia = createConfirmedNvidiaCapacityQuery({ systemRoot: process.env.SystemRoot,
+      programFiles: process.env.ProgramFiles });
+    const checkImageCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia });
+    const comfyManager = createManagedComfyService({
+      getMemoryMode: () => appConfig.media_resource_policy === 'low_memory' ? 'low_memory' : 'automatic',
+      createRuntime: (gpuId, memoryMode) => createComfyUiRuntime({ installer: mediaAssetReader,
+        workspace: nodePaths.join(userDataRoot, 'comfyui-image-workspace'), authorize: async () => true, processPorts: { gpuId, memoryMode } }),
+      selectGpu: async () => {
+        const assessment = await checkImageCapacity({ phase: 'generation',
+          paths: { destination: userDataRoot, temporary: userDataRoot },
+          requirements: { ram_bytes: 1024 ** 3, vram_bytes: 1024 ** 3, storage_bytes: 64 * 1024 ** 2, temporary_bytes: 0 } });
+        if (assessment.status !== 'available' || !assessment.gpu_ids?.[0]) throw new Error('GPU capacity unavailable.');
+        return assessment.gpu_ids[0];
+      }
+    });
+    const disposeComfyManagement = registerComfyManagementIpc({ ipcMain, getMainWindow: () => mainWindow, manager: comfyManager,
+      confirm: async (window, action) => {
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'],
+          defaultId: 1, cancelId: 1, message: '管理下の ComfyUI を操作しますか？',
+          detail: ({ start: '起動', stop: '停止', restart: '再起動' })[action] });
+        return result.response === 0;
+      } });
+    app.once('will-quit', disposeComfyManagement);
+    const imageWorkflows = createImageWorkflowCatalog({ store: createImageWorkflowStorage({ directory: userDataRoot }),
+      hasModel: async id => (await mediaCatalog.list()).some(model => model.id === id && model.capabilities.includes('image') && model.backend === 'comfyui-nvidia'),
+      inspectModel: async modelId => {
+        const selection = await mediaCatalog.select({ mode: 'custom', modelId, capability: 'image', platform: 'win32',
+          backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+        return !selection.model ? 'unavailable' : !selection.requiresAcquisition ? 'available'
+          : selection.model.source_asset_id ? 'acquisition_required' : 'unavailable';
+      }, inspectAsset: async (kind, sha256) => {
+        const capability = kind === 'lora' ? 'image-lora' : kind === 'control' ? 'image-controlnet' : null;
+        if (!capability) return 'unavailable';
+        const model = (await mediaCatalog.list()).find(item => item.sha256 === sha256
+          && item.backend === 'comfyui-nvidia' && item.capabilities.includes(capability));
+        if (!model) return 'unavailable';
+        const selection = await mediaCatalog.select({ mode: 'custom', modelId: model.id, capability, platform: 'win32',
+          backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+        return selection.model && !selection.requiresAcquisition ? 'available' : 'unavailable';
+      },
+      createId: randomUUID, now: () => new Date().toISOString() });
+    const disposeImageWorkflows = registerImageWorkflowIpc({ ipcMain, getMainWindow: () => mainWindow, catalog: imageWorkflows,
+      chooseWorkflow: async window => {
+        const result = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+        return result.canceled || result.filePaths.length !== 1 ? null : readImageWorkflowFile(result.filePaths[0]);
+      } });
+    app.once('will-quit', disposeImageWorkflows);
+    const imageRuntime = createManagedImageGeneration({ directory: userDataRoot, catalog: mediaCatalog,
+      backendManager: comfyManager, workflowCatalog: imageWorkflows, resourceCoordinator: mediaResources, installer: mediaAssetReader, prepareAsset: (id, options) => mediaAssetReader(id, options), authorizeBackend: async () => true,
+      checkCapacity: checkImageCapacity, removeBackgroundPixels: createElectronBackgroundRemoval(nativeImage) });
+    const generatedImages = createQueuedImageGeneration({ directory: userDataRoot, images: imageRuntime });
+    const disposeGeneratedImages = registerGeneratedImagesIpc({ ipcMain, getMainWindow: () => mainWindow,
+      images: generatedImages, makeThumbnail: createGeneratedImageThumbnail(nativeImage), confirmGeneration: async (window, request) => {
+        if (request.operation === 'remove-background') {
+          const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['背景を除去する', '取消'], defaultId: 1,
+            cancelId: 1, message: '指定色につながる画像の背景を透明にしますか？',
+            detail: request.imageId + ' / ' + request.color + ' / ' + request.tolerance });
+          return result.response === 0;
+        }
+        if (request.operation === 'upscale') {
+          const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['超解像する', '取消'], defaultId: 1,
+            cancelId: 1, message: '選択画像をローカルで超解像しますか？',
+            detail: request.imageId + ' / ' + request.modelId + ' / ' + request.scale + '×\n管理下の ComfyUI を使用します。' });
+          return result.response === 0;
+        }
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['生成する', '取消'],
+          defaultId: 1, cancelId: 1, message: 'ローカルで画像を生成しますか？',
+          detail: request.width + ' × ' + request.height + ' / ' + request.steps + ' ステップ / ' + (request.count ?? 1) + ' 枚'
+            + (request.lora ? '\nLoRA: ' + request.lora.id + ' / ' + request.lora.strength : '')
+            + (request.control ? '\nControlNet: ' + request.control.id + ' / ' + request.control.imageId
+              + ' / ' + request.control.strength + ' / ' + request.control.start + '–' + request.control.end : '')
+            + (request.postprocess?.background ? '\n背景透明化: ' + request.postprocess.background.color + ' / ' + request.postprocess.background.tolerance : '')
+            + (request.postprocess?.upscale ? '\n超解像: ' + request.postprocess.upscale.modelId + ' / ' + request.postprocess.upscale.scale + '×' : '')
+            + '\nGPU の空き容量を読み取り照会し、管理下の ComfyUI を起動します。' });
+        return result.response === 0;
+      }, chooseReference: async window => {
+        const result = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] });
+        return result.canceled || result.filePaths.length !== 1 ? null : readSelectedReferencePng(result.filePaths[0]);
+      }, chooseExport: async (window, id) => {
+        const result = await dialog.showSaveDialog(window, { defaultPath: id + '.png',
+          filters: [{ name: 'PNG', extensions: ['png'] }] });
+        return result.canceled ? null : result.filePath;
+      } });
+    app.once('will-quit', disposeGeneratedImages);
+    app.once('before-quit', event => {
+      event.preventDefault();
+      void generatedImages.close().finally(() => comfyManager.close()).catch(error => logger.writeError('media-jobs-shutdown', error)).finally(() => app.quit());
+    });
   const openRelatedDirectory = createRelatedDirectoryOpener({ pathApi: nodePaths, repositoryRoot, configurationRoot,
     getConfig: () => appConfig, getModelSettings: modelSettingsApplication.getSettings, folderId: guiBackgroundStore.folderId,
     listProjects: projectStore.listProjectNames, listSessions: sessionStore.listSessions, paths, projectRoot,

@@ -53,7 +53,7 @@ WindowsのElectronではAppContainer向けに実行資産の読み取り・実�
 
 ## ホストとWindows Sandbox
 
-`scripts/visual-test-policy.json` の `enabled` が現在 `true`。`scripts/visual-test-policy.js` はホストのローカル時刻で月〜金の7時以上9時未満、19時以上24時未満、および土日の7時以上24時未満をSandboxへ振り分ける。対象は上表の表示あり5入口。土日の0時以上7時未満、無効時とそれ以外の時刻はホストで実行する。祝日も曜日で判定する。
+方針が有効なとき、現在のWindowsセッションがロック中ならホスト、解除中ならWindows Sandboxで実行する。状態は `tests-node/fixtures/windows/WindowsSmokeSupportMain.cs` の補助プログラムが Windows Terminal Services のセッション情報から取得する。取得失敗や不明の場合はSandboxを選ぶ。対象は表示あり5入口で、方針を無効にするとホストで実行する。
 
 Sandbox経由では次の操作が加わる。
 

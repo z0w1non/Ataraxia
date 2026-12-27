@@ -20,9 +20,11 @@ test('ロールの試行上限は初回を含み、内部の理由コードを�
     '10 ms  2 / 4');
   assert.equal(formatWorkflowMetrics({ elapsedMs: 0, retryCount: 0, retryLimit: -1 }), '0 ms  0 / ∞');
   assert.equal(formatWorkflowMetrics({}), '');
-  assert.equal(formatWorkflowMetrics({ elapsedMs: 1234 }), '1234 ms');
-  assert.equal(formatWorkflowDuration(60_000), '1m 0s');
-  assert.equal(formatWorkflowDuration(90_061_000), '1d 1h 1m 1s');
+  assert.equal(formatWorkflowMetrics({ elapsedMs: 1234 }), '1 s');
+  for (const [elapsed, expected] of [[999, '999 ms'], [1000, '1 s'], [1999, '1 s'], [2000, '2 s'],
+    [59_999, '59 s'], [60_000, '1 m'], [90_000, '1 m'], [3_599_999, '59 m'],
+    [3_600_000, '1 h'], [86_400_000, '1 d'], [90_061_000, '1 d'], [1_000 * 86_400_000, '999 d'],
+    [-1, ''], [NaN, ''], [1.5, '']]) assert.equal(formatWorkflowDuration(elapsed), expected);
   assert.equal(workflowDisplayStart({ phase: 'A' }, undefined, 100), 100);
   assert.equal(workflowDisplayStart({ phase: 'A', elapsed_ms: 15 }, undefined, 100), 85);
   assert.equal(workflowDisplayStart({ phase: 'A' }, { phase: 'A', status: 'running', displayStartedAt: 25 }, 100), 25);

@@ -208,10 +208,21 @@ export async function inspectProjectDeletion(projectName, disposableName, observ
   const existing = await window.ataraxia.projects.list();
   if (!existing.includes(projectName) || existing.includes(disposableName)) throw new Error('Synthetic project ownership mismatch.');
   const selectedId = getRow(projectName)?.querySelector('[data-session-select][aria-pressed="true"]')?.dataset.sessionId;
-  document.querySelector('#project-create-open').click();
-  document.querySelector('#project-name').value = disposableName;
-  document.querySelector('#project-create-button').click();
-  await waitFor(async () => (await window.ataraxia.projects.list()).includes(disposableName) && getRow(disposableName));
+  const originalAccordion = getRow(projectName)?.querySelector('[data-project-accordion]');
+  const originalExpanded = originalAccordion?.getAttribute('aria-expanded');
+  if (originalExpanded === 'true') originalAccordion.click();
+  try {
+    document.querySelector('#project-create-open').click();
+    document.querySelector('#project-name').value = disposableName;
+    document.querySelector('#project-create-button').click();
+    await waitFor(async () => (await window.ataraxia.projects.list()).includes(disposableName) && getRow(disposableName));
+    if (getRow(projectName)?.querySelector('[data-project-accordion]')?.getAttribute('aria-expanded') !== 'false') {
+      throw new Error('Project list did not preserve its collapsed state after refresh.');
+    }
+  } finally {
+    const accordion = getRow(projectName)?.querySelector('[data-project-accordion]');
+    if (accordion && accordion.getAttribute('aria-expanded') !== originalExpanded) accordion.click();
+  }
   if (selectedId) {
     const original = [...(getRow(projectName)?.querySelectorAll('[data-session-select]') ?? [])]
       .find((button) => button.dataset.sessionId === selectedId);
@@ -458,23 +469,32 @@ export async function inspectQuickRequestRoundTrip(projectName, observedWait) {
   await waitFor(() => !dialog.open, 'close');
   return { importPreviewShown, importPreviewCancelled, quickRequestPersisted };
 }
-export function inspectRecentSessionsDisclosure() {
-  const summary = document.querySelector('#recent-sessions-details > summary');
-  const details = summary?.parentElement;
-  if (!summary || !details || !summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
-    throw new Error('Recent sessions disclosure is not visible for the operation check.');
-  }
-  const wasOpen = details.open;
+export async function inspectRecentSessionsDisclosure() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+  const navigation = document.querySelector('#workspace-project-toggle');
+  const openedNavigation = navigation && !navigation.hidden && navigation.getAttribute?.('aria-expanded') === 'false';
+  if (openedNavigation) navigation.click();
+  let summary, details, wasOpen;
   try {
+    for (let attempt = 0; attempt < 160; attempt++) {
+      summary = document.querySelector('#recent-sessions-details > summary');
+      details = summary?.parentElement;
+      if (details && summary.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) break;
+      if (attempt === 159) throw new Error('Recent sessions disclosure is not visible for the operation check.');
+      await pause();
+    }
+    wasOpen = details.open;
     summary.scrollIntoView?.({ block: 'nearest' });
     if (wasOpen) summary.click();
     summary.click();
-    if (!details.open || !document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) {
-      throw new Error('Recent sessions list has no entries or could not be opened.');
+    for (let attempt = 0; attempt < 160; attempt++) {
+      if (details.open && document.querySelectorAll('#recent-session-list [data-recent-session-select]').length) return true;
+      await pause();
     }
-    return true;
+    throw new Error('Recent sessions list has no entries or could not be opened.');
   } finally {
-    if (details.open !== wasOpen) summary.click();
+    if (wasOpen !== undefined && details.open !== wasOpen) summary.click();
+    if (openedNavigation) navigation.click();
   }
 }
 

@@ -87,7 +87,7 @@ test('選択中Sessionの文字色と面色は選択状態で同時に指定す�
 
 test('Project行は枠線なし、内側のProjectボタンとSessionボタンは全幅', () => {
   assert.ok(js.includes("projectRow.querySelector('[data-project-accordion]')"));
-  assert.ok(js.includes('connectProjectAccordion(projectAccordion, sessionsSection, true)'));
+  assert.ok(js.includes('connectProjectAccordion(projectAccordion, sessionsSection, initiallyExpanded)'));
   assert.ok(accordion.includes("trigger.addEventListener('click'"));
   assert.ok(accordion.includes('panel.hidden = !expanded'));
   has(css, /#project-list > li\s*\{[^}]*border:\s*0/su);

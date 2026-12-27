@@ -2,6 +2,7 @@ import { projectConversationActions } from './conversation-action-model.js';
 import { proposePermissionFromDraft } from './agent-permission-ui.js';
 import { formatConversationTimestamp } from '../presentation/conversation-timestamp.js';
 import { projectWorkspaceChangeReview } from '../domain/workspace-change-review.js';
+import { conversationMediaKind } from '../domain/media-attachments.js';
 
 const builtInRoleIcons = new Set(['core', 'planner', 'executor', 'reviewer', 'improver', 'router', 'researcher',
   'verifier', 'security_reviewer', 'impact_reviewer', 'context_compressor', 'reporter', 'charactor', 'session_namer']);
@@ -139,6 +140,11 @@ export function projectConversationRows(options) {
         ownerIndex: owner === entry ? index : latestRequestIndex, workflowActive: options.workflowActive };
     }
     const attachments = [];
+    const mediaPreviews = kind === 'user_query' && typeof entry.entry_id === 'string' && Array.isArray(entry.attachments)
+      ? entry.attachments.slice(0, 16).flatMap((path, index) => {
+        const mediaKind = conversationMediaKind(path);
+        return mediaKind ? [{ entryId: entry.entry_id, index, path, kind: mediaKind }] : [];
+      }) : [];
     if (kind === 'user_query') {
       for (const [paths, label, prefix] of [
         [entry.reference_attachments, '依頼に添付した参考文書', '参考文書'],
@@ -170,6 +176,7 @@ export function projectConversationRows(options) {
         ? { goalRequest: { revision: entry.metadata.goal_revision } } : {}),
       avatar: kind === 'user_query' ? options.roleplayIcons?.persona : kind === 'assistant_report' ? options.roleplayIcons?.character : null,
       workflow, quote, navigation, actions, attachments, ...(settingsProposal ? { settingsProposal } : {}),
+      ...(mediaPreviews.length ? { mediaPreviews } : {}),
       ...(permissionProposal ? { permissionProposal } : {}),
       timestamp: timeText ? { value: entry.timestamp, text: timeText } : null, duration });
   }

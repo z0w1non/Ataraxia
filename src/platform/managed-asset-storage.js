@@ -146,6 +146,33 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
     if (expected.size) throw integrity();
   }
   return Object.freeze({
+    async partial(asset, { signal } = {}) {
+      try { await realDirectory(root); } catch (error) { if (absent(error)) return null; throw error; }
+      await regularFile(path.join(root, '.owner'));
+      if (await readFile(path.join(root, '.owner'), 'utf8') !== owner) throw integrity();
+      const candidates = [];
+      for (const entry of await readdir(root, { withFileTypes: true })) {
+        signal?.throwIfAborted();
+        if (!entry.isDirectory() || !entry.name.startsWith('stage-')) continue;
+        const id = entry.name.slice(6);
+        if (!uuid.test(id)) continue;
+        const directory = path.join(root, entry.name);
+        try {
+          await realDirectory(directory);
+          const marker = path.join(directory, '.owner'), info = await regularFile(marker);
+          const record = JSON.parse(await readFile(marker, 'utf8'));
+          if (record.owner !== owner || record.id !== id || record.sha256 !== asset.sha256) continue;
+          const names = await readdir(directory);
+          if (names.some(name => !['.owner', 'payload'].includes(name))) continue;
+          if (names.includes('payload') && (await regularFile(path.join(directory, 'payload'))).size > asset.bytes) continue;
+          candidates.push({ id, time: info.mtimeMs });
+        } catch (error) {
+          if (!absent(error) && error.code !== 'ASSET_INTEGRITY_FAILED' && !(error instanceof SyntaxError)) throw error;
+        }
+      }
+      candidates.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id, 'en'));
+      return candidates[0]?.id ?? null;
+    },
     async inspect(asset, { signal } = {}) {
       filesFor(asset); trustedUrl(asset.url, asset.hosts);
       if (!asset.platforms.includes(process.platform) || (asset.architectures && !asset.architectures.includes(process.arch))
@@ -208,7 +235,9 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
       if (offset > asset.bytes) throw integrity();
       if (offset === asset.bytes) return;
       let url = trustedUrl(asset.url, asset.hosts), response;
-      const timeout = AbortSignal.timeout(900_000);
+      const timeoutMs = asset.downloadTimeoutMs ?? 900_000;
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_800_000) throw integrity();
+      const timeout = AbortSignal.timeout(timeoutMs);
       const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
       for (let count = 0; count <= 5; count++) {
         response = await fetchImpl(url.href, { method: 'GET', redirect: 'manual', credentials: 'omit', cache: 'no-store',

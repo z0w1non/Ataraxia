@@ -39,10 +39,16 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   const settingsPanel = document.querySelector('#settings-panel');
   if (settingsPanel.hidden) document.querySelector('#settings-view-toggle')?.click();
   document.querySelector('#settings-tab-model-connection')?.click();
+  document.querySelector('[data-settings-subpage-button="media"]')?.click();
   const modelSettingsDetails = document.querySelector('#model-settings-details');
   const capacityButton = document.querySelector('#media-capacity-check');
   const capacityResults = document.querySelector('#media-capacity-results');
-  if (!capacityButton || !capacityResults || !capacityButton.checkVisibility()) throw new Error('Capacity diagnostics are unavailable.');
+  if (!capacityButton || !capacityResults || !capacityButton.checkVisibility()) throw new Error('Capacity diagnostics are unavailable: '
+    + JSON.stringify({ selected: document.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton,
+      modelTab: document.querySelector('#settings-tab-model-connection')?.getAttribute('aria-selected'),
+      groupHidden: document.querySelector('#managed-media-assets')?.hidden,
+      panelHidden: document.querySelector('#settings-page-model-connection')?.hidden,
+      buttonFound: Boolean(document.querySelector('[data-settings-subpage-button="media"]')) }));
   capacityButton.click();
   await waitUntil(() => !capacityButton.disabled && capacityResults.children.length >= 3, Date.now() + 5000);
   const capacityText = capacityResults.textContent;
@@ -52,6 +58,7 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
       || !capacityText.includes(targetLocale.gui_capacity_temporary.split('{0}')[0])) {
     throw new Error('Capacity diagnostics did not display the expected observations.');
   }
+  document.querySelector('[data-settings-subpage-button="profiles"]')?.click();
   const editorForm = document.querySelector('#model-profile-editor-form');
   const managerSelect = document.querySelector('#model-profile-manage-select');
   const profileName = document.querySelector('#model-profile-name');

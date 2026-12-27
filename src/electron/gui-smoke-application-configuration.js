@@ -89,6 +89,8 @@ export async function inspectApplicationConfiguration(waitForState) {
       document.querySelector('#settings-tab-' + tab)?.click();
       const control = document.getElementById(id);
       if (!control?.matches('[data-config-path]')) throw new Error('Synthetic settings control is missing: ' + id);
+      const subpage = control.closest('[data-settings-subpage]')?.dataset.settingsSubpage;
+      if (subpage) document.querySelector('[data-settings-subpage-button="' + subpage + '"]')?.click();
       const disclosures = [];
       for (let parent = control.parentElement; parent; parent = parent.parentElement) {
         if (parent.tagName === 'DETAILS') disclosures.unshift(parent);
@@ -183,6 +185,7 @@ export async function inspectApplicationConfiguration(waitForState) {
       if (resetDialog.open) resetCancel.click();
     }
     document.querySelector('#settings-tab-model-connection')?.click();
+    document.querySelector('[data-settings-subpage-button="connection"]')?.click();
     const apiType = document.querySelector('#config-api-type');
     if (!apiType || !apiType.getClientRects().length) throw new Error('API方式の設定がありません。');
     const beforeApiType = await window.ataraxia.configuration.get();
@@ -199,6 +202,7 @@ export async function inspectApplicationConfiguration(waitForState) {
       }
     }
     // 有効なKoboldCpp設定の保存は再起動を伴うため、この画面では拒否経路を操作する。
+    document.querySelector('[data-settings-subpage-button="runtime"]')?.click();
     const parameters = document.getElementById('koboldcpp-startup-parameters');
     if (!parameters || parameters.getAttribute('data-config-format') !== 'json') throw new Error('Synthetic JSON setting is missing.');
     for (let parent = parameters.parentElement; parent; parent = parent.parentElement) {

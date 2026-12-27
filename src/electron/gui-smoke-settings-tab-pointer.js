@@ -2,8 +2,8 @@ import { waitForGuiSmokeState } from './gui-smoke-state-wait.js';
 
 export function assessSettingsTabPointerSamples(samples) {
   return Boolean(samples?.restored === true && samples.normal?.appearance && samples.hover?.hovered === true
-    && samples.pressed?.active === true && samples.normal.background === samples.hover.background
-    && samples.hover.background === samples.pressed.background
+    && samples.pressed?.active === true && samples.normal.background !== samples.hover.background
+    && samples.hover.background !== samples.pressed.background
     && samples.normal.appearance !== samples.hover.appearance
     && samples.hover.appearance !== samples.pressed.appearance);
 }
@@ -30,7 +30,7 @@ async function readTabPointerState({ prepare, originalPage }) {
   return { x, y, awayX: Math.max(1, innerWidth - 3), awayY: Math.max(1, innerHeight - 3),
     hit: hit === target || target.contains(hit), hovered: target.matches(':hover'), active: target.matches(':active'),
     background: style.backgroundColor, foreground: style.color,
-    appearance: [style.color, style.textDecorationLine, style.textDecorationStyle, style.fontWeight].join('|'), originalPage: original.dataset.settingsPage,
+    appearance: [style.backgroundColor, style.color, style.fontWeight].join('|'), originalPage: original.dataset.settingsPage,
     selected: original.getAttribute('aria-selected') === 'true', theme: document.documentElement.dataset.theme };
 }
 

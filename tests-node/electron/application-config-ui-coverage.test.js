@@ -27,7 +27,7 @@ function leafPaths(value, prefix = '', result = []) {
 
 test('初期設定の全項目が意味に沿った設定画面の入力経路へ接続される', () => {
   const covered = new Set([...html.matchAll(/data-config-path="([^"]+)"/gu)].map((match) => match[1]));
-  for (const pathValue of ['gui.theme', 'gui.density', 'gui.sidebar_open', 'gui.details_open', 'gui.sidebar_width', 'gui.details_width', 'gui.palette_shortcut', 'gui.font_scale', 'gui.conversation_width', 'gui.roleplay_icon_size', 'gui.reduce_motion', 'gui.auto_scroll',
+  for (const pathValue of ['gui.theme', 'gui.density', 'gui.font_family', 'gui.sidebar_open', 'gui.details_open', 'gui.sidebar_width', 'gui.details_width', 'gui.palette_shortcut', 'gui.font_scale', 'gui.conversation_width', 'gui.roleplay_icon_size', 'gui.reduce_motion', 'gui.auto_scroll',
     'gui.background_image', 'gui.background_folders', 'gui.background_view.x', 'gui.background_view.y',
     'gui.background_view.scale', 'gui.background_view.playing', 'gui.background_view.autoSelect', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled',
     'integrations.web_search.enabled', 'integrations.web_search.endpoint', 'integrations.web_search.maximum_results', 'integrations.mcp_servers', 'integrations.openapi_servers',
@@ -88,7 +88,9 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
       .some((prefix) => leaf.startsWith(prefix))) continue;
     assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
   }
-  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'background_view', 'panel_opacity', 'panel_blur', 'panel_blur_disabled', 'conversation_width', 'font_scale', 'roleplay_icon_size', 'recent_sessions_max', 'reduce_motion', 'theme', 'density', 'sidebar_open', 'details_open', 'sidebar_width', 'details_width', 'palette_shortcut', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection', 'stream_fade_enabled', 'stream_interval_ms', 'stream_fade_ms'].sort());
+  assert.deepEqual(Object.keys(defaults.gui).sort(), ['auto_scroll', 'background_folders', 'background_image', 'background_view', 'panel_opacity', 'panel_blur', 'panel_blur_disabled', 'conversation_width', 'font_scale', 'font_family', 'roleplay_icon_size', 'recent_sessions_max', 'reduce_motion', 'theme', 'density', 'sidebar_open', 'details_open', 'sidebar_width', 'details_width', 'palette_shortcut', 'show_request_time', 'show_answer_time', 'show_generation_duration', 'time_on_hover', 'show_workflow_details', 'prompt_inspection', 'stream_fade_enabled', 'stream_interval_ms', 'stream_fade_ms'].sort());
+  assert.ok(html.includes('id="gui-font-family"'));
+  assert.match(projectUi, /guiFontFamily\.addEventListener\('change', saveGuiDisplaySettings\)/u);
   for (const id of ['gui-density', 'workspace-project-toggle', 'workspace-details-toggle', 'workspace-project-resize', 'workspace-details-resize']) assert.ok(html.includes(`id="${id}"`));
   assert.doesNotMatch(html, /id="workspace-(?:sidebar|details)-width"|id="workspace-settings-open"/u);
   const detailsPanel = html.match(/<aside id="workspace-details"[\s\S]*?<\/aside>/u)?.[0] ?? '';

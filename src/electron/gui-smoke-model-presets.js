@@ -1,4 +1,6 @@
 export async function inspectModelPresetManagement(waitForDom) {
+  document.querySelector('#settings-tab-generation')?.click();
+  document.querySelector('[data-settings-subpage-button="presets"]')?.click();
   const { targetLocale } = await window.ataraxia.ui.getLocale();
   const status = document.querySelector('#model-settings-status');
   const waitForStatus = async (expected) => {
@@ -159,6 +161,10 @@ export async function inspectModelPresetManagement(waitForDom) {
   const passed = presetsLoaded && reviewShown && reviewCancelled && presetApplied && personalPresetCreated && personalPresetSaved && personalPresetRenamed
     && presetDeleteDialogOpened && presetDeleteDialogLayout.valid && presetDeleteCancelFocused && presetDeleteCancelled
     && presetDeleted && presetDeleteFocusReturned && presetDeleteFallbackApplied && presetSettingsMatch;
+  if (!passed) throw new Error('Preset checks failed: ' + JSON.stringify({ presetsLoaded, reviewShown, reviewCancelled,
+    presetApplied, personalPresetCreated, personalPresetSaved, personalPresetRenamed, presetDeleteDialogOpened,
+    layout: presetDeleteDialogLayout.valid, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,
+    presetDeleteFocusReturned, presetDeleteFallbackApplied, presetSettingsMatch }));
   return { passed, presetsLoaded, reviewShown, reviewCancelled, presetApplied, presetSelectedId, presetActiveId, presetSettingsMatch,
     personalPresetCreated, personalPresetSaved, personalPresetRenamed, presetDeleteDialogOpened,
     presetDeleteDialogLayout, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,

@@ -2,6 +2,7 @@ import { createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { UiButton, UiDialog } from './react-ui-components.js';
+import { settingsSubpages, resolveSettingsSubpage } from './settings-subpages.js';
 
 // 初期HTMLの属性と翻訳済み文言を、既存の入力操作を保つReact要素へ変換する。
 export function snapshotSettingsNode(node, key) {
@@ -49,6 +50,7 @@ export function createSettingsTab(tab, selectedPage) {
   const selected = tab.page === selectedPage;
   return createElement(UiButton, { key: tab.page, id: tab.id, className: tab.className ?? 'ui-button',
     icon: tab.icon, role: 'tab', 'aria-selected': String(selected), 'aria-controls': tab.controls,
+    ...(settingsSubpages[tab.page] ? { 'aria-expanded': String(selected) } : {}),
     'data-settings-page': tab.page, 'data-i18n': tab.translation, tabIndex: selected ? 0 : -1 }, tab.label);
 }
 
@@ -73,7 +75,7 @@ function fromElement(element) {
   return createElement(element.tagName.toLowerCase(), attributes, ...children);
 }
 
-export function mountSettingsControls(document) {
+export function mountSettingsControls(document, { onSubpageSelected = () => {}, translate = String } = {}) {
   const list = document.querySelector('#settings-tab-list');
   const dialog = document.querySelector('#settings-change-review');
   if (!list || !dialog) throw new Error('設定画面の描画先がありません。');
@@ -83,9 +85,20 @@ export function mountSettingsControls(document) {
     translation: element.dataset.i18n, className: element.className,
   }));
   const listRoot = createRoot(list);
-  function selectPage(page) {
+  const previous = new Map();
+  function selectPage(page, requested) {
     if (!tabs.some((tab) => tab.page === page)) throw new RangeError('設定タブがありません。');
-    flushSync(() => listRoot.render(tabs.map((tab) => createSettingsTab(tab, page))));
+    const subpage = resolveSettingsSubpage(page, requested, previous.get(page));
+    if (subpage) previous.set(page, subpage);
+    flushSync(() => listRoot.render(tabs.map((tab) => createElement(Fragment, { key: tab.page },
+      createSettingsTab(tab, page),
+      tab.page === page && settingsSubpages[page] ? createElement('div', {
+        className: 'settings-subpages', role: 'group', 'aria-label': translate('設定の子項目'),
+      }, ...settingsSubpages[page].map(([id, label]) => createElement('button', {
+        key: id, type: 'button', className: 'ui-button settings-subpage', 'data-settings-subpage-button': id,
+        'aria-current': id === subpage ? 'page' : undefined, onClick: () => onSubpageSelected(page, id),
+      }, translate(label)))) : null))));
+    return subpage;
   }
   selectPage(tabs.find((tab) => tab.id === 'settings-tab-display')?.page);
   const parent = dialog.parentElement;

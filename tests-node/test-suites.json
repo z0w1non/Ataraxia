@@ -24,6 +24,21 @@
         }
       ],
       "source_tests": [
+        { "path": "src/domain/image-upscale.js", "tests": ["domain/comfy-image-workflow.test.js"] },
+        { "path": "src/domain/image-background-removal.js", "tests": ["domain/comfy-image-workflow.test.js"] },
+        { "path": "src/domain/image-postprocessing.js", "tests": ["domain/comfy-image-workflow.test.js"] },
+        { "path": "src/domain/media-resource-policy.js", "tests": ["domain/media-capacity.test.js"] },
+        { "path": "src/domain/image-workflow-catalog.js", "tests": ["domain/comfy-image-workflow.test.js"] },
+        { "path": "src/domain/media-checkpoint.js", "tests": ["domain/media-backend-assets.test.js"] },
+        { "path": "scripts/evaluate-media-extensions.js", "tests": ["domain/media-extension-evaluation.test.js"] },
+        {
+          "path": "src/domain/comfy-image-workflow.js",
+          "tests": ["domain/comfy-image-workflow.test.js"]
+        },
+        {
+          "path": "src/domain/media-backend-assets.js",
+          "tests": ["domain/media-backend-assets.test.js"]
+        },
         {
           "path": "scripts/compare-role-model-selections.js",
           "tests": [
@@ -591,6 +606,48 @@
         }
       ],
       "source_tests": [
+        { "path": "src/application/conversation-media-preview.js", "tests": ["application/conversation-media-preview.test.js"] },
+        {
+          "path": "src/application/media-job-queue.js",
+          "tests": ["application/media-job-queue.test.js"]
+        },
+        { "path": "src/application/comfy-image-upscaling.js", "tests": ["application/comfy-image-generation.test.js"] },
+        {
+          "path": "src/application/image-workflow-catalog.js",
+          "tests": ["application/comfy-image-generation.test.js"]
+        },
+        {
+          "path": "src/application/media-resource-coordinator.js",
+          "tests": ["application/media-resource-coordinator.test.js"]
+        },
+        {
+          "path": "src/composition/queued-image-generation.js",
+          "tests": ["application/media-job-queue.test.js"]
+        },
+        {
+          "path": "src/composition/managed-image-generation-runtime.js",
+          "tests": ["application/comfy-image-generation.test.js"]
+        },
+        {
+          "path": "src/composition/comfy-image-runtime.js",
+          "tests": ["application/comfy-image-generation.test.js"]
+        },
+        {
+          "path": "src/composition/comfyui-runtime.js",
+          "tests": ["application/comfyui-runtime.test.js"]
+        },
+        {
+          "path": "src/composition/managed-asset-runtime.js",
+          "tests": ["application/managed-asset-installation.test.js"]
+        },
+        {
+          "path": "src/composition/media-model-catalog-runtime.js",
+          "tests": ["application/media-model-catalog-application.test.js"]
+        },
+        {
+          "path": "src/domain/curated-media-models.js",
+          "tests": ["application/media-model-catalog-application.test.js"]
+        },
         {
           "path": "locales/configuration-setting-reference.json",
           "tests": [
@@ -1024,6 +1081,70 @@
         }
       ],
       "source_tests": [
+        {
+          "path": "src/platform/media-job-storage.js",
+          "tests": ["platform/media-job-storage.test.js"]
+        },
+        {
+          "path": "src/platform/comfy-image-reference-stage.js",
+          "tests": ["platform/generated-image-storage.test.js"]
+        },
+        {
+          "path": "src/platform/image-workflow-storage.js",
+          "tests": ["platform/media-job-storage.test.js"]
+        },
+        {
+          "path": "src/platform/electron-generated-image-thumbnail.js",
+          "tests": ["platform/generated-image-storage.test.js"]
+        },
+        {
+          "path": "src/platform/generated-image-storage.js",
+          "tests": ["platform/generated-image-storage.test.js"]
+        },
+        {
+          "path": "src/platform/electron-background-removal.js",
+          "tests": ["platform/generated-image-storage.test.js"]
+        },
+        {
+          "path": "src/platform/read-image-workflow-file.js",
+          "tests": ["platform/generated-image-storage.test.js"]
+        },
+        {
+          "path": "src/platform/confirmed-nvidia-capacity-query.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/comfy-image-http-port.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/comfyui-process-port.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/comfyui-checkpoint-staging.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/comfyui-workspace.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/managed-asset-storage.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/media-model-catalog-storage.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/validate-generated-png.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
+          "path": "src/platform/ffmpeg-media-processing.js",
+          "tests": ["platform/ffmpeg-media-processing.test.js"]
+        },
         {
           "path": "src/domain/completion-endpoint.js",
           "tests": [
@@ -1920,6 +2041,9 @@
         "electron/pending-queue-close-confirmation.test.js",
         "electron/project-bridge.test.js",
         "electron/media-capacity-diagnostics-ipc.test.js",
+        "electron/managed-media-assets-ipc.test.js",
+        "electron/generated-images-ipc.test.js",
+        "electron/media-model-catalog-ipc.test.js",
         "electron/project-ipc.test.js",
         "electron/single-instance-lock.test.js",
         "electron/smoke-electron-executable.test.js",
@@ -2003,6 +2127,22 @@
           "tests": [
             "electron/media-capacity-diagnostics-ipc.test.js"
           ]
+        },
+        {
+          "path": "src/electron/image-workflow-ipc.js",
+          "tests": ["electron/generated-images-ipc.test.js"]
+        },
+        {
+          "path": "src/electron/generated-images-ipc.js",
+          "tests": ["electron/generated-images-ipc.test.js"]
+        },
+        {
+          "path": "src/electron/managed-media-assets-ipc.js",
+          "tests": ["electron/managed-media-assets-ipc.test.js"]
+        },
+        {
+          "path": "src/electron/media-model-catalog-ipc.js",
+          "tests": ["electron/media-model-catalog-ipc.test.js"]
         },
         {
           "path": "src/electron/navigation-policy.js",
@@ -2429,6 +2569,10 @@
           ]
         },
         {
+          "path": "src/electron/synthetic-background-video.js",
+          "tests": ["electron/gui-smoke-background.test.js"]
+        },
+        {
           "path": "src/electron/gui-smoke-rag-settings.js",
           "tests": [
             "electron/rag-settings-dialog.test.js"
@@ -2564,6 +2708,7 @@
             "electron/search-accessibility.test.js"
           ]
         },
+        { "path": "src/electron/settings-subpages.js", "tests": ["electron/settings-navigation-redesign.test.js"] },
         {
           "path": "src/electron/gui-smoke-settings-search.js",
           "tests": [
@@ -3151,6 +3296,9 @@
         "electron/mcp-tool-catalog-selection-race.test.js",
         "electron/mcp-tool-retry-clears-stale-result-gui-smoke-contract.test.js",
         "electron/media-prompt-language-gui-smoke-contract.test.js",
+        "electron/managed-media-assets-ui.test.js",
+        "electron/generated-images-ui.test.js",
+        "electron/media-model-catalog-ui.test.js",
         "electron/microphone-wave-diagnostics.test.js",
         "electron/model-profile-endpoint-fields-gui-smoke-contract.test.js",
         "electron/language-selection.test.js",
@@ -3165,6 +3313,22 @@
       ],
       "source_roots": [],
       "source_tests": [
+        {
+          "path": "src/electron/image-workflow-ui.js",
+          "tests": ["electron/generated-images-ui.test.js"]
+        },
+        {
+          "path": "src/electron/generated-images-ui.js",
+          "tests": ["electron/generated-images-ui.test.js"]
+        },
+        {
+          "path": "src/electron/managed-media-assets-ui.js",
+          "tests": ["electron/managed-media-assets-ui.test.js"]
+        },
+        {
+          "path": "src/electron/media-model-catalog-ui.js",
+          "tests": ["electron/media-model-catalog-ui.test.js"]
+        },
         {
           "path": "src/electron/gui-smoke-koboldcpp-lifecycle.js",
           "tests": [
@@ -3528,6 +3692,7 @@
             "electron/react-conversation-quote.test.js"
           ]
         },
+        { "path": "src/electron/react-conversation-media-preview.js", "tests": ["electron/conversation-rendering.test.js"] },
         {
           "path": "src/electron/react-conversation-results.js",
           "tests": [

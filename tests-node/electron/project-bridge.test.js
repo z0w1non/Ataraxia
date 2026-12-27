@@ -166,6 +166,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   await bridge.models.listKoboldCppModelFiles('main');
   await bridge.models.selectInstalledKoboldCppModelFile('main', 'C:\\models\\model.gguf');
   await bridge.media.pickAttachments('Research', 'session-a');
+  await bridge.media.previewAttachment('Research', 'session-a', 'entry-a', 0);
   await bridge.media.processAttachment('image', { path: 'images/sample.png' });
   await bridge.media.pickWorkspaceFile('Research', 'session-a', 'image');
   await bridge.media.captionImage({ path: 'images/sample.png' }, 'describe');
@@ -355,6 +356,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:models:list-koboldcpp-model-files', 'main'],
     ['ataraxia:models:select-installed-koboldcpp-model-file', 'main', 'C:\\models\\model.gguf'],
     ['ataraxia:conversation:pick-attachments', 'Research', 'session-a'],
+    ['ataraxia:conversation:media-preview', 'Research', 'session-a', 'entry-a', 0],
     ['ataraxia:media:process-attachment', 'image', { path: 'images/sample.png' }],
     ['ataraxia:media:pick-workspace-file', 'Research', 'session-a', 'image'],
     ['ataraxia:media:caption-image', { path: 'images/sample.png' }, 'describe'],
@@ -417,7 +419,25 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'generatedImages,mediaModels,managedMediaAssets,agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.deepEqual(Object.keys(bridge.generatedImages), ['workflows', 'inspectWorkflow', 'importWorkflow', 'saveWorkflow', 'generate', 'enqueue', 'upscale', 'removeBackground', 'cancel', 'list', 'importReference', 'setFavorite', 'thumbnail', 'preview', 'export', 'jobs', 'retry', 'cancelJob']);
+  await bridge.generatedImages.importWorkflow();
+  assert.deepEqual(calls.at(-1), ['ataraxia:image-workflows:import']);
+  await bridge.generatedImages.removeBackground({ imageId: 'sample', color: '#ffffff', tolerance: 20 });
+  assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:remove-background', { imageId: 'sample', color: '#ffffff', tolerance: 20 }]);
+  await bridge.generatedImages.upscale({ imageId: 'sample', modelId: 'upscaler', scale: 2 });
+  assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:upscale', { imageId: 'sample', modelId: 'upscaler', scale: 2 }]);
+  await bridge.generatedImages.importReference();
+  assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:import-reference']);
+  assert.deepEqual(Object.keys(bridge.mediaModels), ['list', 'select', 'copy', 'move', 'removeLocation', 'register', 'unregister']);
+  assert.deepEqual(Object.keys(bridge.managedMediaAssets), ['backendStatus', 'backendAction', 'status', 'repair', 'install', 'cancel', 'onProgress']);
+  await bridge.managedMediaAssets.backendStatus();
+  await bridge.managedMediaAssets.backendAction('start');
+  assert.deepEqual(calls.slice(-2), [['ataraxia:comfy-management:status'], ['ataraxia:comfy-management:action', 'start']]);
+  await bridge.mediaModels.select({ mode: 'balanced' });
+  await bridge.managedMediaAssets.status('ffmpeg-windows');
+  assert.deepEqual(calls.slice(-2), [['ataraxia:media-models:select', { mode: 'balanced' }],
+    ['ataraxia:media-assets:status', 'ffmpeg-windows']]);
   assert.deepEqual(Object.keys(bridge.agentPermissions), ['onPending', 'get', 'preview', 'previewTarget', 'save', 'savePreset', 'approvals', 'approve', 'dismiss', 'revoke']);
   await bridge.agentPermissions.previewTarget({ level: 'project', project: 'Research' }, { rules: [] }, 'file.read', { path: 'sample.txt' });
   assert.deepEqual(calls.at(-1), ['ataraxia:agent-permissions:previewTarget', { level: 'project', project: 'Research' }, { rules: [] }, 'file.read', { path: 'sample.txt' }]);
@@ -468,7 +488,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     'readResource', 'discoverPrompts', 'getPrompt', 'callTool', 'cancelToolCall']);
   assert.deepEqual(Object.keys(bridge.openApi), ['listServers', 'updateServers', 'discover', 'run', 'setCredential', 'getCredentialStatus', 'deleteCredential']);
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
-  assert.deepEqual(Object.keys(bridge.media), ['pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
+  assert.deepEqual(Object.keys(bridge.media), ['previewAttachment', 'pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['goal', 'list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'restoreClassification', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
   assert.deepEqual(Object.keys(bridge.sessions.goal), ['onResult', 'bindings', 'instructions', 'control', 'get', 'set', 'edit', 'clear', 'mode', 'request']);
   await bridge.sessions.goal.instructions.save('Research', 'session-a', { revision: 1, version: 'v', instructions: ['確認'] });

@@ -1,3 +1,4 @@
+import { validateSampling } from '../domain/image-workflow-catalog.js';
 import { createComfyImageWorkflow, validateComfyImageOutput } from '../domain/comfy-image-workflow.js';
 
 export function createComfyImageGeneration({ resolveModel, planCapacity, executePhase, backend, artifacts, createId, validateImage } = {}) {
@@ -5,7 +6,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       || ['ensure', 'submit', 'wait', 'read', 'cancelOwned'].some(key => typeof backend?.[key] !== 'function')
       || typeof artifacts?.save !== 'function') throw new TypeError('Image generation ports are required.');
   let busy = false;
-  return async function generate(request, { signal } = {}) {
+  return async function generate(request, { signal, referenceName, workflow, lora, control } = {}) {
     if (busy) throw Object.assign(new Error('Image backend is busy.'), { code: 'MEDIA_BACKEND_BUSY' });
     busy = true;
     let promptId, finished = false;
@@ -14,13 +15,29 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       const model = await resolveModel(request?.modelId);
       if (!model || !/^[a-f0-9]{64}$/u.test(model.sha256)) throw new TypeError('A verified image model is required.');
       const prefix = 'ataraxia-' + createId();
-      const workflow = createComfyImageWorkflow(request, { checkpoint: model.checkpoint, outputPrefix: prefix });
+      if (lora && (request.lora?.id !== lora.id || request.lora?.strength !== lora.strength || !/^[a-f0-9]{64}$/u.test(lora.sha256))) {
+        throw new TypeError('LoRA selection mismatch.');
+      }
+      if (control && (['id', 'imageId', 'strength', 'start', 'end'].some(key => request.control?.[key] !== control[key])
+          || !/^[a-f0-9]{64}$/u.test(control.sha256) || !/^[a-f0-9]{64}$/u.test(control.imageSha256))) throw new TypeError('Control selection mismatch.');
+      const workflowGraph = createComfyImageWorkflow(request, { checkpoint: model.checkpoint, outputPrefix: prefix, referenceName, lora, control });
+      if (workflow) {
+        if (workflow.mode !== (request.edit?.mode ?? 'text')) throw new TypeError('Workflow mode mismatch.');
+        if (workflow.assets && (Boolean(workflow.assets.lora) !== Boolean(lora) || Boolean(workflow.assets.control) !== Boolean(control)
+            || (lora && (workflow.assets.lora.sha256 !== lora.sha256 || workflow.assets.lora.strength !== lora.strength))
+            || (control && (workflow.assets.control.sha256 !== control.sha256
+              || ['strength', 'start', 'end'].some(key => workflow.assets.control[key] !== control[key]))))) {
+          throw new TypeError('Workflow assets mismatch.');
+        }
+        const sampling = validateSampling(workflow.sampling);
+        Object.assign(workflowGraph['5'].inputs, { sampler_name: sampling.sampler, scheduler: sampling.scheduler });
+      }
       const plan = await planCapacity({ model, width: request.width, height: request.height }, { signal });
       return await executePhase({ phase: 'generation', plan, operation: async () => {
         signal?.throwIfAborted();
         const connection = await backend.ensure({ signal });
         signal?.throwIfAborted();
-        promptId = await backend.submit(connection, workflow, { signal });
+        promptId = await backend.submit(connection, workflowGraph, { signal });
         const result = await backend.wait(connection, promptId, { signal });
         finished = true;
         const reference = validateComfyImageOutput(result, prefix);
@@ -31,7 +48,13 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
           throw new Error('Generated image dimensions or format are invalid.');
         }
         return artifacts.save({ bytes, format: 'png', width: request.width, height: request.height,
-          modelId: model.id, modelSha256: model.sha256, seed: request.seed }, { signal });
+          modelId: model.id, modelSha256: model.sha256, seed: request.seed,
+          prompt: request.prompt, negative: request.negative ?? '', steps: request.steps, cfg: request.cfg,
+          parentId: request.parentId ?? null, edit: request.edit ?? null,
+          lora: lora ? { id: lora.id, sha256: lora.sha256, strength: lora.strength } : null,
+          control: control ? { id: control.id, imageId: control.imageId, strength: control.strength, start: control.start,
+            end: control.end, sha256: control.sha256, imageSha256: control.imageSha256 } : null,
+          workflow: workflow ? { id: workflow.id, version: workflow.version } : null }, { signal });
       } }, { signal });
     } catch (error) {
       if (promptId && !finished) {

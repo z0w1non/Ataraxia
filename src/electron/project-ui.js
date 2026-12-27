@@ -34,7 +34,7 @@ import { initializeMcpSettingsUi } from './mcp-ui.js';
 import { initializeOpenApiUi } from './openapi-ui.js';
 import { formatWebPageContext, formatWebSearchContext } from '../domain/web-research-context.js';
 import { createChromiumMicrophoneAdapter } from './chromium-microphone-adapter.js';
-import { connectSettingsSearch, connectSettingsSearchInset, renderConfigurationSettingReferences, scheduleSettingsFrame } from './settings-search.js';
+import { connectSettingsSearch, connectSettingsSearchInset, renderConfigurationSettingReferences, resolveSettingsSearchTarget, scheduleSettingsFrame } from './settings-search.js';
 import { connectSessionSearchInput } from './session-search-input.js';
 import { connectExpandedComposer } from './expanded-composer.js';
 import { createConversationQuoteInsertion, resolveConversationQuoteSelection } from '../domain/conversation-quote.js';
@@ -57,13 +57,15 @@ import { createLocalizedTemplateTag, localizeStaticDocument, resolveUiTranslatio
 import { connectMediaCapacityDiagnostics } from './media-capacity-diagnostics-ui.js';
 import { connectManagedMediaAssets } from './managed-media-assets-ui.js';
 import { connectMediaModelCatalog } from './media-model-catalog-ui.js';
+import { connectImageWorkflowCatalog } from './image-workflow-ui.js';
+import { connectGeneratedImages } from './generated-images-ui.js';
 import { formatSessionSearchStatus } from './session-search-status.js';
 import { setSessionSearchResultsBusy } from './session-search-results-state.js';
 import { createSessionDraftStore } from './session-draft-store.js';
 import { createRequestQueueApplication } from '../application/request-queue-application.js';
 import { connectTextComparisonDialog } from './text-comparison-dialog.js';
 import { connectSessionHoverPreview } from './session-hover-preview.js';
-import { connectProjectAccordion } from './project-accordion.js';
+import { connectProjectAccordion, captureProjectListView, restoreProjectListPosition } from './project-accordion.js';
 import { resolveContextMenuPosition, resolveAnchoredContextMenuPosition } from './session-submenu-position.js';
 import { projectPendingConversationRequest, getConversationDisplayPage, renderConversationEntries, setConversationNarrationState } from './conversation-entry-renderer.js';
 import { connectConversationLatestAction } from './conversation-latest-action.js';
@@ -492,6 +494,7 @@ const projectSessionSearch = document.querySelector('#project-session-search');
 const projectSessionSearchStatus = document.querySelector('#project-session-search-status');
 const guiFontScale = document.querySelector('#gui-font-scale');
 const guiDensity = document.querySelector('#gui-density');
+const guiFontFamily = document.querySelector('#gui-font-family');
 const guiConversationWidth = document.querySelector('#gui-conversation-width');
 const guiRoleplayIconSize = document.querySelector('#gui-roleplay-icon-size');
 const guiPanelOpacity = document.querySelector('#gui-panel-opacity');
@@ -527,7 +530,7 @@ connectSettingsSearch({
     openapi: document.querySelector('#openapi-settings-details'),
     'web-search': document.querySelector('#web-search-settings-details'),
   },
-  targets: Object.fromEntries([...['gui-background-add-folder', 'gui-theme-select', 'gui-font-scale', 'gui-conversation-width', 'koboldcpp-build-request', 'model-profile-select',
+  targets: Object.fromEntries([...['gui-background-add-folder', 'gui-theme-select', 'gui-font-family', 'gui-font-scale', 'gui-conversation-width', 'koboldcpp-build-request', 'model-profile-select',
     'model-profile-host', 'model-profile-port', 'model-profile-protocol', 'model-profile-name', 'model-profile-model-id',
     'model-profile-generate-path', 'model-profile-token-path', 'model-profile-embedding-id', 'model-profile-embedding-path',
     'model-profile-test-connection', 'mcp-prompts-open', 'mcp-resources-open', 'command-policy-json',
@@ -536,8 +539,9 @@ connectSettingsSearch({
     ...[...document.querySelectorAll('[data-config-path], #model-parameter-editor input, #model-parameter-editor select, #model-parameter-editor textarea')]
       .filter(control => control.id).map((control) => [control.id, control])]),
   scrollContainer: document.scrollingElement,
-  getNavigationState: () => document.querySelector('#settings-navigation [aria-selected="true"]')?.dataset.settingsPage ?? null,
-  restoreNavigationState: (page) => { if (page) selectSettingsPage(page); },
+  getNavigationState: () => ({ page: document.querySelector('#settings-navigation [aria-selected="true"]')?.dataset.settingsPage,
+    subpage: document.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton }),
+  restoreNavigationState: (state) => { if (state?.page) selectSettingsPage(state.page, false, state.subpage); },
   requestFrame: (callback) => scheduleSettingsFrame(callback, {
     requestFrame: (run) => window.requestAnimationFrame(run),
     schedule: (run, delay) => window.setTimeout(run, delay),
@@ -547,8 +551,11 @@ connectSettingsSearch({
   reduceMotion: () => guiDisplaySettings.reduceMotion,
   onGroupSelected: (group) => {
     if (group === 'application') document.querySelectorAll('#settings-page-application details').forEach((details) => { details.open = true; });
-    selectSettingsPage(({ general: 'display', background: 'background', application: 'application', model: 'model-connection', generation: 'generation', 'model-profile': 'model-connection',
-    tools: 'mcp', command: 'command-policy', openapi: 'openapi', 'web-search': 'web-search' })[group] ?? 'display');
+    const page = ({ general: 'display', background: 'background', application: 'application', model: 'model-connection', generation: 'generation', 'model-profile': 'model-connection',
+      tools: 'mcp', command: 'command-policy', openapi: 'openapi', 'web-search': 'web-search' })[group] ?? 'display';
+    const target = document.getElementById(resolveSettingsSearchTarget(settingsSearch.value) ?? '');
+    selectSettingsPage(page, false, target?.closest('[data-settings-subpage]')?.dataset.settingsSubpage
+      ?? (group === 'model-profile' ? 'profiles' : undefined));
   },
 });
 const quickRequestPicker = document.querySelector('#quick-request-picker');
@@ -1370,10 +1377,19 @@ function renderStreamPreview(progress, operation) {
     }
     const content = document.createElement('div');
     content.className = 'conversation-answer-content';
+    const status = document.createElement('div');
+    status.className = 'conversation-answer-generating';
+    status.setAttribute('role', 'status');
+    const spinner = document.createElement('span');
+    spinner.className = 'conversation-answer-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const statusText = document.createElement('span');
+    statusText.textContent = translate(replacing ? '回答を再生成中…' : '回答を生成中…');
+    status.append(spinner, statusText);
     const body = document.createElement('div');
     body.className = 'conversation-markdown-body';
     body.dataset.streamAnswer = 'true';
-    content.append(body);
+    content.append(status, body);
     layout.append(avatar, content);
     preview.append(layout);
     const pending = conversationList.querySelector('.conversation-pending-workflow');
@@ -1396,9 +1412,9 @@ function renderStreamPreview(progress, operation) {
       } });
     streamPreviewView = { update: queue.update, finish: queue.finish, dispose: queue.dispose };
   }
-  if (text) streamPreviewView.update(text);
-  else if (!preview.querySelector('[data-stream-answer]').textContent) {
-    preview.querySelector('[data-stream-answer]').textContent = translate(replacing ? '回答を再生成中…' : '回答を生成中…');
+  if (text) {
+    preview.querySelector('.conversation-answer-generating')?.remove();
+    streamPreviewView.update(text);
   }
 }
 function sessionKey(sessionOrProject, sessionId) {
@@ -1668,13 +1684,20 @@ function setPrimaryView(view) {
   else { workspacePanels.revealSidebar(); projectSessionSearch.focus(); }
 }
 
-const settingsControls = reactRuntime.mountSettingsControls(document);
+const settingsControls = reactRuntime.mountSettingsControls(document, {
+  translate, onSubpageSelected: (page, subpage) => selectSettingsPage(page, false, subpage),
+});
 window.addEventListener('pagehide', () => settingsControls.dispose(), { once: true });
 const settingsTabs = [...document.querySelectorAll('#settings-navigation [role="tab"]')];
 const settingsPages = [...document.querySelectorAll('[data-settings-content]')];
-function selectSettingsPage(pageId, focus = false) {
-  settingsControls.selectPage(pageId);
-  for (const page of settingsPages) page.hidden = page.dataset.settingsContent !== pageId;
+function selectSettingsPage(pageId, focus = false, requestedSubpage) {
+  const subpage = settingsControls.selectPage(pageId, requestedSubpage);
+  for (const page of settingsPages) {
+    page.hidden = page.dataset.settingsContent !== pageId;
+    if (!page.hidden && subpage) for (const group of page.querySelectorAll('[data-settings-subpage]')) {
+      group.hidden = group.dataset.settingsSubpage !== subpage;
+    }
+  }
   if (focus) settingsTabs.find((tab) => tab.dataset.settingsPage === pageId)?.focus();
 }
 for (const [index, tab] of settingsTabs.entries()) {
@@ -1682,11 +1705,34 @@ for (const [index, tab] of settingsTabs.entries()) {
   tab.addEventListener('keydown', (event) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
+    if (event.key === 'ArrowDown' && tab.getAttribute('aria-selected') === 'true') {
+      const child = document.querySelector('#settings-navigation [data-settings-subpage-button]');
+      if (child) { child.focus(); return; }
+    }
     const target = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
       : (index + (event.key === 'ArrowDown' ? 1 : -1) + settingsTabs.length) % settingsTabs.length;
     selectSettingsPage(settingsTabs[target].dataset.settingsPage, true);
   });
 }
+document.querySelector('#settings-navigation').addEventListener('keydown', (event) => {
+  const child = event.target.closest('[data-settings-subpage-button]');
+  if (!child || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const children = [...document.querySelectorAll('#settings-navigation [data-settings-subpage-button]')];
+  const index = children.indexOf(child);
+  if (event.key === 'Home' || (event.key === 'ArrowUp' && index === 0)) {
+    settingsTabs.find(tab => tab.getAttribute('aria-selected') === 'true')?.focus();
+    return;
+  }
+  if (event.key === 'ArrowDown' && index === children.length - 1) {
+    const selected = settingsTabs.findIndex(tab => tab.getAttribute('aria-selected') === 'true');
+    selectSettingsPage(settingsTabs[(selected + 1) % settingsTabs.length].dataset.settingsPage, true);
+    return;
+  }
+  const target = children[event.key === 'End' ? children.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1)];
+  target?.click();
+  target?.focus();
+});
 projectCreateOpen.addEventListener('click', () => {
   projectForm.reset();
   document.querySelector('#project-create-status').textContent = '';
@@ -2507,6 +2553,7 @@ async function loadGuiTheme() {
   guiThemeStatus.textContent = '';
   guiDisplaySettings = await window.ataraxia.guiTheme.getDisplaySettings();
   guiDensity.value = guiDisplaySettings.density;
+  guiFontFamily.value = guiDisplaySettings.fontFamily;
   guiFontScale.value = String(guiDisplaySettings.fontScalePercent);
   guiConversationWidth.value = String(guiDisplaySettings.conversationWidthPercent);
   guiRoleplayIconSize.value = String(guiDisplaySettings.roleplayIconSize);
@@ -2532,6 +2579,7 @@ function readGuiPanelSurface() {
 
 function applyGuiDisplaySettings() {
   document.documentElement.dataset.density = guiDisplaySettings.density;
+  document.documentElement.dataset.fontFamily = guiDisplaySettings.fontFamily;
   const layout = getConversationReadingLayout(guiDisplaySettings);
   conversationList.style.fontSize = `${layout.fontSizePx}px`;
   conversationList.style.setProperty('--roleplay-icon-size', `${guiDisplaySettings.roleplayIconSize}px`);
@@ -2548,7 +2596,7 @@ function applyGuiDisplaySettings() {
 }
 
 async function saveGuiDisplaySettings() {
-  const candidate = { density: guiDensity.value, fontScalePercent: Number(guiFontScale.value), conversationWidthPercent: Number(guiConversationWidth.value),
+  const candidate = { density: guiDensity.value, fontFamily: guiFontFamily.value, fontScalePercent: Number(guiFontScale.value), conversationWidthPercent: Number(guiConversationWidth.value),
     roleplayIconSize: Number(guiRoleplayIconSize.value),
     reduceMotion: guiReduceMotion.checked, autoScroll: guiAutoScroll.checked, panelSurface: readGuiPanelSurface() };
   try {
@@ -2569,6 +2617,7 @@ for (const control of [guiFontScale, guiConversationWidth, guiRoleplayIconSize])
 });
 for (const control of [guiFontScale, guiConversationWidth, guiRoleplayIconSize]) control.addEventListener('change', saveGuiDisplaySettings);
 guiDensity.addEventListener('change', saveGuiDisplaySettings);
+guiFontFamily.addEventListener('change', saveGuiDisplaySettings);
 for (const control of [guiReduceMotion, guiAutoScroll]) control.addEventListener('change', saveGuiDisplaySettings);
 for (const control of [guiPanelOpacity, guiPanelBlur, guiPanelBlurDisabled]) {
   control.addEventListener('input', () => {
@@ -2721,8 +2770,17 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
       disposeStreamPreview();
       for (const child of [...conversationList.children]) if (!child.hasAttribute('data-list-key')) child.remove();
       const revision = ++conversationRenderRevision;
+      const previewSession = selectedSession && { ...selectedSession };
       renderReactElements(conversationList, rows.map((model) => reactRuntime.createElement(reactRuntime.ConversationRow, {
         key: revision + ':' + model.index, model, translate,
+        previewMedia: previewSession ? async (entryId, index) => {
+          const isCurrent = () => selectedSession?.projectName === previewSession.projectName
+            && selectedSession?.id === previewSession.id;
+          if (!isCurrent()) throw new Error('Session changed.');
+          const result = await window.ataraxia.media.previewAttachment(previewSession.projectName, previewSession.id, entryId, index);
+          if (!isCurrent()) throw new Error('Session changed.');
+          return result;
+        } : undefined,
         mountQuote: connectConversationQuoteSource,
         openMenu: (trigger) => {
           const item = trigger.closest('li[data-entry-kind]');
@@ -5347,6 +5405,7 @@ modelParameterPresetDeleteConfirm.addEventListener('click', async () => {
     renderModelParameterPresets(modelParameterPresetCatalog);
     restoreModelParameterPresetSelectionFocus = true;
     modelParameterPresetDeleteDialog.close();
+    modelParameterPresetSelect.focus();
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_personal_preset_deleted');
   } catch { setPersistentOperationFeedback(modelParameterPresetDeleteStatus, translate('個人プリセットを削除できませんでした。')); }
   finally {
@@ -6449,6 +6508,14 @@ personalMemoryInsertConfirm.addEventListener('click', async () => {
 });
 
 async function renderProjects(names, refreshRevision) {
+  const panel = document.querySelector('#project-panel');
+  const view = captureProjectListView(panel, projectList);
+  let interacted = false;
+  const onInteraction = () => { interacted = true; };
+  const interactionEvents = ['wheel', 'pointerdown', 'keydown', 'input'];
+  for (const event of interactionEvents) panel.addEventListener(event, onInteraction, { passive: true });
+  const detach = () => { for (const event of interactionEvents) panel.removeEventListener(event, onInteraction); };
+  try {
   disposeReactLists((list) => isProjectRefreshRoot(list, projectList, dialogLayer));
   for (const dialog of dialogLayer.querySelectorAll('.project-rename-dialog, .archived-session-dialog, .quick-request-manager, .project-agent-profile-dialog')) {
     if (!dialog.open) dialog.remove();
@@ -6467,13 +6534,20 @@ async function renderProjects(names, refreshRevision) {
   renderReactElements(projectList, names.map((name) => reactRuntime.createElement('li', {
     key: refreshRevision + ':' + name, 'data-list-key': name,
   })));
-  for (const item of projectList.children) populateProjectRow(item.dataset.listKey, item, refreshRevision);
-  if (refreshRevision !== projectListRefreshRevision) return;
+  const sessionsReady = [...projectList.children].map(item => populateProjectRow(item.dataset.listKey, item, refreshRevision,
+    view.expanded.get(item.dataset.listKey) ?? true));
+  if (refreshRevision !== projectListRefreshRevision) { detach(); return; }
   applyProjectSessionFilter();
+  void Promise.all(sessionsReady).then(async () => {
+    if (refreshRevision !== projectListRefreshRevision) return;
+    await applyProjectSessionFilter();
+    if (!interacted && refreshRevision === projectListRefreshRevision) restoreProjectListPosition(panel, projectList, view);
+  }).catch(() => {}).finally(detach);
   await refreshRecentSessions();
+  } catch (error) { detach(); throw error; }
 }
 
-function populateProjectRow(name, item, refreshRevision) {
+function populateProjectRow(name, item, refreshRevision, initiallyExpanded = true) {
     item.classList.add('session-group-spacing');
     item.dataset.projectName = name;
     item.dataset.projectRow = '';
@@ -6600,7 +6674,7 @@ function populateProjectRow(name, item, refreshRevision) {
     const sessionsSection = document.createElement('div');
     sessionsSection.className = 'project-sessions';
     sessionsSection.id = `project-sessions-${name}`;
-    connectProjectAccordion(projectAccordion, sessionsSection, true);
+    connectProjectAccordion(projectAccordion, sessionsSection, initiallyExpanded);
     const createSessionButton = projectMenuAction('create');
     const importConversationButton = projectMenuAction('import');
     const importPromptPresetsButton = projectMenuAction('import-prompt');
@@ -6687,6 +6761,8 @@ function populateProjectRow(name, item, refreshRevision) {
     sessionsSection.append(sessionList);
     item.append(projectRow, sessionsSection);
     item.addEventListener('contextmenu', (event) => {
+      // React のセッション行は委譲イベントで処理するため、親のネイティブ処理を先に実行しない。
+      if (event.target.closest('.session-row')) return;
       event.preventDefault();
       for (const menu of projectList.querySelectorAll('.project-context-menu:popover-open')) closeProjectContextMenu(menu);
       projectActionsMenu.style.position = 'fixed';
@@ -6730,7 +6806,7 @@ function populateProjectRow(name, item, refreshRevision) {
       }
     });
     void quickRequestManager.loaded;
-    void refreshSessions(name, sessionList).catch(() => {
+    const sessionsReady = refreshSessions(name, sessionList).catch(() => {
       if (refreshRevision === projectListRefreshRevision) reportProjectOperationFailure(translate('セッション一覧を読み込めませんでした。'));
     });
 
@@ -6789,7 +6865,7 @@ function populateProjectRow(name, item, refreshRevision) {
         renameCancel.disabled = false;
       }
     });
-
+    return sessionsReady;
 }
 
 async function refreshProjects() {
@@ -6858,7 +6934,7 @@ conversationForm.addEventListener('submit', async (event) => {
       || selectedReferenceAttachments.length > 0 || selectedWorkspaceMediaAttachments.length > 0)) return;
     if (!regeneration && !continueReporter && !running && !selectedReferenceAttachments.length && !selectedWorkspaceMediaAttachments.length
         && isExplicitModelDiagnosticRequest(conversationRequest.value)) {
-      setPrimaryView('settings'); selectSettingsPage('generation');
+      setPrimaryView('settings'); selectSettingsPage('generation', false, 'diagnostics');
       diagnosticRun.click(); diagnosticObjective.focus();
       conversationRequest.value = ''; conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
       return;
@@ -7545,7 +7621,7 @@ document.querySelector('#workspace-library-import-review').addEventListener('cli
         return;
       }
       try {
-        setPrimaryView('settings'); selectSettingsPage('generation');
+        setPrimaryView('settings'); selectSettingsPage('generation', false, 'presets');
         modelParameterPresetImportReviewId = preview.review_id;
         modelParameterPresetImportReview.value = JSON.stringify(preview.presets, null, 2);
         modelParameterPresetImportMessage.textContent = formatUiTranslation(localeData.targetLocale, 'workspace_library_preset_review',
@@ -7584,7 +7660,7 @@ const libraryItems = [
   { id: 'profile', label: '作業プロフィールを管理', available: () => true, run: () => agentProfileManageOpen.click() },
   { id: 'roleplay', label: 'ロールプレイ設定', available: () => true, run: () => { setPrimaryView('settings'); selectSettingsPage('roleplay'); } },
   { id: 'preset', label: '共有モデルパラメータプリセット', available: () => true,
-    run: () => { setPrimaryView('settings'); selectSettingsPage('generation'); modelParameterPresetSelect.focus(); } },
+    run: () => { setPrimaryView('settings'); selectSettingsPage('generation', false, 'presets'); modelParameterPresetSelect.focus(); } },
 ];
 let libraryEntries = [], libraryRevision = 0;
 function librarySources(projectName) {
@@ -7818,8 +7894,16 @@ const managedMediaUi = connectManagedMediaAssets({
   format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args)
 });
 window.addEventListener('pagehide', managedMediaUi.dispose, { once: true });
-const mediaCatalogUi = connectMediaModelCatalog({ document, api: window.ataraxia.mediaModels,
+const mediaCatalogUi = connectMediaModelCatalog({ document, api: window.ataraxia.mediaModels, assets: window.ataraxia.managedMediaAssets,
   format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
 window.addEventListener('pagehide', mediaCatalogUi.dispose, { once: true });
+const generatedImagesUi = connectGeneratedImages({ document, api: window.ataraxia.generatedImages, models: window.ataraxia.mediaModels,
+  format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
+window.addEventListener('pagehide', generatedImagesUi.dispose, { once: true });
+const workflowCatalogUi = connectImageWorkflowCatalog({ document,
+  api: { list: window.ataraxia.generatedImages.workflows, save: window.ataraxia.generatedImages.saveWorkflow,
+    inspect: window.ataraxia.generatedImages.inspectWorkflow, loadFile: window.ataraxia.generatedImages.importWorkflow },
+  format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
+window.addEventListener('pagehide', workflowCatalogUi.dispose, { once: true });
 window.addEventListener('pagehide', () => { disposeMcpUi(); disposeOpenApiUi(); }, { once: true });
 markRendererUiReady();

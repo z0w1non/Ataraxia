@@ -14,7 +14,9 @@ export async function inspectGuiColorContrast(inspectStates, themeSavedMessage, 
   };
   const parseColor = (value) => {
     const values = value.match(/[\d.]+/gu)?.map(Number);
-    return values?.length >= 3 ? [values[0], values[1], values[2], values[3] ?? 1] : null;
+    if (values?.length < 3 || !values) return null;
+    const scale = value.startsWith('color(srgb ') ? 255 : 1;
+    return [values[0] * scale, values[1] * scale, values[2] * scale, values[3] ?? 1];
   };
   const composite = (foreground, background) => {
     const alpha = foreground[3];
@@ -315,7 +317,8 @@ export async function inspectGuiControlStateSamples() {
 
 export function assessGuiControlStateSamples(samples) {
   const valid = (sample) => sample?.visible === true && typeof sample.foreground === 'string'
-    && /^rgba?\(/u.test(sample.foreground) && typeof sample.background === 'string' && /^rgba?\(/u.test(sample.background);
+    && /^(?:rgba?\(|color\(srgb )/u.test(sample.foreground) && typeof sample.background === 'string'
+    && /^(?:rgba?\(|color\(srgb )/u.test(sample.background);
   return Boolean(valid(samples?.normal) && valid(samples?.selected) && valid(samples?.disabled)
     && samples.selected.selected === true && samples.disabled.disabled === true
     && (samples.normal.foreground !== samples.selected.foreground || samples.normal.background !== samples.selected.background

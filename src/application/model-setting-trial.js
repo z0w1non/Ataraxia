@@ -5,6 +5,14 @@ import { MODEL_REQUEST_PARAMETER_RULES } from '../domain/model-request-parameter
 const task = 'Return only JSON with exactly one key "answer" containing the sum of 17 and 26.';
 const invalid = () => Object.assign(new Error('Model setting trial is not authorized or valid.'), { code: 'TRIAL_DENIED' });
 
+// ロール実行と同じ単独 JSON フェンスを許容し、前後に説明がある応答は採点しない。
+function parseTrialObject(content) {
+  if (typeof content !== 'string' || content.length > 65536) return null;
+  const fenced = content.match(/^\s*\x60\x60\x60(?:json)?\s*\r?\n([\s\S]*?)\r?\n\x60\x60\x60\s*$/iu)
+    ?? content.match(/^\s*\x60\x60\x60(?:json)?[ \t]+(\{[\s\S]*\})[ \t]*\x60\x60\x60\s*$/iu);
+  try { return JSON.parse(fenced ? fenced[1] : content); } catch { return null; }
+}
+
 export function describeModelSettingTrial(config) {
   const endpoint = new URL(resolveCompletionEndpoint(config));
   if (!['127.0.0.1', '[::1]'].includes(endpoint.hostname) || !config.model_id) throw invalid();
@@ -50,7 +58,7 @@ export function createModelSettingTrial({ getConfig, authorize, complete, observ
         operation.throwIfAborted();
         let quality = 0;
         try {
-          const result = JSON.parse(response?.choices?.[0]?.message?.content);
+          const result = parseTrialObject(response?.choices?.[0]?.message?.content);
           if (result && Object.keys(result).length === 1 && result.answer === 43) quality = 1;
         } catch { /* 構造化回答の失敗は品質 0 とする。 */ }
         const valid = value => Number.isSafeInteger(value) && value > 0;

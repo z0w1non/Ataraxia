@@ -4,6 +4,8 @@ import { CandidateNavigationControls } from './react-conversation-navigation.js'
 import { WorkflowDetailsContents } from './react-conversation-workflow.js';
 import { ConversationQuote } from './react-conversation-quote.js';
 import { UiButton } from './react-ui-components.js';
+import { ConversationMediaPreview } from './react-conversation-media-preview.js';
+import { formatWorkflowDuration } from './workflow-display.js';
 
 function Avatar({ source, kind }) {
   return source ? element('img', { className: 'conversation-roleplay-avatar', 'data-roleplay-avatar': kind, alt: '', src: source }) : null;
@@ -29,7 +31,7 @@ function SettingsProposal({ proposal, review, openHistory, translate }) {
       : status === 'error' ? translate('設定が変更されたか、保存できませんでした。') : ''));
 }
 
-export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu }) {
+export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia }) {
   const { index, kind, label, avatar, workflow, quote, actions, navigation, timestamp, duration, attachments } = model;
   const message = kind === 'user_query' || kind === 'assistant_report';
   const content = [
@@ -48,7 +50,7 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
         'data-conversation-actions-trigger': '', onClick: (event) => openMenu(event.currentTarget) }) : null) : null,
     timestamp || duration != null ? element('div', { key: 'time', className: 'conversation-entry-times' },
       timestamp ? element('time', { className: 'conversation-entry-timestamp', dateTime: timestamp.value }, timestamp.text) : null,
-      duration != null ? element('small', { className: 'conversation-generation-duration' }, duration + ' ms') : null) : null,
+      duration != null ? element('small', { className: 'conversation-generation-duration' }, formatWorkflowDuration(duration)) : null) : null,
   ];
   return element('li', { 'data-list-key': String(index), 'data-entry-kind': kind, 'data-entry-index': String(index),
     'aria-label': label, tabIndex: 0, ...(message ? { 'data-token-count-body': model.body,
@@ -65,6 +67,9 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
         ...content.slice(0, 1),
         ...attachments.map((group) => element('ul', { key: group.label, 'aria-label': group.label },
           group.items.map((text, index) => element('li', { key: index }, text)))),
+        ...(previewMedia ? (model.mediaPreviews ?? []).map((item) => element(ConversationMediaPreview, {
+          key: 'preview-' + item.index, item, preview: previewMedia, translate,
+        })) : []),
         ...content.slice(1),
       ]);
 }

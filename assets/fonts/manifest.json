@@ -1,0 +1,16 @@
+{
+  "biz": {
+    "source": "https://github.com/google/fonts/tree/6ce172f74aa355ea43eb964fa4a91570a4d3064d/ofl/bizudgothic",
+    "license": "licenses/biz-ud-gothic-OFL.txt",
+    "files": {
+      "BIZUDGothic-Regular.ttf": "709fcd41e3209fb765da750472f55ccdf925653e9fa7e1eb007cb65c8f749c75",
+      "BIZUDGothic-Bold.ttf": "98a528b6b638463041968783cc0f63adaf4cdc26f5398afed68bab712d1113f3"
+    }
+  },
+  "udev": {
+    "source": "https://github.com/yuru7/udev-gothic/releases/tag/v2.2.0",
+    "archiveSha256": "c104c171f6ed8922ca52d74cd915a271e427f1e884e51431aae71d99e8b3b47b",
+    "license": "licenses/udev-gothic-LICENSE.txt",
+    "files": { "UDEVGothic-Regular.ttf": "25fa0eca4be611ac125f03411d280c85494153da01dfa02ba734399c05f6289d" }
+  }
+}

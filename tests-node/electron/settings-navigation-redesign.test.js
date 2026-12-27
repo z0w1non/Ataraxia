@@ -1,4 +1,5 @@
 import { projectMenuGroups } from '../../src/electron/react-project-menu.js';
+import { settingsSubpages, resolveSettingsSubpage } from '../../src/electron/settings-subpages.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -14,6 +15,33 @@ const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
   readFile(new URL('../../src/electron/preload.cjs', import.meta.url), 'utf8'),
   readFile(new URL('../../src/electron/project-ipc.js', import.meta.url), 'utf8'),
 ]);
+
+test('設定の親ごとに子を選択し、最後の選択を復元する', () => {
+  assert.equal(resolveSettingsSubpage('model-connection'), 'connection');
+  assert.equal(resolveSettingsSubpage('generation', undefined, 'scope'), 'scope');
+  assert.equal(resolveSettingsSubpage('generation', 'diagnostics', 'scope'), 'diagnostics');
+  assert.equal(resolveSettingsSubpage('generation', 'models', 'scope'), 'scope');
+  assert.equal(resolveSettingsSubpage('display', 'scope'), null);
+  for (const [page, entries] of Object.entries(settingsSubpages)) {
+    const section = html.match(new RegExp('<section id="settings-page-' + page + '"[\\s\\S]*?</section>', 'u'))?.[0];
+    assert.ok(section);
+    assert.equal(new Set(entries.map(([id]) => id)).size, entries.length);
+    for (const [id] of entries) assert.ok(section.includes('data-settings-subpage="' + id + '"'), page + '/' + id);
+  }
+});
+
+function subpageFixtures(pages, getActive) {
+  let selected = '';
+  const rect = visible => ({ length: visible ? 1 : 0 });
+  const groups = Object.fromEntries(Object.entries(settingsSubpages).map(([page, entries]) => [page,
+    entries.map(([id]) => ({ dataset: { settingsSubpage: id }, getClientRects: () => rect(getActive() === page && selected === id) }))]));
+  for (const page of pages) page.querySelectorAll = () => groups[page.id.replace(/^settings-page-|^page-/u, '')] ?? [];
+  return () => (groups[getActive()] ?? []).map(group => ({
+    dataset: { settingsSubpageButton: group.dataset.settingsSubpage },
+    click: () => { selected = group.dataset.settingsSubpage; },
+    getAttribute: () => selected === group.dataset.settingsSubpage ? 'page' : null,
+  }));
+}
 
 test('設定タブの監査は複数パネル表示と誤った関連付けを拒否する', () => {
   const states = Array.from({ length: 8 }, (_, index) => ({ pageId: String(index), selected: true, pageVisible: true,
@@ -32,8 +60,10 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
     getAttribute: (name) => name === 'aria-controls' ? 'page-' + id : String(active === id) }));
   const pages = ids.map((id) => ({ id: 'page-' + id, getAttribute: () => 'tab-' + id,
     getClientRects: () => ({ length: active === id && frame >= clickedFrame + 2 ? 1 : 0 }) }));
+  const subpages = subpageFixtures(pages, () => active);
   const document = {
-    querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages : tabs,
+    querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages
+      : selector === '[data-settings-subpage-button]' ? subpages() : tabs,
     querySelector: (selector) => {
       if (selector === '#settings-tab-display') return tabs[0];
       if (selector === '#settings-search') return { getClientRects: () => ({ length: 1 }) };
@@ -105,8 +135,10 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
     const rects = (visible) => ({ length: visible ? 1 : 0 });
     const pages = ids.map((id) => ({ id: 'settings-page-' + id,
       getAttribute: () => 'settings-tab-' + id, getClientRects: () => rects(active === id) }));
+    const subpages = subpageFixtures(pages, () => active);
     const document = {
-      querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages : tabs,
+      querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages
+        : selector === '[data-settings-subpage-button]' ? subpages() : tabs,
       querySelector: (selector) => {
         if (selector === '#settings-tab-display') return tabs[0];
         if (selector === '#settings-search') return { getClientRects: () => rects(!hideSearch || active !== 'mcp') };
@@ -231,19 +263,21 @@ test('Core workflowの有効状態は日本語・英語で機能を明示する'
   ]);
   const ja = JSON.parse(jaText.charCodeAt(0) === 0xfeff ? jaText.slice(1) : jaText);
   const en = JSON.parse(enText.charCodeAt(0) === 0xfeff ? enText.slice(1) : enText);
-  assert.equal(ja.gui_core_workflow, 'Coreワークフローを有効にする');
-  assert.equal(en.gui_core_workflow, 'Enable Core workflow');
-  assert.match(html, /id="core-workflow-enabled"[^>]*aria-label="Coreワークフローを有効にする"/u);
+  assert.equal(ja.gui_core_workflow, '作業手順を自動設計する');
+  assert.equal(en.gui_core_workflow, 'Design work steps automatically');
+  assert.match(html, /id="core-workflow-enabled"[^>]*aria-label="作業手順を自動設計する"/u);
 });
 
-test('設定タブは角丸なしで透過し、選択とホバーを文字装飾で区別する', () => {
+test('設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す', () => {
   assert.match(html, /<button id="settings-tab-[^"]+"[^>]*class="ui-button"/u,
     '各設定タブを共通buttonテンプレートへ接続してください');
   assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*border-radius:\s*unset/su);
   assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*transition:[^;]*(?:2[0-9]{2}|[3-9][0-9]{2})ms/su,
     '設定タブの状態遷移は200ms以上にしてください');
-  assert.match(styles, /#settings-navigation \[role="tab"\]:hover:not\(\[aria-selected="true"\]\)\s*\{[^}]*background:\s*transparent;[^}]*text-decoration:\s*underline/su);
-  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*transparent;[^}]*text-decoration:\s*underline/su);
+  assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*width:\s*100%/su);
+  assert.match(styles, /button\.ui-button:hover\s*\{\s*background:/su);
+  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*color-mix/su);
+  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]:hover\s*\{[^}]*background:\s*color-mix/su);
 });
 
 test('検索構文の説明は検索入力欄の自前tooltipになる', () => {

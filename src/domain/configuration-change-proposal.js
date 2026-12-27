@@ -10,7 +10,7 @@ export function isConversationConfigurationPath(path) {
 }
 
 // 自動適用の対象は表示・操作に限り、入力全体が直接の変更指示の場合だけ認識する。
-const explicitDisplayPaths = new Set(['gui.theme', 'gui.density', 'gui.font_scale', 'gui.auto_scroll', 'gui.reduce_motion']);
+const explicitDisplayPaths = new Set(['gui.theme', 'gui.density', 'gui.font_family', 'gui.font_scale', 'gui.auto_scroll', 'gui.reduce_motion']);
 export function parseExplicitDisplaySettingRequest(input) {
   if (typeof input !== 'string' || input.length > 256) return null;
   const text = input.trim();

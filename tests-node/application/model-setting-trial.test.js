@@ -59,3 +59,13 @@ test('failed and invalid trials release the running guard', async () => {
   await assert.rejects(run({ temperature: 0.5 }), /offline/u);
   await assert.rejects(run({ temperature: 0.5 }), /offline/u);
 });
+
+test('設定比較は単独 JSON フェンスを採点し、説明付き応答を拒否する', async () => {
+  for (const [content, quality] of [['\x60\x60\x60json\n{"answer":43}\n\x60\x60\x60', 1],
+    ['Explanation: {"answer":43}', 0], ['\x60\x60\x60json\n{"answer":43}', 0]]) {
+    const { run } = fixture({ complete: async () => ({ choices: [{ message: { content } }] }) });
+    const result = await run({ temperature: 0.5 });
+    assert.equal(result.original.quality, quality);
+    assert.equal(result.proposed.quality, quality);
+  }
+});

@@ -5,7 +5,8 @@ import { connectMediaModelCatalog } from '../../src/electron/media-model-catalog
 test('モデル台帳画面は登録と解除を明示操作に限定する', async () => {
   const elements = new Map();
   for (const id of ['register-form', 'list', 'refresh', 'remove', 'status', 'register', 'label', 'version', 'license',
-    'ram', 'vram', 'quality', 'speed']) {
+    'ram', 'vram', 'quality', 'speed', 'select', 'details', 'mode', 'budget-ram', 'budget-vram',
+    'location', 'copy', 'move', 'remove-location', 'acquire', 'cancel-acquire']) {
     elements.set('#media-model-' + id, { value: '', listeners: new Map(),
       addEventListener(name, fn) { this.listeners.set(name, fn); },
       removeEventListener(name) { this.listeners.delete(name); },
@@ -14,16 +15,23 @@ test('モデル台帳画面は登録と解除を明示操作に限定する', as
   const item = id => elements.get('#media-model-' + id);
   for (const [id, value] of Object.entries({ label: 'sample', version: '1', license: 'test',
     ram: '2', vram: '1', quality: '70', speed: '60' })) item(id).value = value;
-  let registered, removed = false;
-  const api = { list: async () => [{ id: 'model-1', label: 'sample', version: '1' }],
+  let registered, acquired, removed = false;
+  const api = { list: async () => [{ id: 'model-1', label: 'sample', version: '1', sourceAssetId: 'sdxl-base-1' }],
+    select: async () => ({ model: { id: 'model-1' } }), copy: async () => ({}), move: async () => ({}), removeLocation: async () => ({}),
     register: async input => { registered = input; return { id: 'model-1' }; },
     unregister: async () => { removed = true; return { cancelled: false }; } };
   const ui = connectMediaModelCatalog({ document: { querySelector: key => elements.get(key), createElement: () => ({}) },
-    api, format: key => key });
+    api, assets: { install: async (resume, id, token) => { acquired = [resume, id, token]; return { ok: true }; }, cancel: async () => {} }, format: key => key });
   assert.equal(registered, undefined);
   await item('register-form').listeners.get('submit')({ preventDefault() {} });
   assert.equal(registered.ram_bytes, 2 * 1024 ** 3);
   assert.equal(item('list').value, 'model-1');
+  item('mode').value = 'balanced';
+  await item('select').listeners.get('click')();
+  assert.match(item('status').textContent, /selected/u);
+  await item('acquire').listeners.get('click')();
+  assert.deepEqual(acquired.slice(0, 2), [undefined, 'sdxl-base-1']);
+  assert.match(acquired[2], /^[a-f0-9-]{36}$/u);
   await item('remove').listeners.get('click')();
   assert.equal(removed, true);
   ui.dispose();

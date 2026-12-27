@@ -1,10 +1,24 @@
 import { registerMediaModel, selectMediaModel, validateMediaModel } from '../domain/media-model-catalog.js';
 
 // 保存先の操作と許可判定は構成側の Port に委ねる。
-export function createMediaModelCatalogApplication({ store, files, authorize, now } = {}) {
+export function createMediaModelCatalogApplication({ store, files, authorize, now, curatedModels = [],
+  resolveCuratedLocation = async () => null } = {}) {
   if (!store || ['read', 'save'].some(key => typeof store[key] !== 'function')
       || !files || ['inspect', 'copyVerified', 'removeOwned'].some(key => typeof files[key] !== 'function')
-      || typeof authorize !== 'function' || typeof now !== 'function') throw new TypeError('Media catalog ports are required.');
+      || typeof authorize !== 'function' || typeof now !== 'function' || typeof resolveCuratedLocation !== 'function'
+      || !Array.isArray(curatedModels)) throw new TypeError('Media catalog ports are required.');
+  const curated = curatedModels.map(validateMediaModel);
+  const isCurated = id => curated.some(model => model.id === id);
+  function combined(models) {
+    const stored = models.map(validateMediaModel);
+    const trusted = curated.map(model => {
+      const entry = stored.find(item => item.id === model.id);
+      if (entry && entry.sha256 !== model.sha256) throw new Error('Conflicting curated model ID.');
+      return { ...structuredClone(model), locations: entry?.locations ?? [],
+        ...(entry?.last_used ? { last_used: entry.last_used } : {}) };
+    });
+    return [...stored.filter(model => !isCurated(model.id)), ...trusted];
+  }
   async function allowed(action, target) {
     if (await authorize(action, target) !== true) throw Object.assign(new Error('Catalog approval required.'), { code: 'CATALOG_APPROVAL_REQUIRED' });
   }
@@ -17,7 +31,7 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
   return Object.freeze({
     async list() {
       const { models } = await store.read();
-      return models.map(validateMediaModel);
+      return combined(models);
     },
     async select(request) {
       const { models } = await store.read();
@@ -30,12 +44,30 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
         }
         available.push({ ...model, locations });
       }
-      return selectMediaModel(available, request);
+      const selection = selectMediaModel(combined(available), request);
+      if (selection.model?.source_asset_id && isCurated(selection.model.id) && selection.requiresAcquisition) {
+        const location = await resolveCuratedLocation(selection.model.source_asset_id);
+        if (location) {
+          selection.model.locations = [{ ref: location, owned: false }];
+          selection.requiresAcquisition = false;
+        }
+      }
+      return selection;
     },
     async register(metadata, ref) {
+      if (isCurated(metadata?.id)) throw new Error('Curated model ID is reserved.');
       await allowed('register', ref);
       const observed = await files.inspect(ref);
       if (!observed) throw new Error('Model file is unavailable.');
+      const known = curated.find(model => model.sha256 === observed.sha256 && model.bytes === observed.bytes);
+      if (known) return change(models => {
+        let entry = models.find(model => model.id === known.id);
+        if (!entry) { entry = structuredClone(known); models.push(entry); }
+        if (!entry.locations.some(location => location.ref === observed.ref)) {
+          entry.locations.push({ ref: observed.ref, owned: observed.owned === true });
+        }
+        return { models, id: known.id, duplicate: true };
+      });
       return change(models => registerMediaModel(models, { ...metadata, sha256: observed.sha256, bytes: observed.bytes,
         locations: [{ ref: observed.ref, owned: observed.owned === true }] }));
     },
@@ -86,13 +118,18 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
     async markUsed(id) {
       await allowed('use', { id });
       return change(models => {
-        const model = models.find(item => item.id === id);
+        let model = models.find(item => item.id === id);
+        if (!model && isCurated(id)) {
+          model = structuredClone(curated.find(item => item.id === id));
+          models.push(model);
+        }
         if (!model) throw new Error('Model is unknown.');
         model.last_used = now();
         return { models };
       });
     },
     async unregister(id) {
+      if (isCurated(id)) throw new Error('Curated models cannot be unregistered.');
       await allowed('unregister', { id });
       return change(models => {
         if (!models.some(item => item.id === id)) throw new Error('Model is unknown.');

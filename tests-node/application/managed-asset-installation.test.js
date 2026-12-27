@@ -35,10 +35,15 @@ test('管理資産は許可と各段階の容量判定後に検証済み版だ�
     assert.deepEqual(phases, ['acquisition', 'acquisition', 'extraction']);
     assert.deepEqual(await install('sample'), installed);
     assert.equal(fetches, 1);
-    await writeFile(path.join(installed.directory, 'model.bin'), 'synthetic corruption');
+    const refreshed = await install('sample', { repair: true });
+    assert.notEqual(refreshed.directory, installed.directory);
+    assert.equal(fetches, 2);
+    assert.deepEqual(await readFile(path.join(installed.directory, 'model.bin')), data);
+    const refreshedPointer = await readFile(path.join(root, 'active-sample.json'), 'utf8');
+    await writeFile(path.join(refreshed.directory, 'model.bin'), 'synthetic corruption');
     capacity = 'insufficient';
     await assert.rejects(install('sample'), { code: 'MEDIA_CAPACITY_UNAVAILABLE' });
-    assert.equal(await readFile(path.join(root, 'active-sample.json'), 'utf8'), pointer);
+    assert.equal(await readFile(path.join(root, 'active-sample.json'), 'utf8'), refreshedPointer);
     capacity = 'available';
     const repaired = await install('sample');
     assert.notEqual(repaired.directory, installed.directory);
@@ -67,10 +72,15 @@ test('中断した所有ステージだけを範囲応答から再開し、破�
       } });
     let resumeId;
     await assert.rejects(install('sample', { keepPartial: true }), error => { resumeId = error.resumeId; return Boolean(resumeId); });
+    assert.equal(await install.partial('sample'), resumeId);
+    const reopened = createManagedAssetRuntime({ root, resolveAsset: async () => asset, authorize: async () => true,
+      checkCapacity: async () => ({ status: 'available' }) });
+    assert.equal(await reopened.partial('sample'), resumeId);
     const result = await install('sample', { resumeId });
     assert.equal(range, 'bytes=5-');
     assert.deepEqual(await readFile(path.join(result.directory, 'model.bin')), data);
     assert.ok((await readdir(root)).every(name => !name.startsWith('stage-')));
+    assert.equal(await reopened.partial('sample'), null);
   } finally { isolated.cleanup(); }
 });
 

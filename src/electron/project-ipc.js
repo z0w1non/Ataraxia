@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readConversationMediaPreview } from '../application/conversation-media-preview.js';
 import { extractMarkdownCodeBlocks } from '../domain/markdown-code-copy.js';
 import { createPromptInspectionCapture, formatPromptInspection } from '../domain/prompt-inspection.js';
 
@@ -169,6 +170,7 @@ const webUpdateSettingsChannel = 'ataraxia:web:update-settings';
 const webSearchChannel = 'ataraxia:web:search';
 const webReadPageChannel = 'ataraxia:web:read-page';
 const pickWorkspaceMediaChannel = 'ataraxia:media:pick-workspace-file';
+const conversationMediaPreviewChannel = 'ataraxia:conversation:media-preview';
 const captionImageChannel = 'ataraxia:media:caption-image';
 const processAttachmentMediaChannel = 'ataraxia:media:process-attachment';
 const transcribeAudioChannel = 'ataraxia:media:transcribe-audio';
@@ -439,6 +441,16 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       ipcMain.handle(processAttachmentMediaChannel, async (event, kind, media) => {
         assertTrustedSender(event);
         return mediaToolsApplication.processAttachment({ kind, media });
+      });
+    }
+    if (typeof workspaceMediaFilePort.readSelected === 'function') {
+      ipcMain.handle(conversationMediaPreviewChannel, async (event, projectName, sessionId, entryId, index) => {
+        assertTrustedSender(event);
+        return readConversationMediaPreview({ projectName, sessionId, entryId, index }, {
+          getConversation: (project, session) => conversationApplication.getConversation(project, session),
+          getExecutionData: (project, session) => sessionExecutionStore.getExecutionData(project, session),
+          resolveWorkspace, readSelected: (options) => workspaceMediaFilePort.readSelected(options),
+        });
       });
     }
   }
@@ -1481,6 +1493,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     if (webResearchApplication) for (const channel of [webGetSettingsChannel, webUpdateSettingsChannel, webSearchChannel, webReadPageChannel]) ipcMain.removeHandler(channel);
     if (mediaToolsApplication) for (const channel of [pickWorkspaceMediaChannel, captionImageChannel, transcribeAudioChannel]) ipcMain.removeHandler(channel);
     if (mediaToolsApplication?.processAttachment) ipcMain.removeHandler(processAttachmentMediaChannel);
+    if (typeof workspaceMediaFilePort?.readSelected === 'function') ipcMain.removeHandler(conversationMediaPreviewChannel);
     if (koboldcppBuildSelectionApplication) ipcMain.removeHandler(selectKoboldCppBuildChannel);
     if (koboldcppReleaseApplication) ipcMain.removeHandler(installKoboldCppChannel);
     if (koboldcppProcessApplication) {

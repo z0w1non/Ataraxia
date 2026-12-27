@@ -128,7 +128,7 @@ test('候補ロールは明示選択時だけ新規タスクに追加され、�
   const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const candidates = contracts.candidate_roles;
   const ids = Object.keys(candidates.purposes);
-  assert.equal(ids.length, 25);
+  assert.equal(ids.length, 32);
   const create = roleContracts => createSessionTaskTemplate({
     sessionId: 'session-candidates', workspaceDirectory: 'workspace', roleContracts, locale: {},
   });
@@ -148,4 +148,27 @@ test('候補ロールは明示選択時だけ新規タスクに追加され、�
     candidates.enabled = enabled;
     assert.throws(() => create(contracts), /candidate role selection/i);
   }
+});
+
+test('媒体ロールは汎用候補と独立して選択でき実行権限を付与しない', async () => {
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
+  const ids = ['media_planner', 'prompt_designer', 'media_generator', 'media_editor',
+    'media_reviewer', 'storyboard_designer', 'audio_director'];
+  assert.deepEqual(contracts.candidate_roles.enabled, []);
+  contracts.candidate_roles.enabled = ['media_generator'];
+  const create = () => createSessionTaskTemplate({ sessionId: 'session-media', workspaceDirectory: 'workspace',
+    roleContracts: contracts, locale: {} });
+  const simple = create();
+  assert.deepEqual(simple.roles.filter(role => ids.includes(role.id)).map(role => role.id), ['media_generator']);
+  assert.deepEqual(simple.approved_command_ids, []);
+  contracts.candidate_roles.enabled = ids;
+  const complex = create();
+  assert.deepEqual(complex.roles.filter(role => ids.includes(role.id)).map(role => role.id), ids);
+  assert.deepEqual(complex.approved_command_ids, []);
+  assert.equal(complex.workflow.stages.length, 1);
+  assert.deepEqual(complex.roles.find(role => role.id === 'media_generator').after_if_selected,
+    ['media_planner', 'storyboard_designer', 'prompt_designer', 'audio_director']);
+  assert.equal(simple.roles.find(role => role.id === 'media_generator').after_if_selected, undefined);
+  contracts.candidate_roles.after_if_selected.media_planner = ['media_generator'];
+  assert.throws(create, /cycle/u);
 });

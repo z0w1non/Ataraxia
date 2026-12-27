@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // テストの子プロセスには専用のホームとアプリデータ領域だけを渡す。
@@ -73,14 +73,8 @@ export function createTestUserDataEnvironment(repositoryRoot, environment = proc
     }
     rmSync(markerPath);
     try {
-      for (let attempt = 0; ; attempt++) {
-        try { rmdirSync(root); break; }
-        catch (error) {
-          if (error.code !== 'EBUSY' || attempt >= 10) throw error;
-          // Windows のプロセス終了後に残る短時間のディレクトリロックを待つ。
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
-        }
-      }
+      if (readdirSync(root).length) throw new Error('テスト領域に未確認の項目が残っています。');
+      rmSync(root, { recursive: true, maxRetries: 10, retryDelay: 200 });
     }
     catch (error) {
       // Windows が空ディレクトリの削除を一時拒否した場合も所有記録を保持する。

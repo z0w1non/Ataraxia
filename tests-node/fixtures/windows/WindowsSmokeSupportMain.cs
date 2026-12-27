@@ -7,6 +7,49 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 
+internal static class AtaraxiaSessionLockState {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SessionInfoLevel1 {
+        public uint SessionId;
+        public int SessionState, SessionFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 33)] public string WinStationName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string UserName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 18)] public string DomainName;
+        public long LogonTime, ConnectTime, DisconnectTime, LastInputTime, CurrentTime;
+        public uint IncomingBytes, OutgoingBytes, IncomingFrames, OutgoingFrames, IncomingCompressedBytes, OutgoingCompressedBytes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SessionInfo {
+        public uint Level;
+        public SessionInfoLevel1 Data;
+    }
+
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool Query(IntPtr server, uint sessionId, int infoClass, out IntPtr buffer, out uint bytes);
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr buffer);
+
+    public static string Read() {
+        uint sessionId = (uint)Process.GetCurrentProcess().SessionId;
+        if (sessionId == 0) return "unknown";
+        IntPtr buffer;
+        uint bytes;
+        // WTSSessionInfoEx = 25. 現行 Windows のフラグ 0 はロック、1 は解除。
+        if (!Query(IntPtr.Zero, sessionId, 25, out buffer, out bytes)) return "unknown";
+        try {
+            if (buffer == IntPtr.Zero || bytes < Marshal.SizeOf(typeof(SessionInfo))) return "unknown";
+            var info = (SessionInfo)Marshal.PtrToStructure(buffer, typeof(SessionInfo));
+            if (info.Level != 1 || info.Data.SessionId != sessionId || info.Data.SessionState != 0) return "unknown";
+            if (info.Data.SessionFlags == 0) return "locked";
+            if (info.Data.SessionFlags == 1) return "unlocked";
+            return "unknown";
+        } finally {
+            if (buffer != IntPtr.Zero) WTSFreeMemory(buffer);
+        }
+    }
+}
+
 internal static class WindowsSmokeSupport {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct ProcessEntry {
@@ -115,7 +158,8 @@ internal static class WindowsSmokeSupport {
 
     static int Main(string[] args) {
         try {
-            if (args.Length == 2 && args[0] == "token") {
+            if (args.Length == 1 && args[0] == "session-lock-state") Console.Write(AtaraxiaSessionLockState.Read());
+            else if (args.Length == 2 && args[0] == "token") {
                 int id = Int32.Parse(args[1]);
                 string image;
                 int[] values = AtaraxiaProcessToken.Read(id, out image);

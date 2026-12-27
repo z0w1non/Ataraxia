@@ -1,8 +1,12 @@
-import { resolveMediaBackendAsset } from '../domain/media-backend-assets.js';
+import { managedMediaAssetIds, resolveManagedMediaAsset } from '../domain/media-backend-assets.js';
 
 const id = 'comfyui-nvidia';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
-const channels = ['status', 'install', 'cancel'];
+const channels = ['status', 'install', 'repair', 'cancel'];
+function assetId(value = id) {
+  if (!managedMediaAssetIds.includes(value)) throw new TypeError('Unknown media asset.');
+  return value;
+}
 
 // 配布元と保存先は Main が固定し、画面からの URL やコマンドを受け取らない。
 export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, confirm }) {
@@ -17,36 +21,64 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
         || event.senderFrame.url !== window.webContents.getURL()) throw new Error('Untrusted media sender.');
     return window;
   }
-  ipcMain.handle('ataraxia:media-assets:status', async event => {
+  ipcMain.handle('ataraxia:media-assets:status', async (event, requestedId) => {
     trusted(event);
+    const selected = assetId(requestedId);
     if (active) return { busy: true };
-    const result = await installer.inspect(id);
-    const asset = resolveMediaBackendAsset(id);
+    const result = await installer.inspect(selected);
+    const resumeId = result ? null : await installer.partial?.(selected) ?? null;
+    const asset = resolveManagedMediaAsset(selected);
     return { busy: false, installed: Boolean(result), version: result?.version ?? null,
-      availableVersion: asset.version, bytes: asset.bytes, expandedBytes: asset.expandedBytes, license: asset.license };
+      availableVersion: asset.version, bytes: asset.bytes, expandedBytes: asset.expandedBytes, license: asset.license, resumeId };
   });
-  ipcMain.handle('ataraxia:media-assets:install', async (event, resumeId) => {
+  const installAsset = async (event, resumeId, requestedId, token, repair = false) => {
     const window = trusted(event);
+    const selected = assetId(requestedId);
     if (resumeId !== undefined && (typeof resumeId !== 'string' || !uuid.test(resumeId))) throw new TypeError('Invalid resume ID.');
+    if (token !== undefined && (typeof token !== 'string' || !uuid.test(token))) throw new TypeError('Invalid operation token.');
     if (active) return { ok: false, code: 'ASSET_BUSY' };
     const controller = new AbortController();
-    active = controller;
+    active = { controller, token };
     try {
-      const result = await installer(id, { signal: controller.signal, resumeId, keepPartial: true, onProgress: progress => {
+      const result = await installer(selected, { signal: controller.signal, resumeId, repair, keepPartial: !repair, onProgress: progress => {
         if (!window.isDestroyed()) window.webContents.send('ataraxia:media-assets:progress', progress);
       } });
       return { ok: true, version: result.version };
     } catch (error) {
       return { ok: false, code: controller.signal.aborted ? 'CANCELLED' : error?.code ?? 'ASSET_INSTALL_FAILED',
         resumeId: typeof error?.resumeId === 'string' && uuid.test(error.resumeId) ? error.resumeId : undefined };
-    } finally { if (active === controller) active = null; }
-  });
-  ipcMain.handle('ataraxia:media-assets:cancel', async event => {
+    } finally { if (active?.controller === controller) active = null; }
+  };
+  ipcMain.handle('ataraxia:media-assets:install', (event, resumeId, requestedId, token) => installAsset(event, resumeId, requestedId, token));
+  ipcMain.handle('ataraxia:media-assets:repair', (event, requestedId) => installAsset(event, undefined, requestedId, undefined, true));
+  ipcMain.handle('ataraxia:media-assets:cancel', async (event, token) => {
     trusted(event);
-    active?.abort();
+    if (active && active.token === token) active.controller.abort();
   });
   return () => {
-    active?.abort();
+    active?.controller.abort();
     for (const channel of channels) ipcMain.removeHandler('ataraxia:media-assets:' + channel);
+  };
+}
+
+export function registerComfyManagementIpc({ ipcMain, getMainWindow, manager, confirm }) {
+  if (![getMainWindow, confirm, manager?.status, manager?.start, manager?.stop, manager?.restart]
+    .every(port => typeof port === 'function')) throw new TypeError('Backend management ports are required.');
+  const trusted = event => {
+    const window = getMainWindow();
+    if (!window || event?.sender?.id !== window.webContents.id || event?.senderFrame?.parent !== null
+        || event.senderFrame.url !== window.webContents.getURL()) throw new Error('Untrusted backend sender.');
+    return window;
+  };
+  ipcMain.handle('ataraxia:comfy-management:status', event => { trusted(event); return manager.status(); });
+  ipcMain.handle('ataraxia:comfy-management:action', async (event, action) => {
+    const window = trusted(event);
+    if (!['start', 'stop', 'restart'].includes(action)) throw new TypeError('Invalid backend action.');
+    if (!await confirm(window, action)) return { cancelled: true };
+    return { cancelled: false, status: await manager[action]() };
+  });
+  return () => {
+    ipcMain.removeHandler('ataraxia:comfy-management:status');
+    ipcMain.removeHandler('ataraxia:comfy-management:action');
   };
 }

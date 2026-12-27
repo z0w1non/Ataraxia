@@ -77,10 +77,14 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
       document.dispatchEvent(new Event('gui-background-context-changed'));
       const tagDialog = find('gui-background-tags-dialog'), tagMedia = find('gui-background-tag-media');
       const originalTags = (await api.getTags()).tags[sample.id] ?? [];
+      await wait(() => Boolean(imageButton(sample.name)));
       find('gui-background-tags').click();
       await wait(() => tagDialog.open);
+      await wait(() => [...tagMedia.options].some(option => option.value === sample.id));
       tagMedia.value = sample.id; tagMedia.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(() => tagMedia.value === sample.id && !find('gui-background-tag-save').disabled);
       const tagText = find('gui-background-tag-text'); tagText.value = 'manual';
+      tagText.dispatchEvent(new Event('input', { bubbles: true }));
       find('gui-background-tag-save').click();
       await wait(async () => (await api.getTags()).tags[sample.id]?.[0] === 'manual');
       find('gui-background-tag-propose').click();
@@ -95,24 +99,10 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
       const stored = (await api.getTags()).tags[sample.id] ?? [];
       await api.saveTags({ id: sample.id, expected: stored, tags: originalTags });
       find('gui-background-tag-close').click();
-      // 非表示ウィンドウでは Chromium が canvas の動画フレームを生成しない場合がある。
+      // 非表示ウィンドウでは動画の再生確認を行わない。
       if (verifyVideo && !document.hidden) {
       const { createBackgroundViewportUi, validateBackgroundMedia } = await import('./background-viewport-ui.js');
-      const fixture = document.createElement('canvas'); fixture.width = 64; fixture.height = 48;
-      const paint = fixture.getContext('2d'), stream = fixture.captureStream(10);
-      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' }), chunks = [];
-      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      const recorded = new Promise((resolve, reject) => { recorder.onstop = resolve; recorder.onerror = reject; });
-      recorder.start();
-      let tick = 0;
-      const drawing = setInterval(() => { paint.fillStyle = (++tick % 2) ? '#247' : '#742'; paint.fillRect(0, 0, 64, 48); }, 50);
-      try { await new Promise(resolve => setTimeout(resolve, 500)); }
-      finally { clearInterval(drawing); recorder.stop(); stream.getTracks().forEach(track => track.stop()); }
-      await recorded;
-      const url = await new Promise((resolve, reject) => {
-        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject;
-        reader.readAsDataURL(new Blob(chunks, { type: 'video/webm' }));
-      });
+      const { syntheticBackgroundVideo: url } = await import('./synthetic-background-video.js');
       await validateBackgroundMedia(document, url);
       let rejected = false;
       try { await validateBackgroundMedia(document, 'data:video/webm;base64,AAAA'); } catch { rejected = true; }
@@ -171,6 +161,34 @@ export async function inspectGuiBackground(exerciseSources = false, waitForState
       let blurred = true;
       for (const selection of ['light', 'dark']) {
         await setTheme(selection);
+        if (exerciseSources && !document.hidden) {
+          const tab = find('settings-tab-background');
+          if (getComputedStyle(tab).cursor !== 'pointer') throw new Error('Settings tab cursor is incorrect.');
+          const surface = document.createElement('div');
+          surface.style.cssText = 'position:fixed;top:4px;left:4px;z-index:2147483647;display:flex;background:transparent';
+          const button = document.createElement('button');
+          button.type = 'button';
+          const input = document.createElement('input');
+          const disabled = document.createElement('button');
+          disabled.type = 'button';
+          const drag = document.createElement('div'), resize = document.createElement('div');
+          const move = document.createElement('canvas');
+          button.textContent = 'Action'; disabled.textContent = 'Disabled'; disabled.disabled = true;
+          input.type = 'text'; drag.draggable = true; drag.textContent = 'Drag';
+          resize.className = 'workspace-resize'; resize.style.cssText = 'position:relative;width:24px;height:24px;inset:auto';
+          move.id = 'gui-background-preview'; move.width = 24; move.height = 24;
+          surface.append(button, input, disabled, drag, resize, move); document.body.append(surface);
+          try {
+            for (const [element, cursor] of [[button, 'pointer'], [input, 'text'], [disabled, 'not-allowed'],
+              [drag, 'grab'], [resize, 'col-resize'], [move, 'move']]) {
+              const rect = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+              if (!element.contains(hit) || getComputedStyle(hit).cursor !== cursor) {
+                throw new Error('Incorrect cursor for ' + cursor);
+              }
+            }
+          } finally { surface.remove(); }
+        }
         blurred &&= panels.every((panel) => {
           const style = getComputedStyle(panel);
           const expectedSurface = style.backgroundColor === 'rgba(0, 0, 0, 0)';

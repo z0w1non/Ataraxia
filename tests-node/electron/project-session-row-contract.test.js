@@ -13,6 +13,13 @@ const guiMainSource = await readFile(new URL('../../src/electron/main.js', impor
 const sessionRowSource = await readFile(new URL('../../src/electron/react-session-row.js', import.meta.url), 'utf8');
 const projectMenuSource = await readFile(new URL('../../src/electron/react-project-menu.js', import.meta.url), 'utf8');
 
+test('セッションの右クリックを親プロジェクトのメニューが奪わない', async () => {
+  const source = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+  const handler = source.slice(source.indexOf("item.addEventListener('contextmenu'"));
+  assert.match(handler, /^item\.addEventListener\('contextmenu',[\s\S]*?if \(event\.target\.closest\('\.session-row'\)\) return;[\s\S]*?event\.preventDefault\(\)/u);
+  assert.match(sessionRowSource, /onContextMenu:[\s\S]*?event\.stopPropagation\(\); controller\.current\?\.openAt/u);
+});
+
 test('長いプロジェクト名の配置監査は操作ボタンとの重なりを拒否する', () => {
   const sample = { labelContained: true, actionContained: true, textReadable: true, actionUnobstructed: true, restored: true };
   assert.equal(assessProjectLabelLayout(sample), true);
@@ -62,24 +69,40 @@ test('空のプロジェクト名を拒否して取消後に元の操作へ戻�
   assert.deepEqual(projects, ['existing']);
 });
 
-test('最近のセッションの開閉検査は元の状態を復元する', () => {
+test('最近のセッションの開閉検査は元の状態を復元する', async () => {
   for (const initiallyOpen of [true, false]) {
     const details = { open: initiallyOpen };
     const summary = { parentElement: details, checkVisibility: () => true, click: () => { details.open = !details.open; } };
-    assert.equal(runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+    assert.equal(await runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
       document: { querySelector: () => summary, querySelectorAll: () => [{}] },
     }), true);
     assert.equal(details.open, initiallyOpen);
   }
-  assert.throws(() => runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
-    document: { querySelector: () => null },
+  await assert.rejects(runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+    setTimeout: resolve => resolve(), document: { querySelector: () => null },
   }), /not visible/u);
   const details = { open: false };
   const summary = { parentElement: details, checkVisibility: () => true, click: () => { details.open = !details.open; } };
-  assert.throws(() => runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
-    document: { querySelector: () => summary, querySelectorAll: () => [] },
+  await assert.rejects(runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+    setTimeout: resolve => resolve(), document: { querySelector: () => summary, querySelectorAll: () => [] },
   }), /entries/u);
   assert.equal(details.open, false);
+});
+
+test('最近一覧の検査は閉じたプロジェクトパネルを開き、失敗時も戻す', async () => {
+  let expanded = false;
+  const navigation = { hidden: false, getAttribute: () => String(expanded), click: () => { expanded = !expanded; } };
+  const details = { open: false };
+  const summary = { parentElement: details, checkVisibility: () => expanded, click: () => { details.open = !details.open; } };
+  const document = { querySelector: selector => selector === '#workspace-project-toggle' ? navigation : summary,
+    querySelectorAll: () => [{}] };
+  assert.equal(await runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', { document }), true);
+  assert.equal(expanded, false); assert.equal(details.open, false);
+  document.querySelectorAll = () => [];
+  await assert.rejects(runInNewContext('(' + projectSmoke.inspectRecentSessionsDisclosure + ')()', {
+    document, setTimeout: resolve => resolve(),
+  }), /entries/u);
+  assert.equal(expanded, false); assert.equal(details.open, false);
 });
 
 test('名前変更後の再生成操作を表示・非表示の両方で検査する', async () => {
@@ -433,7 +456,7 @@ test('プロジェクトとセッション一覧の縦余白を詰めつつ文�
 test('アーカイブ済みセッションは通常一覧の外に置き、プロジェクト操作からだけ参照する', async () => {
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   const renderProjects = (ui.match(/async function renderProjects\(names, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '')
-    + (ui.match(/function populateProjectRow\(name, item, refreshRevision\) \{[\s\S]*?\n\}/u)?.[0] ?? '');
+    + (ui.match(/function populateProjectRow\(name, item, refreshRevision, initiallyExpanded = true\) \{[\s\S]*?\n\}/u)?.[0] ?? '');
   has(ui, /const archivedSessionsDialog = document\.getElementById\(`archived-sessions-dialog-\$\{projectName\}`\)[\s\S]{0,140}const archivedList = archivedSessionsDialog\?\.querySelector\('\[data-archived-session-list\]'\)/u,
     '共有dialog layerへ移したアーカイブ一覧をProject IDから解決する');
   has(ui, /const showArchived = includeArchived \|\| archivedSessionsDialog\?\.open === true/u,

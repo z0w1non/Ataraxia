@@ -42,6 +42,16 @@ const MEDIA = Object.freeze({
 const pathControlCharacters = /[\x00-\x1f\x7f<>:"|?*]/u;
 const modelIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
 
+export function conversationMediaKind(path) {
+  if (typeof path !== 'string' || !path.trim() || path.length > 1024 || pathControlCharacters.test(path)
+      || path.includes('\\') || path.split('/').some((part) => !part || part === '.' || part === '..'
+        || part.endsWith('.') || part.endsWith(' '))) return null;
+  const filename = path.split('/').at(-1);
+  if (!filename.includes('.')) return null;
+  const extension = '.' + filename.split('.').at(-1).toLowerCase();
+  return Object.keys(MEDIA).find((kind) => Object.hasOwn(MEDIA[kind], extension)) ?? null;
+}
+
 export function validateWorkspaceMedia(media, kind) {
   if (!Object.hasOwn(MEDIA, kind) || !media || typeof media !== 'object' || Array.isArray(media)) {
     throw new TypeError('Workspace media kind or record is invalid.');

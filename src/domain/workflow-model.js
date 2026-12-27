@@ -75,6 +75,14 @@ function validateDynamicPlan(task, coreResult, maxWorkflowRoles, finalRole) {
       throw invalid(`Core workflow role at index ${index} requires a display name.`);
     }
   }
+  const selected = new Set(roleSpecs.map(spec => spec.role)), completed = new Set();
+  for (const spec of roleSpecs) {
+    const after = task.roles.find(role => role.id === spec.role)?.after_if_selected;
+    if (after !== undefined && (!Array.isArray(after) || after.some(id => typeof id !== 'string'
+        || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(id) || id === spec.role))) throw invalid('Invalid role ordering contract.');
+    if (after?.some(id => selected.has(id) && !completed.has(id))) throw invalid('Workflow role order violates the task contract.');
+    completed.add(spec.role);
+  }
   const requestCount = getPropertyValue(task.workflow, 'request_count', 0);
   if (!Number.isSafeInteger(requestCount) || requestCount < 0 || requestCount >= Number.MAX_SAFE_INTEGER) {
     throw invalid('Workflow request count is invalid.');

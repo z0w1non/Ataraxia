@@ -117,12 +117,12 @@ test('reduced-motion and auto-scroll updates preserve unrelated display preferen
     displaySettings: { fontScalePercent: 130, conversationWidthPercent: 65, reduceMotion: false, autoScroll: true },
     saveDisplaySettings: async (settings) => writes.push(structuredClone(settings)) });
   const reduced = await app.setDisplaySettings({ reduceMotion: true });
-  assert.deepEqual(reduced, { density: 'standard', fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: true,
+  assert.deepEqual(reduced, { density: 'standard', fontFamily: 'accessible', fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: true,
     panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false } });
   const noScroll = await app.setDisplaySettings({ autoScroll: false });
-  assert.deepEqual(noScroll, { density: 'standard', fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: false,
+  assert.deepEqual(noScroll, { density: 'standard', fontFamily: 'accessible', fontScalePercent: 130, conversationWidthPercent: 65, roleplayIconSize: 32, reduceMotion: true, autoScroll: false,
     panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false } });
-  for (const candidate of [{ reduceMotion: 'true' }, { autoScroll: null }]) {
+  for (const candidate of [{ reduceMotion: 'true' }, { autoScroll: null }, { fontFamily: 'unknown' }]) {
     await assert.rejects(app.setDisplaySettings(candidate), /invalid/i);
     assert.deepEqual(app.getDisplaySettings(), noScroll);
   }

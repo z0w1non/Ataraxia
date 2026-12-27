@@ -11,11 +11,16 @@ test('モデル登録 IPC は選択されたファイルだけを検査し、解
   const dispose = registerMediaModelCatalogIpc({
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
     getMainWindow: () => window, createId: () => '123',
+    createDestination: () => 'managed', confirmFileAction: async () => true,
     chooseFile: async () => { effects.push('choose'); return 'selected'; },
-    inspectFile: async file => { effects.push('inspect:' + file); },
+    inspectFile: async (file, options) => { effects.push('inspect:' + file); if (options) effects.push(options.kind); },
     confirmRemove: async () => { effects.push('confirm'); return false; },
-    catalog: { list: async () => [model], register: async (metadata, file) => {
-      effects.push('register:' + file); return { id: metadata.id, duplicate: false };
+    catalog: { list: async () => [{ ...model, locations: [{ ref: 'external', owned: false }] }],
+      copyLocation: async (...args) => effects.push(args), removeLocation: async (...args) => effects.push(args),
+      moveLocation: async (...args) => effects.push(args),
+      select: async request => ({ model, reason: request.mode }), register: async (metadata, file) => {
+        effects.push('register:' + file); if (metadata.capabilities.includes('image-lora')) effects.push('lora');
+        return { id: metadata.id, duplicate: false };
     }, unregister: async () => effects.push('unregister') }
   });
   const handle = name => handlers.get('ataraxia:media-models:' + name);
@@ -25,9 +30,19 @@ test('モデル登録 IPC は選択されたファイルだけを検査し、解
   assert.deepEqual(effects, []);
   assert.equal((await handle('register')(event, input)).id, 'model-123');
   assert.deepEqual(effects, ['choose', 'inspect:selected', 'register:selected']);
+  await assert.rejects(handle('register')(event, { ...input, kind: 'arbitrary' }), TypeError);
+  await handle('register')(event, { ...input, kind: 'lora' });
+  assert.deepEqual(effects.slice(-5), ['choose', 'inspect:selected', 'lora', 'register:selected', 'lora']);
   assert.equal((await handle('unregister')(event, model.id)).cancelled, true);
   assert.equal(effects.at(-1), 'confirm');
-  assert.equal((await handle('list')(event))[0].locations, undefined);
+  assert.deepEqual((await handle('list')(event))[0].locations, [{ index: 0, owned: false }]);
+  assert.equal((await handle('copy')(event, { id: model.id, index: 0 })).cancelled, false);
+  assert.deepEqual(effects.at(-1), [model.id, 'external', 'managed']);
+  await assert.rejects(handle('move')(event, { id: model.id, index: 0 }), /External/u);
+  await handle('removeLocation')(event, { id: model.id, index: 0 });
+  assert.deepEqual(effects.at(-1), [model.id, 'external', { deleteFile: false }]);
+  await assert.rejects(handle('select')(event, { mode: 'custom', ram_bytes: 1, vram_bytes: 1 }), TypeError);
+  assert.equal((await handle('select')(event, { mode: 'balanced', ram_bytes: 1, vram_bytes: 1 })).model.id, model.id);
   dispose();
   assert.equal(handlers.size, 0);
 });

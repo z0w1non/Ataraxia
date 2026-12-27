@@ -9,11 +9,11 @@ import { buildNodeTestArguments } from '../node-test-suite-selection.js';
 import { createSandboxTestProgress } from './gui-sandbox-progress.js';
 import { performanceContext } from './test-performance-store.js';
 import { isTransientSandboxReadError } from './gui-sandbox.js';
-import { selectVisualTestExecution, visualTestNames } from '../../scripts/visual-test-policy.js';
+import { parseWindowsSessionLockState, selectVisualTestExecution, visualTestNames } from '../../scripts/visual-test-policy.js';
 
 test('可視実行器は登録済みの入口だけを検証先へ渡す', () => {
   const source = readFileSync(new URL('../../scripts/run-visual-test.js', import.meta.url), 'utf8');
-  assert.match(source, /selectVisualTestExecution\(name, policy\)/u);
+  assert.match(source, /selectVisualTestExecution\(name, policy, lockState\)/u);
   assert.match(source, /resolveGuiSandboxCommand\(name\)/u);
   assert.match(source, /if \(args.length\) throw/u);
   for (const name of visualTestNames) assert.ok(resolveGuiSandboxCommand(name).length > 0);
@@ -46,39 +46,33 @@ test('全Sandbox実行は分離デスクトップで接続し最小化を確認�
   assert.match(runner, /finally \{ closeSync\(diagnostic\); \}/u);
 });
 
-test('可視テストは平日7時以上9時未満と19時以降、土日は7時以降Sandboxで実行する', () => {
-  const select = (day, hour, minute = 0) => selectVisualTestExecution('smoke:electron',
-    { enabled: true }, new Date(2026, 11, day, hour, minute));
-  assert.equal(select(25, 0), 'host');
-  assert.equal(select(25, 6, 59), 'host');
-  assert.equal(select(25, 7), 'sandbox');
-  assert.equal(select(25, 8, 59), 'sandbox');
-  assert.equal(select(25, 9), 'host');
-  assert.equal(select(25, 18, 59), 'host');
-  assert.equal(select(25, 19), 'sandbox');
-  assert.equal(select(25, 23, 59), 'sandbox');
-  assert.equal(select(26, 0), 'host');
-  assert.equal(select(26, 6, 59), 'host');
-  assert.equal(select(26, 7), 'sandbox');
-  assert.equal(select(26, 19), 'sandbox');
-  assert.equal(select(26, 12), 'sandbox');
-  assert.equal(select(27, 0), 'host');
-  assert.equal(select(27, 6, 59), 'host');
-  assert.equal(select(27, 7), 'sandbox');
-  assert.equal(select(27, 12), 'sandbox');
-  assert.equal(select(27, 23, 59), 'sandbox');
-  assert.equal(select(28, 0), 'host');
-  assert.equal(select(28, 12), 'host');
+test('可視テストはロック中にホスト、それ以外はSandboxで実行する', () => {
+  for (const name of visualTestNames) {
+    assert.equal(selectVisualTestExecution(name, { enabled: true }, 'locked'), 'host');
+    assert.equal(selectVisualTestExecution(name, { enabled: true }, 'unlocked'), 'sandbox');
+    assert.equal(selectVisualTestExecution(name, { enabled: true }, 'unknown'), 'sandbox');
+    assert.equal(selectVisualTestExecution(name, { enabled: true }), 'sandbox');
+  }
+  assert.equal(parseWindowsSessionLockState('locked\r\n'), 'locked');
+  assert.equal(parseWindowsSessionLockState('unlocked\r\n'), 'unlocked');
+  for (const output of ['', 'unknown', 'locked extra', null]) {
+    assert.equal(parseWindowsSessionLockState(output), 'unknown');
+  }
+  const runner = readFileSync(new URL('../../scripts/run-visual-test.js', import.meta.url), 'utf8');
+  const probe = readFileSync(new URL('../fixtures/windows/WindowsSmokeSupportMain.cs', import.meta.url), 'utf8');
+  assert.match(runner, /buildWindowsSmokeSupport\(\), \['session-lock-state'\]/u);
+  assert.match(probe, /WTSQuerySessionInformationW/u);
+  assert.match(probe, /WTSFreeMemory/u);
 });
 
 test('方針の無効化は可視テストだけに作用し未知の設定と入口は拒否する', () => {
   for (const name of visualTestNames) {
-    assert.equal(selectVisualTestExecution(name, { enabled: false }, new Date(2026, 11, 26, 12)), 'host');
-    assert.equal(selectVisualTestExecution(name, { enabled: true }, new Date(2026, 11, 26, 12)), 'sandbox');
+    assert.equal(selectVisualTestExecution(name, { enabled: false }, 'unlocked'), 'host');
+    assert.equal(selectVisualTestExecution(name, { enabled: false }, 'unknown'), 'host');
   }
-  assert.throws(() => selectVisualTestExecution('smoke:electron:hidden', { enabled: true }, new Date()));
-  assert.throws(() => selectVisualTestExecution('smoke:electron', {}, new Date()));
-  assert.throws(() => selectVisualTestExecution('smoke:electron', { enabled: true }, new Date(NaN)));
+  assert.throws(() => selectVisualTestExecution('smoke:electron:hidden', { enabled: true }, 'locked'));
+  assert.throws(() => selectVisualTestExecution('smoke:electron', {}, 'locked'));
+  assert.throws(() => selectVisualTestExecution('smoke:electron', { enabled: true }, 'invalid'));
 });
 
 test('共有進捗の一時的なロックは次の読み取りで再試行する', () => {

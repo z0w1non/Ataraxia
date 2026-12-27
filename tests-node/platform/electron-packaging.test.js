@@ -1,9 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { createElectronPackagingOptions, getElectronPackagedAsarPath, shouldIgnoreElectronPackagePath } from '../../src/platform/electron-packaging.js';
+
+test('同梱フォントは台帳の指紋とライセンスを保持し配布対象になる', async () => {
+  const root = path.resolve('.'), fonts = path.join(root, 'assets', 'fonts');
+  const manifest = JSON.parse(await readFile(path.join(fonts, 'manifest.json'), 'utf8'));
+  for (const entry of Object.values(manifest)) {
+    assert.ok((await readFile(path.join(root, entry.license), 'utf8')).includes('SIL Open Font License')
+      || (await readFile(path.join(root, entry.license), 'utf8')).includes('SIL OPEN FONT LICENSE'));
+    assert.equal(shouldIgnoreElectronPackagePath(root, path.join(root, entry.license)), false);
+    for (const [name, expected] of Object.entries(entry.files)) {
+      const file = path.join(fonts, name);
+      assert.equal(createHash('sha256').update(await readFile(file)).digest('hex'), expected);
+      assert.equal(shouldIgnoreElectronPackagePath(root, file), false);
+    }
+  }
+});
 
 test('型契約と設定を配布から除き実行時のJavaScriptを保持する', () => {
   const root = path.resolve('synthetic-package-root');

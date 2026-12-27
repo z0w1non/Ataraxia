@@ -19,15 +19,13 @@ export function formatWorkflowReason(reason, translate) {
 
 export function formatWorkflowDuration(elapsedMs) {
   if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0) return '';
-  if (elapsedMs < 60_000) return elapsedMs + ' ms';
-  let seconds = Math.floor(elapsedMs / 1000);
-  const parts = [];
+  if (elapsedMs < 1000) return elapsedMs + ' ms';
+  const seconds = Math.floor(elapsedMs / 1000);
   for (const [unit, size] of [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]]) {
     const value = Math.floor(seconds / size);
-    seconds %= size;
-    if (value || unit === 's') parts.push(value + unit);
+    if (value > 0) return Math.min(value, 999) + ' ' + unit;
   }
-  return parts.join(' ');
+  return '';
 }
 
 export function formatWorkflowMetrics({ elapsedMs, retryCount, retryLimit }) {

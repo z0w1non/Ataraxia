@@ -23,3 +23,62 @@ export function createComfyUiRuntime({ installer, workspace, authorize, processP
     verifyConnection: connection => port.verifyConnection(connection)
   });
 }
+
+// 手動起動と生成は同じ所有バックエンドを共有する。生成中の停止は拒否する。
+export function createManagedComfyService({ createRuntime, selectGpu, getMemoryMode = () => 'automatic' } = {}) {
+  if (![createRuntime, selectGpu, getMemoryMode].every(port => typeof port === 'function')) throw new TypeError('Backend management ports are required.');
+  let runtime = null, gpu = null, mode = null, manual = false, leases = 0, queue = Promise.resolve();
+  const enqueue = operation => {
+    const result = queue.then(operation);
+    queue = result.catch(() => {});
+    return result;
+  };
+  const status = () => ({ state: leases ? 'generating' : runtime?.lifecycle.status('comfyui-nvidia').state ?? 'stopped',
+    manual, activeGenerations: leases, gpu });
+  async function ensure(id, signal) {
+    signal?.throwIfAborted();
+    if (!/^GPU-[A-Za-z0-9-]+$/u.test(id ?? '')) throw new TypeError('A verified GPU is required.');
+    const requestedMode = getMemoryMode();
+    if (!['automatic', 'low_memory'].includes(requestedMode)) throw new TypeError('Invalid memory mode.');
+    if (runtime && gpu !== id) throw Object.assign(new Error('Backend GPU is in use.'), { code: 'MEDIA_BACKEND_BUSY' });
+    if (runtime && mode !== requestedMode) throw Object.assign(new Error('Restart the managed backend to apply the memory mode.'), { code: 'MEDIA_BACKEND_MODE_CHANGED' });
+    if (!runtime) { runtime = createRuntime(id, requestedMode); gpu = id; mode = requestedMode; }
+    try { return await runtime.ensure({ signal }); }
+    catch (error) {
+      if (!leases && !manual) { await runtime.lifecycle.stop('comfyui-nvidia'); runtime = null; gpu = null; mode = null; }
+      throw error;
+    }
+  }
+  async function stop() {
+    if (leases) throw Object.assign(new Error('Backend has active generations.'), { code: 'MEDIA_BACKEND_BUSY' });
+    if (runtime) await runtime.lifecycle.stop('comfyui-nvidia');
+    runtime = null; gpu = null; mode = null; manual = false;
+    return status();
+  }
+  async function start() {
+    if (runtime) { await ensure(gpu); manual = true; return status(); }
+    const id = await selectGpu();
+    await ensure(id);
+    manual = true;
+    return status();
+  }
+  return Object.freeze({
+    status,
+    start: () => enqueue(start),
+    stop: () => enqueue(stop),
+    restart: () => enqueue(async () => { await stop(); return start(); }),
+    acquire: (id, { signal } = {}) => enqueue(async () => {
+      const connection = await ensure(id, signal);
+      leases++;
+      const owner = runtime;
+      let released = false;
+      return Object.freeze({ connection, verifyConnection: value => owner.verifyConnection(value),
+        release: () => enqueue(async () => {
+          if (released) return;
+          released = true; leases--;
+          if (!leases && !manual) await stop();
+        }) });
+    }),
+    close: () => enqueue(stop)
+  });
+}

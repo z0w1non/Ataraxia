@@ -1,3 +1,4 @@
+import { assessMediaResourcePolicy, compareMediaResourcePolicies } from '../../src/domain/media-resource-policy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessMediaCapacity } from '../../src/domain/media-capacity.js';
@@ -78,4 +79,20 @@ test('a requested GPU cannot be replaced by capacity on a different device', () 
   data.gpu_inventory = 'unknown';
   assert.equal(assessMediaCapacity(data, { ...requirements, gpu_id: 'missing' }).status, 'unknown');
   assert.throws(() => assessMediaCapacity(data, { ...requirements, gpu_id: '' }), TypeError);
+});
+
+test('媒体資源方針は所有外や実行中の会話を退避対象にしない', () => {
+  const observation = { capacity: 'insufficient', conversation: { state: 'idle', owned: true }, afterOffload: 'available' };
+  const comparison = compareMediaResourcePolicies(observation);
+  assert.equal(comparison.find(item => item.policy === 'generation_first').action, 'offload');
+  assert.equal(comparison.find(item => item.policy === 'automatic').action, 'wait');
+  assert.equal(comparison.find(item => item.policy === 'manual').action, 'confirm');
+  for (const conversation of [{ state: 'idle', owned: false }, { state: 'busy', owned: true }, { state: 'unknown', owned: true }]) {
+    assert.ok(compareMediaResourcePolicies({ ...observation, conversation }).every(item => item.action !== 'offload'));
+  }
+  assert.equal(assessMediaResourcePolicy('conversation_first', { ...observation, capacity: 'available',
+    conversation: { state: 'busy', owned: true } }).action, 'wait');
+  assert.equal(assessMediaResourcePolicy('low_memory', { ...observation, capacity: 'available' }).action, 'offload');
+  assert.equal(assessMediaResourcePolicy('concurrent', { ...observation, capacity: 'available' }).action, 'run');
+  assert.throws(() => assessMediaResourcePolicy('unknown', observation));
 });

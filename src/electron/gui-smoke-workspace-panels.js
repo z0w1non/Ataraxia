@@ -246,8 +246,10 @@ export async function inspectWorkspacePanels() {
     if (document.querySelector('#settings-category')) throw new Error('Settings category should be absent.');
     const navigationStyle = getComputedStyle(find('settings-navigation'));
     const tabStyle = getComputedStyle(find('settings-tab-model-connection'));
-    if (navigationStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' || tabStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
-        || tabStyle.borderTopWidth !== '0px') throw new Error('Settings navigation should be transparent and borderless.');
+    if (navigationStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' || tabStyle.backgroundColor === 'rgba(0, 0, 0, 0)'
+        || tabStyle.borderTopWidth !== '0px' || tabStyle.textDecorationLine !== 'none') {
+      throw new Error('Selected settings tab should have a background without an underline.');
+    }
     for (const id of ['agent-profile-import-sillytavern', 'agent-profile-import-openwebui']) {
       if (!find(id).textContent.trim()) throw new Error('Profile actions should have visible labels.');
     }

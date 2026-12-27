@@ -8,7 +8,7 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
   const phase = async (name, asset, plan, operation, signal) => executePhase({
     phase: name, asset, plan, operation
   }, { signal });
-  async function install(id, { signal, resumeId, keepPartial = false, onProgress } = {}) {
+  async function install(id, { signal, resumeId, keepPartial = false, repair = false, onProgress } = {}) {
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) throw new TypeError('Invalid asset ID.');
     if (busy.has(id)) throw Object.assign(new Error('Asset installation is already active.'), { code: 'ASSET_BUSY' });
     busy.add(id);
@@ -26,7 +26,7 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
       }
       const installed = await storage.inspect(asset, { signal });
       signal?.throwIfAborted();
-      if (installed) return installed;
+      if (installed && !repair) return installed;
       const permission = await authorize(asset, { signal });
       signal?.throwIfAborted();
       if (permission !== true) throw Object.assign(new Error('Asset approval required.'), { code: 'ASSET_APPROVAL_REQUIRED' });
@@ -68,6 +68,14 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
     if (asset?.id !== id) throw new TypeError('Invalid trusted asset descriptor.');
     signal?.throwIfAborted();
     return storage.inspect(asset, { signal });
+  };
+  install.partial = async (id, { signal } = {}) => {
+    if (typeof storage.partial !== 'function') return null;
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) throw new TypeError('Invalid asset ID.');
+    signal?.throwIfAborted();
+    const asset = await resolveAsset(id);
+    if (asset?.id !== id) throw new TypeError('Invalid trusted asset descriptor.');
+    return storage.partial(asset, { signal });
   };
   return Object.freeze(install);
 }

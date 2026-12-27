@@ -1680,6 +1680,8 @@ test('共通タブ描画検査は選択・無効状態の欠落を拒否する',
   assert.equal(assessGuiControlStateSamples(samples), true);
   assert.equal(assessGuiControlStateSamples({ ...samples, disabled: { ...samples.disabled, disabled: false } }), false);
   assert.equal(assessGuiControlStateSamples({ ...samples, selected: null }), false);
+  assert.equal(assessGuiControlStateSamples({ ...samples, selected: { ...samples.selected,
+    background: 'color(srgb 0.09 0.09 0.09 / 0.12)' } }), true);
 });
 import { assessSettingsTabPointerSamples, runSettingsTabPointerThemes, restoreSettingsTabPointer, waitForSettingsTabPointerState } from '../../src/electron/gui-smoke-settings-tab-pointer.js';
 import { createSettingsPointerInput } from '../../src/electron/gui-smoke-settings-tab-pointer.js';
@@ -1825,11 +1827,12 @@ test('設定タブの両テーマ検査は失敗時にも元の状態を復元�
 
 test('設定タブの押下描画はホバーと区別できることを要求する', () => {
   const samples = { normal: { background: 'transparent', appearance: 'normal' },
-    hover: { background: 'transparent', appearance: 'hover', hovered: true },
-    pressed: { background: 'transparent', appearance: 'pressed', active: true }, restored: true };
+    hover: { background: 'hover', appearance: 'hover', hovered: true },
+    pressed: { background: 'pressed', appearance: 'pressed', active: true }, restored: true };
   assert.equal(assessSettingsTabPointerSamples(samples), true);
   assert.equal(assessSettingsTabPointerSamples({ ...samples, pressed: { ...samples.pressed, appearance: samples.hover.appearance } }), false);
   assert.equal(assessSettingsTabPointerSamples({ ...samples, hover: { ...samples.hover, hovered: false } }), false);
+  assert.equal(assessSettingsTabPointerSamples({ ...samples, pressed: { ...samples.pressed, background: samples.hover.background } }), false);
 });
 import { inspectEmojiPickerOperations, assessEmojiPickerOperations } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
 

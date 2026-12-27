@@ -1,0 +1,79 @@
+import { assessMediaResourcePolicy } from '../domain/media-resource-policy.js';
+
+const busy = () => Object.assign(new Error('Media resources are busy.'), { code: 'MEDIA_RESOURCE_BUSY' });
+// 所有会話バックエンドだけを包み、退避中は新しい会話生成を拒否する。
+export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, onRestoreFailure = () => {} }) {
+  if (![getPolicy, getIntent, confirm, onRestoreFailure].every(port => typeof port === 'function')) throw new TypeError('Resource ports required.');
+  let backend, exclusive = false, media = 0, intent = 0, chain = Promise.resolve();
+  const serial = operation => { const result = chain.then(operation); chain = result.catch(() => {}); return result; };
+  function wrapBackend(raw) {
+    if (backend || !['getLifecycleStatus', 'beginGeneration', 'start', 'stop', 'restart', 'recover']
+      .every(key => typeof raw?.[key] === 'function')) throw new TypeError('A single owned backend is required.');
+    backend = raw;
+    const facade = { ...raw, beginGeneration() {
+      if (exclusive) throw busy();
+      return raw.beginGeneration();
+    } };
+    for (const action of ['start', 'stop', 'restart', 'recover']) {
+      facade[action] = (...args) => {
+        intent++;
+        if (exclusive && action !== 'stop') return Promise.reject(busy());
+        // 通常の起動取消は既存サービスへ即時に伝える。
+        return exclusive ? serial(() => raw[action](...args)) : raw[action](...args);
+      };
+    }
+    return Object.freeze(facade);
+  }
+  async function restore(epoch, settings) {
+    if (intent !== epoch || getIntent() !== settings || backend.getLifecycleStatus().state !== 'stopped') return;
+    try { await backend.start(); } catch (error) { onRestoreFailure(error); }
+  }
+  return Object.freeze({ wrapBackend,
+    assertConversationAvailable() { if (exclusive) throw busy(); },
+    acquireMedia: ({ capacity, signal } = {}) => {
+      const requestedIntent = intent;
+      return serial(async () => {
+      if (intent !== requestedIntent) throw busy();
+      signal?.throwIfAborted();
+      const status = backend?.getLifecycleStatus();
+      const conversation = !status || status.state === 'stopped' ? { state: 'absent', owned: false }
+        : { state: status.state === 'waiting' && !status.activeGenerations ? 'idle'
+          : status.state === 'generating' || status.activeGenerations ? 'busy' : 'unknown', owned: status.owned === true };
+      if (exclusive) throw busy();
+      let policy = getPolicy();
+      let decision = assessMediaResourcePolicy(policy, { capacity, conversation,
+        ...(conversation.owned && conversation.state === 'idle' && !media && capacity !== 'unknown'
+          ? { afterOffload: 'available' } : {}) });
+      if (decision.action === 'confirm') {
+        if (await confirm({ capacity, conversation }) !== true) throw busy();
+        if (intent !== requestedIntent) throw busy();
+        policy = 'automatic';
+        decision = assessMediaResourcePolicy(policy, { capacity, conversation });
+      }
+      if (decision.action === 'wait' || (decision.action === 'offload' && (!backend || media))) throw busy();
+      let offloaded = false, epoch, settings;
+      if (decision.action === 'offload') {
+        exclusive = true; epoch = intent; settings = getIntent();
+        try {
+          await backend.stop();
+          offloaded = true;
+          signal?.throwIfAborted();
+        } catch (error) {
+          if (offloaded) await restore(epoch, settings);
+          exclusive = false; throw error;
+        }
+      }
+      media++;
+      let released = false;
+      return Object.freeze({ offloaded, release: () => serial(async () => {
+        if (released) return;
+        released = true; media--;
+        if (offloaded) {
+          try { await restore(epoch, settings); }
+          finally { exclusive = false; }
+        }
+      }) });
+      });
+    }
+  });
+}

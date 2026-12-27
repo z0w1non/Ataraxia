@@ -200,6 +200,14 @@ try {
   assert.equal(archiveEntries.some((entry) => entry.startsWith('node_modules/.bin/')), false,
     'Packaged ASAR must omit development command shims.');
   assert.ok(archiveEntries.includes('docs/THIRD_PARTY_NOTICES.md'), 'Packaged ASAR must include third-party notices.');
+  const fontManifest = JSON.parse(await readFile(path.join(repositoryRoot, 'assets', 'fonts', 'manifest.json'), 'utf8'));
+  for (const entry of Object.values(fontManifest)) {
+    for (const name of Object.keys(entry.files)) {
+      const file = `assets/fonts/${name}`;
+      assert.ok(archiveEntries.includes(file), `Packaged ASAR must include ${file}.`);
+      assert.deepEqual(extractFile(archivePath, path.join('assets', 'fonts', name)), await readFile(path.join(repositoryRoot, file)));
+    }
+  }
   const noticeText = await readFile(path.join(repositoryRoot, 'docs', 'THIRD_PARTY_NOTICES.md'), 'utf8');
   for (const file of ['LICENSE', 'docs/THIRD_PARTY_NOTICES.md']) {
     assert.ok(archiveEntries.includes(file), `Packaged ASAR must include ${file}.`);

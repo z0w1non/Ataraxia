@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerManagedMediaAssetsIpc } from '../../src/electron/managed-media-assets-ipc.js';
+import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from '../../src/electron/managed-media-assets-ipc.js';
 
 test('固定資産の IPC は信頼済み画面、許可、取消と再開 ID を検証する', async () => {
   const handlers = new Map(), messages = [];
@@ -30,13 +30,49 @@ test('固定資産の IPC は信頼済み画面、許可、取消と再開 ID �
   assert.equal((await handle('status')(event)).installed, false);
   await assert.rejects(handle('install')({ ...event, sender: { id: 5 } }));
   await assert.rejects(handle('install')(event, '../other'), TypeError);
+  await assert.rejects(handle('status')(event, '../other'), TypeError);
+  await assert.rejects(handle('install')(event, undefined, '../other'), TypeError);
+  assert.equal((await handle('status')(event, 'ffmpeg-windows')).availableVersion, '9.0.2');
+  const model = await handle('status')(event, 'sdxl-base-1');
+  assert.equal(model.bytes, 6938078334);
+  assert.equal(model.license, 'CreativeML Open RAIL++-M');
   assert.equal(calls, 0);
   const pending = handle('install')(event);
   assert.equal((await handle('install')(event)).code, 'ASSET_BUSY');
   assert.equal((await handle('status')(event)).busy, true);
   await handle('cancel')(event);
   assert.deepEqual(await pending, { ok: false, code: 'CANCELLED', resumeId: '12345678-1234-4234-8234-123456789abc' });
-  assert.equal(messages.length, 1);
+  const token = '12345678-1234-4234-8234-123456789abc';
+  await assert.rejects(handle('install')(event, undefined, 'sdxl-base-1', 'invalid'), TypeError);
+  const scoped = handle('install')(event, undefined, 'sdxl-base-1', token);
+  await handle('cancel')(event);
+  await handle('cancel')(event, '87654321-1234-4234-8234-123456789abc');
+  assert.equal((await handle('status')(event)).busy, true);
+  await handle('cancel')(event, token);
+  assert.equal((await scoped).code, 'CANCELLED');
+  assert.equal(messages.length, 2);
   dispose();
   assert.equal(handlers.size, 0);
+});
+
+test('バックエンド操作は信頼済み画面と確認済みの操作に限定する', async () => {
+  const handlers = new Map(), calls = [];
+  const window = { webContents: { id: 4, getURL: () => 'file:///app' } };
+  const event = { sender: { id: 4 }, senderFrame: { parent: null, url: 'file:///app' } };
+  let allowed = false;
+  const manager = Object.fromEntries(['status', 'start', 'stop', 'restart'].map(name =>
+    [name, () => { calls.push(name); return { state: name }; }]));
+  const dispose = registerComfyManagementIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window, manager, confirm: async () => allowed
+  });
+  const action = handlers.get('ataraxia:comfy-management:action');
+  assert.throws(() => handlers.get('ataraxia:comfy-management:status')({ ...event, sender: { id: 5 } }));
+  await assert.rejects(action(event, 'execute'), TypeError);
+  assert.deepEqual(await action(event, 'start'), { cancelled: true });
+  assert.deepEqual(calls, []);
+  allowed = true;
+  assert.deepEqual(await action(event, 'restart'), { cancelled: false, status: { state: 'restart' } });
+  assert.deepEqual(calls, ['restart']);
+  dispose(); assert.equal(handlers.size, 0);
 });

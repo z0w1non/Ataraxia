@@ -2,6 +2,8 @@ import { createReadStream } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
+import { performance } from 'node:perf_hooks';
+import { freemem } from 'node:os';
 import path from 'node:path';
 import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
@@ -9,12 +11,16 @@ import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-po
 import { createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp-port-ownership.js';
 import { createKoboldCppLaunchPlan } from '../src/domain/koboldcpp-launch.js';
 import { createSessionGoalContinuationApplication } from '../src/application/session-goal-continuation-application.js';
+import { createModelSettingTrial } from '../src/application/model-setting-trial.js';
 import { evaluateSessionGoal } from '../src/domain/session-goal-evaluation.js';
+import { assertJsonSchema } from '../src/domain/json-schema-validation.js';
 import { getSessionGoalControlRoles, bindSessionGoalControlRole, validateSessionGoalControlOutput } from '../src/domain/session-goal-control-roles.js';
 
-// 先行24回の測定に続く残り6回を上限とする。
+// 承認済み測定の再確認には、その都度明示的な実行許可が必要になる。
+const settingsOnly = process.argv.slice(2).join(' ') === '--settings-trial-2';
+const maxCalls = settingsOnly ? 2 : 3;
 if (process.platform !== 'win32' || process.arch !== 'x64'
-    || process.argv.slice(2).join(' ') !== '--remaining-approved-6') throw new Error('明示実行が必要です。');
+    || (!settingsOnly && process.argv.slice(2).join(' ') !== '--completed-evidence-3')) throw new Error('明示実行が必要です。');
 const signal = AbortSignal.timeout(900000);
 const inspect = createKoboldCppPortOwnershipInspector();
 const spawn = createPlatformBackgroundSpawn({ platform: 'win32', reportChildPid: true,
@@ -24,7 +30,7 @@ let child, calls = 0, port;
 const log = data => console.log(JSON.stringify(data));
 async function complete(_config, request, options = {}) {
   signal.throwIfAborted();
-  if (calls >= 6 || await inspect({ port, pid: await child.listenerPid, ownsPid: child.ownsPid, signal }) !== 'owned') {
+  if (calls >= maxCalls || await inspect({ port, pid: await child.listenerPid, ownsPid: child.ownsPid, signal }) !== 'owned') {
     throw new Error('Measurement budget or ownership unavailable.');
   }
   calls++;
@@ -62,9 +68,17 @@ try {
         { name: 'ubatchsize', value: 128 }, { name: 'quantkv', value: 'q8_0' }] } });
   child = await processPort.startProcess(plan);
   await processPort.waitUntilReady({ host: '127.0.0.1', port, child, timeoutMs: 180000, signal });
+  if (settingsOnly) {
+    const config = { api_server: 'http://127.0.0.1:' + port, generate_path: '/v1/chat/completions',
+      model_id: 'local', protocol: 'koboldcpp', override: { temperature: 0, max_tokens: 512, seed: 123 } };
+    const trial = createModelSettingTrial({ getConfig: async () => config, authorize: async () => true, complete,
+      observe: async () => ({ ram: { free_bytes: freemem() } }), now: () => performance.now(), kind: 'local_model' });
+    log({ phase: 'settings_trial', report: await trial({ temperature: 0.2 }, { signal }), calls });
+  } else {
   const goal = { schema_version: 1, revision: 1, mode_enabled: true, progress: null,
     goal: { original: 'Return a JSON object with color equal to red.', conditions: [], constraints: [] } };
-  const evidence = [], roles = getSessionGoalControlRoles();
+  const evidence = [{ id: 'e0', criterion_id: 'goal:original', kind: 'verification', outcome: 'passed', revision: 1 }];
+  const roles = getSessionGoalControlRoles();
   let control = { goal_revision: 1, revision: 2, status: 'ready' }, dispatches = 0, stopped = false, app, repairs = 0;
   const snapshot = async () => ({ project: 'p', session: 's', goalRevision: 1, version: 'v' + evidence.length,
     instructions: [], evidence: structuredClone(evidence), blockers: [],
@@ -83,13 +97,16 @@ try {
         const response = await complete({}, { response_format: { type: 'json_schema', json_schema: {
           name: roleId, strict: true, schema: definition.output_schema } }, messages: [
           { role: 'system', content: definition.system_prompt + ' Return only JSON matching this schema: ' + JSON.stringify(definition.output_schema)
-            + ' Use revision ' + current.goalRevision + ' exactly. Use exact criterion and evidence IDs from the snapshot. Without evidence, mark criteria unmet. '
+            + ' Use revision ' + current.goalRevision + ' exactly. Use exact criterion and evidence IDs from the snapshot. '
+            + 'If every criterion has passed verification, use complete and satisfied with the matching evidence IDs. '
+            + 'Without evidence, mark criteria unmet. '
             + (attempt ? 'The previous response was rejected. Check all required fields and IDs.' : '') },
           { role: 'user', content: JSON.stringify({ snapshot: current, prior }) }
         ] }, { signal: roleSignal });
         let proposal;
         try {
           proposal = parse(response);
+          assertJsonSchema(proposal, definition.output_schema);
           validateSessionGoalControlOutput(roleId, proposal, { snapshot: current,
             assessment: prior?.proposal ? evaluateSessionGoal(current, prior.proposal) : undefined });
           return { roleId, goalRevision: 1, evidenceVersion: current.version, proposal };
@@ -99,7 +116,7 @@ try {
             .find(value => error.message.includes(value)) ?? error.code ?? 'domain_validation';
           log({ phase: 'role_rejected', role: roleId, stage: proposal ? 'validation' : 'json', reason,
             finish_reason: choice?.finish_reason ?? null, content_length: choice?.message?.content?.length ?? null });
-          if (repairs++ >= 1 || calls >= 6) throw error;
+          if (repairs++ >= 1 || calls >= 3) throw error;
         }
       }
       throw new Error('Role validation failed.');
@@ -139,7 +156,8 @@ try {
     const result = await app.run({ project: 'p', session: 's' });
     log({ phase: 'goal_resumed', status: result.status, reason: result.reason, evidence: evidence.length, dispatches, calls });
   }
-  log({ phase: 'complete', calls, unused: 6 - calls });
+  }
+  log({ phase: 'complete', calls, unused: maxCalls - calls });
 } finally {
   if (child) await processPort.stopProcess(child);
 }

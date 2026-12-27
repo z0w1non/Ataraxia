@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { assertJsonSchema } from '../../src/domain/json-schema-validation.js';
 import { createRoleExecutionApplication } from '../../src/application/role-execution-application.js';
 import { createWorkflowExecutionApplication } from '../../src/application/workflow-execution-application.js';
+import { createSessionTaskRoleDefinitions } from '../../src/application/session-task-template.js';
 import { identifyWorkspaceReferences } from '../../src/domain/workspace-reference-citations.js';
 import { hashUtf8Sha256 as hash } from '../../src/platform/node-sha256.js';
 import { createWorkflowRequestBudget } from '../../src/domain/workflow-request-budget.js';
@@ -15,6 +16,34 @@ import { createDiagnosticLogger } from '../../src/platform/diagnostic-logger.js'
 function serializeRoleFixture(result) {
   return JSON.stringify(result.workflow ? { clarification_questions: [], ...result } : result);
 }
+
+test('媒体の合成実行は選んだ役割だけを順番に実行し最終回答へ結果を渡す', async () => {
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
+  const ids = ['media_planner', 'prompt_designer', 'media_generator', 'media_reviewer'];
+  contracts.candidate_roles.enabled = ids;
+  const mediaRoles = createSessionTaskRoleDefinitions({ roleContracts: contracts, locale: {} })
+    .filter(role => ids.includes(role.id));
+  for (const selected of [['media_generator'], ids]) {
+    const task = fixture();
+    task.roles.push(...mediaRoles);
+    const calls = [];
+    const { app, commitCalls } = setup(async ({ role, input }) => {
+      calls.push(role.id);
+      if (role.id === 'core') return { result: 'plan', role_text: '設計',
+        workflow: { roles: selected.map(id => ({ role: id, display_name: id })) } };
+      if (role.id === 'reporter') {
+        assert.ok(Object.keys(input.results).length >= selected.length);
+        return { result: 'done', role_text: '報告', response_text: '条件案を確認しました。' };
+      }
+      return { result: '条件案', role_text: '準備' };
+    }, { commitStageResult: async () => ({ files_changed: [], commands_run: [] }) });
+    const result = await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
+      request: '合成媒体の条件を準備してください' });
+    assert.deepEqual(calls, ['core', ...selected, 'reporter']);
+    assert.deepEqual(commitCalls, []);
+    assert.ok(result.state.history.some(entry => entry.role === 'reporter' && entry.status === 'complete'));
+  }
+});
 
 test('合成実行履歴を再生して実行時のCore生成と最終遷移を照合する', async () => {
   const task = fixture();

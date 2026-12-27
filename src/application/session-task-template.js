@@ -19,6 +19,23 @@ export function resolveConfiguredTaskRoles(roleContracts) {
     throw new TypeError('Candidate role contracts are invalid.');
   }
   const ids = new Set(roles.map(role => role?.id));
+  const ordering = candidates.after_if_selected ?? {};
+  if (!ordering || typeof ordering !== 'object' || Array.isArray(ordering)
+      || Object.entries(ordering).some(([id, after]) => !Object.hasOwn(candidates.purposes, id)
+        || !Array.isArray(after) || new Set(after).size !== after.length || after.some(other =>
+          typeof other !== 'string' || other === id || !Object.hasOwn(candidates.purposes, other)))) {
+    throw new TypeError('Candidate role ordering is invalid.');
+  }
+  const visiting = new Set(), checked = new Set();
+  function checkOrder(id) {
+    if (visiting.has(id)) throw new TypeError('Candidate role ordering contains a cycle.');
+    if (checked.has(id)) return;
+    visiting.add(id);
+    for (const predecessor of Object.hasOwn(ordering, id) ? ordering[id] : []) checkOrder(predecessor);
+    visiting.delete(id); checked.add(id);
+  }
+  for (const id of Object.keys(ordering)) checkOrder(id);
+  const enabledIds = new Set([...ids, ...candidates.enabled]);
   const selected = candidates.enabled.map(id => {
     if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(id)
         || ids.has(id) || !Object.hasOwn(candidates.purposes, id)
@@ -26,7 +43,9 @@ export function resolveConfiguredTaskRoles(roleContracts) {
       throw new TypeError('Candidate role selection is invalid.');
     }
     ids.add(id);
+    const predecessors = Object.hasOwn(ordering, id) ? ordering[id].filter(other => enabledIds.has(other)) : [];
     return { id, system_prompt: `agent_${id}`, purpose: candidates.purposes[id],
+      ...(predecessors.length ? { after_if_selected: predecessors } : {}),
       input_schema_ref: candidates.input_schema_ref, output_schema_ref: candidates.output_schema_ref,
       message_structure: { roles: ['system', 'user'] } };
   });
@@ -64,6 +83,7 @@ export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
       display_name: typeof localizedName === 'string' && localizedName.trim() ? localizedName : role.id,
       system_prompt: role.system_prompt,
       purpose: role.purpose,
+      ...(role.after_if_selected ? { after_if_selected: [...role.after_if_selected] } : {}),
       input_schema: resolveSchema(roleContracts, role.input_schema_ref),
       output_schema: outputSchema,
     };

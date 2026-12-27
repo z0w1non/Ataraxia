@@ -20,6 +20,14 @@ function setPath(target, path, value) {
   current[segments.at(-1)] = value;
 }
 
+function isValidMediaModelDirectories(value) {
+  return Array.isArray(value) && value.length <= 7 && value.every(item => typeof item === 'string'
+    && item.length <= 1024 && !/[\x00-\x1f]/u.test(item)
+    && /^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+|\/)/u.test(item)
+    && !item.split(/[\\/]/u).some(part => part === '.' || part === '..'))
+    && new Set(value.map(item => item.toLowerCase())).size === value.length;
+}
+
 function isValidKoboldCppStartupParameters(value) {
   if (!Array.isArray(value) || value.length > 128) return false;
   const names = new Set();
@@ -102,10 +110,11 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
         ? path.slice('koboldcpp.request_parameters.'.length) : null;
       const hasModelRule = modelParameter !== null && Object.hasOwn(MODEL_REQUEST_PARAMETER_RULES, modelParameter);
       if (hasModelRule) validateModelRequestParameters({ [modelParameter]: value });
-      if (Array.isArray(expected) && path !== 'koboldcpp.startup_parameters') {
+      if (Array.isArray(expected) && !['koboldcpp.startup_parameters', 'media_model_directories'].includes(path)) {
         throw new TypeError(`Configuration path requires its dedicated settings editor: ${path}`);
       }
-      const valid = Array.isArray(expected) ? isValidKoboldCppStartupParameters(value)
+      const valid = path === 'media_model_directories' ? isValidMediaModelDirectories(value)
+        : Array.isArray(expected) ? isValidKoboldCppStartupParameters(value)
         : expected === null ? value === null
         : typeof expected === 'number' ? Number.isFinite(value) && (hasModelRule || !Number.isInteger(expected) || Number.isSafeInteger(value))
           : typeof expected === typeof value;
@@ -115,7 +124,8 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
             'workflow_settings.max_workflow_roles'].includes(path) && value < 1)) {
         throw new TypeError(`Configuration value is invalid for: ${path}`);
       }
-      if ((path === 'api_type' && value !== 'koboldcpp')
+      if ((path === 'media_resource_policy' && !['automatic', 'concurrent', 'generation_first', 'conversation_first', 'low_memory', 'manual'].includes(value))
+          || (path === 'api_type' && value !== 'koboldcpp')
           || (path === 'gui.density' && !['compact', 'standard', 'comfortable'].includes(value))
           || (path === 'gui.palette_shortcut' && !WORKSPACE_COMMAND_SHORTCUTS.includes(value))
           || (['gui.sidebar_width', 'gui.details_width'].includes(path) && (value < 240 || value > 480))

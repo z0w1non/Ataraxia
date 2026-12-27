@@ -7,7 +7,7 @@ const widths = new Map([['BOOL', 1], ['U8', 1], ['I8', 1], ['F8_E4M3', 1], ['F8_
 const invalid = () => Object.assign(new Error('Invalid safetensors file.'), { code: 'INVALID_SAFETENSORS' });
 
 // 重み本体を読み込まず、ヘッダー、形状、オフセットと実ファイル長を照合する。
-export async function inspectSafetensors(file) {
+export async function inspectSafetensors(file, { kind } = {}) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.safetensors') throw invalid();
   const info = await lstat(file);
   if (!info.isFile() || info.isSymbolicLink() || path.relative(file, await realpath(file)) !== ''
@@ -30,6 +30,25 @@ export async function inspectSafetensors(file) {
     try { header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readExact(Number(length), 8))); }
     catch { throw invalid(); }
     if (!header || typeof header !== 'object' || Array.isArray(header)) throw invalid();
+    if (kind !== undefined && !['lora', 'controlnet', 'upscale'].includes(kind)) throw invalid();
+    if (kind === 'upscale') {
+      const tensors = Object.entries(header).filter(([name, tensor]) => name !== '__metadata__'
+        && name.endsWith('weight') && Array.isArray(tensor?.shape) && tensor.shape.length === 4);
+      // 画像拡大ネットワークの畳み込み重みを要求する。対応方式は実行時にも照合する。
+      if (tensors.length < 3 || !tensors.some(([, tensor]) => tensor.shape[1] === 3)) throw invalid();
+    }
+    if (kind === 'lora') {
+      const names = Object.keys(header), keys = new Set(names);
+      const paired = names.some(name => name.endsWith('.lora_down.weight') && keys.has(name.replace(/\.lora_down\.weight$/u, '.lora_up.weight'))
+        || name.endsWith('.lora_A.weight') && keys.has(name.replace(/\.lora_A\.weight$/u, '.lora_B.weight')));
+      if (!paired) throw invalid();
+    }
+    if (kind === 'controlnet') {
+      const names = Object.keys(header);
+      const native = names.some(name => name.includes('input_hint_block.')) && names.some(name => name.includes('zero_convs.'));
+      const diffusers = names.some(name => name.includes('controlnet_cond_embedding.')) && names.some(name => name.includes('controlnet_down_blocks.'));
+      if (!native && !diffusers) throw invalid();
+    }
     const ranges = [];
     for (const [name, tensor] of Object.entries(header)) {
       if (name === '__metadata__') {

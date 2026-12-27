@@ -11,11 +11,12 @@ function matchesOwnedEndpoint(config, endpoint) {
   return !address.username && !address.password && !address.search && !address.hash && address.origin === owned.origin;
 }
 
-export function createTrackedBackendCompletion({ sendCompletion, getBackend } = {}) {
+export function createTrackedBackendCompletion({ sendCompletion, getBackend, assertAvailable = () => {} } = {}) {
   if (typeof sendCompletion !== 'function' || typeof getBackend !== 'function') {
     throw new TypeError('Completion and backend ports are required.');
   }
   return async function sendTrackedCompletion(config, request, options) {
+    assertAvailable();
     const backend = getBackend();
     if (!backend || !matchesOwnedEndpoint(config, backend.getOwnedEndpoint())) return sendCompletion(config, request, options);
     const release = backend.beginGeneration();

@@ -50,6 +50,7 @@ export function resolveSettingsSearchGroup(query) {
 
 const settingsSearchTargets = [
   ['display density', 'gui-density'], ['表示密度', 'gui-density'],
+  ['display font', 'gui-font-family'], ['表示フォント', 'gui-font-family'], ['BIZ UD Gothic', 'gui-font-family'], ['UDEV Gothic', 'gui-font-family'],
   ['reset panel background settings', 'gui-panel-surface-reset'], ['背景面の設定を初期化', 'gui-panel-surface-reset'],
   ['panel background opacity', 'gui-panel-opacity'], ['パネル背景の不透明度', 'gui-panel-opacity'],
   ['panel background blur', 'gui-panel-blur'], ['パネル背景のぼかし', 'gui-panel-blur'],
