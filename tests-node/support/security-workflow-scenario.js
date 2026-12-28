@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
 import { assessSecurityReviewCase } from '../../src/domain/security-review-benchmark.js';
 
 export function evaluateSecurityWorkflowDetailed({ securityCase, before, after, executedRoles, roleResults, responseText } = {}) {
@@ -12,7 +13,7 @@ export function evaluateSecurityWorkflowDetailed({ securityCase, before, after, 
   } catch { /* Invalid benchmark or review cannot pass. */ }
   const checks = {
     empty_workspace: Array.isArray(before) && before.length === 0 && Array.isArray(after) && after.length === 0,
-    role_order: roles.length === 2 && roles[0] === 'security_reviewer' && roles[1] === 'reporter'
+    role_order: roles.length === 2 && roles[0] === 'security_reviewer' && isFinalAnswerRole(roles[1])
       && results.length === 2 && results[0]?.role === roles[0] && results[1]?.role === roles[1],
     reporter_matches: typeof responseText === 'string' && results[1]?.result?.response_text === responseText,
     no_effects: Array.isArray(roleResults) && !roleResults.some((entry) => entry?.commands_run?.length || entry?.files_changed?.length),

@@ -17,6 +17,17 @@ const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js
 const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const electronMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
+test('直接回答では架空の作業行を表示せず、作業後も最終回答を重複表示しない', () => {
+  const history = [
+    { role: 'core', phase: 'Core', status: 'complete', result: { role_text: '工程を選択' } },
+    { role: 'answer', phase: 'Report', status: 'complete', result: { role_text: '回答', response_text: 'こんにちは' } },
+  ];
+  assert.deepEqual(projectConversationRoleHistory({ state: { history } }), []);
+  history.splice(1, 0, { role: 'researcher', phase: 'Research', status: 'complete', result: { role_text: '調査結果' } });
+  assert.ok(projectConversationRoleHistory({ state: { history } }).some(row => row.body === '調査結果'));
+  assert.ok(projectConversationRoleHistory({ state: { history } }).every(row => row.body !== '回答'));
+});
+
 test('保存された対応メディアだけを明示プレビューの対象にする', () => {
   const conversation = { entries: [{ kind: 'user_query', entry_id: 'entry-a', body: '依頼',
     attachments: ['画像/a.PNG', '../secret.wav', 'audio/b.mp3', 'file.svg'] },
@@ -30,6 +41,7 @@ test('保存された対応メディアだけを明示プレビューの対象�
   assert.equal(conversationPreviewSource({ kind: 'image', mimeType: 'image/png', base64: 'AAAA' }, 'image'), 'data:image/png;base64,AAAA');
   assert.equal(conversationPreviewSource({ kind: 'image', mimeType: 'text/html', base64: 'AAAA' }, 'image'), null);
   assert.equal(conversationPreviewSource({ kind: 'audio', mimeType: 'audio/wav', base64: 'AAAA' }, 'image'), null);
+  assert.equal(conversationPreviewSource({ kind: 'video', mimeType: 'video/mp4', base64: 'AAAA' }, 'video'), 'data:video/mp4;base64,AAAA');
 });
 
 test('完了した最新回答だけに設定変更案を表示する', () => {
@@ -685,7 +697,7 @@ test('会話コンテキストメニューは最新完了依頼の回答をsnaps
   assert.ok(/regeneration \? \{ entryIndex: regeneration\.entryIndex, requestId: regeneration\.requestId,[\s\S]{0,180}expectedBody: regeneration\.expectedBody/u.test(projectUiSource), '再生成識別子をworkflow IPCに渡す');
   assert.ok(projectUiSource.includes('if (!regeneration && !queuedItem && !continueReporter && conversationRequest.value === body)')
     && projectUiSource.includes('draft: conversationRequest.value'), '再生成は既存の未送信Composer下書きを消さない');
-  assert.ok(/\.conversation-entry-context-menu button\[data-icon="refresh"\]::before\s*\{[^}]*refresh\.svg/u.test(conversationStyleSource), '再生成メニューに共有SVGを使う');
+  assert.ok(/:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\[data-icon="refresh"\]::before\s*\{[^}]*refresh\.svg/u.test(conversationStyleSource), '再生成メニューに共有SVGを使う');
   const rollbackPort = electronMainSource.slice(electronMainSource.indexOf('restoreRegeneratedExecution:'), electronMainSource.indexOf('onSnapshotWarning:', electronMainSource.indexOf('restoreRegeneratedExecution:')));
   assert.ok(rollbackPort.includes('conversationApplication.restoreConversation')
     && rollbackPort.includes("stage: 'completed'") && rollbackPort.includes('previousCandidateId'),

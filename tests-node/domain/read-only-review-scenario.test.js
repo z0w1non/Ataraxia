@@ -14,6 +14,7 @@ test('読取専用レビューは原本保持と根拠のある回答を要求�
   const run = { before, after: [artifact()], executedRoles: ['reviewer', 'reporter'],
     responseText: 'review-note.md の承認期限は30日と45日で矛盾しています。' };
   assert.equal(evaluateReadOnlyReview(run), true);
+  assert.equal(evaluateReadOnlyReview({ ...run, executedRoles: ['reviewer', 'answer'] }), true);
   assert.equal(evaluateReadOnlyReview({ ...run, after: [artifact('changed')] }), false);
   assert.equal(evaluateReadOnlyReview({ ...run, after: [...before, { path: 'extra.txt', sha256: 'a'.repeat(64) }] }), false);
   assert.equal(evaluateReadOnlyReview({ ...run, executedRoles: ['executor', 'reviewer', 'reporter'] }), false);

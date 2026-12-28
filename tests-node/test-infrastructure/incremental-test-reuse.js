@@ -13,7 +13,7 @@ const audited = Object.freeze({
     count: 2, files: {
       'tests-node/electron/gui-smoke-contrast-waits.test.js': '89486219eb37d70bd039be1dd7074fd1a8912f768cbb92a67167087265c7a41c',
       'src/electron/gui-smoke-color-contrast.js': '5acea4ca4ac44c83390389d2f60a04471f1174eb53caa021bc1e01a6259ee23a',
-      'src/electron/main.js': '7814ed7378c6abcfbd194473ba35f4429b3d2f1160dc1f5e926330614c626a04',
+      'src/electron/main.js': 'a8edf1871abcb59d1506801f1fcffe9ffa38cb1448ffdcf01886cf6cd8ad5f29',
     },
   },
   'domain/conversation-quote.test.js': {
@@ -107,10 +107,10 @@ export async function prepareCaseSelection({ root, files, changedPaths,
       const imports = [...text.matchAll(/\b(?:from\s*|import\s*)['"]([^'"]+)['"]/gu)].map((match) => match[1]);
       if (JSON.stringify(imports) !== JSON.stringify(expected)) return null;
     }
-    // GUI検査補助の共有利用元判定を更新した。GUI実行器が使う依存探索関数は変更していない。
+    // 固定ブリッジ試験の監査指紋を更新した。依存探索関数の動作は変更していない。
     for (const [source, expected] of [
       ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', '3d3270fdd475b291bad3f9312dad52f80775ed4eeb86b3a7bf90fc47e099e8ad'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', '234930de2d853416aff171547b7198c037c0d6d4a66d9ba5452467d7a404c36b'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'be0f28f5b5fd99b8ded040bb6cd9a4622b2702c8979064cff379300f4572a057'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

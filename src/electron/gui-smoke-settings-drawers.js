@@ -20,11 +20,26 @@ export async function inspectSettingsDrawers(assessStates, waitForDom) {
     let subpagesVerified = true;
     if (['model-connection', 'generation'].includes(pageId)) {
       const buttons = [...document.querySelectorAll('[data-settings-subpage-button]')];
+      const labelRange = document.createRange();
+      labelRange.selectNodeContents(tab);
+      const parentLabelLeft = labelRange.getBoundingClientRect().left;
+      const aligned = buttons.every((button) => {
+        const style = getComputedStyle(button);
+        const iconLeft = button.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        return Math.abs(iconLeft - parentLabelLeft) <= 1 && style.justifyContent === 'flex-start';
+      });
       const expected = pageId === 'model-connection' ? 'models' : 'parameters';
       const target = buttons.find(button => button.dataset.settingsSubpageButton === expected);
       target?.click();
+      await Promise.all([tab, target].flatMap(element => element?.getAnimations?.() ?? [])
+        .map(animation => animation.finished.catch(() => {})));
+      const parentStyle = getComputedStyle(tab);
+      const childStyle = target && getComputedStyle(target);
+      const hovered = tab.matches?.(':hover, :active') || target?.matches?.(':hover, :active');
+      const selectedStylesMatch = Boolean(childStyle && parentStyle.transitionDuration === childStyle.transitionDuration
+        && (hovered || parentStyle.backgroundColor === childStyle.backgroundColor));
       const groups = [...page.querySelectorAll('[data-settings-subpage]')];
-      subpagesVerified = buttons.length >= 5 && target?.getAttribute('aria-current') === 'page'
+      subpagesVerified = aligned && selectedStylesMatch && buttons.length >= 5 && target?.getAttribute('aria-current') === 'page'
         && groups.some(group => group.dataset.settingsSubpage === expected && group.getClientRects().length > 0)
         && groups.every(group => group.dataset.settingsSubpage === expected || group.getClientRects().length === 0);
     }

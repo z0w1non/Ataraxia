@@ -19,8 +19,8 @@ export function validateImagePostprocessing(value, { count = 1, width, height } 
   }
   // 超解像で透明度が失われないよう、透明化は最後に行う。
   if (value.background) {
-    const { color, tolerance } = validateBackgroundRemoval({ ...value.background, imageId: placeholder });
-    result.background = { color, tolerance };
+    const { method, color, tolerance } = validateBackgroundRemoval({ ...value.background, imageId: placeholder });
+    result.background = method ? { method } : { color, tolerance };
   }
   return result;
 }

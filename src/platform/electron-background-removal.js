@@ -1,6 +1,35 @@
 import { findBackgroundPixels, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateGeneratedPng } from './validate-generated-png.js';
 
+// ComfyUI の前景マスクを元画像の乗算済み BGRA に適用する。
+export function createElectronForegroundMaskApplication(nativeImage) {
+  if (typeof nativeImage?.createFromBuffer !== 'function' || typeof nativeImage?.createFromBitmap !== 'function') {
+    throw new TypeError('Image codec required.');
+  }
+  return (source, mask, { signal } = {}) => {
+    signal?.throwIfAborted();
+    const { width, height } = validateGeneratedPng(source), dimensions = validateGeneratedPng(mask);
+    if (dimensions.width !== width || dimensions.height !== height) throw new Error('Mask dimensions changed.');
+    function decode(bytes) {
+      const image = nativeImage.createFromBuffer(bytes), size = image.getSize();
+      if (image.isEmpty() || size.width !== width || size.height !== height) throw new Error('Image decoding failed.');
+      const bitmap = image.toBitmap({ scaleFactor: 1 });
+      if (bitmap.length !== width * height * 4) throw new Error('Invalid image bitmap.');
+      return bitmap;
+    }
+    const output = Buffer.from(decode(source)), foreground = decode(mask);
+    for (let p = 0; p < output.length; p += 4) {
+      const coverage = foreground[p];
+      for (let channel = 0; channel < 4; channel++) output[p + channel] = Math.round(output[p + channel] * coverage / 255);
+    }
+    signal?.throwIfAborted();
+    const result = nativeImage.createFromBitmap(output, { width, height, scaleFactor: 1 }).toPNG();
+    const validated = validateGeneratedPng(result);
+    if (validated.width !== width || validated.height !== height) throw new Error('Image dimensions changed.');
+    return result;
+  };
+}
+
 export function createElectronBackgroundRemoval(nativeImage) {
   if (typeof nativeImage?.createFromBuffer !== 'function' || typeof nativeImage?.createFromBitmap !== 'function') {
     throw new TypeError('Image codec required.');

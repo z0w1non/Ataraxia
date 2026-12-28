@@ -3,7 +3,8 @@ import { lstat, mkdir, open, readFile, readdir, realpath, unlink, writeFile } fr
 import path from 'node:path';
 import { validateImageEdit, validateImageLora, validateImageControl } from '../domain/comfy-image-workflow.js';
 import { validateGeneratedPng } from './validate-generated-png.js';
-import { validateBackgroundRemoval } from '../domain/image-background-removal.js';
+import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
+import { validateMediaOriginSession } from '../domain/media-checkpoint.js';
 
 const owner = 'ataraxia-generated-images-v1';
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -71,10 +72,19 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       return true;
     } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   }
+  async function revokedMarker(id) {
+    const file = location(id, '.revoked');
+    try {
+      const info = await regular(file);
+      if (info.size > 128 || await readFile(file, 'utf8') !== owner + ':' + id) throw new Error('Invalid revocation marker.');
+      return true;
+    } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  }
   let favoriteUpdates = Promise.resolve();
   async function read(id) {
     await regular(root, true);
     await prepare();
+    if (await revokedMarker(id)) throw new Error('Image reference is revoked.');
     const metadataFile = location(id, '.json'), imageFile = location(id, '.png');
     const metadataInfo = await regular(metadataFile), imageInfo = await regular(imageFile);
     if (metadataInfo.size > 128 * 1024 || imageInfo.size > 64 * 1024 ** 2) throw new Error('Generated image exceeds limit.');
@@ -83,6 +93,13 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
     if (metadata.owner !== owner || metadata.id !== id || metadata.sha256 !== sha(bytes)
         || metadata.width !== image.width || metadata.height !== image.height) throw new Error('Generated image integrity failed.');
     if (await favoriteMarker(id)) metadata.favorite = true;
+    if (metadata.parentId && await revokedMarker(metadata.parentId)) {
+      metadata.parentId = null; delete metadata.edit; metadata.sourceReferenceRevoked = true;
+    }
+    if (metadata.control?.imageId && await revokedMarker(metadata.control.imageId)) {
+      delete metadata.control; metadata.sourceReferenceRevoked = true;
+    }
+    if (await revokedMarker(id)) throw new Error('Image reference is revoked.');
     return { metadata, bytes };
   }
   async function writeRecord(bytes, fields, signal) {
@@ -103,6 +120,13 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
   }
   return Object.freeze({
     read,
+    isRevoked: revokedMarker,
+    async revoke(id) {
+      await read(id);
+      const file = location(id, '.revoked');
+      await writeFile(file, owner + ':' + id, { flag: 'wx', mode: 0o600 });
+      return true;
+    },
     setFavorite(id, favorite) {
       if (typeof favorite !== 'boolean') return Promise.reject(new TypeError('Invalid favorite value.'));
       const update = favoriteUpdates.then(async () => {
@@ -132,6 +156,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const parent = (await read(parentId)).metadata;
       if (parent.width * upscale.scale !== width || parent.height * upscale.scale !== height) throw new TypeError('Invalid upscale dimensions.');
       return writeRecord(bytes, { source: 'upscaled', width, height, parentId,
+        ...(parent.originSession ? { originSession: validateMediaOriginSession(parent.originSession) } : {}),
         upscale: { modelId: upscale.modelId, sha256: upscale.sha256, scale: upscale.scale } }, signal);
     },
     async saveBackgroundRemoved({ bytes, request }, { signal } = {}) {
@@ -140,7 +165,9 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const parent = (await read(input.imageId)).metadata;
       if (image.width !== parent.width || image.height !== parent.height) throw new TypeError('Invalid background removal dimensions.');
       return writeRecord(bytes, { source: 'background_removed', width: image.width, height: image.height,
-        parentId: input.imageId, backgroundRemoval: { color: input.color, tolerance: input.tolerance } }, signal);
+        ...(parent.originSession ? { originSession: validateMediaOriginSession(parent.originSession) } : {}),
+        parentId: input.imageId, backgroundRemoval: input.method === 'birefnet'
+          ? { method: 'birefnet', modelSha256: birefnetSha256 } : { color: input.color, tolerance: input.tolerance } }, signal);
     },
     async exportTo(id, destination) {
       if (typeof destination !== 'string' || !path.isAbsolute(destination)
@@ -158,11 +185,14 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const records = [];
       for (const name of names) {
         const id = name.endsWith('.json') ? name.slice(0, -5) : '';
-        if (idPattern.test(id)) records.push((await read(id)).metadata);
+        if (idPattern.test(id)) {
+          try { if (!await revokedMarker(id)) records.push((await read(id)).metadata); }
+          catch { /* 破損または取消済みの記録は表示しない。 */ }
+        }
       }
       return records.sort((a, b) => b.created.localeCompare(a.created));
     },
-    async save({ bytes, width, height, modelId, modelSha256, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, lora = null, control = null }, { signal } = {}) {
+    async save({ bytes, width, height, modelId, modelSha256, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, lora = null, control = null, originSession = null }, { signal } = {}) {
       signal?.throwIfAborted();
       const image = validateGeneratedPng(bytes);
       if (image.width !== width || image.height !== height || typeof modelId !== 'string'
@@ -178,11 +208,15 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const validatedLora = validateImageLora(lora);
       if (validatedLora && !/^[a-f0-9]{64}$/u.test(lora.sha256 ?? '')) throw new TypeError('Invalid LoRA fingerprint.');
       const validatedControl = validateImageControl(control);
+      const origin = validateMediaOriginSession(originSession);
       if (validatedControl && ![control.sha256, control.imageSha256].every(value => /^[a-f0-9]{64}$/u.test(value ?? ''))) {
         throw new TypeError('Invalid control fingerprint.');
       }
       if (validatedEdit && !parentId) throw new TypeError('A reference image is required.');
-      return writeRecord(bytes, { width, height, modelId, modelSha256,
+      if (parentId) await read(parentId);
+      if (validatedControl) await read(control.imageId);
+      signal?.throwIfAborted();
+      return writeRecord(bytes, { width, height, modelId, modelSha256, ...(origin ? { originSession: origin } : {}),
         seed, prompt, negative, steps, cfg, parentId, ...(validatedEdit ? { edit: validatedEdit } : {}), ...(workflow ? { workflow } : {}),
         ...(validatedLora ? { lora: { ...validatedLora, sha256: lora.sha256 } } : {}),
         ...(validatedControl ? { control: { ...validatedControl, sha256: control.sha256, imageSha256: control.imageSha256 } } : {}) }, signal);

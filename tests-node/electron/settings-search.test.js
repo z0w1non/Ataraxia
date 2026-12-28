@@ -456,7 +456,8 @@ test('設定検索のElectron smokeはTokenizer API pathの表示領域も実測
 
 test('設定詳細のレイアウトsmokeは必須グループと追加の開閉領域を検査する', () => {
   assert.match(main, /requiredDetails\.some\(id => !details\.some\(detail => detail\.id === id\)\)/u);
-  assert.match(main, /!detail\.hidden && !detail\.closest\('dialog'\)/u);
+  assert.match(main, /querySelectorAll\('\[data-static-group\]'\) \?\? \[\]\)\].filter\(\(detail\) => !detail\.closest\('dialog'\)\)/u);
+  assert.match(main, /const subpage = detail\.closest\('\[data-settings-subpage\]'\)/u);
   assert.match(main, /sections\.length === details\.length/u);
   assert.match(main, /const hasNestedDetails = detail\.querySelectorAll\('\[data-static-group\]'\)\.length > 0/u);
   assert.match(main, /section\.targetCount > 0\s*\|\|\s*section\.hasNestedDetails/u);

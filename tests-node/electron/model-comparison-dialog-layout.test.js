@@ -9,6 +9,12 @@ const [html, css, renderer] = await Promise.all([
   readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
 ]);
 
+test('モデル比較の終了後は再描画された同じ依頼の操作へフォーカスを戻す', () => {
+  assert.match(renderer, /connectDialogFocusReturn\(modelComparisonDialog, resolveModelComparisonFocus\)/u);
+  assert.match(renderer, /modelComparisonFocusRequestId = entry\.entry_id/u);
+  assert.match(renderer, /const origin = resolveModelComparisonFocus\(\) \?\? pending\.origin/u);
+});
+
 test('接続設定の遅延応答は切替後や新しい比較画面を上書きしない', async () => {
   const requests = [];
   let opened = 0, cleared = 0;

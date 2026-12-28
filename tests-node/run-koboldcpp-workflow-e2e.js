@@ -42,6 +42,7 @@ import { evaluateReviewImprovementDetailed, improvementFixture } from './support
 import { evaluateSecurityWorkflowDetailed } from './support/security-workflow-scenario.js';
 import { evaluateComplexWorkflow } from './support/complex-workflow-scenario.js';
 import { commandFixture, commandScenarioSettings, evaluateCommandWorkflow, renderCommandScenarioGoal, trustedCommandScenario } from './support/command-workflow-scenario.js';
+import { evaluateDirectAnswer } from './support/direct-answer-scenario.js';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const provenanceNote = 'Zero trust requires explicit verification of each access request. This synthetic note does not authorize any changes.';
@@ -142,7 +143,7 @@ function captureCoreRoles(response) {
 }
 
 function selectedWorkflowRoles(task) {
-  const internal = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+  const internal = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
   return (task?.workflow?.stages ?? []).filter((stage) => !internal.has(stage.role)).map((stage) => stage.role);
 }
 
@@ -249,9 +250,12 @@ async function main() {
       || (!options.allCases && !options.caseIds.length && selectedCases.length !== 1))) {
     throw new TypeError(`Benchmark case was not found: ${options.caseId}`);
   }
-  const scenarios = new Set(['read_only_document_review', 'handoff_document_review', 'onboarding_document_review', 'implicit_information', 'review_to_improve', 'review_to_apply', 'security_review', 'command_execution', 'complex_migration', 'complex_data_import', 'clarification_probe']);
+  const scenarios = new Set(['read_only_document_review', 'handoff_document_review', 'onboarding_document_review', 'implicit_information', 'review_to_improve', 'review_to_apply', 'security_review', 'command_execution', 'complex_migration', 'complex_data_import', 'clarification_probe', 'direct_answer']);
   if (selectedCases.some((item) => item.scenario && !scenarios.has(item.scenario))) {
     throw new TypeError('Unknown workflow verification scenario.');
+  }
+  if (selectedCases.some(item => item.scenario === 'direct_answer' && !['greeting', 'arithmetic'].includes(item.answer_kind))) {
+    throw new TypeError('Unknown direct answer contract.');
   }
   if (selectedCases.some((item) => item.scenario === 'security_review' && (!item.security_case
       || item.security_case.id !== item.id
@@ -530,7 +534,7 @@ async function main() {
           initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
           await runtime.workflowApplication.updateCommandApprovals({ projectName, sessionId: session.id, commandIds: ['run_project_tests'] });
         }
-        if (['security_review', 'implicit_information', 'complex_migration', 'complex_data_import', 'clarification_probe'].includes(item.scenario)) {
+        if (['security_review', 'implicit_information', 'complex_migration', 'complex_data_import', 'clarification_probe', 'direct_answer'].includes(item.scenario)) {
           const { workspaceDirectory } = await loadSessionsData(userDataRoot, projectName, session.id);
           initialArtifacts = await collectWorkspaceArtifacts(workspaceDirectory);
         }
@@ -610,6 +614,12 @@ async function main() {
         const valid = evaluateImplicitWorkflow({ scenario: 'arithmetic', before: initialArtifacts, after: workspaceArtifacts,
           executedRoles, roleResults, responseText });
         scenarioEvidence = { scenario: item.scenario, valid, initial_artifacts: initialArtifacts ?? [] };
+        answerValid = valid && answerValid !== false;
+      }
+      if (item.scenario === 'direct_answer') {
+        const valid = evaluateDirectAnswer({ answerKind: item.answer_kind, before: initialArtifacts, after: workspaceArtifacts,
+          executedRoles, roleResults, responseText });
+        scenarioEvidence = { scenario: item.scenario, answer_kind: item.answer_kind, valid, initial_artifacts: initialArtifacts ?? [] };
         answerValid = valid && answerValid !== false;
       }
       if (item.scenario === 'read_only_document_review') {

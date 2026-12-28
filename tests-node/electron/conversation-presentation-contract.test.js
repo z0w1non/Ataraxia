@@ -48,8 +48,7 @@ test('会話項目の文脈・翻訳・分岐操作をアクセシブルなア�
 test('会話を書き出すサブメニューtriggerは共通button classと他のmenu項目と同じ色を使う', async () => {
   const menu = await readFile(new URL('../../src/electron/react-session-menu.js', import.meta.url), 'utf8');
   assert.match(menu, /element\(UiButton, \{ ref: button, className: 'ui-button session-submenu-trigger'/u);
-  assert.ok(css.includes('.project-context-menu[popover] > button,'));
-  assert.match(css, /\.project-context-menu\[popover\] > button,[\s\S]{0,300}color:\s*var\(--primary-text/u);
+  assert.match(css, /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\.ui-button\s*\{[^}]*color:\s*var\(--primary-text/u);
   assert.match(css, /\.session-submenu-trigger\[aria-expanded="true"\]:hover\s*\{[^}]*background:\s*var\(--icon-hover/u);
 });
 

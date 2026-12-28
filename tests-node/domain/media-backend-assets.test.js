@@ -17,7 +17,13 @@ test('媒体実行物は固定版の配布元とハッシュを返し未知の�
 });
 
 test('取得可能な媒体資産は固定カタログのモデルと実行環境に限定する', () => {
-  assert.deepEqual(managedMediaAssetIds, [...mediaBackendAssetIds, 'sdxl-base-1']);
+  assert.deepEqual(managedMediaAssetIds, [...mediaBackendAssetIds, 'sdxl-base-1', 'ltxv-2b-098-fp8', 't5xxl-fp16',
+    'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl']);
+  for (const id of ['ltxv-2b-098-fp8', 't5xxl-fp16', 'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl']) {
+    const asset = resolveManagedMediaAsset(id);
+    assert.match(asset.sha256, /^[a-f0-9]{64}$/u);
+    assert.equal(new URL(asset.url).protocol, 'https:');
+  }
   const model = resolveManagedMediaAsset('sdxl-base-1');
   assert.equal(model.bytes, 6938078334);
   assert.equal(model.sha256.length, 64);

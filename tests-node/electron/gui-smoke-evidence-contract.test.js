@@ -1143,8 +1143,8 @@ test('GUI smokeのフォーム入力はvalue代入で止めず、実入力イベ
     assert.ok(main.includes(`window.__ataraxiaGuiSmokeSetValue('${selector}',`), `${selector} must receive a bubbling UI input event`);
   }
   const temporaryChecks = await readFile(new URL('../../src/electron/gui-smoke-temporary-chat.js', import.meta.url), 'utf8');
-  assert.ok(temporaryChecks.includes("setValue('#temporary-chat-request',"));
-  assert.match(temporaryChecks, /input\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);
+  assert.ok(temporaryChecks.includes("setValue('#conversation-request',"));
+  assert.ok(temporaryChecks.includes("setValue('#conversation-request', 'Branched session follow-up')"));
   const translationChecks = await readFile(new URL('../../src/electron/gui-smoke-message-translation.js', import.meta.url), 'utf8');
   assert.ok(translationChecks.includes("setValue('#message-translation-language',"));
   assert.match(translationChecks, /input\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/u);

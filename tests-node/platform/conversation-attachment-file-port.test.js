@@ -52,3 +52,19 @@ test('音声を判別し、不正な媒体やリンクは書込み前に拒否�
   await assert.rejects(unsafe.port.pick({ workspaceRoot: root }));
   assert.deepEqual(unsafe.writes, []);
 });
+
+test('生成画像を署名と上限を検証して専用ディレクトリへ保存する', async () => {
+  const { port, writes } = fixture([]);
+  const imageId = '12345678-1234-4234-8234-123456789abc';
+  const input = { workspaceRoot: root, imageId, bytes: image };
+  await assert.rejects(port.storeGeneratedImage({ ...input, imageId: '../bad' }));
+  await assert.rejects(port.storeGeneratedImage({ ...input, bytes: Buffer.from('invalid') }));
+  await assert.rejects(port.storeGeneratedImage({ ...input, maxMediaBytes: 1 }));
+  assert.deepEqual(writes, []);
+  const result = await port.storeGeneratedImage(input);
+  assert.equal(result.kind, 'image');
+  assert.equal(result.path, 'attachments-' + 'a'.repeat(32) + '/generated-' + imageId + '.png');
+  assert.equal(result.media.data_base64, image.toString('base64'));
+  assert.match(result.sha256, /^[a-f0-9]{64}$/u);
+  assert.equal(writes.length, 2);
+});

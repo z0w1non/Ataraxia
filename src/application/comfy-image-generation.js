@@ -6,7 +6,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       || ['ensure', 'submit', 'wait', 'read', 'cancelOwned'].some(key => typeof backend?.[key] !== 'function')
       || typeof artifacts?.save !== 'function') throw new TypeError('Image generation ports are required.');
   let busy = false;
-  return async function generate(request, { signal, referenceName, workflow, lora, control } = {}) {
+  return async function generate(request, { signal, referenceName, workflow, lora, control, reportStage = async () => {} } = {}) {
     if (busy) throw Object.assign(new Error('Image backend is busy.'), { code: 'MEDIA_BACKEND_BUSY' });
     busy = true;
     let promptId, finished = false;
@@ -37,6 +37,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
         signal?.throwIfAborted();
         const connection = await backend.ensure({ signal });
         signal?.throwIfAborted();
+        await reportStage('generating');
         promptId = await backend.submit(connection, workflowGraph, { signal });
         const result = await backend.wait(connection, promptId, { signal });
         finished = true;
@@ -47,10 +48,11 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
         if (image.format !== 'png' || image.width !== request.width || image.height !== request.height) {
           throw new Error('Generated image dimensions or format are invalid.');
         }
+        await reportStage('saving');
         return artifacts.save({ bytes, format: 'png', width: request.width, height: request.height,
           modelId: model.id, modelSha256: model.sha256, seed: request.seed,
           prompt: request.prompt, negative: request.negative ?? '', steps: request.steps, cfg: request.cfg,
-          parentId: request.parentId ?? null, edit: request.edit ?? null,
+          parentId: request.parentId ?? null, edit: request.edit ?? null, originSession: request.originSession ?? null,
           lora: lora ? { id: lora.id, sha256: lora.sha256, strength: lora.strength } : null,
           control: control ? { id: control.id, imageId: control.imageId, strength: control.strength, start: control.start,
             end: control.end, sha256: control.sha256, imageSha256: control.imageSha256 } : null,

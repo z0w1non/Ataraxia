@@ -8,11 +8,11 @@ import {
   selectDirectReporterStage,
   shouldReplanAfterVerification,
 } from '../domain/workflow-model.js';
-import { assertCoreWorkflowMatchesRequest, getExpectedCoreWorkflowRoles, explicitlyRequestsRoleplayFiles } from '../domain/core-workflow-intent.js';
+import { assertCoreWorkflowMatchesRequest, getRequiredCoreWorkflowRoles, explicitlyRequestsRoleplayFiles, isDeclaredSubstitute } from '../domain/core-workflow-intent.js';
 import { assertRoleDefinition } from '../domain/role-contract.js';
 import { createExecutorOutputSchema } from '../domain/executor-output-schema.js';
 import { createVerifierOutputSchema } from '../domain/verifier-output-schema.js';
-import { isFinalAnswerRole } from '../domain/workflow-model.js';
+import { isFinalAnswerRole, withAnswerContract } from '../domain/workflow-model.js';
 import { enterReporterContinuation } from '../domain/reporter-continuation.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
 import { getRequiredArtifactContract } from '../domain/workspace-artifact-contract.js';
@@ -30,7 +30,7 @@ import { createPendingWorkflowClarification, resolvePendingWorkflowClarification
 import { MAX_WORKFLOW_CLARIFICATION_QUESTIONS } from '../domain/workflow-clarification.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
+const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
 
 function sameWorkflowBudgetLimits(saved, current) {
   const keys = ['max_model_calls', 'max_generated_tokens', 'max_elapsed_ms'];
@@ -236,10 +236,11 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
     ...(phase === 'Core' ? {
       available_roles: task.roles
         .filter((role) => !internalRoleIds.has(role.id))
-        .map(({ id, system_prompt, purpose, after_if_selected }) => ({ id, system_prompt, purpose,
+        .map(({ id, system_prompt, purpose, after_if_selected, substitutes_for }) => ({ id, system_prompt, purpose,
+          ...(substitutes_for?.length ? { substitutes_for } : {}),
           ...(after_if_selected?.length ? { after_if_selected } : {}) })),
-      required_workflow_roles: state.core_replans_this_query > 0 ? [] : getExpectedCoreWorkflowRoles(task.goal,
-        task.roles.filter((role) => !internalRoleIds.has(role.id)).map((role) => role.id)),
+      required_workflow_roles: state.core_replans_this_query > 0 ? [] : getRequiredCoreWorkflowRoles(task.goal,
+        task.roles.filter((role) => !internalRoleIds.has(role.id))),
     } : {}),
   };
 }
@@ -392,7 +393,7 @@ export function createWorkflowExecutionApplication(dependencies) {
       { role: args.role.id, ...(args.phase ? { phase: args.phase } : {}) });
     try {
       const saveContext = Object.freeze({ projectName, sessionId });
-      let currentTask = structuredClone(task);
+      let currentTask = withAnswerContract(structuredClone(task));
       if (resume && currentTask.goal !== request) {
         throw Object.assign(new Error('A resumed workflow must use the request persisted in its task.'), { code: 'WORKFLOW_RESUME_REQUEST_MISMATCH' });
       }
@@ -433,7 +434,7 @@ export function createWorkflowExecutionApplication(dependencies) {
         currentTask.goal = request;
       }
       if (!resume && !continueReporter) {
-        if (config.core_workflow_enabled === false) currentTask = selectDirectReporterStage(currentTask, config.roleplay?.character ? 'charactor' : 'reporter');
+        if (config.core_workflow_enabled === false) currentTask = selectDirectReporterStage(currentTask, 'answer');
         else if (currentTask.workflow.stages[0]?.id === 'DirectReport') {
           const core = currentTask.workflow.stages.find((stage) => stage.id === 'Core' && stage.role === 'core');
           if (!core) throw new TypeError('Core stage is required to enable the Core workflow.');
@@ -499,7 +500,7 @@ export function createWorkflowExecutionApplication(dependencies) {
         const stageStart = readClock(monotonicNow);
         currentState.history.push(entry);
         await timedSaveState(structuredClone(currentState), saveContext);
-        onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+        onWorkflowProgress?.({ phase: stage.id, role: stage.role, role_name: role.display_name ?? stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
           status: 'running', retry_count: entry.retry_count, retry_limit: entry.retry_limit });
         writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-started', workflowRunId,
           { role: stage.role, phase: stage.id });
@@ -595,11 +596,11 @@ export function createWorkflowExecutionApplication(dependencies) {
             ...(continueReporter ? { trailingUserMessage: request } : {}),
             phase: stage.id, ...(onPromptInspectionEvent ? { onPromptInspectionEvent } : {}),
             ...(onWorkflowProgress ? { onContextUsage: (usage) => onWorkflowProgress({
-              phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+              phase: stage.id, role: stage.role, role_name: role.display_name ?? stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
               status: 'running', context_usage: { ...usage, reference_count: referenceAttachments?.paths?.length ?? 0 },
             }) } : {}),
             ...(onWorkflowProgress ? { onStreamText: (text) => onWorkflowProgress({
-              phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+              phase: stage.id, role: stage.role, role_name: role.display_name ?? stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
               status: 'running', preview: text,
               ...(entry.retry_count > 0 ? { elapsed_ms: elapsedSince(monotonicNow, stageStart),
                 retry_count: entry.retry_count, retry_limit: entry.retry_limit } : {}),
@@ -607,7 +608,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             onModelRetry: ({ attempt } = {}) => {
               if (Number.isSafeInteger(attempt) && attempt > 0) {
                 entry.retry_count += 1;
-                onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+                onWorkflowProgress?.({ phase: stage.id, role: stage.role, role_name: role.display_name ?? stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
                   status: 'running', preview: '', elapsed_ms: elapsedSince(monotonicNow, stageStart),
                   retry_count: entry.retry_count, retry_limit: entry.retry_limit });
                 writeDiagnostic(dependencies.writeDiagnostic, 'model_retry_started', workflowRunId,
@@ -660,7 +661,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             ...(stage.role === 'verifier' ? { outputSchema: createVerifierOutputSchema(role.output_schema,
               getVerificationCriteria(currentState.history, currentTask)) } : {}),
             ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles,
-              input.required_workflow_roles) } : {}),
+              input.required_workflow_roles, input.available_roles) } : {}),
             ...(isFinalAnswerRole(stage.role) && (config.structured_state?.definitions?.length || config.configuration_setting_references?.length)
               ? { outputSchema: createConfigurationChangeReportSchema(
               createStructuredStateReportSchema(role.output_schema, config.structured_state),
@@ -691,8 +692,10 @@ export function createWorkflowExecutionApplication(dependencies) {
           let stageCommit = { files_changed: [], file_operations: [], commands_run: [] };
           if (stage.role === 'core' && !pendingCoreClarification) {
             const isReplan = currentState.core_replans_this_query > 0;
-            if (!isReplan) assertCoreWorkflowMatchesRequest(currentTask.goal, result,
-              currentTask.roles.filter((candidate) => !internalRoleIds.has(candidate.id)).map((candidate) => candidate.id));
+            if (!isReplan) {
+              const workRoles = currentTask.roles.filter(candidate => !internalRoleIds.has(candidate.id));
+              assertCoreWorkflowMatchesRequest(currentTask.goal, result, workRoles.map(candidate => candidate.id), workRoles);
+            }
             if (isReplan && result?.workflow?.roles?.some((item) => item.role === 'executor')) {
               throw Object.assign(new Error('A verification replan cannot start an Executor stage.'), { code: 'WORKFLOW_REPLAN_EFFECT_FORBIDDEN' });
             }
@@ -704,9 +707,9 @@ export function createWorkflowExecutionApplication(dependencies) {
                 maxWorkflowRoles: effectiveMaxWorkflowRoles,
                 state: currentState,
                 createRequestId,
-                finalRole: config.roleplay?.character ? 'charactor' : 'reporter',
+                finalRole: 'answer',
               });
-              for (const roleId of [...new Set([...plannedRoles, config.roleplay?.character ? 'charactor' : 'reporter'])]) {
+              for (const roleId of [...new Set([...plannedRoles, 'answer'])]) {
                 assertRoleDefinition(currentTask.roles.find((candidate) => candidate.id === roleId));
               }
             } catch (error) {
@@ -764,7 +767,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           currentState.history[currentState.history.length - 1] = entry;
           entry.elapsed_ms = elapsedSince(monotonicNow, stageStart);
           await timedSaveState(structuredClone(currentState), saveContext);
-          onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+          onWorkflowProgress?.({ phase: stage.id, role: stage.role, role_name: role.display_name ?? stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
             status: 'complete', body: typeof result.role_text === 'string' ? result.role_text : '',
             elapsed_ms: entry.elapsed_ms, retry_count: entry.retry_count, retry_limit: entry.retry_limit, retry_reason: entry.retry_reason });
           stepsCompletedThisCall += 1;
@@ -780,7 +783,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             if (error.changeReview) entry.change_review = structuredClone(error.changeReview);
           }
           entry.elapsed_ms = elapsedSince(monotonicNow, stageStart);
-          onWorkflowProgress?.({ phase: stage.id, role: stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
+          onWorkflowProgress?.({ phase: stage.id, role: stage.role, role_name: role.display_name ?? stage.role, heading: stage.display_name ?? role.display_name ?? stage.role,
             status: entry.cancelled ? 'cancelled' : 'failed', elapsed_ms: entry.elapsed_ms, retry_count: entry.retry_count, retry_limit: entry.retry_limit,
             retry_reason: entry.retry_reason, error_code: entry.error_code });
           writeDiagnostic(dependencies.writeDiagnostic, 'workflow-role-failed', workflowRunId,
@@ -827,7 +830,7 @@ export function createWorkflowExecutionApplication(dependencies) {
   };
 }
 
-function coreOutputSchema(source, maximum, requiredRoles = []) {
+function coreOutputSchema(source, maximum, requiredRoles = [], availableRoles = []) {
   const schema = structuredClone(source);
   const roles = schema?.properties?.workflow?.properties?.roles;
   if (!roles || roles.type !== 'array') throw new TypeError('Core output schema must define workflow.roles as an array.');
@@ -849,7 +852,9 @@ function coreOutputSchema(source, maximum, requiredRoles = []) {
     if (!roleSchema || roleSchema.type !== 'string') {
       throw new TypeError('Core output schema must define workflow.roles[].role as a string.');
     }
-    roleSchema.enum = [...requiredRoles];
+    const substitutes = availableRoles.filter(role => requiredRoles.some(expected =>
+      isDeclaredSubstitute(role.id, expected, availableRoles))).map(role => role.id);
+    roleSchema.enum = [...new Set([...requiredRoles, ...substitutes])];
     if (requiredRoles.length <= maximum) roles.minItems = requiredRoles.length;
   }
   // 質問中は役割をまだ選択できない。通常計画はインストール時に必須役割を検査する。

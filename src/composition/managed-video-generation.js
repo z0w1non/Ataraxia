@@ -1,0 +1,114 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { resolveMediaModelAsset } from '../domain/media-backend-assets.js';
+import { createComfyUiWorkspace } from '../platform/comfyui-workspace.js';
+import { createComfyCheckpointStaging } from '../platform/comfyui-checkpoint-staging.js';
+import { createComfyImageReferenceStage } from '../platform/comfy-image-reference-stage.js';
+import { createComfyImageHttpPort } from '../platform/comfy-image-http-port.js';
+import { createFfmpegVideoFrames } from '../platform/ffmpeg-video-frames.js';
+import { createFfmpegMediaProcessing } from '../platform/ffmpeg-media-processing.js';
+import { createGeneratedImageStorage } from '../platform/generated-image-storage.js';
+import { createGeneratedVideoStorage } from '../platform/generated-video-storage.js';
+import { createComfyVideoGeneration } from '../application/comfy-video-generation.js';
+
+// 動画は固定モデルを検証済みの管理領域から読み、共有 GPU 資源を取得する。
+export function createManagedVideoGeneration({ directory, installer, backendManager, resourceCoordinator, checkCapacity, gpuLeases, stageCheckpoint,
+  ffmpeg, ffprobe, run, canReadImage, canReadVideo = () => false, canReadAudio = () => false, readAudio } = {}) {
+  if (![installer?.inspect, backendManager?.acquire, resourceCoordinator?.acquireMedia, checkCapacity, canReadImage]
+    .every(port => typeof port === 'function')) throw new TypeError('Managed video ports are required.');
+  const workspace = path.join(directory, 'comfyui-image-workspace');
+  const stage = stageCheckpoint ?? createComfyCheckpointStaging({ prepareWorkspace: createComfyUiWorkspace(workspace) });
+  const stageReference = createComfyImageReferenceStage(workspace);
+  const images = createGeneratedImageStorage({ root: path.join(directory, 'generated-images') });
+  const videos = createGeneratedVideoStorage({ root: path.join(directory, 'generated-videos'), canRead: canReadVideo });
+  const processPorts = { ffmpeg, ffprobe, outputRoot: directory, ...(run ? { run } : {}) };
+  const frames = createFfmpegVideoFrames(processPorts);
+  const processing = createFfmpegMediaProcessing(processPorts);
+  const generate = createComfyVideoGeneration({ stageReference, frames, save: videos.save, createId: randomUUID,
+    maxConcurrent: gpuLeases ? 4 : 1,
+    async readAudio(ref, { signal } = {}) {
+      signal?.throwIfAborted();
+      if (typeof readAudio !== 'function' || !await canReadAudio(ref)) throw new Error('Audio reference is not authorized.');
+      const record = await readAudio(ref, { signal });
+      if (!await canReadAudio(ref)) throw new Error('Audio reference is not authorized.');
+      return { bytes: record.bytes, sha256: record.sha256 };
+    },
+    async readImage(ref, { signal } = {}) {
+      signal?.throwIfAborted();
+      if (!await canReadImage(ref)) throw new Error('Video reference is not authorized.');
+      const result = await images.read(ref.id);
+      if (!await canReadImage(ref)) throw new Error('Video reference is not authorized.');
+      return { bytes: result.bytes, sha256: result.metadata.sha256 };
+    },
+    async readVideoFrame(ref, { signal, verifyOnly = false } = {}) {
+      const source = await videos.read(ref, { signal });
+      if (verifyOnly) return { sha256: source.sha256 };
+      const metadata = await processing.probe(source.path, { signal });
+      const stream = metadata.streams.find(item => item.codec_type === 'video');
+      const duration = Number(stream?.duration ?? metadata.format?.duration);
+      const rate = String(stream?.avg_frame_rate ?? '').split('/').map(Number);
+      const fps = rate.length === 2 && rate[1] > 0 ? rate[0] / rate[1] : 25;
+      if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(fps) || fps <= 0) throw new Error('Invalid source video timing.');
+      const bytes = await processing.readVideoFrame(source.path, Math.max(0, duration - 1 / fps), { signal });
+      await videos.read(ref, { signal });
+      return { bytes, sha256: source.sha256 };
+    },
+    async readVideoGuide(ref, { start, frames, width, height, signal }) {
+      const source = await videos.read(ref, { signal });
+      const guide = await processing.readVideoGuide(source.path, { start, frames, width, height }, { signal });
+      const verified = await videos.read(ref, { signal });
+      if (verified.sha256 !== source.sha256) throw new Error('Video guide changed.');
+      return { frames: guide, sha256: source.sha256 };
+    },
+    async withBackend(settings, action, { signal } = {}) {
+      const ids = settings.lipSync ? ['ltx-23-distilled-fp8', 'gemma-3-12b-fp4'] : ['ltxv-2b-098-fp8', 't5xxl-fp16'];
+      const descriptors = ids.map(resolveMediaModelAsset);
+      const installed = [];
+      for (const id of ids) {
+        signal?.throwIfAborted();
+        const asset = await installer.inspect(id, { signal });
+        if (!asset) throw new Error('Verified video model assets are required.');
+        installed.push(asset);
+      }
+      // ガイドの画像バッチと VAE 入力用の余裕を容量確認に加える。
+      const guideBytes = settings.videoGuide ? settings.width * settings.height * settings.frames * 3 * 4 * 2 : 0;
+      const modelBytes = descriptors.reduce((n, item) => n + item.bytes, 0);
+      const requirements = { ram_bytes: (settings.lipSync ? 40 : 24) * 1024 ** 3 + guideBytes,
+        vram_bytes: 8 * 1024 ** 3 + guideBytes, storage_bytes: modelBytes + 2 * 1024 ** 3, temporary_bytes: 0 };
+      const paths = { destination: directory, temporary: directory };
+      const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
+      const gpuShortage = value => value.status === 'insufficient' && value.checks?.some(item => item.kind === 'vram' && item.status === 'insufficient')
+        && value.checks.every(item => item.kind === 'vram' || item.status === 'available');
+      let assessment = await assess();
+      const ownedShortage = value => value.status === 'insufficient' && value.checks?.some(item => ['ram', 'vram'].includes(item.kind) && item.status === 'insufficient')
+        && value.checks.every(item => ['ram', 'vram'].includes(item.kind) || item.status === 'available');
+      while (gpuLeases && ownedShortage(assessment) && await gpuLeases.waitForRelease({ signal })) assessment = await assess();
+      const gpuOnly = gpuShortage(assessment);
+      let resources, lease, gpuLease;
+      try {
+        if (assessment.status === 'available' || gpuOnly) {
+          resources = await resourceCoordinator.acquireMedia({ capacity: assessment.status, signal });
+          if (resources.offloaded) assessment = await checkCapacity({ phase: 'generation', paths, requirements }, { signal });
+        }
+        if (gpuLeases && assessment.status === 'available') gpuLease = await gpuLeases.acquire({ paths, requirements }, { signal });
+        const gpuId = gpuLease?.gpuId ?? assessment.gpu_ids?.[0];
+        if (assessment.status !== 'available' || !/^GPU-[A-Za-z0-9-]+$/u.test(gpuId ?? '')) {
+          throw Object.assign(new Error('Video capacity unavailable.'), { code: 'MEDIA_CAPACITY_UNAVAILABLE', assessment });
+        }
+        const names = [];
+        for (const [index, descriptor] of descriptors.entries()) names.push(await stage({
+          ref: path.join(installed[index].directory, descriptor.entry), sha256: descriptor.sha256, bytes: descriptor.bytes,
+          kind: index ? 'text_encoder' : 'checkpoint'
+        }, { signal }));
+        lease = await backendManager.acquire(gpuId, { signal });
+        const backend = createComfyImageHttpPort({ ensure: async () => lease.connection, verifyConnection: lease.verifyConnection });
+        return await action({ backend, connection: lease.connection, checkpoint: names[0], textEncoder: names[1],
+          model: { id: ids[0], sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256 } });
+      } finally {
+        try { if (lease) await lease.release(); }
+        finally { try { if (gpuLease) await gpuLease.release(); } finally { if (resources) await resources.release(); } }
+      }
+    }
+  });
+  return Object.freeze({ generate });
+}

@@ -21,7 +21,7 @@ test('表示スモークは両テーマの設定タブのホバーと押下を�
 test('設定タブは背景色で選択と押下を示す', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   assert.match(css, /button\.ui-button:active\s*\{\s*background:/u);
-  assert.match(css, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]:active\s*\{[^}]*background:\s*color-mix/u);
+  assert.match(css, /#settings-navigation :is\(\[role="tab"\]\[aria-selected="true"\], \.settings-subpage\[aria-current="page"\]\):active\s*\{[^}]*background:\s*color-mix/u);
 });
 
 test('両テーマの設定タブ状態描画を表示・非表示で必須検査する', async () => {

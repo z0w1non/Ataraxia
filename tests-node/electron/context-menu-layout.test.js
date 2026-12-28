@@ -2,7 +2,15 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { assessContextMenuLayout, assessContextMenuLayoutSamples } from '../../src/electron/gui-smoke-context-menu-layout.js';
-import { canSaveSessionSelection } from '../../src/electron/session-selection-menu.js';
+import { canSaveSessionSelection, shouldCloseSessionMenuForButton } from '../../src/electron/session-selection-menu.js';
+
+test('設定保存ではセッションメニューを維持し通常の操作では閉じる', () => {
+  const button = (trigger, selection) => ({ matches: () => trigger, closest: () => selection });
+  assert.equal(shouldCloseSessionMenuForButton(null), false);
+  assert.equal(shouldCloseSessionMenuForButton(button(true, false)), false);
+  assert.equal(shouldCloseSessionMenuForButton(button(false, true)), false);
+  assert.equal(shouldCloseSessionMenuForButton(button(false, false)), true);
+});
 
 test('選択メニューは読込済みの有効な候補だけを保存できる', () => {
   const options = [{ value: 'valid' }, { value: 'disabled', disabled: true }];

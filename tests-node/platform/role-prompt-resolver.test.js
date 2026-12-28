@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createConfiguredRolePromptResolver, createRolePromptResolver } from '../../src/platform/role-prompt-resolver.js';
 import { createNodeFileSystemAdapter } from '../../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
+import { resolveConfiguredTaskRoles } from '../../src/application/session-task-template.js';
 
 test('設定変更後のロール実行は新しいリソースルートと利用者を使う', async () => {
   let config = { resources_user: 'first', resources_root: '' };
@@ -115,6 +116,23 @@ test('rejects malformed prompt JSON and invalid role definitions', async () => {
 test('存在する空のプロンプトJSONは役割説明へ黙って置換しない', async () => {
   const { resolver } = setup({ '/user-data/data/default-user/sysprompt/core.json': '{"content":" "}' });
   await assert.rejects(resolver({ id: 'core', system_prompt: 'core', purpose: 'Fallback' }), /prompt.*content/i);
+});
+
+test('診断と改善候補は専用プロンプトを実際に読み込み、結果と要約を分ける', async () => {
+  const paths = createNodePathAdapter(), pathApi = paths.pathApi;
+  const root = pathApi.resolve(pathApi.dirname(fileURLToPath(import.meta.url)), '../..');
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
+  contracts.candidate_roles.enabled = ['diagnostician', 'optimizer'];
+  const resolvePrompt = createRolePromptResolver({ defaultRoot: pathApi.join(root, 'data/default-user/sysprompt'),
+    fileSystem: createNodeFileSystemAdapter({ pathApi }), paths });
+  for (const role of resolveConfiguredTaskRoles(contracts).filter(item => contracts.candidate_roles.enabled.includes(item.id))) {
+    const prompt = await resolvePrompt(role);
+    assert.notEqual(prompt, role.purpose);
+    assert.match(prompt, /`result`/u);
+    assert.match(prompt, /`role_text`/u);
+    assert.match(prompt, /configured output language/u);
+    assert.match(prompt, /Do not (execute|apply)/u);
+  }
 });
 
 test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解決され本文を読み込める', async () => {

@@ -444,8 +444,9 @@ export async function inspectQuickRequestRoundTrip(projectName, observedWait) {
   await waitFor(() => dialog?.open, 'open');
   const catalog = dialog.querySelector('[data-quick-request-catalog]');
   const input = dialog.querySelector('[data-quick-request-import]');
-  const preview = dialog.querySelector('.quick-request-actions button:first-child');
-  const cancel = dialog.querySelector('.quick-request-actions button:last-child');
+  const preview = dialog.querySelector('[data-quick-request-action="preview"]');
+  const cancel = dialog.querySelector('[data-quick-request-action="cancel-preview"]');
+  await waitFor(() => !catalog.disabled && !input.disabled && !preview.disabled && !cancel.disabled, 'catalog loaded');
   const stored = () => window.ataraxia.quickRequests.get(projectName);
   const original = await stored();
   const originalCatalog = catalog.value;

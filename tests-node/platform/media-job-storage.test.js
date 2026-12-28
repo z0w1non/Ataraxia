@@ -3,7 +3,20 @@ import { createComfyImageWorkflow } from '../../src/domain/comfy-image-workflow.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMediaJobStorage } from '../../src/platform/media-job-storage.js';
+import { createMediaGoalStorage } from '../../src/platform/media-goal-storage.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
+
+test('媒体目標の保存は版競合を拒否し計画を復元する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const store = createMediaGoalStorage({ directory: isolated.root });
+    const plan = { mode: 'paused', maxJobs: 2, items: [] };
+    assert.equal(await store.read(), null);
+    assert.equal((await store.save(plan, 0)).revision, 1);
+    await assert.rejects(store.save(plan, 0));
+    assert.deepEqual(await store.read(), { revision: 1, plan });
+  } finally { isolated.cleanup(); }
+});
 
 test('媒体ジョブ台帳は版競合と不正状態を拒否する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
@@ -14,6 +27,7 @@ test('媒体ジョブ台帳は版競合と不正状態を拒否する', async ()
     assert.equal(await store.save([job], 0), 1);
     await assert.rejects(store.save([job], 0));
     await assert.rejects(store.save([{ ...job, status: 'unknown' }], 1));
+    await assert.rejects(store.save([{ ...job, stage: 'unknown' }], 1));
     assert.equal((await store.read()).jobs[0].status, 'queued');
   } finally { isolated.cleanup(); }
 });

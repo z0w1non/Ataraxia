@@ -284,7 +284,35 @@ function hasTextComparisonAdapterBinding(controlId, sources) {
   return caller && adapter;
 }
 
+function hasMediaEditorBinding(controlId, sources) {
+  const groups = [
+    ['remote-media-ui.js', 'remote-media', ['origin', 'payload', 'cost', 'currency', 'id', 'submit', 'lookup', 'cancel', 'receive', 'abort'],
+      ['[submit, perform(\'submit\')]', '[lookup, perform(\'lookup\')]', '[cancel, perform(\'cancel\')]', '[abort, () =>',
+        "[receive, perform('receive')]", "element.addEventListener('click', handler)", 'payload.value', 'origin.value', 'cost.value', 'currency.value', 'id.value']],
+    ['mixed-media-goal-ui.js', 'mixed-goal', ['plan', 'load', 'example', 'save', 'check', 'run', 'cancel', 'retry-id', 'retry'],
+      ['[controls.load, load]', '[controls.example, example]', '[controls.save, save]', '[controls.check, check]',
+        '[controls.run, run]', '[controls.retry, retry]', '[controls.cancel, cancel]', "el.addEventListener('click', fn)", 'controls.plan.value', "controls['retry-id'].value"]],
+    ['music-ui.js', 'music', ['form', 'prompt', 'duration', 'bpm', 'key', 'mode', 'style', 'seed', 'volume', 'loop', 'stems', 'vocal', 'score', 'singer', 'decoder', 'styles', 'cancel', 'submit'],
+      ["form.addEventListener('submit', run)", "controls.styles.addEventListener('click', styles)", "controls.cancel.addEventListener('click', cancel)", "controls.prompt.value", "controls[key].value"]],
+    ['media-goal-ui.js', 'image-goal', ['plan', 'load', 'template', 'save', 'check', 'dispatch'],
+      ["[load, onLoad]", "[template, onTemplate]", "[save, onSave]", "[check, onCheck]", "[dispatch, onDispatch]", "editor.value"]],
+    ['video-generation-ui.js', 'video-generation', ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video', 'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'jobs', 'retry'],
+      ["[elements.form, 'submit', submit]", "[elements.load, 'click', load]", "[elements.cancel, 'click', cancel]", "elements.prompt.value", "elements[key].value", "elements.image.value"]],
+    ['media-composition-ui.js', 'media-composition', ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'audio', 'subtitles', 'plan', 'run', 'cancel'],
+      ["[storyScene, 'click', onStoryScene]", "[prepare, 'click', onPrepare]", "[load, 'click', onLoad]", "[source, 'change', update]", "[scene, 'click', add('scene')]", "[audio, 'click', add('audio')]", "[run, 'click', onRun]", "[cancel, 'click', onCancel]", "plan.value", "subtitles.value", "duration.value", "start.value", "gain.value"]],
+  ];
+  return groups.some(([file, prefix, names, routes]) => {
+    const name = names.find(item => prefix + '-' + item === controlId);
+    if (!name) return false;
+    return sources.some(source => source.name === file
+      && source.source.includes("document.querySelector('#" + controlId + "')")
+      && routes.every(route => source.source.includes(route))
+      && (file === 'music-ui.js' || file === 'mixed-media-goal-ui.js' || /element\.addEventListener\(event, (?:fn|handler)\)|element\.addEventListener\('click', handler\)/u.test(source.source)));
+  });
+}
+
 function hasSharedInputAdapterBinding(controlId, sources) {
+  if (hasMediaEditorBinding(controlId, sources)) return true;
   const emojiBindings = { 'emoji-picker-open': ['openButton', 'open'], 'emoji-picker-close': ['closeButton', 'cancel'] };
   if (emojiBindings[controlId]) {
     const [property, variable] = emojiBindings[controlId];
@@ -414,7 +442,8 @@ function hasRendererOperationConnection(control, sources) {
   if (control.tag === 'a' && /\bhref=/iu.test(control.markup)) return true;
   if (control.tag === 'button' && /\btype="submit"/iu.test(control.markup)) {
     const formId = findOwningForm(html, control.position);
-    return Boolean(formId && hasSubmitListenerForForm(formId, sources));
+    return Boolean(formId && (hasSubmitListenerForForm(formId, sources)
+      || (['video-generation-form', 'music-form'].includes(formId) && hasMediaEditorBinding(formId, sources))));
   }
   if (control.tag === 'button') return hasDirectInteractionListener(control.id, ['click'], sources)
     || hasDocumentDelegatedButtonRoute(control.id, sources)
@@ -580,6 +609,14 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
     && /control\.addEventListener\('change', async \(\) =>/u.test(projectUi)
     && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
   const unconnected = controls.filter((control) => {
+    const temporaryRoute = { 'temporary-session-regenerate': 'regenerateButton', 'temporary-session-close': 'closeButton' }[control.id];
+    const temporaryController = rendererSources.find(({ name }) => name === 'temporary-session-ui.js')?.source ?? '';
+    if (temporaryRoute && projectUi.includes(`${temporaryRoute}: document.querySelector('#${control.id}')`)
+        && temporaryController.includes(`${temporaryRoute}.addEventListener('click'`)
+        && projectUi.includes('connectTemporarySessionView({')) return false;
+    if (/data-open-related-directory="(?:resources|koboldcpp)"/u.test(control.markup)
+        && /querySelectorAll\('\[data-open-related-directory\]'\)/u.test(projectUi)
+        && /button\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*void openRelatedDirectory\(\{ kind: button\.dataset\.openRelatedDirectory \}\)/u.test(projectUi)) return false;
     if (control.id === 'media-caption-prompt'
         && /mediaCaptionPrompt\.value/u.test(projectUi)
         && /mediaCaptionRun\.addEventListener\('click'/u.test(projectUi)) return false;

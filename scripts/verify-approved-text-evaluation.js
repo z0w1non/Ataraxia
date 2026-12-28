@@ -16,20 +16,59 @@ import { createSessionGoalContinuationApplication } from '../src/application/ses
 import { evaluateSessionGoal } from '../src/domain/session-goal-evaluation.js';
 import { assertJsonSchema } from '../src/domain/json-schema-validation.js';
 import { getSessionGoalControlRoles, bindSessionGoalControlRole, validateSessionGoalControlOutput } from '../src/domain/session-goal-control-roles.js';
+import { assessCandidateRoleQuality } from './role-quality-rubric.js';
+import { assessFullCandidateRole, candidateRoleQualityCases, summarizeCandidateRoleEvaluation, summarizeCandidateRoleMeasurements } from './candidate-role-quality-cases.js';
 
 // 承認された追加枠を一度だけ使用する。台帳が存在する場合は再実行しない。
 const mode = process.argv.slice(2).join(' ');
 if (process.platform !== 'win32' || process.arch !== 'x64'
     || !['--run-approved-60', '--continue-roles-approved-60', '--continue-goal-approved-60',
-      '--continue-quality-approved-60'].includes(mode)) throw new Error('明示実行が必要です。');
+      '--continue-quality-approved-60', '--continue-role-quality-approved-60', '--recover-role-quality-approved-60',
+      '--run-approved-candidate-roles-100', '--run-approved-paired-roles', '--resume-approved-paired-roles', '--run-approved-remaining-role-pairs'].includes(mode)) throw new Error('明示実行が必要です。');
+const remainingPairs = mode === '--run-approved-remaining-role-pairs';
+const candidateRun = mode === '--run-approved-candidate-roles-100';
+const pairedResume = mode === '--resume-approved-paired-roles';
+const pairedRun = mode === '--run-approved-paired-roles' || pairedResume || remainingPairs;
+const remainingRolePairs = [
+  ['creator','reporter'], ['editor','improver'], ['designer','planner'], ['diagnostician','researcher'],
+  ['consistency_checker','reviewer'], ['synthesizer','reporter'], ['critic','reviewer'],
+  ['strategist','planner'], ['fact_checker','reviewer'], ['context_selector','context_compressor'],
+  ['memory_curator','researcher'], ['decision_maker','planner'], ['estimator','planner'], ['risk_assessor','impact_reviewer'],
+  ['quality_assessor','verifier'], ['ideator','planner'], ['transformer','improver'], ['optimizer','improver'],
+  ['progress_manager','planner'], ['coordinator','router'], ['knowledge_manager','researcher'], ['clarifier','researcher'],
+  ['retrospector','reviewer'], ['media_planner','planner'], ['prompt_designer','planner'],
+  ['media_generator','planner'], ['media_editor','improver'], ['storyboard_designer','planner'], ['audio_director','planner']
+];
+const pairLimit = remainingPairs ? remainingRolePairs.length * 6 : 54;
+const completedPairs = new Set();
 const models = [
   ['gemma', 'LLM/GGUF/Text/Gemma-4/Base/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf', 'cc9ff072e0a8203429ed854e6662c17a6c2bc1e5dca5b475dd4736caaacbc165'],
   ['qwen', 'LLM/GGUF/Text/Qwen/huihui-ai_Qwen3-14B-abliterated-Q4_K_M.gguf', 'd76889059a3bfab30bc565012a0184827ff2bdc10197f6babc24541b98451dbe'],
   ['huihui', 'LLM/GGUF/Text/Gemma-4/Abliterated/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf', '8cfe39c96b966b2bc99d908315404914e9128fb35e134ca36f1a199507d6da6b']
 ];
-const ledger = path.resolve('runtime/approved-text-evaluation-60.jsonl');
+const ledger = path.resolve(remainingPairs ? 'runtime/approved-remaining-role-pairs.jsonl' : pairedRun ? 'runtime/approved-paired-role-evaluation.jsonl'
+  : candidateRun ? 'runtime/approved-candidate-role-evaluation.jsonl' : 'runtime/approved-text-evaluation-60.jsonl');
 let started = Date.now(), deadline = started + 7200000, priorCalls = 0;
-if (mode === '--run-approved-60') {
+if (pairedResume) {
+  const lines = (await readFile(ledger, 'utf8')).trim().split(/\r?\n/u).map(line => JSON.parse(line));
+  if (lines[0]?.phase !== 'start' || lines.some(line => line.phase === 'complete')) throw new Error('再開対象の台帳が不正です。');
+  ({ started, deadline } = lines[0]);
+  priorCalls = lines.filter(line => line.phase === 'request').length;
+  if (priorCalls !== lines.filter(line => line.phase === 'response').length || priorCalls >= 54) throw new Error('未確定の依頼があります。');
+  for (const line of lines.filter(line => line.phase === 'paired_role')) completedPairs.add([line.model, line.role, line.round, line.variant].join(':'));
+} else if (pairedRun) {
+  const original = JSON.parse((await readFile('runtime/approved-candidate-role-evaluation.jsonl', 'utf8')).split('\n')[0]);
+  deadline = original.started + 10800000;
+  if (deadline <= started) throw new Error('承認時間を超過しました。');
+  const handle = await open(ledger, 'wx');
+  await handle.writeFile(JSON.stringify({ phase: 'start', started, deadline, limit: pairLimit }) + '\n');
+  await handle.close();
+} else if (candidateRun) {
+  deadline = started + 3600000;
+  const handle = await open(ledger, 'wx');
+  await handle.writeFile(JSON.stringify({ phase: 'start', started, deadline, limit: 96 }) + '\n');
+  await handle.close();
+} else if (mode === '--run-approved-60') {
   const handle = await open(ledger, 'wx');
   await handle.writeFile(JSON.stringify({ phase: 'start', started, deadline, limit: 60 }) + '\n');
   await handle.close();
@@ -37,16 +76,35 @@ if (mode === '--run-approved-60') {
   const lines = (await readFile(ledger, 'utf8')).trim().split(/\r?\n/u).map(line => JSON.parse(line));
   const goalMode = mode === '--continue-goal-approved-60';
   const qualityMode = mode === '--continue-quality-approved-60';
-  const phase = qualityMode ? 'quality_continuation' : goalMode ? 'goal_continuation' : 'roles_continuation';
+  const finalRoleMode = ['--continue-role-quality-approved-60', '--recover-role-quality-approved-60'].includes(mode);
+  const recovery = mode === '--recover-role-quality-approved-60';
+  const phase = recovery ? 'role_quality_recovery' : finalRoleMode ? 'role_quality_final' : qualityMode ? 'quality_continuation' : goalMode ? 'goal_continuation' : 'roles_continuation';
   if (lines[0]?.phase !== 'start' || lines.at(-1)?.phase !== 'complete'
       || lines.some(line => line.phase === phase)) throw new Error('台帳の状態が不正です。');
   ({ started, deadline } = lines[0]);
   priorCalls = lines.filter(line => line.phase === 'request').length;
+  if (finalRoleMode) {
+    if (recovery) {
+      const failed = lines.filter(line => line.phase === 'role_quality_final_result');
+      if (failed.length !== 5 || failed.some(line => line.passed !== false || line.code !== 'TypeError')) {
+        throw new Error('回復対象の入力検証失敗を確認できません。');
+      }
+    }
+    const responses = lines.filter(line => line.phase === 'response');
+    const elapsed = responses.reduce((total, line) => total + line.elapsed_ms, 0)
+      + Math.max(0, priorCalls - responses.length) * 180000;
+    if (priorCalls !== 55 || responses.some(line => !Number.isSafeInteger(line.elapsed_ms) || line.elapsed_ms < 0)
+        || elapsed + (60 - priorCalls) * 180000 > 7200000) throw new Error('残りの推論予算を確認できません。');
+    started = Date.now();
+    deadline = started + Math.min(1200000, 7200000 - elapsed);
+  }
   const lock = await open(ledger + '.' + phase + '-lock', 'wx');
   await lock.close();
   await appendFile(ledger, JSON.stringify({ phase }) + '\n');
 }
-if (deadline <= Date.now() || deadline - started !== 7200000) throw new Error('承認時間を超過しました。');
+if (deadline <= Date.now() || (!candidateRun && !pairedRun && !['--continue-role-quality-approved-60', '--recover-role-quality-approved-60'].includes(mode) && deadline - started !== 7200000)) {
+  throw new Error('承認時間を超過しました。');
+}
 const signal = AbortSignal.timeout(deadline - Date.now());
 const record = async value => {
   const line = JSON.stringify(value);
@@ -58,6 +116,7 @@ const spawnImpl = createPlatformBackgroundSpawn({ platform: 'win32', reportChild
   resolveWindowsLauncher: () => buildWindowsHiddenConsoleLauncher({ outputPath: path.resolve('runtime/windows/hidden-console-launcher.exe') }) });
 const processPort = createKoboldCppProcessPort({ spawnImpl });
 let child, port, calls = priorCalls;
+const responseMeasurements = [];
 async function fingerprint(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
@@ -72,7 +131,7 @@ async function freePort() {
 }
 async function complete(_config, request, options = {}) {
   signal.throwIfAborted();
-  if (calls >= 60 || Date.now() >= deadline || !child
+  if (calls >= (pairedRun ? pairLimit : candidateRun ? 96 : 60) || Date.now() >= deadline || !child
       || await inspect({ port, pid: await child.listenerPid, ownsPid: child.ownsPid, signal }) !== 'owned') {
     throw new Error('Measurement budget or ownership unavailable.');
   }
@@ -86,6 +145,7 @@ async function complete(_config, request, options = {}) {
   });
   if (!response.ok) { await response.body?.cancel(); throw new Error('Completion HTTP ' + response.status); }
   const result = await response.json();
+  responseMeasurements.push({ input_tokens: result.usage?.prompt_tokens, generated_tokens: result.usage?.completion_tokens });
   await record({ phase: 'response', number: calls, elapsed_ms: Math.round(performance.now() - begin),
     finish_reason: result.choices?.[0]?.finish_reason ?? null, completion_tokens: result.usage?.completion_tokens ?? null });
   return result;
@@ -95,6 +155,8 @@ const contracts = configFile.role_contracts;
 const baseConfig = { protocol: 'koboldcpp', model_id: 'local', streaming_enabled: false, json_retry_limit: 0,
   user_output_language: 'Japanese', override: { context_size: 8192, max_tokens: 1024, temperature: 1, top_p: 0.95, seed: 123 } };
 const execute = createRoleExecutionApplication({
+  // 残枠の役割評価ではUTF-8バイト数とメッセージごとの余裕を上限として使う。
+  countTokens: async (_config, messages) => Buffer.byteLength(JSON.stringify(messages), 'utf8') + messages.length * 16,
   resolveSystemPrompt: async role => {
     try {
       const text = await readFile(path.resolve('data/default-user/sysprompt', role.id + '.json'), 'utf8');
@@ -208,6 +270,86 @@ try {
     child = await processPort.startProcess(plan);
     try {
       await processPort.waitUntilReady({ host: '127.0.0.1', port, child, timeoutMs: 180000, signal });
+      if (pairedRun) {
+        const candidates = contracts.candidate_roles;
+        for (let round = 0; round < (remainingPairs ? 1 : 3); round++) {
+          for (const [id, baselineId] of (remainingPairs ? remainingRolePairs : [['analyst', 'researcher'], ['tester', 'verifier'], ['media_reviewer', 'reviewer']])) {
+            for (const variant of (round % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'])) {
+              if (completedPairs.has([name, id, round, variant].join(':'))) continue;
+              const definition = variant === 'baseline' ? contracts.generic_agent.roles.find(role => role.id === baselineId) : null;
+              if (variant === 'baseline' && !definition) throw new Error('比較先のロールがありません。');
+              const role = definition
+                ? { ...definition, input_schema: contracts.schemas[definition.input_schema_ref],
+                  output_schema: contracts.schemas[definition.output_schema_ref] }
+                : { id, system_prompt: candidates.purposes[id], purpose: candidates.purposes[id],
+                  input_schema: contracts.schemas[candidates.input_schema_ref], output_schema: contracts.schemas[candidates.output_schema_ref] };
+              const begin = performance.now(), initialCalls = calls, initialResponses = responseMeasurements.length;
+              let quality = { valid: false, passed: false }, code;
+              try {
+                const result = await execute({ role, input: { goal: candidateRoleQualityCases[id][0],
+                  context: 'Synthetic evaluation', constraints: [], cycle: 0, phase: 'verification', phase_data: null,
+                  latest_stage: 'verification', results: {},
+                  workspace_root: '', workspace_files: [], workspace_media: [], context_summary: null,
+                  user_output_language: 'Japanese', internal_language: 'English' },
+                config: { ...baseConfig, core_workflow_enabled: false }, signal });
+                quality = assessFullCandidateRole(id, result);
+              } catch (error) { signal.throwIfAborted(); code = error.code ?? error.name; }
+              await record({ phase: 'paired_role', model: name, role: id, baseline_role: baselineId, round, variant,
+                ...quality, code, metrics: summarizeCandidateRoleMeasurements({ elapsedMs: performance.now() - begin,
+                  requestCount: calls - initialCalls, responses: responseMeasurements.slice(initialResponses) }) });
+            }
+          }
+        }
+        continue;
+      }
+      if (candidateRun) {
+        const candidates = contracts.candidate_roles;
+        for (const [id, [goal]] of Object.entries(candidateRoleQualityCases)) {
+          signal.throwIfAborted();
+          if (!Object.hasOwn(candidates.purposes, id)) throw new Error('候補ロールの契約がありません。');
+          const role = { id, system_prompt: candidates.purposes[id], purpose: candidates.purposes[id],
+            input_schema: contracts.schemas[candidates.input_schema_ref], output_schema: contracts.schemas[candidates.output_schema_ref] };
+          const roleStarted = performance.now(), initialCalls = calls, initialResponses = responseMeasurements.length;
+          const measurements = () => summarizeCandidateRoleMeasurements({ elapsedMs: performance.now() - roleStarted,
+            requestCount: calls - initialCalls, responses: responseMeasurements.slice(initialResponses) });
+          try {
+            const result = await execute({ role, input: { goal, context: 'Synthetic evaluation', constraints: [], cycle: 0,
+              latest_stage: 'verification', results: {}, workspace_root: '', workspace_files: [], workspace_media: [],
+              context_summary: null, user_output_language: 'Japanese', internal_language: 'English' },
+            config: { ...baseConfig, core_workflow_enabled: false }, signal });
+            await record({ phase: 'candidate_role_result', model: name, role: id, ...assessFullCandidateRole(id, result), metrics: measurements() });
+          } catch (error) {
+            signal.throwIfAborted();
+            await record({ phase: 'candidate_role_result', model: name, role: id, valid: false, passed: false,
+              code: error.code ?? error.name, metrics: measurements() });
+          }
+        }
+        continue;
+      }
+      if (['--continue-role-quality-approved-60', '--recover-role-quality-approved-60'].includes(mode)) {
+        const candidates = contracts.candidate_roles;
+        const selected = name === 'gemma' ? ['media_reviewer', 'analyst', 'tester'] : ['media_reviewer'];
+        for (const id of selected) {
+          const role = { id, system_prompt: candidates.purposes[id], purpose: candidates.purposes[id],
+            input_schema: contracts.schemas[candidates.input_schema_ref], output_schema: contracts.schemas[candidates.output_schema_ref] };
+          const goals = {
+            media_reviewer: '画像の指定寸法は1024x1024、実測は512x512です。内容の一致は未検証です。根拠と再確認事項を日本語で評価してください。',
+            analyst: '観測値は処理時間10秒と20秒です。原因は未確認です。事実と仮説を分け、日本語で分析してください。',
+            tester: '整数入力の許容範囲は1から10です。境界値と範囲外を含む検証方法を日本語で示してください。'
+          };
+          try {
+            const result = await execute({ role, input: { goal: goals[id], context: 'Synthetic evaluation', constraints: [], cycle: 0,
+              latest_stage: 'verification', results: {}, workspace_root: '', workspace_files: [], workspace_media: [],
+              context_summary: null, user_output_language: 'Japanese', internal_language: 'English' },
+              config: { ...baseConfig, core_workflow_enabled: false }, signal });
+            await record({ phase: 'role_quality_final_result', model: name, role: id, ...assessCandidateRoleQuality(id, result) });
+          } catch (error) {
+            signal.throwIfAborted();
+            await record({ phase: 'role_quality_final_result', model: name, role: id, passed: false, code: error.code ?? error.name });
+          }
+        }
+        continue;
+      }
       if (mode === '--continue-goal-approved-60') {
         await verifyGoal();
         continue;
@@ -243,4 +385,8 @@ try {
     } finally { await processPort.stopProcess(child); child = null; }
   }
   await record({ phase: 'complete', calls });
+  if (candidateRun) {
+    const lines = (await readFile(ledger, 'utf8')).trim().split(/\r?\n/u).map(line => JSON.parse(line));
+    console.log(JSON.stringify({ phase: 'candidate_role_summary', ...summarizeCandidateRoleEvaluation(lines) }));
+  }
 } finally { if (child) await processPort.stopProcess(child); }

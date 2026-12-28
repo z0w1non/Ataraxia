@@ -173,7 +173,7 @@ export async function inspectPermissionSessionSwitch(waitForDom, project, sessio
     if (!await wait(() => select(session)?.getAttribute('aria-pressed') === 'true' && !document.querySelector('#conversation-agent-permissions').disabled)) return { passed: false, phase: 'switch-original' };
     const opener = document.querySelector('#conversation-agent-permissions'), pending = opener.dataset.pending === 'true';
     opener.click();
-    const settings = () => document.querySelector('#agent-permission-dialog[open]');
+    const settings = () => document.querySelector('.agent-permission-dialog[open]');
     if (!await wait(settings)) return { passed: false, phase: 'switch-settings' };
     if (!pending) settings().querySelector('[data-permission-action="approvals"]').click();
     if (!await wait(entry)) return { passed: false, phase: 'switch-pending' };
@@ -192,10 +192,11 @@ export async function inspectPermissionSessionSwitch(waitForDom, project, sessio
     if (!await wait(() => panel() && !confirm() && !revoke())) return { passed: false, phase: 'switch-revoke' };
     panel().querySelector(':scope > button:last-child').click();
     if (!await wait(() => !panel())) return { passed: false, phase: 'switch-close' };
-    const closeSettings = settings()?.querySelector(':scope > button:last-child');
-    closeSettings?.click();
+    const closeSettings = () => settings()?.querySelector('[data-permission-action="close"]');
+    if (!await wait(() => closeSettings())) return { passed: false, phase: 'switch-close-control' };
+    closeSettings().click();
     if (!await wait(() => !settings())) return { passed: false, phase: 'switch-close-settings',
-      detail: { buttonFound: Boolean(closeSettings), connected: Boolean(closeSettings?.isConnected),
+      detail: { buttonFound: Boolean(closeSettings()), connected: Boolean(closeSettings()?.isConnected),
         openDialogs: [...document.querySelectorAll('dialog[open]')].map(item => item.id),
         scope: settings()?.querySelector('[data-permission-scope]')?.dataset.permissionScope } };
     return { passed: isolated, phase: isolated ? undefined : 'switch-isolation' };

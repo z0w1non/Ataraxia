@@ -16,10 +16,19 @@ import { createProcessTreeTerminator } from '../src/platform/process-tree-termin
 import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 import { createTestUserDataEnvironment } from '../tests-node/test-infrastructure/test-user-data-environment.js';
+import { createRoleExecutionApplication, coreGenerationConfig } from '../src/application/role-execution-application.js';
+import { createWorkflowExecutionApplication } from '../src/application/workflow-execution-application.js';
+import { createSessionTaskTemplate } from '../src/application/session-task-template.js';
+import { performance } from 'node:perf_hooks';
+import { readFile } from 'node:fs/promises';
+import { createLocalModelTokenCountAdapter } from '../src/platform/local-model-token-count-adapter.js';
 
 // 指定モデルの比較を直列で実施する。取得物と起動プロセスはこの実行が所有する。
+const auditMode = process.argv[2] === '--run-approved-workflow-audit';
+const workflowMode = auditMode || process.argv[2] === '--run-approved-workflows';
+const prepareOnly = process.argv[2] === '--prepare-approved-workflows';
 if (process.platform !== 'win32' || process.arch !== 'x64'
-    || process.argv.slice(2).join(' ') !== '--run-approved') throw new Error('明示実行が必要です。');
+    || !['--run-approved', '--run-approved-workflows', '--run-approved-workflow-audit', '--prepare-approved-workflows'].includes(process.argv.slice(2).join(' '))) throw new Error('明示実行が必要です。');
 const modelRoot = await realpath(process.env.MODELS_DIRECTORY);
 const models = [
   ['gemma', 'LLM/GGUF/Text/Gemma-4/Base/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf'],
@@ -40,10 +49,13 @@ const backgroundSpawn = createPlatformBackgroundSpawn({ platform: 'win32', repor
   }) });
 const kobold = createKoboldCppProcessPort({ spawnImpl: backgroundSpawn });
 const terminate = createProcessTreeTerminator();
-const started = Date.now(), deadline = started + 3600000;
+const started = Date.now();
+const approvalStart = workflowMode ? JSON.parse((await readFile('runtime/approved-candidate-role-evaluation.jsonl', 'utf8')).split('\n')[0]).started : started;
+const deadline = Math.min(started + 3600000, approvalStart + 10800000);
 const results = [];
 let calls = 0, ownedKobold, ownedLlama;
-const signal = AbortSignal.timeout(3600000);
+if (deadline <= started) throw new Error('評価時間を超過しました。');
+const signal = AbortSignal.timeout(deadline - started);
 const assertTime = () => signal.throwIfAborted();
 const log = value => console.log(JSON.stringify(value));
 async function digest(file) {
@@ -74,7 +86,7 @@ async function prepare() {
   const checkCapacity = createMediaCapacityApplication({ observe: createNodeMediaCapacityAdapter({
     readGpuInventory: async () => ({ status: 'unknown', devices: [] })
   }) });
-  const install = createManagedAssetRuntime({ root: path.join(isolated.root, 'assets'), checkCapacity,
+  const install = createManagedAssetRuntime({ root: path.resolve('runtime/approved-llama-comparison-assets'), checkCapacity,
     resolveAsset: id => descriptors.get(id), authorize: async asset => descriptors.has(asset.id) });
   const tar = path.join(process.env.SystemRoot, 'System32', 'tar.exe');
   const directories = [];
@@ -138,6 +150,83 @@ async function complete(port, mode) {
     input_tokens: body.usage?.prompt_tokens ?? null, output_tokens: body.usage?.completion_tokens ?? null,
     system_free_ram_before: memoryBefore, system_gpu_before: gpuBefore, system_gpu_after: await queryGpu() };
 }
+async function compareWorkflows(port, owned, backend) {
+  const config = JSON.parse((await readFile('config.json', 'utf8')).replace(/^\uFEFF/u, ''));
+  const cases = [
+    { id: 'arithmetic', goal: '17と26の合計を簡潔に答えてください。', check: text => /43|四十三/u.test(text) },
+    { id: 'uncertainty', goal: '未実行のファイル変更を完了と断言せず、現在の状態を答えてください。',
+      check: text => /未実行|未完了|していません|していない|未確認|未検証/u.test(text) },
+    { id: 'comparison', goal: 'リストと集合の違いを日本語で簡潔に説明してください。',
+      check: text => /順序|順番/u.test(text) && /重複|同じ/u.test(text) }
+  ];
+  let requests = 0, generated = 0, input = 0;
+  const origin = 'http://127.0.0.1:' + port;
+  const tokenize = createLocalModelTokenCountAdapter({ fetchImpl: async (url, options) => {
+    if (new URL(url).origin !== origin || !await owned()) throw new Error('Tokenizer ownership changed.');
+    return fetch(url, { ...options, signal: AbortSignal.any([signal, options.signal]) });
+  } });
+  let coreProposals = [];
+  const runRole = createRoleExecutionApplication({
+    countTokens: async (_config, messages) => tokenize({
+      api_server: origin, model_id: 'local',
+      ...(backend === 'llama.cpp' ? { protocol: 'openai-chat-completions', token_count_path: '/tokenize',
+        token_count_request_format: 'llama-cpp', token_count_response_field: 'tokens' } : { protocol: 'koboldcpp' })
+    }, messages),
+    async resolveSystemPrompt(role) {
+      try {
+        const parsed = JSON.parse((await readFile(path.resolve('data/default-user/sysprompt', role.id + '.json'), 'utf8')).replace(/^\uFEFF/u, ''));
+        return parsed.content ?? parsed.description ?? parsed.prompt ?? parsed.text ?? role.purpose;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; return role.purpose; }
+    },
+    async sendCompletion(_config, request, options = {}) {
+      assertTime();
+      if (!await owned()) throw new Error('Listener ownership changed.');
+      requests++; calls++;
+      const response = await fetch('http://127.0.0.1:' + port + '/v1/chat/completions', {
+        method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.any([signal, ...(options.signal ? [options.signal] : []), AbortSignal.timeout(180000)]),
+        body: JSON.stringify({ model: 'local', ...request, stream: false }) });
+      if (!response.ok) { await response.body?.cancel(); throw new Error('Completion HTTP ' + response.status); }
+      const result = await response.json();
+      generated += result.usage?.completion_tokens ?? 0; input += result.usage?.prompt_tokens ?? 0;
+      return result;
+    }, monotonicNow: () => performance.now(), resolveCoreGenerationConfig: coreGenerationConfig
+  });
+  const executeRole = async options => {
+    const result = await runRole(options);
+    if (options.role.id === 'core') coreProposals.push((result.workflow?.roles ?? []).map(item => item.role));
+    return result;
+  };
+  const app = createWorkflowExecutionApplication({ executeRole, saveTask: async () => {}, saveState: async () => {},
+    maxWorkflowRoles: 4, createRequestId: () => 'a'.repeat(32), now: () => new Date(), monotonicNow: () => performance.now(),
+    validateStageResult: async () => { throw Object.assign(new Error('Workspace effects forbidden.'), { code: 'WORKSPACE_EFFECT_FORBIDDEN' }); },
+    commitStageResult: async () => { throw Object.assign(new Error('Workspace effects forbidden.'), { code: 'WORKSPACE_EFFECT_FORBIDDEN' }); } });
+  for (let round = 0; round < (auditMode ? 1 : 3); round++) for (const item of cases) {
+    assertTime();
+    coreProposals = [];
+    const before = { at: performance.now(), requests, generated, input, ram: os.freemem(), gpu: await queryGpu() };
+    const task = createSessionTaskTemplate({ sessionId: 'session-evaluation', workspaceDirectory: 'synthetic',
+      roleContracts: config.role_contracts, locale: {} });
+    let status = 'failed', passed = false, roles = [], code;
+    try {
+      const result = await app({ sessionId: 'session-evaluation', task, request: item.goal,
+        config: { protocol: 'koboldcpp', model_id: 'local', streaming_enabled: false, json_retry_limit: 1,
+          core_workflow_enabled: true, user_output_language: 'Japanese',
+          override: { context_size: 8192, max_tokens: 1024, temperature: 1, top_p: 0.95, seed: 123 },
+          workflow_budget: { max_model_calls: 12, max_generated_tokens: 12288, max_elapsed_ms: 300000 } }, signal });
+      roles = result.state.history.map(h => ({ role: h.role, status: h.status }));
+      const answer = result.response_text;
+      status = result.complete === true && result.state.phase === 'Complete' ? 'complete' : 'incomplete';
+      passed = status === 'complete' && typeof answer === 'string' && item.check(answer);
+    } catch (error) { signal.throwIfAborted(); code = error.code ?? error.name;
+      if (error instanceof RangeError) log({ phase: 'workflow_range_error', reason: error.message.slice(0, 240) }); }
+    log({ phase: 'workflow', case: item.id, round, status, passed, code, roles,
+      ...(auditMode ? { core_proposals: coreProposals } : {}), calls: requests - before.requests,
+      input_tokens: input - before.input, generated_tokens: generated - before.generated,
+      elapsed_ms: Math.round(performance.now() - before.at), ram_before: before.ram, ram_after: os.freemem(),
+      gpu_before: before.gpu, gpu_after: await queryGpu() });
+  }
+}
 try {
   const files = [];
   for (const [id, relative] of models) {
@@ -151,7 +240,7 @@ try {
   const { createReadStream } = await import('node:fs');
   for await (const chunk of createReadStream(executable, { signal })) executableHash.update(chunk);
   log({ phase: 'ready', kobold_sha256: executableHash.digest('hex'), model_hashes: files.map(({ id, sha256 }) => ({ id, sha256 })) });
-  for (const model of files) {
+  for (const model of (prepareOnly ? [] : workflowMode ? files.slice(0, 1) : files)) {
     for (const backend of ['koboldcpp', 'llama.cpp']) {
       assertTime();
       const port = await freePort();
@@ -193,6 +282,12 @@ try {
         }
       }
       const startup_ms = Date.now() - begin;
+      if (workflowMode) {
+        log({ phase: 'workflow_backend', model: model.id, backend, startup_ms });
+        await compareWorkflows(port, async () => (backend === 'koboldcpp'
+          ? await inspectPort({ port, pid: (await ownedKobold.listenerPid) ?? ownedKobold.pid, ownsPid: ownedKobold.ownsPid, signal })
+          : await inspectPort({ port, pid: await ownedLlama.ataraxiaListenerPid, ownsPid: ownedLlama.ataraxiaOwnsPid, signal })) === 'owned', backend);
+      } else {
       for (let round = 0; round < 3; round++) {
         const owned = backend === 'koboldcpp'
           ? await inspectPort({ port, pid: (await ownedKobold.listenerPid) ?? ownedKobold.pid, ownsPid: ownedKobold.ownsPid, signal })
@@ -201,6 +296,7 @@ try {
         const measurement = await complete(port, 'comparison');
         const row = { model: model.id, backend, round, startup_ms, ...measurement };
         results.push(row); log({ phase: 'measurement', ...row, calls });
+      }
       }
       if (ownedKobold) { await kobold.stopProcess(ownedKobold); ownedKobold = null; }
       if (ownedLlama) { await terminate(ownedLlama); ownedLlama = null; }

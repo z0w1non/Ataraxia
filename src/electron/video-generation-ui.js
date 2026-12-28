@@ -1,0 +1,201 @@
+import { validateLtxVideoRequest } from '../domain/comfy-video-workflow.js';
+
+export function connectVideoGeneration({ document, api, format, getOriginSession = () => null }) {
+  const controls = {
+    'form': document.querySelector('#video-generation-form'),
+    'prompt': document.querySelector('#video-generation-prompt'),
+    'negative': document.querySelector('#video-generation-negative'),
+    'width': document.querySelector('#video-generation-width'),
+    'height': document.querySelector('#video-generation-height'),
+    'frames': document.querySelector('#video-generation-frames'),
+    'steps': document.querySelector('#video-generation-steps'),
+    'seed': document.querySelector('#video-generation-seed'),
+    'cfg': document.querySelector('#video-generation-cfg'),
+    'load': document.querySelector('#video-generation-load'),
+    'image': document.querySelector('#video-generation-image'),
+    'video': document.querySelector('#video-generation-video'),
+    'transform': document.querySelector('#video-generation-transform'),
+    'lip-sync': document.querySelector('#video-generation-lip-sync'),
+    'audio': document.querySelector('#video-generation-audio'),
+    'start': document.querySelector('#video-generation-start'),
+    'strength': document.querySelector('#video-generation-strength'),
+    'end-image': document.querySelector('#video-generation-end-image'),
+    'run': document.querySelector('#video-generation-run'),
+    'cancel': document.querySelector('#video-generation-cancel'),
+    'status': document.querySelector('#video-generation-status'),
+  };
+  const names = ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video', 'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'status'];
+  const elements = Object.fromEntries(names.map(key => [key, controls[key]]));
+  if (names.some(key => !elements[key]) || !['images', 'videos', 'run', 'cancel'].every(key => typeof api?.[key] === 'function')) return () => {};
+  const reuse = document.querySelector('#video-generation-reuse');
+  const jobList = document.querySelector('#video-generation-jobs');
+  const retry = document.querySelector('#video-generation-retry');
+  let jobs = new Map(), jobRevision = 0, jobPoll = null;
+  const images = new Map(), videos = new Map(), audios = new Map(), recipes = new Map(), transforms = new Map(), sources = new Map(), lipSyncRecipes = new Set();
+  let busy = false, disposed = false;
+  const update = () => {
+    for (const key of names.filter(key => !['form', 'status', 'cancel'].includes(key))) elements[key].disabled = busy;
+    const selectedJob = jobs.get(jobList?.value);
+    elements.cancel.disabled = !busy && !['queued', 'running'].includes(selectedJob?.status);
+    const lipSync = Boolean(elements['lip-sync'].checked);
+    elements.transform.disabled = busy || lipSync;
+    elements.audio.disabled = busy || !lipSync;
+    elements.video.disabled = busy || lipSync;
+    elements.steps.disabled = elements.cfg.disabled = busy || lipSync;
+    elements.start.disabled = elements.strength.disabled = busy || !elements.transform.checked;
+    elements.image.disabled = busy || Boolean(elements.transform.checked);
+    elements['end-image'].disabled = busy || Boolean(elements.transform.checked) || lipSync;
+    elements.run.disabled = busy || (Boolean(elements.transform.checked) && !videos.has(elements.video.value))
+      || (lipSync && (!images.has(elements.image.value) || !audios.has(elements.audio.value)));
+    if (reuse) reuse.disabled = busy || !recipes.has(elements.video.value);
+    if (jobList) jobList.disabled = busy;
+    if (retry) retry.disabled = busy || !['failed', 'cancelled', 'interrupted'].includes(jobs.get(jobList?.value)?.status);
+  };
+  async function refreshJobs() {
+    if (!jobList || typeof api.jobs !== 'function') return;
+    const revision = ++jobRevision;
+    const records = await api.jobs();
+    if (disposed || revision !== jobRevision) return;
+    const selected = jobList.value;
+    jobs = new Map(records.map(job => [job.id, job]));
+    jobList.replaceChildren(...records.map(job => {
+      const option = document.createElement('option'); option.value = job.id;
+      option.textContent = [job.id, format('gui_generated_job_' + job.status),
+        job.stage && format('gui_generated_stage_' + job.stage),
+        Number.isSafeInteger(job.progress) ? job.progress + '%' : ''].filter(Boolean).join(' / '); return option;
+    }));
+    if (jobs.has(selected)) jobList.value = selected;
+    const pending = records.some(job => ['queued', 'running', 'cancelling'].includes(job.status));
+    if (pending && jobPoll === null) jobPoll = setInterval(() => {
+      void refreshJobs().then(() => { if (!disposed) update(); }).catch(() => {});
+    }, 1500);
+    if (!pending && jobPoll !== null) { clearInterval(jobPoll); jobPoll = null; }
+  }
+  const perform = action => async () => {
+    if (busy) return;
+    busy = true; update(); elements.status.textContent = format('gui_video_generate_working');
+    try { await action(); } catch { if (!disposed) elements.status.textContent = format('gui_video_generate_failed'); }
+    finally {
+      try { await refreshJobs(); } catch { /* 一覧取得失敗で生成結果を変更しない。 */ }
+      busy = false; if (!disposed) update();
+    }
+  };
+  const load = perform(async () => {
+    const records = await api.images(); images.clear();
+    for (const ref of records) images.set(ref.id, ref);
+    for (const select of [elements.image, elements['end-image']]) {
+      const option = document.createElement('option'); option.value = ''; option.textContent = format('gui_video_generate_none');
+      select.replaceChildren(option, ...records.map(ref => {
+        const item = document.createElement('option'); item.value = ref.id; item.textContent = ref.id; return item;
+      }));
+    }
+    if (typeof api.audios === 'function') {
+      const records = await api.audios(); audios.clear();
+      const none = document.createElement('option'); none.value = ''; none.textContent = format('gui_video_generate_none');
+      elements.audio.replaceChildren(none, ...records.map(ref => {
+        audios.set(ref.id, { kind: 'audio', id: ref.id, sha256: ref.sha256 });
+        const item = document.createElement('option'); item.value = ref.id; item.textContent = ref.label; return item;
+      }));
+    }
+    const clips = await api.videos(); videos.clear(); recipes.clear(); transforms.clear(); sources.clear(); lipSyncRecipes.clear();
+    for (const ref of clips) videos.set(ref.id, { kind: 'video', id: ref.id, sha256: ref.sha256 });
+    const none = document.createElement('option'); none.value = ''; none.textContent = format('gui_video_generate_none');
+    elements.video.replaceChildren(none, ...clips.map(ref => {
+      videos.set(ref.id, { kind: 'video', id: ref.id, sha256: ref.sha256 });
+      if (ref.settings && ref.sourcesAvailable !== false) {
+        try {
+          const original = ref.sources ?? {};
+          const matches = (map, source) => !source || map.get(source.id)?.sha256 === source.sha256;
+          if (!matches(images, original.image) || !matches(images, original.endImage)
+              || !matches(audios, original.audio) || !matches(videos, original.video)) throw new Error('Video source is unavailable.');
+          recipes.set(ref.id, validateLtxVideoRequest(ref.settings));
+          sources.set(ref.id, original);
+          if (ref.lipSync) lipSyncRecipes.add(ref.id);
+          if (ref.transform) {
+            const transform = validateLtxVideoRequest({ ...ref.settings, transform: { ...ref.transform, source: original.video } }).transform;
+            transforms.set(ref.id, transform);
+          }
+        } catch { recipes.delete(ref.id); /* 無効な条件は再利用しない。 */ }
+      }
+      const item = document.createElement('option'); item.value = ref.id; item.textContent = ref.id; return item;
+    }));
+    elements.status.textContent = format('gui_video_generate_loaded');
+  });
+  const run = perform(async () => {
+    const request = { prompt: elements.prompt.value, negative: elements.negative.value };
+    for (const key of ['width', 'height', 'frames', 'steps', 'seed', 'cfg']) request[key] = Number(elements[key].value);
+    const settings = validateLtxVideoRequest(request);
+    const transforming = Boolean(elements.transform.checked);
+    const lipSync = Boolean(elements['lip-sync'].checked);
+    const transform = transforming ? validateLtxVideoRequest({ ...settings, transform: { source: videos.get(elements.video.value),
+      start: Number(elements.start.value), strength: Number(elements.strength.value) } }).transform : null;
+    const payload = { ...settings, image: transforming ? null : images.get(elements.image.value) ?? null,
+      endImage: transforming ? null : images.get(elements['end-image'].value) ?? null,
+      continueVideo: transforming || lipSync ? null : videos.get(elements.video.value) ?? null,
+      ...(lipSync ? { lipSync: { audio: audios.get(elements.audio.value) } } : {}),
+      ...(transform ? { transform } : {}),
+      originSession: getOriginSession() };
+    const queued = typeof api.enqueue === 'function';
+    const result = await (queued ? api.enqueue(payload) : api.run(payload));
+    elements.status.textContent = format(result ? (queued ? 'gui_generated_job_queued' : 'gui_video_generate_saved') : 'gui_generated_image_cancelled');
+  });
+  const submit = event => { event.preventDefault(); return run(); };
+  const cancel = () => {
+    if (!busy && typeof api.cancelJob === 'function' && jobList?.value) {
+      void api.cancelJob(jobList.value).then(refreshJobs).then(update).catch(() => {});
+    } else void api.cancel();
+  };
+  const retryJob = perform(async () => {
+    const queued = typeof api.retryQueued === 'function';
+    const result = await (queued ? api.retryQueued(jobList.value) : api.retry(jobList.value));
+    elements.status.textContent = format(result ? (queued ? 'gui_generated_job_queued' : 'gui_video_generate_saved') : 'gui_generated_image_cancelled');
+  });
+  const restore = () => {
+    const id = elements.video.value, settings = recipes.get(id);
+    if (busy || !settings) return;
+    for (const key of ['prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg']) elements[key].value = String(settings[key]);
+    const transform = transforms.get(id), original = sources.get(id) ?? {};
+    for (const key of ['image', 'video', 'end-image']) elements[key].value = '';
+    elements.image.value = original.image?.id ?? '';
+    elements['end-image'].value = original.endImage?.id ?? '';
+    elements.video.value = original.video?.id ?? '';
+    elements.audio.value = original.audio?.id ?? '';
+    elements.transform.checked = Boolean(transform);
+    elements['lip-sync'].checked = lipSyncRecipes.has(id);
+    elements.start.value = String(transform?.start ?? 0); elements.strength.value = String(transform?.strength ?? 0.65);
+    elements.status.textContent = format('gui_video_generate_restored');
+    update();
+  };
+  const handlers = [[elements.form, 'submit', submit], [elements.load, 'click', load], [elements.cancel, 'click', cancel]];
+  if (reuse) reuse.addEventListener('click', restore);
+  jobList?.addEventListener('change', update);
+  retry?.addEventListener('click', retryJob);
+  elements.video.addEventListener('change', update);
+  elements.transform.addEventListener('change', update);
+  const onLipSync = () => {
+    if (elements['lip-sync'].checked) {
+      elements.transform.checked = false; elements['end-image'].value = ''; elements.video.value = '';
+      elements.steps.value = '8'; elements.cfg.value = '1';
+    }
+    update();
+  };
+  elements['lip-sync'].addEventListener('change', onLipSync);
+  elements.image.addEventListener('change', update);
+  elements.audio.addEventListener('change', update);
+  for (const [element, event, fn] of handlers) element.addEventListener(event, fn);
+  update();
+  return () => {
+    disposed = true;
+    if (jobPoll !== null) clearInterval(jobPoll);
+    reuse?.removeEventListener('click', restore);
+    jobList?.removeEventListener('change', update);
+    retry?.removeEventListener('click', retryJob);
+    elements.video.removeEventListener('change', update);
+    elements.transform.removeEventListener('change', update);
+    elements['lip-sync'].removeEventListener('change', onLipSync);
+    elements.image.removeEventListener('change', update);
+    elements.audio.removeEventListener('change', update);
+    for (const [element, event, fn] of handlers) element.removeEventListener(event, fn);
+    if (busy) cancel();
+  };
+}

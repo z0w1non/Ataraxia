@@ -597,7 +597,7 @@ export function createSessionSnapshotStore({
       for (let index = state.history.length - 1; index >= 0; index -= 1) {
         const item = state.history[index];
         const result = item?.result;
-        if (!['reporter', 'charactor'].includes(item?.role) || (item.status && item.status !== 'complete')
+        if (!['answer', 'reporter', 'charactor'].includes(item?.role) || (item.status && item.status !== 'complete')
             || typeof result?.response_text !== 'string' || !result.response_text.trim()) continue;
         responseText = responseTextOverride ?? result.response_text;
         roleText = typeof result.role_text === 'string' ? result.role_text : '';

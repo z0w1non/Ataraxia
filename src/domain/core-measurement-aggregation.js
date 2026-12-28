@@ -1,7 +1,9 @@
+import { isFinalAnswerRole } from './workflow-model.js';
+
 const metricNames = ['raw_exact', 'normalized_exact', 'executed_exact', 'workflow_complete', 'answer_valid', 'successful'];
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isHash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
-const internalRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+const internalRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
 const isRoleList = (value) => Array.isArray(value) && value.every((role) => typeof role === 'string' && /^[a-z][a-z0-9_]{0,63}$/u.test(role));
 const sameList = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
 
@@ -14,7 +16,7 @@ function consistentAttempt(item) {
       || !['raw_exact', 'normalized_exact', 'executed_exact', 'workflow_complete', 'successful'].every((name) => typeof item[name] === 'boolean')) return false;
   const work = item.executed_roles.filter((role) => !internalRoles.has(role));
   const reporter = item.role_results.at(-1);
-  const reporterEvidence = item.executed_roles.at(-1) === 'reporter' && reporter?.role === 'reporter'
+  const reporterEvidence = isFinalAnswerRole(item.executed_roles.at(-1)) && reporter?.role === item.executed_roles.at(-1)
     && typeof reporter.result?.response_text === 'string' && reporter.result.response_text.trim().length > 0
     && reporter.result.response_text === item.response_text;
   const raw = sameList(item.raw_proposal_roles, item.expected_roles);

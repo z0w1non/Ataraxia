@@ -214,10 +214,9 @@ test('rejects inconsistent request counters that would reuse a retained stage ID
   assert.deepEqual(task, before);
 });
 
-test('rejects empty, oversized, unavailable, or system-role plans before changing the task', () => {
+test('rejects oversized, unavailable, or system-role plans before changing the task', () => {
   const cases = [
-    [{ roles: [] }, { maxWorkflowRoles: 2 }, /between 1 and/],
-    [{ roles: [{ role: 'researcher' }, { role: 'researcher' }] }, { maxWorkflowRoles: 1 }, /between 1 and/],
+    [{ roles: [{ role: 'researcher' }, { role: 'researcher' }] }, { maxWorkflowRoles: 1 }, /exceeds/],
     [{ roles: [{ role: 'unknown' }] }, { maxWorkflowRoles: 2 }, /not available/],
     [{ roles: [{ role: 'core' }] }, { maxWorkflowRoles: 2 }, /not available/],
     [{ roles: [{ role: 'reporter' }] }, { maxWorkflowRoles: 2 }, /not available/],

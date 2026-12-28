@@ -391,5 +391,5 @@ test('セッション操作メニューは行の表示切替規則を使う', as
 test('コンテキストメニューのボタンは共通の枠なしスタイルを維持する', () => {
   const exclusions = styles.match(/:not\(:where\(\.workspace-command-list \*, \.project-context-menu \*, \.conversation-entry-context-menu \*\)\)/gu) ?? [];
   assert.equal(exclusions.length, 5);
-  assert.match(styles, /\.project-context-menu\[popover\] > button,[\s\S]*?border: 0;[\s\S]*?display: flex;/u);
+  assert.match(styles, /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\.ui-button\s*\{[^}]*border: 0;[^}]*display: flex;/u);
 });

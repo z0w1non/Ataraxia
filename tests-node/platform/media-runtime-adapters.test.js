@@ -14,6 +14,37 @@ import { createMediaModelFileStorage } from '../../src/platform/media-model-cata
 import { validateGeneratedPng } from '../../src/platform/validate-generated-png.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 
+test('背景除去実測入口は固定資産と期限付きの所有領域を要求する', async () => {
+  const source = await readFile('scripts/verify-approved-birefnet.js', 'utf8');
+  for (const pattern of [/--evaluate-birefnet/u, /AbortSignal\.timeout\(600000\)/u,
+    /authorize: async \(\) => false/u, /installer\.inspect\(id/u, /manager\.close\(\)/u, /isolated\.cleanup\(\)/u]) {
+    assert.match(source, pattern);
+  }
+});
+
+test('姿勢制御実測入口は固定資産と所有領域、期限を要求する', async () => {
+  const source = await readFile('scripts/verify-approved-openpose.js', 'utf8');
+  for (const pattern of [/--evaluate-openpose/u, /AbortSignal\.timeout\(480000\)/u, /controlnet-openpose-sdxl/u,
+    /authorize: async \(\) => false/u, /action === 'use'/u, /manager\.close\(\)/u, /isolated\.cleanup\(\)/u]) assert.match(source, pattern);
+});
+
+test('背景マスク工程は所有接続へ固定グラフだけを送信し、取消で所有要求だけを停止する', async () => {
+  const connection = { port: 1234 }, id = '12345678-1234-4234-8234-123456789abc', calls = [];
+  const port = createComfyImageHttpPort({ ensure: async () => connection, verifyConnection: async value => value === connection,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) });
+      return new Response(JSON.stringify(url.endsWith('/prompt') ? { prompt_id: id } : {}));
+    } });
+  const assets = { filename: 'a'.repeat(64) + '.safetensors', referenceName: 'ataraxia-input-' + id + '.png', outputPrefix: 'ataraxia-' + id };
+  assert.equal(await port.submitBackground(connection, assets), id);
+  assert.equal(calls[0].body.prompt['3'].class_type, 'RemoveBackground');
+  await port.cancelOwned(id);
+  assert.deepEqual(calls.slice(1).map(call => call.body), [{ delete: [id] }, { prompt_id: id }]);
+  await assert.rejects(port.cancelOwned(id));
+  await assert.rejects(port.submitBackground({ port: 1234 }, assets));
+  assert.equal(calls.length, 3);
+});
+
 test('媒体アダプターは未所有接続、破損画像と所有外ファイルの削除を拒否する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {

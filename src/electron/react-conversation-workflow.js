@@ -60,8 +60,7 @@ function Timeline({ timeline, translate }) {
 // 外側のdetailsは一覧が所有し、この部品がその内部だけを描画する。
 export function WorkflowDetailsContents({ roleResults, timeline, generating, translate, mountQuote }) {
   return [
-    element('summary', { key: 'heading', className: 'ui-disclosure-trigger' + (generating ? ' workflow-running-heading' : '') },
-      translate(generating ? 'ワークフローを実行中' : 'ワークフローの詳細')),
+    generating ? null : element('summary', { key: 'heading', className: 'ui-disclosure-trigger' }, translate('ワークフローの詳細')),
     ...roleResults.map((role, index) => element('details', { key: 'role-' + index, className: 'ui-disclosure', 'data-workflow-role': 'true' },
       element('summary', { className: 'ui-disclosure-trigger', 'data-role-icon': role.roleIcon }, role.heading,
         role.roleIcon ? element('span', { className: 'role-heading-icon', 'aria-hidden': 'true' }) : null,

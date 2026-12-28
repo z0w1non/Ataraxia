@@ -69,7 +69,7 @@ test('確認待ちと回答はセッション保存を往復し未回答時に�
   } });
   assert.equal(result.complete, true);
   assert.equal((await store.getExecutionData('Research', 'session-a')).state.clarification.status, 'answered');
-  assert.deepEqual(calls, ['reporter']);
+  assert.deepEqual(calls, ['answer']);
 });
 
 test('旧セッションはCore実行前に移行され、保存後の再読込でも開始形を維持する', async () => {

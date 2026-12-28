@@ -176,7 +176,8 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
     async inspect(asset, { signal } = {}) {
       filesFor(asset); trustedUrl(asset.url, asset.hosts);
       if (!asset.platforms.includes(process.platform) || (asset.architectures && !asset.architectures.includes(process.arch))
-          || (asset.format === 'file' && !asset.magic)
+          || (asset.format === 'file' && !asset.magic && asset.signature !== 'safetensors')
+          || (asset.signature !== undefined && asset.signature !== 'safetensors')
           || (asset.magic !== undefined && (typeof asset.magic !== 'string'
             || !/^(?:[a-f0-9]{2}){1,32}$/u.test(asset.magic)))) throw integrity();
       try { await realDirectory(root); } catch (error) { if (absent(error)) return null; throw error; }
@@ -203,7 +204,8 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
     async plan(asset) {
       filesFor(asset); trustedUrl(asset.url, asset.hosts);
       if (!asset.platforms.includes(process.platform) || (asset.architectures && !asset.architectures.includes(process.arch))
-          || (asset.format === 'file' && !asset.magic) || (asset.magic !== undefined
+          || (asset.format === 'file' && !asset.magic && asset.signature !== 'safetensors')
+          || (asset.signature !== undefined && asset.signature !== 'safetensors') || (asset.magic !== undefined
           && (typeof asset.magic !== 'string' || !/^(?:[a-f0-9]{2}){1,32}$/u.test(asset.magic)))) throw integrity();
       await ensureRoot();
       const common = { ram_bytes: 0, vram_bytes: 0 };
@@ -288,6 +290,16 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
             const bytes = Buffer.alloc(Buffer.from(asset.magic, 'hex').length);
             await handle.read(bytes, 0, bytes.length, 0);
             if (bytes.toString('hex') !== asset.magic.toLowerCase()) throw integrity();
+          } finally { await handle.close(); }
+        }
+        if (asset.signature === 'safetensors') {
+          const handle = await open(payload, 'r');
+          try {
+            const header = Buffer.alloc(9);
+            const { bytesRead } = await handle.read(header, 0, header.length, 0);
+            const length = header.readBigUInt64LE(0);
+            if (bytesRead !== 9 || length < 2n || length > 100000000n || length + 8n > BigInt(asset.bytes)
+                || header[8] !== 0x7b) throw integrity();
           } finally { await handle.close(); }
         }
       } else {

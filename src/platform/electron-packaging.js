@@ -5,7 +5,7 @@ const supportedArchitectures = new Set(['x64', 'arm64']);
 const excludedRoots = new Set(['.agents', '.codex', '.github', '.git', 'configs', 'launcher', 'models', 'projects',
   'runtime', 'scripts', 'tests', 'tests-node', 'tools']);
 const excludedFiles = new Set(['assets/branding/ataraxia-logo.png',
-  'src/platform/windows/hiddenconsolelauncher.cs']);
+  'src/platform/windows/hiddenconsolelauncher.cs', 'src/platform/windows/windowsspeech.cs']);
 
 function isInside(root, candidate, pathApi) {
   const relative = pathApi.relative(root, candidate);

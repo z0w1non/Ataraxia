@@ -25,6 +25,28 @@ export async function inspectConversationMessageActions(projectName, sessionId, 
   try {
     select(sessionId);
     if (!await wait(() => row(0)?.dataset.tokenCountBody === 'Synthetic request one')) return false;
+    // 実際の依頼メニューとプロジェクトメニューの操作行を比較する。
+    const projectTrigger = document.querySelector('[data-project-actions-trigger]');
+    projectTrigger?.click();
+    const projectMenu = document.getElementById(projectTrigger?.getAttribute('popovertarget'));
+    if (!await wait(() => projectMenu?.matches(':popover-open') && projectMenu.querySelector('button.ui-button'))) return false;
+    const projectButton = projectMenu?.querySelector('button.ui-button');
+    if (!projectMenu?.matches(':popover-open') || !projectButton) return false;
+    const rowStyle = (button) => {
+      const style = getComputedStyle(button);
+      return [style.borderTopWidth, style.paddingTop, style.paddingRight, style.minHeight,
+        style.display, style.alignItems, style.textAlign].join('|');
+    };
+    const expectedStyle = rowStyle(projectButton);
+    projectTrigger.click();
+    row(0)?.querySelector('[data-conversation-actions-trigger]')?.click();
+    const requestMenu = row(0)?.querySelector('.conversation-entry-context-menu');
+    const requestButtons = [...(requestMenu?.querySelectorAll('button.ui-button') ?? [])];
+    const branch = requestMenu?.querySelector('[data-menu-operation="branch"]');
+    const matchingRows = requestButtons.length > 0 && requestButtons.every(button => rowStyle(button) === expectedStyle);
+    const branchIcon = branch && getComputedStyle(branch, '::before').maskImage;
+    requestButtons[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    if (!matchingRows || !branchIcon || branchIcon === 'none') return false;
     row(1)?.querySelector('[data-conversation-entry-action="edit"]')?.click();
     if (!await wait(() => document.querySelector('.conversation-query-edit-dialog[open]'))) return false;
     const editor = document.querySelector('.conversation-query-edit-dialog textarea');
@@ -240,7 +262,14 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
     }
     const step = document.querySelector('.conversation-pending-workflow [data-workflow-timeline-step="running"][data-role="core"]');
     const heading = step?.querySelector('summary');
-    if (!lastAnswer.checkVisibility() && heading?.checkVisibility() && heading.textContent.includes(' · ')
+    const label = heading?.querySelector('.workflow-stream-label');
+    const metrics = heading?.querySelector('.conversation-generation-duration');
+    const spinner = heading?.querySelector('.workflow-running-spinner');
+    if (!lastAnswer.checkVisibility() && heading?.checkVisibility() && label?.textContent.includes(' · ')
+        && label.getBoundingClientRect().width > 0 && label.getBoundingClientRect().height > 0
+        && getComputedStyle(label).visibility === 'visible' && label.nextElementSibling === spinner
+        && spinner?.parentElement?.nextElementSibling === metrics
+        && spinner.getBoundingClientRect().left - label.getBoundingClientRect().right <= 16
         && step.parentElement?.classList.contains('conversation-pending-workflow-roles')) liveCore = true;
   });
   progressObserver.observe(document.querySelector('#conversation-entries'), { subtree: true, childList: true, attributes: true });
@@ -540,6 +569,17 @@ export function createGuiSmokeConversationChecks(result, {
       && temporaryChatContextObserved === true,
     narrationPassed: isNarrationSmokeAccepted(result),
   };
+}
+
+export function inspectCurrentModelComparisonControls() {
+  for (const button of document.querySelectorAll('#conversation-entries button[data-compare-models-entry-index]')) {
+    const index = button.dataset.compareModelsEntryIndex, request = button.dataset.compareModelsRequestId;
+    if (!/^\d+$/u.test(index ?? '') || !request || button.dataset.icon !== 'compare-text'
+        || !button.getAttribute('aria-label') || !button.dataset.tooltip || button.disabled) {
+      throw new Error('Model comparison control does not identify an available request.');
+    }
+    window.__ataraxiaGuiSmokeMarkInspected(button, 'model-comparison-request-control', true);
+  }
 }
 
 export async function inspectModelComparison(projectName, sessionId, messages, waitForDom) {

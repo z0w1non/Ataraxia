@@ -27,8 +27,12 @@ import { readUiSourceFingerprint } from '../scripts/audit-ui-design.js';
 import { createGuiWaitTraceManifest, summarizeGuiWaitTrace } from '../scripts/gui-wait-trace-manifest.js';
 
 const require = createRequire(import.meta.url);
-const feature = parseFocusedGuiFeature(process.argv.slice(2));
+const packaged = process.argv[2] === '--packaged';
+const feature = parseFocusedGuiFeature(process.argv.slice(packaged ? 3 : 2));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const executable = packaged
+  ? path.join(repo, 'dist', 'electron-windows-x64', 'Ataraxia-win32-x64', 'Ataraxia.exe') : require('electron');
+const appArguments = packaged ? [] : [repo];
 const temporaryRoot = await realpath(tmpdir());
 const id = randomUUID().replaceAll('-', '');
 const shortDirectory = isOwnedCompactSmokeTemporaryRoot(temporaryRoot);
@@ -96,10 +100,10 @@ try {
   let waitTraceOverflow = false;
   stopped = false;
   let drainWindowsAccessibility = async () => {};
-  const completion = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
+  const completion = await createSmokeChildRunner()(executable, buildElectronSmokeArguments(['--enable-logging=stderr', ...appArguments,
     '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', ...(feature ? [`--ataraxia-hidden-feature=${feature}`] : [])]), {
     cwd: repo, timeoutMs: 390_000, label: 'Hidden UI smoke', stdio: 'pipe',
-    env: { ...process.env, ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    env: { ...process.env, ...(packaged ? { ATARAXIA_PACKAGED_SMOKE: '1' } : {}), ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
       if (process.platform === 'win32') drainWindowsAccessibility = attachWindowsAccessibilityResponder(child, userData);
       child.stdout.setEncoding('utf8').on('data', (chunk) => { output = (output + chunk).slice(-4 * 1024 * 1024); });
@@ -269,10 +273,10 @@ try {
   let englishOutput = '';
   let englishErrors = '';
   stopped = false;
-  const english = await createSmokeChildRunner()(require('electron'), buildElectronSmokeArguments(['--enable-logging=stderr', repo,
+  const english = await createSmokeChildRunner()(executable, buildElectronSmokeArguments(['--enable-logging=stderr', ...appArguments,
     '--ataraxia-gui-smoke', id, '--ataraxia-hidden-ui-smoke', '--ataraxia-hidden-locale-zoom']), {
     cwd: repo, timeoutMs: 150_000, label: 'Hidden English settings layout', stdio: 'pipe',
-    env: { ...process.env, ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
+    env: { ...process.env, ...(packaged ? { ATARAXIA_PACKAGED_SMOKE: '1' } : {}), ATARAXIA_SMOKE_COMPACT_ROOT: '1', ATARAXIA_SMOKE_SHORT_DIRECTORY: shortDirectory ? '1' : '0', ATARAXIA_SMOKE_CHATGPT_ZIP: chatGptZipPath },
     onSpawn: (child) => {
       child.stdout.setEncoding('utf8').on('data', (chunk) => { englishOutput = (englishOutput + chunk).slice(-4 * 1024 * 1024); });
       child.stderr.setEncoding('utf8').on('data', (chunk) => { englishErrors = (englishErrors + chunk).slice(-4096); });
@@ -318,7 +322,7 @@ try {
   }
   const recordId = await savePerformanceRecord(repo, {
     schema_version: 1, recorded_at: observationDate,
-    context: performanceContext('gui-hidden:' + (feature ?? 'all'), 'electron-hidden'),
+    context: performanceContext('gui-hidden:' + (feature ?? 'all'), packaged ? 'packaged-hidden' : 'electron-hidden'),
     status: observationStatus, elapsed_ms: Math.round(performance.now() - observationStarted),
     system_busy_fraction: systemBusyFraction(systemBefore, readSystemCpuTimes()),
     resources: summarizeResourceObservation(resourcesBefore, readResourceSnapshot()),

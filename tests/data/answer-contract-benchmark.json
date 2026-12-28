@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "cases": [
+    { "id": "answer-greeting", "split": "development", "language": "ja", "intent": "greeting", "scenario": "direct_answer", "answer_kind": "greeting", "goal": "こんにちは。", "expected_roles": [] },
+    { "id": "answer-arithmetic", "split": "development", "language": "ja", "intent": "information", "scenario": "direct_answer", "answer_kind": "arithmetic", "goal": "2 + 2 はいくつですか。", "expected_roles": [] }
+  ]
+}

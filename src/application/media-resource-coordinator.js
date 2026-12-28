@@ -4,7 +4,7 @@ const busy = () => Object.assign(new Error('Media resources are busy.'), { code:
 // 所有会話バックエンドだけを包み、退避中は新しい会話生成を拒否する。
 export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, onRestoreFailure = () => {} }) {
   if (![getPolicy, getIntent, confirm, onRestoreFailure].every(port => typeof port === 'function')) throw new TypeError('Resource ports required.');
-  let backend, exclusive = false, media = 0, intent = 0, chain = Promise.resolve();
+  let backend, exclusive = false, media = 0, intent = 0, chain = Promise.resolve(), restoration = null;
   const serial = operation => { const result = chain.then(operation); chain = result.catch(() => {}); return result; };
   function wrapBackend(raw) {
     if (backend || !['getLifecycleStatus', 'beginGeneration', 'start', 'stop', 'restart', 'recover']
@@ -28,6 +28,18 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
     if (intent !== epoch || getIntent() !== settings || backend.getLifecycleStatus().state !== 'stopped') return;
     try { await backend.start(); } catch (error) { onRestoreFailure(error); }
   }
+  function mediaLease(offloaded) {
+    media++;
+    let released = false;
+    return Object.freeze({ offloaded, release: () => serial(async () => {
+      if (released) return;
+      released = true; media--;
+      if (!media && restoration) {
+        const { epoch, settings } = restoration; restoration = null;
+        try { await restore(epoch, settings); } finally { exclusive = false; }
+      }
+    }) });
+  }
   return Object.freeze({ wrapBackend,
     assertConversationAvailable() { if (exclusive) throw busy(); },
     acquireMedia: ({ capacity, signal } = {}) => {
@@ -39,13 +51,18 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
       const conversation = !status || status.state === 'stopped' ? { state: 'absent', owned: false }
         : { state: status.state === 'waiting' && !status.activeGenerations ? 'idle'
           : status.state === 'generating' || status.activeGenerations ? 'busy' : 'unknown', owned: status.owned === true };
-      if (exclusive) throw busy();
+      // 退避後は容量が確認できた追加媒体だけを許し、最後の解放まで会話を復帰しない。
+      if (exclusive) {
+        if (restoration && capacity === 'available' && getPolicy() !== 'manual') return mediaLease(false);
+        throw busy();
+      }
       let policy = getPolicy();
       let decision = assessMediaResourcePolicy(policy, { capacity, conversation,
         ...(conversation.owned && conversation.state === 'idle' && !media && capacity !== 'unknown'
           ? { afterOffload: 'available' } : {}) });
       if (decision.action === 'confirm') {
         if (await confirm({ capacity, conversation }) !== true) throw busy();
+        signal?.throwIfAborted();
         if (intent !== requestedIntent) throw busy();
         policy = 'automatic';
         decision = assessMediaResourcePolicy(policy, { capacity, conversation });
@@ -58,21 +75,13 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
           await backend.stop();
           offloaded = true;
           signal?.throwIfAborted();
+          restoration = { epoch, settings };
         } catch (error) {
           if (offloaded) await restore(epoch, settings);
           exclusive = false; throw error;
         }
       }
-      media++;
-      let released = false;
-      return Object.freeze({ offloaded, release: () => serial(async () => {
-        if (released) return;
-        released = true; media--;
-        if (offloaded) {
-          try { await restore(epoch, settings); }
-          finally { exclusive = false; }
-        }
-      }) });
+      return mediaLease(offloaded);
       });
     }
   });

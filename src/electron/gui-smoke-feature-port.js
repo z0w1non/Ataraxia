@@ -1,6 +1,7 @@
 import { inspectApplicationConfiguration } from './gui-smoke-application-configuration.js';
 import { inspectCommandPolicy } from './gui-smoke-command-policy.js';
 import { inspectConversationBranch, inspectConversationExchange } from './gui-smoke-conversation-checks.js';
+import { inspectTemporaryChat } from './gui-smoke-temporary-chat.js';
 import { inspectConversationSettings } from './gui-smoke-conversation-settings.js';
 import { inspectSessionGoalRoundTrip } from './gui-smoke-session-goal.js';
 import { openGuiSmokeSessionAction } from './gui-smoke-session-management.js';
@@ -91,6 +92,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
   const execute = (script) => window.webContents.executeJavaScript(script, true);
   const call = (fn, ...args) => execute(`(${fn.toString()})(${args.map((arg) =>
     typeof arg === 'function' ? `(${arg.toString()})` : JSON.stringify(arg)).join(',')})`);
+  const observedWait = `(${createGuiObservedWait.toString()})((${waitForGuiSmokeState.toString()}))`;
   const selectTab = (tab) => execute(`document.querySelector('#settings-tab-${tab}').click(); true`);
   let settingsOpened = false;
   let previousMotion;
@@ -187,11 +189,13 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         case 'project-accordion': return { passed: await call(inspectProjectAccordion) === true };
         case 'project-duplicate': return { passed: assessProjectDuplicateRejection(await call(inspectProjectDuplicateRejection, projectName, waitForGuiSmokeState)) };
         case 'project-rename': {
-          const result = await call(inspectProjectRename, projectName, 'HiddenSmokeRenamed'.padEnd(64, 'W'), inspectLongProjectLabel);
+          const result = await execute(`(${inspectProjectRename.toString()})(${JSON.stringify(projectName)},
+            ${JSON.stringify('HiddenSmokeRenamed'.padEnd(64, 'W'))}, (${inspectLongProjectLabel.toString()}), ${observedWait})`);
           return { passed: result.renameCancelled && result.selectionRetained && result.restored && assessLongProjectLabel(result.labelLayout) };
         }
         case 'project-delete': {
-          const result = await call(inspectProjectDeletion, projectName, 'HiddenSmokeDisposable');
+          const result = await execute(`(${inspectProjectDeletion.toString()})(${JSON.stringify(projectName)},
+            'HiddenSmokeDisposable', ${observedWait})`);
           return { passed: ['renameCollisionRejected', 'cancelFocused', 'cancelPreserved', 'deleted', 'selectionRetained']
             .every((key) => result[key] === true) };
         }
@@ -225,6 +229,11 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           } finally { await boundary.cleanup(); }
         }
         case 'conversation-branch': {
+          const temporary = await call(inspectTemporaryChat, projectName, sessionId);
+          if (!temporary.passed) {
+            console.error('一時セッション境界: ' + JSON.stringify(temporary));
+            throw new Error('一時セッション境界を確認できませんでした。');
+          }
           const sessionTitle = await execute(`window.ataraxia.sessions.list(${JSON.stringify(projectName)})
             .then((sessions) => sessions.find((session) => session.id === ${JSON.stringify(sessionId)})?.title)`);
           const result = await execute(`(async () => {

@@ -98,7 +98,7 @@ function normalizeProfile(profile) {
   return normalized;
 }
 
-export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, chooseModelFile,
+export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, probeAvailability, chooseModelFile,
   inspectModelFile, resolveModelDirectory, listModelFiles, chooseModelDirectory, inspectModelDirectory,
   pathApi, pathsEqual, onEmbeddingProfileChanged } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
@@ -172,6 +172,12 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   function getCompletionConfig() {
     resolveState(current);
     return resolveCompletionConfig(current);
+  }
+
+  async function isModelAvailable() {
+    if (typeof probeAvailability !== 'function') return false;
+    try { return await probeAvailability(getCompletionConfig()) === true; }
+    catch { return false; }
   }
 
   async function testConnection(profileId) {
@@ -475,6 +481,6 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   }
 
   resolveState(current);
-  return Object.freeze({ getSettings, getCompletionConfig, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
+  return Object.freeze({ getSettings, getCompletionConfig, isModelAvailable, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
     selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, removeModelDirectory });
 }

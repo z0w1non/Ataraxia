@@ -56,6 +56,8 @@ export function summarizeGuiSmokeFailure(stderr) {
   const failedChecks = lines.find((line) => line.includes('GUI smoke failed checks:'));
   if (failedChecks) {
     const details = lines.filter((line) => line.startsWith('GUI smoke settings search:')
+      || line.startsWith('GUI smoke profile reachability diagnostics:')
+      || line.startsWith('GUI smoke profile layout diagnostics:')
       || line.startsWith('GUI smoke model settings:') || line.startsWith('GUI smoke export copy audit:') || line.startsWith('Settings search diagnostic:')
       || line.startsWith('Display settings diagnostic:')
       || line.startsWith('Model settings diagnostic:'));
@@ -116,9 +118,31 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
   if (cause) sections.push(cause.slice(0, 1200));
   const queueDiagnostic = (stderr + '\n' + stdout).match(/^GUI smoke request queue failure: [^\r\n]*/mu)?.[0];
   if (queueDiagnostic) sections.push(queueDiagnostic.slice(0, 1200));
+  const switchLine = (stderr + '\n' + stdout).match(/^GUI smoke session switch diagnostics: ([^\r\n]*)/mu)?.[1];
+  if (switchLine) {
+    try {
+      const diagnostic = JSON.parse(switchLine);
+      const failed = value => Object.entries(value ?? {})
+        .filter(([key, item]) => /^[A-Za-z][A-Za-z0-9]{0,80}$/u.test(key) && item === false).map(([key]) => key);
+      sections.push('GUI session switch states: ' + JSON.stringify({ gate: diagnostic.gateStarted === true,
+        start: failed(diagnostic.start), completion: failed(diagnostic.completion),
+        layout: Object.fromEntries(['pendingFound', 'pendingVisible', 'pendingWidth', 'pendingHeight', 'composerFound',
+          'panelFound', 'workflowRoleStatus', 'workflowTextPresent', 'workflowTextMatches', 'formBusy']
+          .filter(key => ['boolean', 'number'].includes(typeof diagnostic.layout?.[key])).map(key => [key, diagnostic.layout[key]])),
+        ancestors: Array.isArray(diagnostic.layout?.pendingAncestors) ? diagnostic.layout.pendingAncestors.slice(0, 12)
+          .map(({ tag, id, hidden, display, visibility, open }) => ({ tag, id, hidden, display, visibility, open })) : undefined }));
+    } catch { /* 不完全な診断は記録しない。 */ }
+  }
+  for (const label of ['GUI smoke model settings:', 'GUI smoke settings detail layout:', 'GUI smoke unnamed controls:',
+    'GUI smoke profile reachability diagnostics:',
+    'GUI smoke profile layout diagnostics:']) {
+    const line = (stderr + '\n' + stdout).split(/\r?\n/u).find(item => item.startsWith(label));
+    if (line) sections.push(line.slice(0, 4000));
+  }
   const boundedLog = (text, limit = 1800) => {
     if (text.length <= limit) return text;
-    const head = text.slice(0, 300), tail = text.slice(-(limit - 500));
+    const headSize = limit > 10000 ? 1500 : 300;
+    const head = text.slice(0, headSize), tail = text.slice(-(limit - headSize - 200));
     return head + '\n… ' + (text.length - head.length - tail.length) + ' 文字を省略 …\n' + tail;
   };
   const reporterContinuationDiagnostic = startupLog.split(/\r?\n/u).find((line) => {

@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createVideoEditApplication } from '../../src/application/video-edit-application.js';
+
+const source = { kind: 'video', id: '12345678-1234-4123-8123-123456789abc', sha256: 'a'.repeat(64) };
+const output = { kind: 'video', id: '12345678-1234-4123-8123-123456789abd', sha256: 'b'.repeat(64) };
+
+test('動画編集は権限と指紋を照合して派生元を保存し、一時出力を解放する', async () => {
+  const calls = [], operation = { file: 'synthetic.mp4' };
+  const edit = createVideoEditApplication({
+    readAuthorized: async ref => { calls.push(['read', ref]); return { path: 'source.mp4', sha256: ref.sha256 }; },
+    editVideo: async (file, settings) => { calls.push(['edit', file, settings]); return { operation, metadata: {} }; },
+    save: async data => { calls.push(['save', data.parent]); return output; },
+    release: async value => { calls.push(['release', value]); }
+  });
+  assert.deepEqual(await edit({ source, edit: { speed: 2 } }), output);
+  assert.deepEqual(calls.map(call => call[0]), ['read', 'edit', 'save', 'release']);
+  assert.deepEqual(calls[2][1], source);
+  assert.equal(calls[3][1], operation);
+});
+
+test('動画編集は参照拒否と保存失敗で後続の副作用を制限する', async () => {
+  let edits = 0, releases = 0, authorized = false;
+  const edit = createVideoEditApplication({ readAuthorized: async () => ({ path: 'source.mp4', sha256: authorized ? source.sha256 : 'wrong' }),
+    editVideo: async () => { edits++; return { operation: { file: 'output.mp4' }, metadata: {} }; },
+    save: async () => { throw new Error('save failed'); }, release: async () => { releases++; } });
+  await assert.rejects(edit({ source, edit: {} }), /integrity/u);
+  assert.equal(edits, 0); assert.equal(releases, 0);
+  authorized = true;
+  await assert.rejects(edit({ source, edit: {} }), /save failed/u);
+  assert.equal(edits, 1); assert.equal(releases, 1);
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(edit({ source, edit: {} }, { signal: controller.signal }));
+  assert.equal(edits, 1);
+});
+
+test('編集結果のストリーム情報を画面の字幕時刻計算へ引き継ぐ', async () => {
+  const streams = [{ codec_type: 'video', width: 640, height: 360, duration: '4' }];
+  const edit = createVideoEditApplication({ readAuthorized: async () => ({ path: 'source.mp4', sha256: source.sha256 }),
+    editVideo: async () => ({ operation: { file: 'output.mp4' }, metadata: { streams } }),
+    save: async () => output, release: async () => {} });
+  assert.deepEqual(await edit({ source, edit: {} }), { ...output, streams });
+});

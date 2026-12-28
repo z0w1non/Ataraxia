@@ -331,7 +331,7 @@ test('persists base and completed manifests with verified task, state, and works
     assert.deepEqual(await adapter.readJson(path.join(sessionPath, 'session.json')), rollbackMetadata);
     assert.equal(await adapter.readUtf8Text(path.join(workspacePath, 'notes.txt')), 'workspace before failed restore');
 
-    const state = { cycle: 1, phase: 'complete', history: [{ role: 'reporter', status: 'complete', result: { response_text: 'final answer', role_text: 'summary' } }], results: {} };
+    const state = { cycle: 1, phase: 'complete', history: [{ role: 'answer', status: 'complete', result: { response_text: 'final answer', role_text: 'summary' } }], results: {} };
     await adapter.writeJsonAtomically(path.join(sessionPath, 'state.json'), state);
     const completed = await store.saveTurnSnapshot({ sessionPath, stage: 'completed',
       responseCandidateId: String(8).padStart(32, '0'), generationMetadata: { elapsed_ms: 1_234 } });

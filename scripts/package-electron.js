@@ -8,6 +8,7 @@ import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { assertWindowsGuiExecutable } from '../src/platform/windows-gui-executable.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
+import { buildWindowsSpeechHelper } from '../src/platform/windows-speech-build.js';
 import { formatPackageTimestamp, packageWithLockedOutputFallback } from '../src/platform/electron-package-fallback.js';
 import { buildReactRuntime } from './build-react-runtime.js';
 
@@ -99,6 +100,7 @@ if (process.platform === 'win32') {
   for (const directory of packagedDirectories) {
     assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'Ataraxia.exe')));
     buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.join(directory, 'resources', 'hidden-console-launcher.exe') });
+    buildWindowsSpeechHelper({ outputPath: nodePaths.join(directory, 'resources', 'windows-speech.exe') });
     assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'resources', 'hidden-console-launcher.exe')));
     grantWindowsAppContainerAccess({ platform: process.platform, directory, rights: 'RX',
       run: (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true }) });

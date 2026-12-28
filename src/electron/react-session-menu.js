@@ -1,7 +1,7 @@
 import { createElement as element, Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { UiButton } from './react-ui-components.js';
 import { resolveSessionSubmenuPosition } from './session-submenu-position.js';
-import { canSaveSessionSelection } from './session-selection-menu.js';
+import { canSaveSessionSelection, shouldCloseSessionMenuForButton } from './session-selection-menu.js';
 import { executeMenuOperation } from './ui-menu-operation.js';
 
 const groupNames = ['identity', 'conversation', 'checkpoints', 'prompts', 'configuration', 'danger'];
@@ -99,7 +99,7 @@ export function MenuSubmenu({ item, sessionId, suffix = '', trigger }) {
   }, []);
   const open = () => {
     clearTimeout(timer.current);
-    if (!popup.current.matches(':popover-open')) popup.current.showPopover();
+    if (!popup.current.matches(':popover-open')) popup.current.showPopover({ source: button.current });
     positionPopup(popup.current, button.current.getBoundingClientRect());
   };
   const close = () => {
@@ -123,7 +123,7 @@ export function MenuSubmenu({ item, sessionId, suffix = '', trigger }) {
   return element(Fragment, null,
     element(UiButton, { ref: button, className: 'ui-button session-submenu-trigger',
       icon: item.icon ?? (item.id === 'export' ? 'save-as' : 'settings'), 'data-session-submenu-trigger': item.id,
-      'aria-haspopup': 'true', 'aria-expanded': String(expanded), onClick: open, onFocus: open, onBlur: close }, item.label),
+      'aria-haspopup': 'true', 'aria-controls': id, 'aria-expanded': String(expanded), onClick: open, onFocus: open, onBlur: close }, item.label),
     element('div', { ref: popup, id, popover: 'auto', role: 'group', 'aria-label': item.accessible,
       className: `project-context-menu context-submenu session-submenu ${kindClass}`,
       'data-session-submenu': item.id },
@@ -195,7 +195,7 @@ export function SessionMenu({ id, title, suffix = '', moreLabel, accessible, gro
     className: 'project-context-menu session-management-menu', 'data-session-actions': id, 'aria-label': accessible,
     onClick: (event) => {
       const button = event.target.closest('button');
-      if (button && !button.matches('[data-session-submenu-trigger]') && popup.current.matches(':popover-open')) popup.current.hidePopover();
+      if (shouldCloseSessionMenuForButton(button) && popup.current.matches(':popover-open')) popup.current.hidePopover();
     }, onChange: (event) => {
       if (event.target.matches('select') && !event.target.closest('.session-submenu') && popup.current.matches(':popover-open')) popup.current.hidePopover();
     } }, element('div', { className: 'session-management-controls' }, groupNames.map((name) =>

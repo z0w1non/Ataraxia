@@ -47,6 +47,8 @@ test('実モデル用の安全レビューケースは固定採点基準と入�
 
 test('安全レビューは所見・証拠・対処・回答と無変更を独立して照合する', () => {
   assert.equal(evaluateSecurityWorkflow(run), true);
+  assert.equal(evaluateSecurityWorkflow({ ...run, executedRoles: ['core', 'security_reviewer', 'answer'],
+    roleResults: [run.roleResults[0], { ...run.roleResults[1], role: 'answer' }] }), true);
   assert.equal(evaluateSecurityWorkflow({ ...run, before: [{ path: 'existing.py' }] }), false);
   assert.equal(evaluateSecurityWorkflow({ ...run, before: undefined }), false);
   assert.equal(evaluateSecurityWorkflow({ ...run, after: [{ path: 'changed.py' }] }), false);

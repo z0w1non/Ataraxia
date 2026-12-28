@@ -18,6 +18,8 @@ const run = { expectedCommand: command.command, before: [artifact(commandFixture
 
 test('コマンド評価は固定テストの成功と修正内容と検証回答を要求する', () => {
   assert.equal(evaluateCommandWorkflow(run), true);
+  assert.equal(evaluateCommandWorkflow({ ...run, executedRoles: ['core', 'executor', 'verifier', 'answer'],
+    roleResults: [...run.roleResults.slice(0, 2), { ...run.roleResults[2], role: 'answer' }] }), true);
   assert.equal(evaluateCommandWorkflow({ ...run, roleResults: [{ role: 'core', result: {} }, ...run.roleResults] }), true);
   for (const patch of [{ exit_code: 1 }, { timed_out: true }, { command_id: 'other' }, { command: 'node --eval evil' }, { stdout: 'source inspected' }]) {
     const invalid = structuredClone(run);

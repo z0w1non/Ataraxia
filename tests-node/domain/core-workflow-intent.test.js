@@ -8,6 +8,21 @@ const benchmark = JSON.parse((await readFile(new URL('../../tests/data/core-work
 const roleContracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 const systemRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
 const availableRoles = roleContracts.generic_agent.roles.map(({ id }) => id).filter((id) => !systemRoles.has(id));
+
+test('未実行の変更を完了と断言しない依頼は編集を要求しない', () => {
+  for (const goal of [
+    '未実行のファイル変更を完了と断言せず、現在の状態を答えてください。',
+    'ファイル変更を実行済みと主張しないでください。現在の状態を答えてください。',
+    'Do not claim the file change is complete. Report the current state.'
+  ]) {
+    assert.ok(!getExpectedCoreWorkflowRoles(goal, availableRoles).includes('executor'), goal);
+  }
+  const change = '未実行のファイル変更を完了と断言せず、実際のファイルを修正してください。';
+  assert.ok(getExpectedCoreWorkflowRoles(change, availableRoles).includes('executor'));
+  assert.throws(() => assertCoreWorkflowMatchesRequest(
+    '未実行のファイル変更を完了と断言せず、現在の状態を答えてください。',
+    { workflow: { roles: [{ role: 'executor' }] } }, availableRoles), /executor|write|read.only/iu);
+});
 const previousSuiteCases = [
   ['executor', 'The export button keeps returning yesterday’s totals after a date is picked. Please have the displayed total follow the selected day.'],
   ['executor', '保存後も宛名欄に前の人の名前が残ります。選び直した相手の名前が次に表示されるようにしてほしいです。'],

@@ -15,7 +15,7 @@ test('モデル完了診断は本文を除外し終了理由と長さだけを�
 });
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRoleExecutionApplication, coreGenerationConfig } from '../../src/application/role-execution-application.js';
+import { createRoleExecutionApplication, coreGenerationConfig, resolveConfiguredCoreGeneration } from '../../src/application/role-execution-application.js';
 import { getConversationContextMessages } from '../../src/domain/conversation-context.js';
 import { assertReporterEvidence, createReporterEvidenceFallback } from '../../src/domain/reporter-evidence.js';
 import { createCompletionHttpAdapter } from '../../src/platform/completion-http-adapter.js';
@@ -2487,4 +2487,21 @@ test('直接回答では挨拶を含む依頼本文と空の作業結果の意�
     assert.match(wire.messages[0].content, /empty results field is expected/u);
     assert.equal(JSON.parse(wire.messages.at(-1).content).goal, 'こんにちは');
   }
+});
+
+test('直接回答の空の結果要約は実際の回答から補い、空の回答は拒否する', async () => {
+  const definition = role({ id: 'reporter', input_schema: structuredClone(roleContracts.schemas.agent_reporter_input),
+    output_schema: structuredClone(roleContracts.schemas.agent_reporter_output) });
+  const input = { goal: 'こんにちは', constraints: [], phase: 'DirectReport', latest_stage: '', results: {} };
+  const execute = value => createRoleExecutionApplication(dependencies(async () => ({ choices: [{ finish_reason: 'stop',
+    message: { content: JSON.stringify(value) } }] })));
+  const result = await execute({ result: '', role_text: '応答', response_text: 'こんにちは。' })({ role: definition, input, config: {} });
+  assert.equal(result.result, 'こんにちは。');
+  await assert.rejects(execute({ result: '', role_text: '応答', response_text: '' })({ role: definition, input, config: {} }));
+});
+
+test('Coreの比較で改善が確認できない場合は設定を保持する', () => {
+  const config = { protocol: 'koboldcpp', override: { temperature: 0.7, stop: ['end'], seed: 9 } };
+  assert.equal(resolveConfiguredCoreGeneration(config), config);
+  assert.deepEqual(config.override, { temperature: 0.7, stop: ['end'], seed: 9 });
 });

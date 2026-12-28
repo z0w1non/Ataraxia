@@ -59,7 +59,8 @@ export function createImageWorkflowCatalog({ store, createId, now, hasModel, ins
       await store.save(entries, state.revision);
       return clone({ id: key, ...record });
     }),
-    async resolve({ id, modelId, edit, lora, control }) {
+    async resolve({ id, version, modelId, edit, lora, control }) {
+      if (version !== undefined && (!id || !Number.isSafeInteger(version) || version < 1)) throw new TypeError('Invalid workflow version.');
       const entries = await serial(list);
       const mode = edit?.mode ?? 'text';
       const matchesAssets = assets => Boolean(assets.lora) === Boolean(lora) && Boolean(assets.control) === Boolean(control)
@@ -70,7 +71,8 @@ export function createImageWorkflowCatalog({ store, createId, now, hasModel, ins
           && (() => { const inspected = inspectImageWorkflow(item.versions.at(-1).graph);
             return inspected.mode === mode && matchesAssets(inspected.assets); })());
       if (!entry) { if (id) throw new Error('Unknown workflow.'); return null; }
-      const current = entry.versions.at(-1);
+      const current = version === undefined ? entry.versions.at(-1) : entry.versions.find(item => item.version === version);
+      if (!current) throw new Error('Unknown workflow version.');
       if (current.modelId !== modelId) throw new Error('Workflow model mismatch.');
       const inspected = inspectImageWorkflow(current.graph);
       if (inspected.mode !== mode) throw new Error('Workflow mode mismatch.');

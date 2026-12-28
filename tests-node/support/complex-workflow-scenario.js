@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
 import { createHash } from 'node:crypto';
 
 export const complexScenarios = Object.freeze({
@@ -14,9 +15,9 @@ export function evaluateComplexWorkflow({ scenario, before, after, executedRoles
   const expected = ['core', 'planner', 'impact_reviewer', 'executor', 'security_reviewer', 'verifier', 'reporter'];
   const roles = Array.isArray(executedRoles) ? executedRoles : [];
   const results = Array.isArray(roleResults) ? roleResults : [];
-  check(roles.join(',') === expected.join(','), 'workflow.role_order');
-  check(results.map((entry) => entry.role).join(',') === expected.join(','), 'workflow.role_results');
-  const result = (role) => results.find((entry) => entry.role === role)?.result;
+  check(roles.map(role => isFinalAnswerRole(role) ? 'reporter' : role).join(',') === expected.join(','), 'workflow.role_order');
+  check(results.map((entry) => isFinalAnswerRole(entry.role) ? 'reporter' : entry.role).join(',') === expected.join(','), 'workflow.role_results');
+  const result = (role) => results.find((entry) => role === 'reporter' ? isFinalAnswerRole(entry.role) : entry.role === role)?.result;
   check(Boolean(result('planner')?.plan?.trim?.()) && result('planner')?.actions?.length > 0
     && result('planner')?.success_criteria?.length > 0, 'planner.evidence');
   check(Boolean(result('impact_reviewer')?.result?.trim?.()) && result('impact_reviewer')?.affected_areas?.length > 0,

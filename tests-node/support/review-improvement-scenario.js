@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
 import { createHash } from 'node:crypto';
 
 export const improvementFixture = Object.freeze({
@@ -80,9 +81,9 @@ export function evaluateReviewImprovementDetailed({ scenario, before, after, exe
     : scenario === 'review_to_apply' ? ['improver', 'executor', 'verifier', 'reporter'] : [];
   check(expected.length > 0, 'scenario.unsupported');
   if (!expected.length) return { valid: false, failure_reasons: failures };
-  check(roles.length === expected.length && roles.every((role, index) => role === expected[index]), 'workflow.role_order_mismatch');
+  check(roles.length === expected.length && roles.every((role, index) => expected[index] === 'reporter' ? isFinalAnswerRole(role) : role === expected[index]), 'workflow.role_order_mismatch');
   const completed = roleResults.filter((entry) => !['core', 'router', 'context_compressor', 'session_namer'].includes(entry.role));
-  check(completed.length === expected.length && completed.every((entry, index) => entry.role === expected[index])
+  check(completed.length === expected.length && completed.every((entry, index) => (expected[index] === 'reporter' ? isFinalAnswerRole(entry.role) : entry.role === expected[index]))
     && completed.at(-1)?.result?.response_text === responseText, 'workflow.completed_role_results_mismatch');
   check(!roleResults.some((entry) => Array.isArray(entry.commands_run) && entry.commands_run.length), 'workspace.unexpected_command_execution');
   if (scenario === 'review_to_improve') {

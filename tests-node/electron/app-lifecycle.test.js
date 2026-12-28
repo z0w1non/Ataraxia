@@ -86,6 +86,20 @@ async function flushAsyncCallbacks() {
   await new Promise((resolve) => setImmediate(resolve));
 }
 
+test('非同期の再起動予約が完了するまで終了を待つ', async () => {
+  const app = createApp();
+  let finish, prevented = false;
+  app.relaunch = () => {};
+  const restart = createElectronRestart(app, { relaunch: () => new Promise(resolve => { finish = resolve; }) });
+  restart();
+  app.emit('will-quit', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.deepEqual(app.exitCodes, []);
+  finish();
+  await flushAsyncCallbacks();
+  assert.deepEqual(app.exitCodes, [0]);
+});
+
 test('再起動は引数と作業ディレクトリのElectron既定を保ち、所有プロセス停止後に終了する', async () => {
   const app = createApp();
   const calls = [];

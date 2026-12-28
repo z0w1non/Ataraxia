@@ -1,7 +1,7 @@
 import { connectImageWorkflowCatalog } from '../../src/electron/image-workflow-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectGeneratedImages, getImageJobTiming } from '../../src/electron/generated-images-ui.js';
+import { connectGeneratedImages, getImageJobTiming, getImageJobFailureKey } from '../../src/electron/generated-images-ui.js';
 
 test('画像ジョブの経過時間と推定残り時間は観測できる場合だけ表示する', () => {
   const started = '2026-01-01T00:00:00.000Z', now = Date.parse(started) + 10000;
@@ -9,12 +9,15 @@ test('画像ジョブの経過時間と推定残り時間は観測できる場�
   assert.deepEqual(getImageJobTiming({ started, status: 'running' }, now), { elapsed: 10, remaining: null });
   assert.deepEqual(getImageJobTiming({ started, status: 'completed', updated: new Date(now).toISOString() }, now), { elapsed: 10, remaining: null });
   assert.equal(getImageJobTiming({ status: 'queued' }, now), null);
+  assert.equal(getImageJobFailureKey('MEDIA_CAPACITY_UNAVAILABLE'), 'gui_generated_failure_capacity');
+  assert.equal(getImageJobFailureKey('unexpected detail'), 'gui_generated_failure_unknown');
+  assert.equal(getImageJobFailureKey('__proto__'), 'gui_generated_failure_unknown');
 });
 
 test('画像画面は条件を明示して生成し、保存済み条件を再利用できる', async () => {
-  const names = ['form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'queue', 'lora', 'lora-strength',
+  const names = ['compare', 'quality', 'quality-attempts', 'quality-seconds', 'form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-background-method', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'background-birefnet', 'queue', 'lora', 'lora-strength',
     'control', 'control-image', 'control-strength', 'control-start', 'control-end',
-    'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'status', 'jobs', 'retry-job', 'cancel-job'];
+    'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'attach', 'status', 'jobs', 'retry-job', 'cancel-job'];
   const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
     addEventListener(event, fn) { this.listeners.set(event, fn); },
     removeEventListener(event) { this.listeners.delete(event); },
@@ -24,13 +27,16 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   e('count').value = '3';
   const record = { id: 'image-id', created: 'today', modelId: 'sample', prompt: 'saved', negative: '',
     width: 64, height: 64, steps: 2, cfg: 5, seed: 3 };
-  let submitted, saved = [record];
+  let submitted, attached, saved = [record];
   const imported = { id: 'reference-id', source: 'imported', created: 'today' };
   const ui = connectGeneratedImages({ document: { querySelector: key => e(key.replace('#generated-image-', '')),
-    createElement: () => ({}) }, format: key => key,
+    createElement: () => ({}) }, format: key => key, attachToConversation: async id => { attached = id; },
     models: { list: async () => [{ id: 'sample', label: 'Sample', version: '1' },
       { id: 'upscaler', label: 'Upscaler', version: '1', capabilities: ['image-upscale'] }] },
     api: { list: async () => saved, preview: async id => ({ metadata: saved.find(item => item.id === id) ?? record, data: 'data:image/png;base64,AA==' }),
+      compare: async id => { submitted = id; return { cancelled: false, result: { outcome: 'pass', evidence: 'same style' } }; },
+      quality: async input => { submitted = input; return { cancelled: false, result: { status: 'pass',
+        best: { artifact: { metadata: record }, evaluation: { checks: { semantic: { evidence: 'synthetic' } } } } } }; },
       generate: async input => { submitted = input; return { cancelled: false, result: record }; },
       enqueue: async input => { submitted = input; return { cancelled: false, result: { id: 'job' } }; },
       upscale: async input => { submitted = input; return { cancelled: true }; },
@@ -42,6 +48,9 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
         saved = [...saved, imported]; return { cancelled: false, result: imported };
       } } });
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(e('attach').disabled, false);
+  await e('attach').listeners.get('click')();
+  assert.equal(attached, record.id);
   e('upscale-model').value = 'upscaler'; e('upscale-scale').value = '2';
   e('upscale-model').listeners.get('change')();
   await e('upscale').listeners.get('click')();
@@ -49,12 +58,23 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   e('background-color').value = '#ffffff'; e('background-tolerance').value = '20';
   await e('background-remove').listeners.get('click')();
   assert.deepEqual(submitted, { imageId: record.id, color: '#ffffff', tolerance: 20 });
+  await e('background-birefnet').listeners.get('click')();
+  assert.deepEqual(submitted, { imageId: record.id, method: 'birefnet' });
   e('count').value = '1'; e('postprocess-background').checked = true; e('postprocess-upscale').checked = true;
   await e('form').listeners.get('submit')({ preventDefault() {} });
   assert.deepEqual(submitted.postprocess, { background: { color: '#ffffff', tolerance: 20 }, upscale: { modelId: 'upscaler', scale: 2 } });
+  e('postprocess-background-method').value = 'birefnet';
+  await e('form').listeners.get('submit')({ preventDefault() {} });
+  assert.deepEqual(submitted.postprocess.background, { method: 'birefnet' });
   e('postprocess-background').checked = e('postprocess-upscale').checked = false;
+  e('quality-attempts').value = '2'; e('quality-seconds').value = '30';
+  await e('quality').listeners.get('click')();
+  assert.deepEqual(submitted.policy, { maxAttempts: 2, maxElapsedMs: 30000 });
+  assert.equal(e('status').textContent, 'gui_image_quality_pass / synthetic');
   e('reuse').listeners.get('click')();
   assert.equal(e('prompt').value, 'saved');
+  const sceneRequest = ui.sceneRequest('scene');
+  assert.equal(sceneRequest.prompt, 'scene'); assert.equal(sceneRequest.parentId, null); assert.equal(sceneRequest.count, 1);
   await e('form').listeners.get('submit')({ preventDefault() {} });
   assert.equal(submitted.parentId, record.id); assert.equal(submitted.width, 64); assert.equal(submitted.count, 1);
   e('priority').value = '12';
@@ -71,6 +91,7 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   e('series').checked = false;
   e('control').value = 'control-model'; e('control-image').value = '12345678-1234-4234-8234-123456789abc';
   e('control-strength').value = '0.8'; e('control-start').value = '0'; e('control-end').value = '0.9';
+  assert.throws(() => ui.sceneRequest('scene'));
   await e('form').listeners.get('submit')({ preventDefault() {} });
   assert.deepEqual(submitted.control, { id: 'control-model', imageId: '12345678-1234-4234-8234-123456789abc', strength: 0.8, start: 0, end: 0.9 });
   e('edit').value = 'region'; e('denoise').value = '0.5'; e('region').value = '8,8,16,16';
@@ -80,6 +101,23 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   e('edit').value = 'outpaint'; e('padding').value = '8,0,8,0';
   await e('form').listeners.get('submit')({ preventDefault() {} });
   assert.deepEqual(submitted.edit.padding, { left: 8, top: 0, right: 8, bottom: 0 });
+  const workflowId = '12345678-1234-4234-8234-123456789abc';
+  saved = [record, { ...record, id: 'edited', parentId: record.id, workflow: { id: workflowId, version: 2 },
+    edit: { mode: 'reference', denoise: 0.6 } }];
+  await e('refresh').listeners.get('click')();
+  e('list').value = 'edited'; await e('list').listeners.get('change')();
+  assert.equal(e('compare').disabled, false);
+  await e('compare').listeners.get('click')();
+  assert.equal(submitted, 'edited');
+  assert.equal(e('status').textContent, 'gui_generated_image_compared / pass / same style');
+  e('list').value = 'edited'; e('reuse').listeners.get('click')();
+  assert.equal(e('list').value, record.id);
+  await e('form').listeners.get('submit')({ preventDefault() {} });
+  assert.equal(submitted.workflowId, workflowId); assert.equal(submitted.workflowVersion, 2);
+  assert.equal(submitted.parentId, record.id); assert.equal(submitted.edit.mode, 'reference');
+  e('workflow').value = 'standard'; e('workflow').listeners.get('change')();
+  await e('form').listeners.get('submit')({ preventDefault() {} });
+  assert.equal(submitted.workflowId, 'standard'); assert.equal(submitted.workflowVersion, undefined);
   await e('import').listeners.get('click')();
   assert.equal(e('list').value, imported.id); assert.equal(e('reuse').disabled, true);
   await e('favorite').listeners.get('click')();
@@ -89,6 +127,40 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   e('search').value = 'no match'; await e('search').listeners.get('input')();
   assert.equal(e('list').value, '');
   ui.dispose(); assert.equal(e('form').listeners.size, 0);
+});
+
+test('再表示した画像画面は実行中ジョブを一括監視し、読取失敗後も完了を通知する', async () => {
+  const names = ['compare', 'form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-background-method', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'background-birefnet', 'queue', 'lora', 'lora-strength',
+    'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'attach', 'status', 'jobs', 'retry-job', 'cancel-job'];
+  const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
+    addEventListener(event, fn) { this.listeners.set(event, fn); },
+    removeEventListener(event) { this.listeners.delete(event); },
+    replaceChildren(...children) { this.value = children[0]?.value ?? ''; },
+    removeAttribute() {}, setAttribute() {}, append() {} }]));
+  const timers = new Map(); let nextTimer = 0, reads = 0;
+  const record = { id: 'image', created: 'now', prompt: 'synthetic' };
+  const ui = connectGeneratedImages({
+    document: { querySelector: key => elements.get(key.replace('#generated-image-', '')), createElement: () => ({}) },
+    models: { list: async () => [] }, format: key => key,
+    schedulePoll: fn => { const id = ++nextTimer; timers.set(id, fn); return id; },
+    cancelPoll: id => timers.delete(id),
+    api: { list: async () => [record], preview: async () => ({ metadata: record, data: 'data:image/png;base64,AA==' }),
+      generate() {}, enqueue() {}, cancel() {}, export() {}, retry() {}, cancelJob() {}, importReference() {}, setFavorite() {}, thumbnail: async () => '',
+      jobs: async () => {
+        reads++;
+        if (reads === 2) throw new Error('temporary');
+        return reads === 1 ? [{ id: 'a', status: 'running' }, { id: 'b', status: 'queued' }]
+          : [{ id: 'a', status: 'completed', result: record }, { id: 'b', status: 'completed', result: record }];
+      } }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(timers.size, 1);
+  const poll = async () => { const [id, fn] = [...timers][0]; timers.delete(id); await fn(); };
+  await poll(); assert.equal(timers.size, 1);
+  await poll(); assert.equal(timers.size, 0);
+  assert.equal(elements.get('status').textContent, 'gui_generated_image_complete');
+  assert.equal(elements.get('list').value, 'image');
+  ui.dispose();
 });
 
 test('画像工程の管理画面はひな形、版保存、複製を操作する', async () => {

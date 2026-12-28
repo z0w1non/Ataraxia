@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { createKoboldCppPortOwnershipInspector } from './koboldcpp-port-ownership.js';
 import { createProcessTreeTerminator } from './process-tree-termination.js';
+import { prepareComfyUiGpuTemporaryDirectory } from './comfyui-workspace.js';
 
 export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace, spawnImpl = spawn, createServerImpl = createServer,
   inspectPort = createKoboldCppPortOwnershipInspector(), terminate = createProcessTreeTerminator(),
@@ -15,7 +16,7 @@ export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace
     throw new TypeError('Invalid GPU identifier.');
   }
   if (!['automatic', 'low_memory'].includes(memoryMode)) throw new TypeError('Invalid memory mode.');
-  const reservations = new WeakSet(), handles = new WeakSet();
+  const reservations = new WeakSet(), handles = new WeakSet(), temporaryDirectories = new WeakMap(), stopping = new WeakSet();
   let installation, activeHandle;
   async function realFile(file) {
     const info = await lstat(file);
@@ -64,15 +65,27 @@ export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace
       const port = reservation.port;
       await releaseEndpoint(reservation);
       signal?.throwIfAborted();
+      const temporary = gpuId ? await prepareComfyUiGpuTemporaryDirectory(workspace, gpuId) : null;
       // 拡張長パスで埋込み Python の DLL ローダーの MAX_PATH 制限を回避する。
-      const child = spawnImpl(path.toNamespacedPath(python), ['-s', '-B', path.toNamespacedPath(main), '--listen', '127.0.0.1', '--port', String(port),
-        '--disable-auto-launch', '--disable-all-custom-nodes', '--offline', '--disable-metadata', '--base-directory', workspace,
-        ...(memoryMode === 'low_memory' ? ['--disable-dynamic-vram', '--lowvram', '--cpu-vae'] : [])],
-      { cwd: root, shell: false, windowsHide: true, stdio: 'ignore',
-        env: { ...process.env, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1',
-          ...(gpuId ? { CUDA_VISIBLE_DEVICES: gpuId } : {}) } });
-      await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+      let child;
+      try {
+        signal?.throwIfAborted();
+        child = spawnImpl(path.toNamespacedPath(python), ['-s', '-B', path.toNamespacedPath(main), '--listen', '127.0.0.1', '--port', String(port),
+          '--disable-auto-launch', '--disable-all-custom-nodes', '--offline', '--disable-metadata', '--base-directory', workspace,
+          ...(temporary ? ['--temp-directory', temporary.directory] : []),
+          ...(memoryMode === 'low_memory' ? ['--disable-dynamic-vram', '--lowvram', '--cpu-vae'] : [])],
+        { cwd: root, shell: false, windowsHide: true, stdio: 'ignore',
+          env: { ...process.env, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1',
+            ...(gpuId ? { CUDA_VISIBLE_DEVICES: gpuId } : {}) } });
+        await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+      } catch (error) { if (temporary) await temporary.cleanup(); throw error; }
       const handle = Object.freeze({ child, port });
+      if (temporary) {
+        temporaryDirectories.set(handle, temporary);
+        child.once('exit', () => {
+          if (!stopping.has(handle)) console.warn('GPU workspace retained after unexpected exit:', temporary.directory);
+        });
+      }
       handles.add(handle);
       activeHandle = handle;
       if (signal?.aborted) { await terminate(child); signal.throwIfAborted(); }
@@ -121,7 +134,9 @@ export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace
     },
     async stop(handle) {
       if (!handles.has(handle)) throw new Error('Unknown backend process.');
+      stopping.add(handle);
       await terminate(handle.child);
+      await temporaryDirectories.get(handle)?.cleanup();
       handles.delete(handle);
       if (activeHandle === handle) activeHandle = null;
     }

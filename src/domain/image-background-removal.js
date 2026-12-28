@@ -1,6 +1,26 @@
 const imageId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+export const birefnetSha256 = '9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154';
+
+export function createComfyBackgroundWorkflow({ filename, referenceName, outputPrefix }) {
+  if (!/^[a-f0-9]{64}\.safetensors$/u.test(filename ?? '')
+      || !/^ataraxia-input-[a-f0-9-]{36}\.png$/u.test(referenceName ?? '')
+      || !/^ataraxia-[a-f0-9-]{16,64}$/u.test(outputPrefix ?? '')) throw new TypeError('Invalid background assets.');
+  return {
+    '1': { class_type: 'LoadImage', inputs: { image: referenceName } },
+    '2': { class_type: 'LoadBackgroundRemovalModel', inputs: { bg_removal_name: filename } },
+    '3': { class_type: 'RemoveBackground', inputs: { bg_removal_model: ['2', 0], image: ['1', 0] } },
+    '4': { class_type: 'MaskToImage', inputs: { mask: ['3', 0] } },
+    '7': { class_type: 'SaveImage', inputs: { images: ['4', 0], filename_prefix: outputPrefix } }
+  };
+}
 
 export function validateBackgroundRemoval(input) {
+  if (input?.method === 'birefnet' && imageId.test(input.imageId ?? '')
+      && Object.keys(input).every(key => ['operation', 'imageId', 'method'].includes(key))
+      && (input.operation === undefined || input.operation === 'remove-background')) {
+    return { operation: 'remove-background', imageId: input.imageId, method: 'birefnet' };
+  }
+  if (input?.method !== undefined) throw new TypeError('Invalid background removal method.');
   if (!input || !imageId.test(input.imageId ?? '') || typeof input.color !== 'string'
       || !/^#[a-fA-F0-9]{6}$/u.test(input.color) || !Number.isSafeInteger(input.tolerance)
       || input.tolerance < 0 || input.tolerance > 100) throw new TypeError('Invalid background removal request.');

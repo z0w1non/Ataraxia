@@ -82,3 +82,49 @@ export function createManagedComfyService({ createRuntime, selectGpu, getMemoryM
     close: () => enqueue(stop)
   });
 }
+
+// GPU ごとに所有バックエンドを分け、手動操作は全体の実行状態と照合する。
+export function createManagedComfyDeviceService({ createRuntime, selectGpu, getMemoryMode = () => 'automatic' } = {}) {
+  if (![createRuntime, selectGpu, getMemoryMode].every(port => typeof port === 'function')) throw new TypeError('Backend management ports are required.');
+  const services = new Map();
+  let manualGpu = null, chain = Promise.resolve();
+  const serial = operation => {
+    const result = chain.then(operation);
+    chain = result.catch(() => {});
+    return result;
+  };
+  function service(id) {
+    if (typeof id !== 'string' || !/^GPU-[A-Za-z0-9-]+$/u.test(id)) throw new TypeError('A verified GPU is required.');
+    if (!services.has(id)) services.set(id, createManagedComfyService({
+      createRuntime, selectGpu: async () => id, getMemoryMode
+    }));
+    return services.get(id);
+  }
+  function status() {
+    const states = [...services.values()].map(item => item.status());
+    const activeGenerations = states.reduce((sum, item) => sum + item.activeGenerations, 0);
+    const running = states.find(item => item.state !== 'stopped');
+    return { state: activeGenerations ? 'generating' : running?.state ?? 'stopped',
+      manual: manualGpu !== null, activeGenerations, gpu: manualGpu ?? running?.gpu ?? null };
+  }
+  async function stop() {
+    if (status().activeGenerations) throw Object.assign(new Error('Backend has active generations.'), { code: 'MEDIA_BACKEND_BUSY' });
+    for (const item of services.values()) await item.stop();
+    manualGpu = null;
+    return status();
+  }
+  async function start() {
+    if (manualGpu) return status();
+    const id = await selectGpu();
+    await service(id).start();
+    manualGpu = id;
+    return status();
+  }
+  return Object.freeze({ status, start: () => serial(start), stop: () => serial(stop),
+    restart: () => serial(async () => { await stop(); return start(); }),
+    acquire: (id, options = {}) => serial(async () => {
+      const lease = await service(id).acquire(id, options);
+      return Object.freeze({ connection: lease.connection, verifyConnection: lease.verifyConnection,
+        release: () => serial(() => lease.release()) });
+    }), close: () => serial(stop) });
+}

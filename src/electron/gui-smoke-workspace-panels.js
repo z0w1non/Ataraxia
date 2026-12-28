@@ -54,13 +54,27 @@ export async function inspectWorkspacePanels() {
       throw new Error('Details contains a tab or duplicate settings action.');
     }
     const resize = find('workspace-details-resize');
-    const resizeRect = resize.getBoundingClientRect(), detailsRect = panel.getBoundingClientRect();
-    const closeRect = close.getBoundingClientRect();
-    if (Math.abs(resizeRect.height - window.innerHeight) > 2
-        || closeRect.top < resizeRect.top || closeRect.bottom > resizeRect.top + 80
-        || Math.abs(resizeRect.right - detailsRect.left) > 2 || Math.abs(resizeRect.width - closeRect.width) > 1) {
-      throw new Error('Details resize handle is not aligned with the panel boundary.');
+    const measureBoundary = () => {
+      const handle = resize.getBoundingClientRect(), details = panel.getBoundingClientRect(), button = close.getBoundingClientRect();
+      const overlay = getComputedStyle(panel).position === 'fixed';
+      const expectedHeight = overlay ? details.height : window.innerHeight;
+      return { handle, details, button, aligned: Math.abs(handle.height - expectedHeight) <= 2
+        && (!overlay || Math.abs(handle.top - details.top) <= 2)
+        && button.top >= Math.max(0, handle.top)
+        && button.bottom <= Math.min(window.innerHeight, handle.bottom, Math.max(0, handle.top) + 80)
+        && Math.abs(handle.right - details.left) <= 2 && Math.abs(handle.width - button.width) <= 1 };
+    };
+    const layoutDeadline = Date.now() + 5000;
+    let boundary = measureBoundary();
+    while (!boundary.aligned && Date.now() < layoutDeadline) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      boundary = measureBoundary();
     }
+    if (!boundary.aligned) throw new Error('Details resize handle is not aligned with the panel boundary. '
+      + JSON.stringify({ handle: [boundary.handle.right, boundary.handle.width, boundary.handle.height, boundary.handle.top],
+        detailsLeft: boundary.details.left, detailsHeight: boundary.details.height, position: getComputedStyle(panel).position,
+        button: [boundary.button.top, boundary.button.bottom, boundary.button.width],
+        viewportHeight: window.innerHeight }));
     const originalWidth = original.details_width;
     const increase = originalWidth < 480;
     resize.dispatchEvent(new KeyboardEvent('keydown', { key: increase ? 'ArrowLeft' : 'ArrowRight', bubbles: true, cancelable: true }));
@@ -77,10 +91,12 @@ export async function inspectWorkspacePanels() {
       throw new Error('Details sections are not visible together.');
     }
     const conversation = find('conversation-panel');
-    const beforeSearch = conversation.getBoundingClientRect();
+    // 検索欄へのフォーカスによるスクロールとレイアウト変更を区別する。
+    const layout = () => [conversation.offsetLeft, conversation.offsetTop, conversation.offsetWidth, conversation.offsetHeight];
+    const beforeSearch = layout();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
-    const afterSearch = conversation.getBoundingClientRect();
-    if (beforeSearch.x !== afterSearch.x || beforeSearch.y !== afterSearch.y || beforeSearch.width !== afterSearch.width
+    const afterSearch = layout();
+    if (beforeSearch.some((value, index) => value !== afterSearch[index])
         || getComputedStyle(find('conversation-find')).position !== 'absolute') {
       throw new Error('Conversation search changed the panel position.');
     }
@@ -109,6 +125,9 @@ export async function inspectWorkspacePanels() {
     if (sidebar.hidden !== (sidebarState === 'true') || sidebarClose.hidden === sidebar.hidden) throw new Error('Project drawer controls do not match state.');
     const projectHandleRect = sidebarResize.getBoundingClientRect();
     const projectButtonRect = (sidebarState === 'true' ? sidebarClose : sidebar).getBoundingClientRect();
+    const projectPanel = find('project-panel');
+    const projectHeight = getComputedStyle(projectPanel).position === 'fixed'
+      ? projectPanel.getBoundingClientRect().height : window.innerHeight;
     const projectSurface = getComputedStyle(find('project-panel'));
     for (const control of ['project-create-open', 'project-session-search', 'project-list', 'temporary-chat-open']) {
       const style = getComputedStyle(find(control));
@@ -126,11 +145,11 @@ export async function inspectWorkspacePanels() {
       }
     }
     if ((sidebarState === 'true' && (sidebarResize.hidden
-        || Math.abs(projectHandleRect.height - window.innerHeight) > 2
+        || Math.abs(projectHandleRect.height - projectHeight) > 2
         || Math.abs(projectHandleRect.width - projectButtonRect.width) > 1
         || Math.abs(projectHandleRect.left - find('project-panel').getBoundingClientRect().right) > 2))
         || (sidebarState !== 'true' && !sidebarResize.hidden)
-        || Math.abs(projectButtonRect.top - closeRect.top) > 1) {
+        || Math.abs(projectButtonRect.top - boundary.button.top) > 1) {
       throw new Error('Project drawer boundary or button position is invalid.');
     }
     (sidebarState === 'true' ? sidebarClose : sidebar).click();
@@ -256,6 +275,15 @@ export async function inspectWorkspacePanels() {
     find('settings-tab-generation').click();
     if (find('settings-tab-generation').getAttribute('aria-selected') !== 'true'
         || find('settings-page-generation').hidden) throw new Error('Settings tab did not navigate.');
+    const diagnosticActions = ['model-diagnostic-run', 'model-diagnostic-gpu'].map(find);
+    const actionRow = diagnosticActions[0].parentElement;
+    const rowStyle = getComputedStyle(actionRow);
+    if (diagnosticActions.some(button => button.parentElement !== actionRow
+        || getComputedStyle(button).justifyContent !== 'flex-start')
+        || rowStyle.justifyContent !== 'flex-start' || rowStyle.flexWrap !== 'wrap'
+        || Math.abs(diagnosticActions[0].getBoundingClientRect().left - actionRow.getBoundingClientRect().left) > 1) {
+      throw new Error('Settings actions should start at the left and wrap in order.');
+    }
     find('model-diagnostic-run').click();
     const diagnosticDeadline = Date.now() + 8000;
     while (!find('model-diagnostic-status').textContent && Date.now() < diagnosticDeadline) {

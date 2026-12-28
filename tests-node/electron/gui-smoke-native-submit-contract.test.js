@@ -21,8 +21,8 @@ test('GUI smokeはrequired入力のsubmitを実際の利用者buttonから行う
   assert.ok(web.includes("document.querySelector('#web-search-settings-save').click()") && web.includes('searchButton.click()'));
   assert.ok(!web.includes("document.querySelector('#web-search-form').dispatchEvent(new Event('submit'"));
   const cases = [
-    { label: '一時チャット送信', source: temporary, marker: "setValue('#temporary-chat-request', 'Temporary chat smoke request')", button: "document.querySelector('#temporary-chat-send').click()", form: "document.querySelector('#temporary-chat-form').requestSubmit()" },
-    { label: 'side chat送信', source: temporary, marker: "setValue('#temporary-chat-request', 'Side chat follow-up')", button: "document.querySelector('#temporary-chat-send').click()", form: "document.querySelector('#temporary-chat-form').requestSubmit()" },
+    { label: '一時セッション送信', source: temporary, marker: "setValue('#conversation-request', 'Temporary session smoke request')", button: "find('#conversation-submit').click()", form: "find('#conversation-form').requestSubmit()" },
+    { label: '分岐セッション送信', source: temporary, marker: "setValue('#conversation-request', 'Branched session follow-up')", button: "find('#conversation-submit').click()", form: "find('#conversation-form').requestSubmit()" },
     { label: 'Project削除smokeの準備用Project作成', marker: 'const projectDeleteSiblingName =', button: "const createButton = document.querySelector('#project-create-button');", click: 'createButton.click()', form: 'createForm.requestSubmit()' },
     { label: 'English Project削除smokeの準備用Project作成', marker: "const siblingName = 'DeleteLocale-", button: "const createButton = document.querySelector('#project-create-button');", click: 'createButton.click()', form: 'createForm.requestSubmit()' },
   ];

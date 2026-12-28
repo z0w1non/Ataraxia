@@ -7,7 +7,9 @@ import { proposePermissionFromDraft, applyPermissionPreset, permissionChanges } 
 test('Electron の実行経路には権限判定を必ず注入する', async () => {
   const source = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   assert.match(source, /agentPermissions = createAgentPermissionApplication\(\{/u);
-  assert.match(source, /createWorkspaceExecutionApplication\(\{\s*agentPermissions,/u);
+  assert.match(source, /workspaceExecutionDependencies = \{\s*agentPermissions,/u);
+  assert.match(source, /createWorkspaceExecutionApplication\(workspaceExecutionDependencies\)/u);
+  assert.match(source, /createTemporaryWorkspaceExecution\(\{[\s\S]{0,250}dependencies: workspaceExecutionDependencies/u);
   assert.match(source, /registerAgentPermissionIpc\(\{\s*ipcMain, settings: agentPermissionSettings/u);
 });
 

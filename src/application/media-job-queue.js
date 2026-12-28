@@ -1,4 +1,5 @@
 import { validateMediaCheckpoint } from '../domain/media-checkpoint.js';
+import { validateMediaJobStage } from '../domain/media-job-stage.js';
 
 // 実行と永続化は Port に委ね、再起動時に未完了ジョブを自動再開しない。
 export function createMediaJobQueue({ store, execute, createId, now, concurrency = 1 } = {}) {
@@ -61,6 +62,8 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
         running.status = 'running'; running.updated = now(); running.started = running.updated; running.attempt++;
         await persist(next);
         const controller = new AbortController();
+        // 保存待ちの間に終了した場合も、実行を開始せず中断として確定する。
+        if (closed) controller.abort();
         active.set(job.id, controller);
         const task = run(clone(running), controller);
         tasks.set(job.id, task);
@@ -93,13 +96,23 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
         record.progress = percent;
       });
     };
-    try { result = await execute(job.request, { signal: controller.signal, jobId: job.id,
-      checkpoints: clone(job.checkpoints ?? {}), checkpoint, reportProgress }); }
+    const reportStage = stage => {
+      const validated = validateMediaJobStage(stage);
+      return update(record => { record.stage = validated; });
+    };
+    try {
+      controller.signal.throwIfAborted();
+      result = await execute(job.request, { signal: controller.signal, jobId: job.id,
+        checkpoints: clone(job.checkpoints ?? {}), checkpoint, reportProgress, reportStage });
+      controller.signal.throwIfAborted();
+    }
     catch (error) { failure = typeof error?.code === 'string' ? error.code : 'MEDIA_JOB_FAILED'; }
     try {
       await serial(async () => {
         const next = clone(state), record = next.jobs.find(item => item.id === job.id);
-        record.status = controller.signal.aborted ? 'cancelled' : failure ? 'failed' : 'completed';
+        record.status = controller.signal.aborted
+          ? (closed && record.status !== 'cancelling' ? 'interrupted' : 'cancelled')
+          : failure ? 'failed' : 'completed';
         record.updated = now();
         if (record.status === 'completed') { record.result = result; record.progress = 100; }
         if (record.status === 'failed') record.error = failure;
@@ -121,13 +134,14 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
     });
   }
   return Object.freeze({
-    async enqueue(request, { priority = 0 } = {}) {
+    async enqueue(request, { priority = 0, id: reservedId } = {}) {
       await initialize();
       if (closed || state.jobs.length >= 10000 || !Number.isSafeInteger(priority) || priority < -100 || priority > 100
           || !request || typeof request !== 'object' || JSON.stringify(request).length > 64000) throw new TypeError('Invalid media job.');
       const job = await serial(async () => {
-        const next = clone(state), id = createId();
-        if (typeof id !== 'string' || next.jobs.some(item => item.id === id)) throw new Error('Invalid media job ID.');
+        if (closed) throw new Error('Media queue is closed.');
+        const next = clone(state), id = reservedId ?? createId();
+        if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/u.test(id) || next.jobs.some(item => item.id === id)) throw new Error('Invalid media job ID.');
         const time = now();
         const entry = { id, request: clone(request), priority, sequence: Math.max(-1, ...next.jobs.map(item => item.sequence)) + 1,
           status: 'queued', attempt: 0, created: time, updated: time };
@@ -156,8 +170,9 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
     async retry(id) {
       if (closed) throw new Error('Media queue is closed.');
       const job = await change(id, entry => {
+        if (closed) throw new Error('Media queue is closed.');
         if (!['failed', 'cancelled', 'interrupted'].includes(entry.status)) throw new Error('Media job cannot be retried.');
-        entry.status = 'queued'; delete entry.error; delete entry.result; delete entry.progress; delete entry.started;
+        entry.status = 'queued'; delete entry.error; delete entry.result; delete entry.progress; delete entry.started; delete entry.stage;
       });
       schedule(); return job;
     },

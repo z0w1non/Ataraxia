@@ -29,6 +29,18 @@ test('生成優先は所有する待機モデルを退避し、会話を遮断�
   f.coordinator.assertConversationAvailable();
 });
 
+test('並行媒体が残る間は退避した会話を復帰しない', async () => {
+  const f = fixture('generation_first');
+  const first = await f.coordinator.acquireMedia({ capacity: 'insufficient' });
+  const second = await f.coordinator.acquireMedia({ capacity: 'available' });
+  await first.release();
+  assert.deepEqual(f.counts(), { starts: 0, stops: 1, failures: 0 });
+  assert.throws(() => f.backend.beginGeneration(), { code: 'MEDIA_RESOURCE_BUSY' });
+  await second.release();
+  assert.deepEqual(f.counts(), { starts: 1, stops: 1, failures: 0 });
+  const finish = f.backend.beginGeneration(); finish();
+});
+
 test('利用者の停止や設定変更後は会話モデルを自動復帰しない', async () => {
   for (const change of ['stop', 'settings']) {
     const f = fixture('low_memory');
@@ -72,4 +84,18 @@ test('実行中の会話と手動確認を尊重し、退避を拒否する', as
   manual.approve();
   const lease = await manual.coordinator.acquireMedia({ capacity: 'available' });
   assert.equal(lease.offloaded, false); await lease.release();
+});
+
+test('手動確認の待機中に取り消された要求は承認後も媒体枠を取得しない', async () => {
+  const controller = new AbortController();
+  let approve, entered;
+  const confirming = new Promise(resolve => { entered = resolve; });
+  const coordinator = createMediaResourceCoordinator({ getPolicy: () => 'manual', getIntent: () => '',
+    confirm: () => new Promise(resolve => { approve = resolve; entered(); }) });
+  const acquisition = coordinator.acquireMedia({ capacity: 'available', signal: controller.signal });
+  await confirming;
+  controller.abort();
+  approve(true);
+  await assert.rejects(acquisition, { name: 'AbortError' });
+  coordinator.assertConversationAvailable();
 });

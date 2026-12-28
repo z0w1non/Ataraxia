@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
@@ -58,8 +59,8 @@ export function evaluateCommandWorkflow({ before, after, executedRoles, roleResu
   const roles = executedRoles.filter((role) => !internal.has(role));
   const results = roleResults.filter((entry) => !internal.has(entry?.role));
   const expected = ['executor', 'verifier', 'reporter'];
-  if (roles.length !== 3 || results.length !== 3 || roles.some((role, index) => role !== expected[index])
-      || results.some((entry, index) => entry?.role !== expected[index])
+  if (roles.length !== 3 || results.length !== 3 || roles.some((role, index) => expected[index] === 'reporter' ? !isFinalAnswerRole(role) : role !== expected[index])
+      || results.some((entry, index) => expected[index] === 'reporter' ? !isFinalAnswerRole(entry?.role) : entry?.role !== expected[index])
       || results[2]?.result?.response_text !== responseText) return false;
   const changed = results[0].files_changed;
   const commands = results[0].commands_run;

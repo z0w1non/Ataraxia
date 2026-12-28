@@ -1,3 +1,5 @@
+import { connectMediaGoalEditor } from './media-goal-ui.js';
+
 export function getImageJobTiming(job, now = Date.now()) {
   if (job?.status === 'interrupted') return null;
   const start = Date.parse(job?.started ?? '');
@@ -11,7 +13,16 @@ export function getImageJobTiming(job, now = Date.now()) {
   return { elapsed, remaining };
 }
 
-export function connectGeneratedImages({ document, api, models, format }) {
+export function getImageJobFailureKey(code) {
+  const keys = { MEDIA_CAPACITY_UNAVAILABLE: 'gui_generated_failure_capacity',
+    MEDIA_BACKEND_BUSY: 'gui_generated_failure_busy', ASSET_BUSY: 'gui_generated_failure_busy',
+    ASSET_APPROVAL_REQUIRED: 'gui_generated_failure_approval', ASSET_INTEGRITY_FAILED: 'gui_generated_failure_integrity' };
+  return typeof code === 'string' && Object.hasOwn(keys, code) ? keys[code] : 'gui_generated_failure_unknown';
+}
+
+export function connectGeneratedImages({ document, api, models, format, attachToConversation,
+  onRevoke, getOriginSession = () => null,
+  schedulePoll = setTimeout, cancelPoll = clearTimeout }) {
   const element = name => document.querySelector('#generated-image-' + name);
   const names = ['form', 'model', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed',
     'count', 'priority', 'series', 'series-denoise', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'lora', 'lora-strength', 'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'list', 'preview', 'export', 'reuse', 'status', 'jobs', 'retry-job', 'cancel-job'];
@@ -21,6 +32,7 @@ export function connectGeneratedImages({ document, api, models, format }) {
   const search = document.querySelector('#generated-image-search');
   const favorites = document.querySelector('#generated-image-favorites');
   const favoriteButton = document.querySelector('#generated-image-favorite');
+  const revokeButton = document.querySelector('#generated-image-revoke');
   const thumbnails = document.querySelector('#generated-image-thumbnails');
   const queueButton = document.querySelector('#generated-image-queue');
   const jobTiming = document.querySelector('#generated-image-job-timing');
@@ -31,6 +43,7 @@ export function connectGeneratedImages({ document, api, models, format }) {
   const list = document.querySelector('#generated-image-list');
   const exportButton = document.querySelector('#generated-image-export');
   const reuse = document.querySelector('#generated-image-reuse');
+  const attach = document.querySelector('#generated-image-attach');
   const jobs = document.querySelector('#generated-image-jobs');
   const retryJob = document.querySelector('#generated-image-retry-job');
   const cancelJob = document.querySelector('#generated-image-cancel-job');
@@ -40,31 +53,53 @@ export function connectGeneratedImages({ document, api, models, format }) {
   const backgroundColor = document.querySelector('#generated-image-background-color');
   const backgroundTolerance = document.querySelector('#generated-image-background-tolerance');
   const backgroundRemove = document.querySelector('#generated-image-background-remove');
+  const backgroundBirefnet = document.querySelector('#generated-image-background-birefnet');
   const postBackground = document.querySelector('#generated-image-postprocess-background');
+  const postBackgroundMethod = document.querySelector('#generated-image-postprocess-background-method');
   const postUpscale = document.querySelector('#generated-image-postprocess-upscale');
-  if (!workflow || !search || !favorites || !favoriteButton || !thumbnails || !queueButton || !jobTiming || !Object.values(e).every(Boolean) || !['generate', 'enqueue', 'cancel', 'list', 'preview', 'export', 'jobs', 'retry', 'cancelJob', 'importReference', 'setFavorite', 'thumbnail'].every(key => typeof api?.[key] === 'function')
+  const quality = document.querySelector('#generated-image-quality'), qualityAttempts = element('quality-attempts'), qualitySeconds = element('quality-seconds');
+  const compare = document.querySelector('#generated-image-compare');
+  if (!attach || !workflow || !search || !favorites || !favoriteButton || !thumbnails || !queueButton || !jobTiming || !postBackgroundMethod || !compare || !Object.values(e).every(Boolean) || !['generate', 'enqueue', 'cancel', 'list', 'preview', 'export', 'jobs', 'retry', 'cancelJob', 'importReference', 'setFavorite', 'thumbnail'].every(key => typeof api?.[key] === 'function')
       || typeof models?.list !== 'function') throw new TypeError('Generated image controls are required.');
-  let busy = false, parentId = null, records = [], jobRecords = [], visibleRecords = [], thumbnailVersion = 0, disposed = false, upscaleModels = [];
+  let busy = false, parentId = null, pinnedWorkflow = null, records = [], jobRecords = [], visibleRecords = [], thumbnailVersion = 0, disposed = false, upscaleModels = [];
   const listeners = [];
-  const jobTimers = new Map();
+  listeners.push(connectMediaGoalEditor({ document, api, format }));
+  const watchedJobs = new Set();
+  let jobPollTimer = null, pollingJobs = false;
   function watchJob(id) {
-    if (!id || disposed || jobTimers.has(id)) return;
-    const schedule = () => jobTimers.set(id, setTimeout(async () => {
-      jobTimers.delete(id);
+    if (!id || disposed) return;
+    watchedJobs.add(id);
+    scheduleJobPoll();
+  }
+  function scheduleJobPoll() {
+    if (disposed || pollingJobs || jobPollTimer !== null || !watchedJobs.size) return;
+    jobPollTimer = schedulePoll(async () => {
+      jobPollTimer = null;
       if (disposed) return;
+      pollingJobs = true;
       try {
-        const latest = await api.jobs(), job = latest.find(item => item.id === id);
+        const latest = await api.jobs();
         if (disposed) return;
         jobRecords = latest; renderJobTiming();
-        if (job && ['queued', 'running', 'cancelling'].includes(job.status)) { schedule(); return; }
-        await refresh();
-        if (job?.status === 'completed') {
-          if (records.some(item => item.id === job.result?.id)) e.list.value = job.result.id;
-          await preview(); status('gui_generated_image_complete');
-        } else status(job?.status === 'cancelled' ? 'gui_generated_image_cancelled' : 'gui_generated_image_failed');
-      } catch { status('gui_generated_image_failed'); }
-    }, 1500));
-    schedule();
+        const byId = new Map(latest.map(job => [job.id, job])), finished = [];
+        for (const id of watchedJobs) {
+          const job = byId.get(id);
+          if (job && ['queued', 'running', 'cancelling'].includes(job.status)) continue;
+          finished.push({ id, job });
+        }
+        if (finished.length) {
+          await refresh();
+          for (const { id } of finished) watchedJobs.delete(id);
+          const completed = finished.findLast(item => item.job?.status === 'completed')?.job;
+          if (completed && records.some(item => item.id === completed.result?.id)) {
+            e.list.value = completed.result.id;
+            await preview(); status('gui_generated_image_complete');
+          } else if (finished.some(item => item.job?.status === 'failed')) status('gui_generated_image_failed');
+          else if (finished.some(item => item.job?.status === 'cancelled')) status('gui_generated_image_cancelled');
+        }
+      } catch { /* 一時的な読取失敗では監視を次回へ引き継ぐ。 */ }
+      finally { pollingJobs = false; scheduleJobPoll(); }
+    }, 1500);
   }
   function status(key) { if (!disposed) e.status.textContent = format(key); }
   function renderJobTiming() {
@@ -72,6 +107,9 @@ export function connectGeneratedImages({ document, api, models, format }) {
     if (!job) { jobTiming.textContent = ''; return; }
     const timing = getImageJobTiming(job);
     jobTiming.textContent = [format('gui_generated_job_' + job.status),
+      ...(['running', 'cancelling', 'failed'].includes(job.status) && ['preparing', 'checking', 'starting', 'generating', 'saving', 'postprocessing'].includes(job.stage)
+        ? [format('gui_generated_stage_' + job.stage)] : []),
+      ...(job.status === 'failed' ? [format(getImageJobFailureKey(job.error))] : []),
       ...(Number.isSafeInteger(job.progress) ? [job.progress + '%'] : []),
       ...(timing ? [format('gui_generated_job_elapsed') + ' ' + timing.elapsed + ' s'] : []),
       ...(timing?.remaining != null ? [format('gui_generated_job_remaining') + ' ' + timing.remaining + ' s'] : [])].join(' / ');
@@ -86,24 +124,34 @@ export function connectGeneratedImages({ document, api, models, format }) {
     workflow.disabled = busy;
     e.cancel.disabled = !busy;
     e.export.disabled = e.reuse.disabled = busy || !records.some(item => item.id === e.list.value);
+    attach.disabled = e.export.disabled || typeof attachToConversation !== 'function';
     const selectedImage = records.find(item => item.id === e.list.value);
+    if (compare) compare.disabled = busy || typeof api.compare !== 'function' || !selectedImage?.parentId
+      || !records.some(item => item.id === selectedImage.parentId);
     e['upscale-model'].disabled = e['upscale-scale'].disabled = busy;
     e.upscale.disabled = busy || typeof api.upscale !== 'function' || !selectedImage || !e['upscale-model'].value
       || ![2, 4].includes(Number(e['upscale-scale'].value))
       || selectedImage.width * Number(e['upscale-scale'].value) > 2048 || selectedImage.height * Number(e['upscale-scale'].value) > 2048;
     e['background-color'].disabled = e['background-tolerance'].disabled = busy;
     e['background-remove'].disabled = busy || !selectedImage || typeof api.removeBackground !== 'function';
+    if (backgroundBirefnet) backgroundBirefnet.disabled = e['background-remove'].disabled;
     const single = Number(e.count.value) === 1;
     postBackground.disabled = postUpscale.disabled = busy || !single;
+    postBackgroundMethod.disabled = busy || !single || !postBackground.checked;
     if (!single) { postBackground.checked = false; postUpscale.checked = false; }
     if (postUpscale.checked && (!e['upscale-model'].value || ![2, 4].includes(Number(e['upscale-scale'].value))
         || Number(e.width.value) * Number(e['upscale-scale'].value) > 2048
         || Number(e.height.value) * Number(e['upscale-scale'].value) > 2048)) e.generate.disabled = true;
     queueButton.disabled = e.generate.disabled;
+    if (quality) quality.disabled = e.generate.disabled || !single || e.series.checked
+      || postBackground.checked || postUpscale.checked || typeof api.quality !== 'function';
+    if (qualityAttempts) qualityAttempts.disabled = busy;
+    if (qualitySeconds) qualitySeconds.disabled = busy;
     favoriteButton.disabled = busy || !selectedImage;
+    if (revokeButton) revokeButton.disabled = busy || !selectedImage || typeof api.revoke !== 'function';
     favoriteButton.setAttribute('aria-pressed', String(Boolean(selectedImage?.favorite)));
     search.disabled = favorites.disabled = busy;
-    if (['imported', 'upscaled', 'background_removed'].includes(selectedImage?.source)) e.reuse.disabled = true;
+    if (selectedImage?.sourceReferenceRevoked || ['imported', 'upscaled', 'background_removed'].includes(selectedImage?.source)) e.reuse.disabled = true;
     const selected = jobRecords.find(item => item.id === jobs.value);
     retryJob.disabled = busy || !['failed', 'cancelled', 'interrupted'].includes(selected?.status);
     cancelJob.disabled = busy || !['queued', 'running'].includes(selected?.status);
@@ -164,6 +212,7 @@ export function connectGeneratedImages({ document, api, models, format }) {
     if (saved.some(item => item.id === previousControlImage)) e['control-image'].value = previousControlImage;
     renderGallery(previous);
     options(jobs, pending.map(item => [item.id, format('gui_generated_job_' + item.status) + ' / ' + item.created + (Number.isSafeInteger(item.progress) ? ' / ' + item.progress + '%' : '')]));
+    for (const job of pending) if (['queued', 'running', 'cancelling'].includes(job.status)) watchJob(job.id);
     if (pending.some(item => item.id === previousJob)) jobs.value = previousJob;
     renderJobTiming();
     controls();
@@ -199,6 +248,14 @@ export function connectGeneratedImages({ document, api, models, format }) {
     await api.setFavorite(item.id, !item.favorite);
     await refresh(); await preview();
   });
+  const onRevokeImage = () => run(async () => {
+    const id = e.list.value;
+    if (!records.some(item => item.id === id) || !await api.revoke(id)) return;
+    onRevoke?.();
+    if (parentId === id) parentId = null;
+    records = records.filter(item => item.id !== id);
+    await refresh(); await preview(); status('gui_audio_gallery_loaded');
+  });
   function buildRequest() {
       if (e.series.checked && Number(e.count.value) < 2) throw new TypeError('A series requires at least two images.');
       if (e.series.checked && workflow.value && !['auto', 'standard'].includes(workflow.value)) {
@@ -222,17 +279,21 @@ export function connectGeneratedImages({ document, api, models, format }) {
           edit.region = { x, y, width, height };
         }
       }
+      const originSession = getOriginSession();
       return { modelId: e.model.value, prompt: e.prompt.value, negative: e.negative.value,
+        ...(originSession ? { originSession } : {}),
         width: Number(e.width.value), height: Number(e.height.value), steps: Number(e.steps.value),
         cfg: Number(e.cfg.value), seed: Number(e.seed.value), count: Number(e.count.value), priority: Number(e.priority.value), parentId: edit ? e.list.value : parentId,
         ...(e.series.checked ? { seriesDenoise: Number(e['series-denoise'].value) } : {}),
         ...((postBackground.checked || postUpscale.checked) ? { postprocess: {
-          ...(postBackground.checked ? { background: { color: backgroundColor.value, tolerance: Number(backgroundTolerance.value) } } : {}),
+          ...(postBackground.checked ? { background: postBackgroundMethod.value === 'birefnet' ? { method: 'birefnet' }
+            : { color: backgroundColor.value, tolerance: Number(backgroundTolerance.value) } } : {}),
           ...(postUpscale.checked ? { upscale: { modelId: upscaleModel.value, scale: Number(upscaleScale.value) } } : {}) } } : {}),
         ...(e.lora.value ? { lora: { id: e.lora.value, strength: Number(e['lora-strength'].value) } } : {}),
         ...(e.control.value ? { control: { id: e.control.value, imageId: e['control-image'].value,
           strength: Number(e['control-strength'].value), start: Number(e['control-start'].value), end: Number(e['control-end'].value) } } : {}),
-        ...(workflow.value && workflow.value !== 'auto' ? { workflowId: workflow.value } : {}), ...(edit ? { edit } : {}) };
+        ...(workflow.value && workflow.value !== 'auto' ? { workflowId: workflow.value } : {}),
+        ...(pinnedWorkflow?.id === workflow.value ? { workflowVersion: pinnedWorkflow.version } : {}), ...(edit ? { edit } : {}) };
   }
   const onSubmit = event => {
     event.preventDefault();
@@ -252,17 +313,43 @@ export function connectGeneratedImages({ document, api, models, format }) {
       await refresh(); jobs.value = result.result.id; await preview(); status('gui_generated_image_queued'); watchJob(result.result.id);
     });
   };
+  const onQuality = () => {
+    if (!form.reportValidity() || !qualityAttempts || !qualitySeconds) return;
+    return run(async () => {
+      status('gui_generated_image_working');
+      const result = await api.quality({ request: buildRequest(), policy: {
+        maxAttempts: Number(qualityAttempts.value), maxElapsedMs: Number(qualitySeconds.value) * 1000
+      } });
+      if (result.cancelled) { status('gui_generated_image_cancelled'); return; }
+      await refresh();
+      const id = result.result.best?.artifact?.metadata?.id;
+      if (id && records.some(item => item.id === id)) { e.list.value = id; await preview(); }
+      status('gui_image_quality_' + result.result.status);
+      const evaluation = result.result.best?.evaluation ?? result.result.candidates?.at(-1)?.evaluation;
+      const evidence = evaluation?.checks?.semantic?.outcome === 'indeterminate'
+        ? evaluation.checks.technical?.outcome !== 'pass' ? evaluation.checks.technical?.evidence : evaluation.checks.semantic.evidence
+        : evaluation?.checks?.semantic?.evidence;
+      if (evidence && !disposed) e.status.textContent += ' / ' + evidence;
+    });
+  };
+  const onCompare = () => run(async () => {
+    const result = await api.compare(e.list.value);
+    if (result.cancelled) { status('gui_generated_image_cancelled'); return; }
+    status('gui_generated_image_compared');
+    if (result.result?.evidence && !disposed) e.status.textContent += ' / ' + result.result.outcome + ' / ' + result.result.evidence;
+  });
   const onUpscale = () => run(async () => {
     const result = await api.upscale({ imageId: e.list.value, modelId: e['upscale-model'].value, scale: Number(e['upscale-scale'].value) });
     if (result.cancelled) { status('gui_generated_image_cancelled'); return; }
     await refresh(); jobs.value = result.result.id; status('gui_generated_image_queued'); watchJob(result.result.id);
   });
-  const onRemoveBackground = () => run(async () => {
-    const result = await api.removeBackground({ imageId: e.list.value, color: e['background-color'].value,
-      tolerance: Number(e['background-tolerance'].value) });
+  const removeBackground = request => run(async () => {
+    const result = await api.removeBackground({ imageId: e.list.value, ...request });
     if (result.cancelled) { status('gui_generated_image_cancelled'); return; }
     await refresh(); jobs.value = result.result.id; status('gui_generated_image_queued'); watchJob(result.result.id);
   });
+  const onRemoveBackground = () => removeBackground({ color: e['background-color'].value, tolerance: Number(e['background-tolerance'].value) });
+  const onRemoveBirefnet = () => removeBackground({ method: 'birefnet' });
   const onCancel = () => { void api.cancel().catch(() => status('gui_generated_image_failed')); };
   const onJobChange = () => { controls(); renderJobTiming(); };
   const onRetryJob = () => run(async () => {
@@ -274,10 +361,22 @@ export function connectGeneratedImages({ document, api, models, format }) {
   });
   const onCancelJob = () => run(async () => { await api.cancelJob(jobs.value); await refresh(); status('gui_generated_image_cancelled'); });
   const onExport = () => run(async () => { if (await api.export(e.list.value)) status('gui_generated_image_exported'); });
+  const onAttach = () => run(async () => {
+    await attachToConversation(e.list.value);
+    status('gui_generated_image_attached');
+  });
   const onReuse = () => {
     const item = records.find(record => record.id === e.list.value);
-    if (!item || ['imported', 'upscaled', 'background_removed'].includes(item.source)) return;
+    if (!item || item.sourceReferenceRevoked || ['imported', 'upscaled', 'background_removed'].includes(item.source)) return;
+    if (item.edit && !records.some(record => record.id === item.parentId)) { status('gui_generated_image_failed'); return; }
     parentId = item.id; e.model.value = item.modelId; e.prompt.value = item.prompt; e.negative.value = item.negative;
+    pinnedWorkflow = item.workflow ?? null;
+    const workflowId = pinnedWorkflow?.id ?? 'standard';
+    if (![...(workflow.options ?? [])].some(option => option.value === workflowId)) {
+      const option = document.createElement('option'); option.value = workflowId; option.textContent = workflowId;
+      workflow.append(option);
+    }
+    workflow.value = workflowId;
     e.count.value = '1';
     if (item.lora && ![...e.lora.options].some(option => option.value === item.lora.id)) {
       const option = document.createElement('option'); option.value = item.lora.id; option.textContent = item.lora.id;
@@ -296,14 +395,20 @@ export function connectGeneratedImages({ document, api, models, format }) {
     for (const key of ['width', 'height', 'steps', 'cfg', 'seed']) e[key].value = String(item[key]);
     e.edit.value = item.edit?.mode ?? 'none';
     if (item.edit) {
+      e.list.value = item.parentId;
+      void preview().catch(() => status('gui_generated_image_failed'));
       e.denoise.value = String(item.edit.denoise);
       if (item.edit.padding) e.padding.value = ['left', 'top', 'right', 'bottom'].map(key => item.edit.padding[key]).join(',');
       if (item.edit.region) e.region.value = ['x', 'y', 'width', 'height'].map(key => item.edit.region[key]).join(',');
     }
     status('gui_generated_image_reused');
+    if (pinnedWorkflow && !disposed) e.status.textContent += ' / v' + pinnedWorkflow.version;
+    controls();
   };
   form.addEventListener('submit', onSubmit);
   const onLora = () => controls();
+  const onWorkflow = () => { pinnedWorkflow = null; controls(); };
+  workflow.addEventListener('change', onWorkflow);
   e.lora.addEventListener('change', onLora);
   e.series.addEventListener('change', onLora);
   e.control.addEventListener('change', onLora);
@@ -314,17 +419,23 @@ export function connectGeneratedImages({ document, api, models, format }) {
   search.addEventListener('input', onFilter);
   favorites.addEventListener('change', onFilter);
   favoriteButton.addEventListener('click', onFavorite);
+  if (revokeButton) revokeButton.addEventListener('click', onRevokeImage);
   queueButton.addEventListener('click', onQueue);
+  if (quality) quality.addEventListener('click', onQuality);
+  compare.addEventListener('click', onCompare);
   upscaleButton.addEventListener('click', onUpscale);
   backgroundRemove.addEventListener('click', onRemoveBackground);
+  backgroundBirefnet.addEventListener('click', onRemoveBirefnet);
   backgroundColor.addEventListener('input', controls);
   backgroundTolerance.addEventListener('input', controls);
   postBackground.addEventListener('change', controls); postUpscale.addEventListener('change', controls);
+  postBackgroundMethod.addEventListener('change', controls);
   e.count.addEventListener('input', controls); e.width.addEventListener('input', controls); e.height.addEventListener('input', controls);
   upscaleModel.addEventListener('change', onLora);
   upscaleScale.addEventListener('change', onLora);
   list.addEventListener('change', onList);
   exportButton.addEventListener('click', onExport);
+  attach.addEventListener('click', onAttach);
   reuse.addEventListener('click', onReuse);
   jobs.addEventListener('change', onJobChange);
   retryJob.addEventListener('click', onRetryJob);
@@ -335,18 +446,39 @@ export function connectGeneratedImages({ document, api, models, format }) {
     e.control.removeEventListener('change', onLora); e['control-image'].removeEventListener('change', onLora); cancel.removeEventListener('click', onCancel);
     refreshButton.removeEventListener('click', onRefresh); importButton.removeEventListener('click', onImport); list.removeEventListener('change', onList);
     search.removeEventListener('input', onFilter); favorites.removeEventListener('change', onFilter); favoriteButton.removeEventListener('click', onFavorite);
+    revokeButton?.removeEventListener('click', onRevokeImage);
     queueButton.removeEventListener('click', onQueue);
+    quality?.removeEventListener('click', onQuality);
+    compare.removeEventListener('click', onCompare);
     backgroundRemove.removeEventListener('click', onRemoveBackground);
+    backgroundBirefnet.removeEventListener('click', onRemoveBirefnet);
     backgroundColor.removeEventListener('input', controls);
     backgroundTolerance.removeEventListener('input', controls);
     postBackground.removeEventListener('change', controls); postUpscale.removeEventListener('change', controls);
+  postBackgroundMethod.removeEventListener('change', controls);
     e.count.removeEventListener('input', controls); e.width.removeEventListener('input', controls); e.height.removeEventListener('input', controls);
     upscaleButton.removeEventListener('click', onUpscale);
     upscaleModel.removeEventListener('change', onLora); upscaleScale.removeEventListener('change', onLora);
     exportButton.removeEventListener('click', onExport); reuse.removeEventListener('click', onReuse);
+    workflow.removeEventListener('change', onWorkflow);
+    attach.removeEventListener('click', onAttach);
     jobs.removeEventListener('change', onJobChange); retryJob.removeEventListener('click', onRetryJob);
     cancelJob.removeEventListener('click', onCancelJob);
   });
   void run(async () => { await refresh(); await preview(); });
-  return { dispose() { disposed = true; for (const timer of jobTimers.values()) clearTimeout(timer); jobTimers.clear(); listeners.forEach(remove => remove()); } };
+  return { sceneRequest(description) {
+    if (busy || disposed) throw new Error('Image settings are unavailable.');
+    const request = buildRequest();
+    if (request.edit || request.control || request.postprocess || request.seriesDenoise !== undefined) {
+      throw new Error('Storyboard generation requires text-to-image settings.');
+    }
+    return { ...request, prompt: description, count: 1, parentId: null };
+  }, async focusRecord(id) {
+    if (busy || disposed) throw new Error('Image gallery is unavailable.');
+    search.value = ''; favorites.checked = false;
+    await refresh();
+    if (!records.some(item => item.id === id)) throw new Error('Image is unavailable.');
+    e.list.value = id; await preview(); e.list.focus(); e.list.scrollIntoView({ block: 'nearest' });
+  }, dispose() { disposed = true; if (jobPollTimer !== null) cancelPoll(jobPollTimer);
+    jobPollTimer = null; watchedJobs.clear(); listeners.forEach(remove => remove()); } };
 }

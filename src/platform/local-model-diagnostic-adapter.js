@@ -19,7 +19,7 @@ function endpoint(profile, path, name) {
   return new URL(path, `http://${host}:${profile.port}`).href;
 }
 
-async function readJson(response, maxBytes) {
+export async function readLocalModelJson(response, maxBytes) {
   if (!response || typeof response.status !== 'number' || typeof response.headers?.get !== 'function') {
     throw new TypeError('Local model returned an invalid response.');
   }
@@ -115,7 +115,7 @@ export function createLocalModelDiagnosticAdapter({
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
       });
-      return readJson(response, maxResponseBytes);
+      return readLocalModelJson(response, maxResponseBytes);
     };
     const models = await request(new URL('/v1/models', base), 'GET');
     if (!Array.isArray(models.data) || models.data.length < 1 || models.data.length > 1024

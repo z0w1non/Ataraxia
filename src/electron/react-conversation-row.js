@@ -58,7 +58,9 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
     kind === 'assistant_report' ? element('div', { className: 'conversation-answer-layout' },
       element('div', { className: 'conversation-answer-avatar' }, element(Avatar, { source: avatar, kind: 'character' })),
       element('div', { className: 'conversation-answer-content' }, content.slice(0, 1),
-        workflow ? element('details', { className: 'ui-disclosure conversation-workflow-details', open: workflow.generating },
+        workflow ? element(workflow.generating ? 'div' : 'details', {
+          className: (workflow.generating ? '' : 'ui-disclosure ') + 'conversation-workflow-details',
+        },
           element(WorkflowDetailsContents, { ...workflow, translate, mountQuote })) : null, content.slice(1)))
       : [
         kind === 'user_query' ? element(Avatar, { key: 'avatar', source: avatar, kind: 'persona' }) : element('strong', { key: 'kind' }, kind),

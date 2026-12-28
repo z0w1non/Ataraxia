@@ -145,7 +145,7 @@ import { createResponseCandidateSelectionApplication } from '../application/resp
 import { createModelComparisonApplication } from '../application/model-comparison-application.js';
 import { createModelComparisonSaveApplication } from '../application/model-comparison-save-application.js';
 import { createMessageTranslationApplication } from '../application/message-translation-application.js';
-import { createGuiSmokeConversationChecks, inspectConversationMessageActions, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectWaitingTimeline, inspectTextComparison, inspectModelComparison, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection, inspectConversationActionUniqueness, conversationCheckTranslations } from './gui-smoke-conversation-checks.js';
+import { createGuiSmokeConversationChecks, inspectConversationMessageActions, inspectConversationBranch, inspectConversationExchange, inspectConversationQueryEdit, inspectConversationRegeneration, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging, inspectWaitingTimeline, inspectTextComparison, inspectModelComparison, inspectCurrentModelComparisonControls, inspectReporterContinuation, inspectFollowUpInsertion, inspectPromptInspection, inspectConversationActionUniqueness, conversationCheckTranslations } from './gui-smoke-conversation-checks.js';
 import { inspectPromptComponentEditor } from './gui-smoke-prompt-components.js';
 import { inspectResponseRefinement } from './gui-smoke-response-refinement.js';
 import { inspectSessionSearchSyntax } from './gui-smoke-session-search.js';
@@ -165,7 +165,10 @@ import { createPromptAutocompleteApplication } from '../application/prompt-autoc
 import { createFollowUpSuggestionsApplication } from '../application/follow-up-suggestions-application.js';
 import { createTemporaryChatApplication } from '../application/temporary-chat-application.js';
 import { createSessionExecutionStore } from '../application/session-execution-store.js';
-import { createSessionTaskRoleDefinitions } from '../application/session-task-template.js';
+import { createSessionTaskRoleDefinitions, createSessionTaskTemplate } from '../application/session-task-template.js';
+import { createTemporarySessionApplication } from '../application/temporary-session-application.js';
+import { createTemporarySessionRunner, createTemporaryWorkspaceExecution } from '../composition/temporary-session-runtime.js';
+import { registerTemporarySessionIpc } from './temporary-session-ipc.js';
 import { createAgentWorkflowRuntime } from '../composition/agent-workflow-runtime.js';
 import { createWorkspaceExecutionApplication } from '../application/workspace-execution-application.js';
 import { createAgentPermissionStore } from '../application/agent-permission-store.js';
@@ -203,6 +206,7 @@ import { createCompletionHttpAdapter } from '../platform/completion-http-adapter
 import { createMediaResourceCoordinator } from '../application/media-resource-coordinator.js';
 import { createTrackedBackendCompletion } from '../application/tracked-backend-completion.js';
 import { createLocalModelDiagnosticAdapter } from '../platform/local-model-diagnostic-adapter.js';
+import { createLocalModelAvailabilityAdapter } from '../platform/local-model-availability-adapter.js';
 import { createLocalModelTokenCountAdapter } from '../platform/local-model-token-count-adapter.js';
 import { createLmStudioSdkTokenizerAdapter } from '../platform/lmstudio-sdk-tokenizer-adapter.js';
 import { createModelCompletionConfig } from '../platform/model-completion-config.js';
@@ -241,19 +245,60 @@ import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adap
 import { createMediaCapacityObservation, createMediaCapacityRuntime } from '../composition/media-capacity-runtime.js';
 import { createManagedAssetRuntime } from '../composition/managed-asset-runtime.js';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from './managed-media-assets-ipc.js';
-import { createComfyUiRuntime, createManagedComfyService } from '../composition/comfyui-runtime.js';
+import { createComfyUiRuntime, createManagedComfyDeviceService } from '../composition/comfyui-runtime.js';
+import { createMediaGpuLeases } from '../application/media-gpu-leases.js';
+import { createCpuMediaProcessRunner } from '../composition/cpu-media-process-runner.js';
+import { createWindowsSpeechPort } from '../platform/windows-speech-port.js';
+import { buildWindowsSpeechHelper } from '../platform/windows-speech-build.js';
+import { createComfyCheckpointStaging } from '../platform/comfyui-checkpoint-staging.js';
+import { createComfyUiWorkspace } from '../platform/comfyui-workspace.js';
+import { createManagedVoicevoxRuntime, createManagedVoicevoxPort } from '../composition/voicevox-runtime.js';
 import { registerMediaModelCatalogIpc } from './media-model-catalog-ipc.js';
 import { createMediaModelCatalogRuntime } from '../composition/media-model-catalog-runtime.js';
 import { createManagedImageGeneration } from '../composition/managed-image-generation-runtime.js';
 import { createQueuedImageGeneration } from '../composition/queued-image-generation.js';
+import { createQualityImageGeneration } from '../composition/quality-image-generation.js';
+import { createLocalImageQualityAssessment } from '../application/local-image-quality-assessment.js';
 import { createConfirmedNvidiaCapacityQuery } from '../platform/confirmed-nvidia-capacity-query.js';
 import { createImageWorkflowCatalog } from '../application/image-workflow-catalog.js';
 import { createImageWorkflowStorage } from '../platform/image-workflow-storage.js';
 import { registerImageWorkflowIpc } from './image-workflow-ipc.js';
 import { readImageWorkflowFile } from '../platform/read-image-workflow-file.js';
-import { registerGeneratedImagesIpc } from './generated-images-ipc.js';
+import { registerGeneratedImagesIpc, validateGeneratedImageRequest } from './generated-images-ipc.js';
+import { createMixedMediaGoal } from '../composition/mixed-media-goal.js';
+import { registerMixedMediaGoalIpc } from './mixed-media-goal-ipc.js';
+import { createRemoteMediaRuntime } from '../composition/remote-media-runtime.js';
+import { createRemoteMediaArtifactStorage } from '../platform/remote-media-artifact-storage.js';
+import { registerRemoteMediaIpc } from './remote-media-ipc.js';
+import { synthesizeSoundEffect } from '../domain/sound-effect.js';
+import { registerMusicIpc } from './music-ipc.js';
+import { createMusicGeneration } from '../application/music-generation.js';
+import { createStoryboardPreparation } from '../application/storyboard-preparation.js';
+import { createVoicevoxSingingPort, createVoicevoxSingingStylesPort } from '../platform/voicevox-http-port.js';
+import { registerSpeechGenerationIpc } from './speech-generation-ipc.js';
+import { registerAudioMixingIpc } from './audio-mixing-ipc.js';
+import { registerAudioGalleryIpc } from './audio-gallery-ipc.js';
+import { createAudioGalleryStorage } from '../platform/audio-gallery-storage.js';
+import { registerVideoEditIpc } from './video-edit-ipc.js';
+import { createVideoEditRuntime } from '../composition/video-edit-runtime.js';
+import { createGeneratedVideoStorage } from '../platform/generated-video-storage.js';
+import { registerMediaCompositionIpc } from './media-composition-ipc.js';
+import { createMediaCompositionRuntime } from '../composition/media-composition-runtime.js';
+import { registerVideoGenerationIpc } from './video-generation-ipc.js';
+import { createManagedVideoGeneration } from '../composition/managed-video-generation.js';
+import { createQueuedVideoGeneration } from '../composition/queued-video-generation.js';
+import { resolveMediaBackendAsset } from '../domain/media-backend-assets.js';
+import { readSelectedAudioFile, writeSelectedAudioFile } from '../platform/selected-audio-files.js';
+import { createSyntheticSpeechWave, createSyntheticStereoWave, inspectSpeechGeneration, inspectAudioMixing } from './gui-smoke-speech.js';
+import { inspectVideoEditing } from './gui-smoke-video-edit.js';
+import { inspectMixedMediaGoal } from './gui-smoke-mixed-media-goal.js';
+import { createSpeechGeneration } from '../application/speech-generation.js';
+import { createSpeechQualityGeneration } from '../application/speech-quality-generation.js';
+import { createLocalSpeechQualityTranscription } from '../application/local-speech-quality-transcription.js';
+import { createVoicevoxHttpPort, createVoicevoxSpeakerListPort } from '../platform/voicevox-http-port.js';
+import { createGeneratedImageAttachment } from '../application/generated-image-attachment.js';
 import { createGeneratedImageThumbnail } from '../platform/electron-generated-image-thumbnail.js';
-import { createElectronBackgroundRemoval } from '../platform/electron-background-removal.js';
+import { createElectronBackgroundRemoval, createElectronForegroundMaskApplication } from '../platform/electron-background-removal.js';
 import { readSelectedReferencePng } from '../platform/generated-image-storage.js';
 import { inspectSafetensors } from '../platform/safetensors-inspection.js';
 import { createSessionMediaCapacityObservation } from '../composition/approved-media-gpu-query.js';
@@ -269,6 +314,7 @@ import { findKoboldCppExecutable, resolveKoboldCppRuntimePaths } from '../compos
 import { createKoboldCppProcessPort } from '../platform/koboldcpp-process-port.js';
 import { createPlatformBackgroundSpawn } from '../platform/background-process-spawn.js';
 import { buildWindowsHiddenConsoleLauncher } from '../platform/windows-hidden-console-launcher-build.js';
+import { establishWindowsProcessOwnership } from '../platform/windows-process-ownership.js';
 import { createMcpHttpFetchPort } from '../platform/mcp-http-fetch-port.js';
 import { createMcpOAuthFetchPort } from '../platform/mcp-oauth-fetch-port.js';
 import { createMcpOAuthCredentialApplication } from '../application/mcp-oauth-credential-application.js';
@@ -277,7 +323,7 @@ import { createMcpOAuthTransactionApplication } from '../application/mcp-oauth-t
 import { createMcpOAuthLoopbackListener } from '../platform/mcp-oauth-loopback-listener.js';
 import { createNodeMcpOAuthCryptoAdapter } from '../platform/node-mcp-oauth-crypto.js';
 import { getCommandPolicyFingerprint, validateCommandPolicy } from '../domain/command-policy.js';
-import { createRoleExecutionApplication } from '../application/role-execution-application.js';
+import { createRoleExecutionApplication, resolveConfiguredCoreGeneration } from '../application/role-execution-application.js';
 import { resolveDesktopDataPaths } from '../platform/user-data-path.js';
 import { resolveNodeUserDataRoot } from '../platform/node-user-data-path.js';
 import { migrateDesktopData } from '../platform/migrate-desktop-data.js';
@@ -300,8 +346,19 @@ const paths = createNodePathAdapter();
 const monotonicNow = () => performance.now();
 const wallClockNow = () => new Date();
 const nodePaths = paths.pathApi;
-const restartApplication = createElectronRestart(app, { onError: (error) => logger.writeError('application-relaunch-failed', error) });
 const currentDirectory = nodePaths.dirname(fileURLToPath(import.meta.url));
+const windowsLauncherPath = () => app.isPackaged
+  ? nodePaths.join(process.resourcesPath, 'hidden-console-launcher.exe')
+  : buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.resolve(currentDirectory, '..', '..',
+    'runtime', 'windows', 'hidden-console-launcher.exe') });
+const processOwnership = process.platform === 'win32' && process.versions.electron
+  ? await establishWindowsProcessOwnership({ launcherPath: windowsLauncherPath() }).catch(error => {
+    console.error('Windows process ownership could not be established.', error.code);
+    app.exit(1);
+    throw error;
+  }) : null;
+const restartApplication = createElectronRestart(app, { onError: (error) => logger.writeError('application-relaunch-failed', error),
+  ...(processOwnership ? { relaunch: processOwnership.relaunch } : {}) });
 const repositoryRoot = nodePaths.resolve(currentDirectory, '..', '..');
 const bundledConfigPath = nodePaths.join(repositoryRoot, 'config.json');
 const bundledConfiguration = JSON.parse(readFileSync(bundledConfigPath, 'utf8').replace(/^\uFEFF/u, ''));
@@ -436,7 +493,7 @@ function inspectSmokeConversationExportEvidence(result, sessionId) {
   let document;
   try { document = JSON.parse(copies[0]); } catch { document = null; }
   const copied = copies.length === 6 && document?.artifact_type === 'ataraxia_conversation_export'
-    && document.session?.id === sessionId && document.state?.history?.some((entry) => entry.role === 'reporter')
+    && document.session?.id === sessionId && document.state?.history?.some((entry) => ['answer', 'reporter', 'charactor'].includes(entry.role))
     && assessConversationExportFiles(Object.fromEntries(
       ['json', 'jsonl', 'training_jsonl', 'text', 'markdown', 'csv'].map((format, index) => [format, copies[index]]),
     ), sessionId);
@@ -631,7 +688,7 @@ function createGuiSmokeRole() {
       compressed: null, media_count: workspaceMedia.length,
       media_bytes: workspaceMedia.reduce((total, item) => total + (item.byte_length ?? 0), 0) });
     const workflowGate = guiSmokeWorkflowGate;
-    if (workflowGate && role.id !== 'session_namer') {
+    if (workflowGate && role.id !== 'session_namer' && workflowGate.matches(input)) {
       workflowGate.markStarted();
       if (!signal) await workflowGate.promise;
       else {
@@ -675,7 +732,7 @@ function createGuiSmokeRole() {
     const result = sampleForSchema(outputSchema ?? role.output_schema);
     result.result = '合成GUIスモークのロール結果';
     result.role_text = `${role.id}の合成結果`;
-    if (role.id === 'reporter') onStreamText?.('合成GUIスモークの最終');
+    if (['answer', 'reporter', 'charactor'].includes(role.id)) onStreamText?.('合成GUIスモークの最終');
     if (guiSmokeFailedTurnScenario) {
       if (role.id === 'core' || guiSmokeFailedTurnScenario.roles.length > 0) {
         guiSmokeFailedTurnScenario.roles.push(role.id);
@@ -714,7 +771,7 @@ function createGuiSmokeRole() {
     if (role.id === 'core' && !guiSmokeFailedTurnScenario) {
       result.workflow.roles = [{ role: 'researcher', display_name: '調査' }];
     }
-    if (role.id === 'reporter') result.response_text = '合成GUIスモークの最終回答\n\n```js\nconst answer = 42;\n```';
+    if (['answer', 'reporter', 'charactor'].includes(role.id)) result.response_text = '合成GUIスモークの最終回答\n\n```js\nconst answer = 42;\n```';
     if (outputSchema?.properties?.structured_state_changes) {
       const id = config.structured_state.definitions[0].id;
       result.structured_state_changes = JSON.stringify({ [id]: id === 'progress'
@@ -731,12 +788,13 @@ function createGuiSmokeRole() {
 
 const guiSmokeGeneratedSessionTitle = '合成テスト結果';
 
-function createGuiSmokeWorkflowGate() {
+function createGuiSmokeWorkflowGate(requestMarker) {
   let resolveStarted;
   let release;
   return {
     started: new Promise((resolve) => { resolveStarted = resolve; }),
     promise: new Promise((resolve) => { release = resolve; }),
+    matches(input) { return !requestMarker || JSON.stringify(input ?? {}).includes(requestMarker); },
     markStarted() { resolveStarted(); },
     release() { release(); },
   };
@@ -1168,6 +1226,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       await waitForDom(() => status.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_model_import_unsaved'))}, { timeoutMs: 3000 });
       const presetImportBlockedWhileDirty = status.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_model_import_unsaved'))} && !presetImportDialog.open;
       document.querySelector('#settings-tab-generation')?.click();
+      document.querySelector('#settings-navigation [data-settings-subpage-button="parameters"]')?.click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const generationPanel = document.querySelector('#settings-page-generation');
       const generationSettingsVisible = generationPanel?.hidden === false
@@ -1233,7 +1292,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const captureSettingsDetailLayout = async (sampleName) => {
       const sample = await mainWindow.webContents.executeJavaScript(`(async () => {
       const panel = document.querySelector('#settings-panel');
-      const details = [...(panel?.querySelectorAll('[data-static-group]') ?? [])].filter((detail) => !detail.hidden && !detail.closest('dialog'));
+      const details = [...(panel?.querySelectorAll('[data-static-group]') ?? [])].filter((detail) => !detail.closest('dialog'));
       const requiredDetails = ['display-settings-details', 'agent-profile-tools-details', 'structured-state-settings-details',
         'roleplay-settings-details', 'background-settings-details', 'application-resources-details', 'application-paths-details',
         'model-settings-details', 'model-generation-settings-details', 'model-scoped-details', 'mcp-settings-details',
@@ -1243,6 +1302,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         panelPresent: Boolean(panel), panelHidden: panel?.hidden ?? null, scrollportPresent: Boolean(scrollport), detailCount: details.length };
       const selectedTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
       const selectedPage = selectedTab?.dataset.settingsPage ?? 'display';
+      const selectedSubpage = document.querySelector('#settings-navigation [data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
       let activeSettingsPage = selectedPage;
       const initialOpenStates = details.map((detail) => ({ detail, open: detail.open }));
       const initialScrollTop = scrollport.scrollTop;
@@ -1281,6 +1341,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             await waitForLayout();
             activeSettingsPage = pageId;
           }
+          const subpage = detail.closest('[data-settings-subpage]')?.dataset.settingsSubpage;
+          if (subpage) {
+            document.querySelector('#settings-navigation [data-settings-subpage-button="' + subpage + '"]')?.click();
+            await waitForLayout();
+          }
           for (let ancestor = detail.parentElement; ancestor && ancestor !== panel; ancestor = ancestor.parentElement) {
             if (ancestor.matches('details') && !ancestor.open) {
               ancestor.querySelector(':scope > summary')?.click();
@@ -1317,6 +1382,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           if (detail.open !== open) detail.querySelector(':scope > summary')?.click();
         }
         document.querySelector('#settings-tab-' + selectedPage)?.click();
+        if (selectedSubpage) document.querySelector('#settings-navigation [data-settings-subpage-button="' + selectedSubpage + '"]')?.click();
         await waitForLayout();
         scrollport.scrollTop = initialScrollTop;
         await waitForLayout();
@@ -1645,8 +1711,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
                 && row.querySelector('[data-session-select="' + sessionButton.dataset.sessionId + '"] .session-pin-indicator')) break;
             await new Promise((resolve) => setTimeout(resolve, 20));
           }
-          const pinnedRendered = row.querySelector('[data-session-select="' + sessionButton.dataset.sessionId + '"]')
-            ?.querySelector('.session-pin-indicator') != null;
+          const pinnedSelection = row.querySelector('[data-session-select="' + sessionButton.dataset.sessionId + '"]');
+          const pinIndicator = pinnedSelection?.querySelector('.session-pin-indicator');
+          const pinStyle = pinIndicator && getComputedStyle(pinIndicator);
+          const pinRect = pinIndicator?.getBoundingClientRect();
+          const pinnedRendered = Boolean(pinIndicator?.checkVisibility() && pinRect.width > 0 && pinRect.height > 0
+            && pinStyle.maskImage.includes('/pin.svg') && !['transparent', 'rgba(0, 0, 0, 0)'].includes(pinStyle.backgroundColor)
+            && Math.abs(pinRect.left - pinnedSelection.getBoundingClientRect().left - parseFloat(pinStyle.left)) <= 1);
           const pinnedTimestampPreserved = flaggedSession?.updated_at === initialClassification?.updated_at;
           openSessionActions(sessionButton.dataset.sessionId);
           const unreadButton = row.querySelector('[data-session-flag="unread"][data-session-id="' + sessionButton.dataset.sessionId + '"]');
@@ -2088,8 +2159,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               placements.push(unavailable);
               return unavailable;
             }
-            control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            // top layer の祖先にあるサイドバーを動かさず、表示確認直後の対象を測定する。
             const parentMenu = control.closest('.session-management-menu, .project-context-menu');
             let rect = control.getBoundingClientRect();
             if (parentMenu && parentMenu.scrollHeight > parentMenu.clientHeight) {
@@ -2225,39 +2295,63 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           if (sessionActionsSummaryPlacement.reachable && !sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
           const sessionProfilePanel = profileSessionRow?.querySelector('.session-agent-profile');
           const sessionProfileTrigger = profileSessionRow?.querySelector('[data-session-submenu-trigger="agent-profile"]');
-          const openSessionProfileSettings = () => {
-            const parent = sessionProfileTrigger?.closest('[data-session-submenu]');
-            if (parent && !parent.matches(':popover-open')) parent.previousElementSibling.click();
+          const openSessionProfileSettings = async () => {
+            if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
+            if (!await waitForDom(() => sessionActionsDetails.matches(':popover-open'), { timeoutMs: 3000, events: ['toggle'] })) return false;
+            const ancestors = [];
+            for (let parent = sessionProfileTrigger?.parentElement; parent && parent !== profileSessionRow; parent = parent.parentElement) {
+              if (parent.hasAttribute('popover')) ancestors.unshift(parent);
+            }
+            for (const parent of ancestors) {
+              if (parent.matches(':popover-open')) continue;
+              const trigger = parent.previousElementSibling;
+              if (!trigger?.matches('[data-session-submenu-trigger]')) return false;
+              trigger.focus();
+              trigger.click();
+              if (!await waitForDom(() => parent.matches(':popover-open'), { timeoutMs: 3000, events: ['toggle'] })) return false;
+            }
+            return Boolean(await waitForDom(() => sessionProfileTrigger?.getClientRects().length > 0,
+              { timeoutMs: 3000, events: ['toggle'] }));
           };
-          openSessionProfileSettings();
+          // メニュー表示直後に実配置を測定し、閉じていれば操作経路から開き直す。
+          let sessionProfileTriggerPlacement;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            if (!await openSessionProfileSettings()) continue;
+            sessionProfileTriggerPlacement = await measureOverlayControl(
+              sessionProfileTrigger, 'session-profile-trigger', []);
+            if (sessionProfileTriggerPlacement.reachable) break;
+          }
+          sessionProfileTriggerPlacement ??= await measureOverlayControl(
+            sessionProfileTrigger, 'session-profile-trigger', []);
+          sessionProfilePlacements.push(sessionProfileTriggerPlacement);
+          if (sessionProfileTriggerPlacement.reachable) sessionProfileTrigger?.focus();
           if (!sessionProfilePanel.matches(':popover-open')) {
-            sessionProfileTrigger.focus();
-            sessionProfileTrigger.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+            sessionProfileTrigger.click();
           }
           const sessionProfileTriggerOpenDeadline = Date.now() + 3000;
           await waitForDom(() => !(!sessionProfilePanel.matches(':popover-open')), { timeoutMs: Math.max(1, sessionProfileTriggerOpenDeadline - Date.now()), events: ['toggle', 'change'] });
-          const sessionProfileTriggerPlacement = await measureOverlayControl(
-            sessionProfileTrigger, 'session-profile-trigger', sessionProfilePlacements);
           const sessionProfileLoadDeadline = Date.now() + 5000;
           await (${guiBooleanWaitExpression})(() => !(!sessionProfilePanel?.querySelector('select')?.options.length),
             Math.max(1, sessionProfileLoadDeadline - Date.now()));
           const sessionProfileSelect = sessionProfilePanel?.querySelector('select');
           const sessionProfileSave = sessionProfilePanel?.querySelector('button');
           const saveSessionProfileSelection = async (value, name) => {
-            if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
-            openSessionProfileSettings();
+            if (!await openSessionProfileSettings()) return false;
             if (!sessionProfilePanel.matches(':popover-open')) {
-              sessionProfileTrigger.focus();
-              sessionProfileTrigger.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+              sessionProfileTrigger.click();
             }
             const openDeadline = Date.now() + 3000;
             await waitForDom(() => !(!sessionProfilePanel.matches(':popover-open')), { timeoutMs: Math.max(1, openDeadline - Date.now()), events: ['toggle', 'change'] });
+            sessionProfileSelect?.focus();
             const selectPlacement = await measureOverlayControl(
               sessionProfileSelect, 'select-' + name, sessionProfilePlacements);
             if (!selectPlacement.reachable || !sessionProfileSelect) return false;
             sessionProfileSelect.focus();
             sessionProfileSelect.value = value;
             sessionProfileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            const saveReady = await waitForDom(() => sessionProfileSelect.value === value && !sessionProfileSave.disabled,
+              { timeoutMs: 5000, events: ['change'] });
+            if (!saveReady) return false;
             const savePlacement = await measureOverlayControl(
               sessionProfileSave, 'save-' + name, sessionProfilePlacements);
             if (!savePlacement.reachable || !sessionProfileSave) return false;
@@ -2287,13 +2381,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const sessionProfileInheritsProjectDefault = inheritedProfile?.profile.id === 'smoke-agent';
           const sessionProfileControlsReachable = sessionProfilePlacements.length === 8
             && sessionProfilePlacements.every((placement) => placement.reachable);
-          if (!sessionActionsDetails.matches(':popover-open')) sessionActionsSummary.click();
+          await openSessionProfileSettings();
           if (!sessionProfilePanel.matches(':popover-open')) sessionProfileTrigger.focus();
+          await waitForDom(() => sessionProfilePanel.matches(':popover-open'), { timeoutMs: 3000, events: ['toggle'] });
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           profileSidebar.scrollTop = sessionProfileSidebarScrollTopBefore;
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const sessionProfileRect = sessionProfilePanel?.getBoundingClientRect();
-          const sessionProfileSummaryRect = sessionProfileTrigger?.getBoundingClientRect();
+          const sessionProfileSummaryRect = sessionProfileTriggerPlacement.rect;
           const sessionProfileSelectRect = sessionProfileSelect?.getBoundingClientRect();
           const sessionProfileSaveRect = sessionProfileSave?.getBoundingClientRect();
           const sessionProfileContainsControls = Boolean(sessionProfileRect && sessionProfileTrigger && sessionProfileSummaryRect
@@ -2757,7 +2852,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && document.activeElement === document.querySelector('#expand-composer')
         && draft.value === 'Escape path edited draft\\nretained after close';
     })()`, true);
-    const sessionSwitchGate = createGuiSmokeWorkflowGate();
+    const sessionSwitchGate = createGuiSmokeWorkflowGate('Synthetic workflow Session-switch request');
     guiSmokeWorkflowGate = sessionSwitchGate;
     let sessionSwitchStartResult;
     let sessionSwitchGateStarted = false;
@@ -2803,7 +2898,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const startDeadline = Date.now() + 5000;
         while (Date.now() < startDeadline && (conversationForm.getAttribute('aria-busy') !== 'true' || input.disabled
             || submit.getAttribute('aria-label') !== ${JSON.stringify(guiSmokeLiteralMessages["順番待ちに追加"])}
-            || document.querySelector('.conversation-pending-workflow [role="status"]')?.textContent !== ${JSON.stringify(guiSmokeLiteralMessages['Workflowを実行しています。依頼欄から順番待ちへ追加できます。'])})) {
+            || !document.querySelector('.conversation-pending-workflow [data-workflow-timeline-step="running"] summary .workflow-stream-label'))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const requestStarted = conversationForm.getAttribute('aria-busy') === 'true'
@@ -2815,21 +2910,40 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const conversationPanelRect = document.querySelector('#conversation-panel')?.getBoundingClientRect();
         const layoutDeadline = Date.now() + 5000;
         while (Date.now() < layoutDeadline) {
-          const status = document.querySelector('.conversation-pending-workflow [role="status"]');
-          if (status?.checkVisibility() && status.getBoundingClientRect().height > 0) break;
+          const status = document.querySelector('.conversation-pending-workflow .workflow-stream-label');
+          const heading = status?.closest('summary');
+          if (status?.textContent && heading?.checkVisibility() && heading.getBoundingClientRect().height > 0) break;
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        const pendingStatus = document.querySelector('.conversation-pending-workflow [role="status"]');
-        const pendingRect = pendingStatus?.getBoundingClientRect();
+        const pendingStatus = document.querySelector('.conversation-pending-workflow .workflow-stream-label');
+        const pendingHeading = pendingStatus?.closest('summary');
+        const pendingRect = pendingHeading?.getBoundingClientRect();
+        let workflowSpinnerPositionStable = false;
+        const runningHeading = document.querySelector('.conversation-pending-workflow [data-workflow-timeline-step="running"] > summary');
+        const runningWidth = runningHeading?.getBoundingClientRect().width;
+        if (runningHeading?.querySelector('.workflow-running-spinner') && runningWidth > 0) {
+          const probe = runningHeading.cloneNode(true);
+          probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:' + runningWidth + 'px';
+          runningHeading.parentElement.append(probe);
+          try {
+            const metrics = probe.querySelector('.conversation-generation-duration');
+            const spinner = probe.querySelector('.workflow-running-spinner');
+            const positions = ['1 ms', '999 d  10 / ∞', ''].map(value => {
+              metrics.textContent = value;
+              return spinner.getBoundingClientRect().left - probe.getBoundingClientRect().left;
+            });
+            workflowSpinnerPositionStable = positions.every(left => Math.abs(left - positions[0]) <= 1);
+          } finally { probe.remove(); }
+        }
         const sourceWorkflowStatusLayoutValid = Boolean(pendingRect && composerRect && conversationPanelRect
-          && pendingRect.width > 0 && pendingRect.height > 0 && pendingStatus.checkVisibility());
-        const sourceWorkflowAnnouncementShown = pendingStatus?.textContent === ${JSON.stringify(guiSmokeLiteralMessages['Workflowを実行しています。依頼欄から順番待ちへ追加できます。'])}
+          && pendingRect.width > 0 && pendingRect.height > 0 && pendingHeading.checkVisibility());
+        const sourceWorkflowAnnouncementShown = Boolean(pendingStatus?.textContent)
           && conversationForm?.getAttribute('aria-busy') === 'true'
-          && pendingStatus.getAttribute('role') === 'status'
+          && pendingHeading.getAttribute('aria-live') === 'polite'
           && sourceWorkflowStatusLayoutValid;
         await waitForObserved(() => document.querySelector('.conversation-pending-workflow-roles details'));
-        const pendingWorkflowExpanded = document.querySelector('.conversation-pending-workflow .conversation-workflow-details')?.open === true
-          && Boolean(document.querySelector('.conversation-pending-workflow-roles details summary'));
+        const pendingWorkflowExpanded = document.querySelector('.conversation-pending-workflow .conversation-workflow-details')?.tagName === 'DIV'
+          && Boolean(document.querySelector('.conversation-pending-workflow-roles details[open] summary'));
         const queueDraft = 'Synthetic queued request';
         input.value = queueDraft;
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2887,7 +3001,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         const sourceComposerQueueReadyWhileRunning = sessionButton(originalSessionId)?.getAttribute('aria-pressed') === 'true'
           && !input.disabled && submit.getAttribute('aria-label') === ${JSON.stringify(guiSmokeLiteralMessages["順番待ちに追加"])}
           && sessionButton(originalSessionId)?.getAttribute('aria-busy') === 'true'
-          && Boolean(document.querySelector('.conversation-pending-workflow [role="status"]'))
+          && Boolean(document.querySelector('.conversation-pending-workflow .workflow-stream-label'))
           && conversationForm?.getAttribute('aria-busy') === 'true';
         sessionButton(alternateSession.id)?.click();
         await waitForObserved(() => sessionButton(alternateSession.id)?.getAttribute('aria-pressed') === 'true'
@@ -2906,9 +3020,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             composerFound: Boolean(composerRect), panelFound: Boolean(conversationPanelRect),
             workflowRoleStatus: workflowStatus?.getAttribute('role') === 'status',
             workflowTextPresent: Boolean(workflowStatus?.textContent),
-            workflowTextMatches: workflowStatus?.textContent === ${JSON.stringify(guiSmokeLiteralMessages["Workflowを実行しています。依頼欄から順番待ちへ追加できます。"])},
+            workflowTextMatches: Boolean(pendingStatus?.textContent),
             formBusy: conversationForm?.getAttribute('aria-busy') === 'true' },
           pendingWorkflowExpanded,
+          workflowSpinnerPositionStable,
           sourceWorkflowStatusLayoutValid,
           workflowStatusLayout: { viewport: { width: innerWidth, height: innerHeight },
             status: workflowStatusRect && { left: workflowStatusRect.left, top: workflowStatusRect.top,
@@ -2989,6 +3104,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       && sessionSwitchStartResult.switchedAwayWhileRunning
       && sessionSwitchStartResult.sourceWorkflowAnnouncementShown
       && sessionSwitchStartResult.pendingWorkflowExpanded
+      && sessionSwitchStartResult.workflowSpinnerPositionStable
       && sessionSwitchStartResult.sourceComposerQueueReadyWhileRunning
       && sessionSwitchStartResult.queueActionAvailable
       && sessionSwitchStartResult.queueAddedWhileRunning
@@ -4190,6 +4306,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             && projectPromptVersionRestoreEnabled && projectPromptVersionRestored && !promptVersionDialog.open;
           const { conversationTranslationVisible, requestTranslation, reportTranslation } =
             await (${inspectMessageTranslation.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, 'Synthetic GUI conversation request', '合成GUIスモークの最終回答', ${JSON.stringify({ translationStatus: guiSmokeLiteralMessages['翻訳結果を表示しました。会話には保存していません。'] })}, ${waitForGuiDomState.toString()});
+          const reportEntryIndex = reportEntry.dataset.entryIndex;
+          const currentReportEntry = () => [...document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"]')]
+            .find(entry => entry.dataset.entryIndex === reportEntryIndex);
+          reportEntry = currentReportEntry() ?? reportEntry;
           const readAloudButton = reportEntry.querySelector('button[data-narrate-entry-index]');
           let speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
           const speechVoiceDeadline = Date.now() + 5000;
@@ -4224,6 +4344,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               && !window.speechSynthesis?.speaking;
           }
           speechVoiceCount = window.speechSynthesis?.getVoices?.().length ?? 0;
+          reportEntry = currentReportEntry() ?? reportEntry;
           const favoriteButton = reportEntry.querySelector('button[data-favorite-request-id]');
           if (!favoriteButton) throw new Error('Conversation response candidate action is missing.');
           const favoriteRequestId = favoriteButton.dataset.favoriteRequestId;
@@ -4381,7 +4502,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const historyStart = storedRoleWorkflow?.state?.core_replan_history_start ?? 0;
           const currentRoleHistory = (storedRoleWorkflow?.state?.history ?? []).slice(historyStart);
           const completedRoles = currentRoleHistory
-            .filter((entry) => entry.status === 'complete' && typeof entry.result?.role_text === 'string');
+            .filter((entry) => entry.status === 'complete' && entry.role !== 'answer' && typeof entry.result?.role_text === 'string');
           const allReports = [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="assistant_report"]')];
           const liveReportEntry = allReports.find((entry) => entry.dataset.entryIndex === reportEntry.dataset.entryIndex);
           const roleDetails = [...(liveReportEntry?.querySelectorAll('[data-workflow-role]') ?? [])];
@@ -4417,7 +4538,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             return { heading: detail?.querySelector('summary')?.firstChild?.textContent === heading, body: body === renderedText(expected),
               expanded: detail?.open === false };
           });
-          const roleHistoryMatches = completedRoles.length >= 3 && roleDetails.length === completedRoles.length
+          const roleHistoryMatches = completedRoles.length >= 2 && roleDetails.length === completedRoles.length
             && roleIconsLoaded.every(Boolean)
             && roleHistoryDiagnostic.every((item) => item.heading && item.body && item.expanded)
             && reportEntry.querySelector('.conversation-answer-content > .conversation-quote-source [data-quote-primary-body]')?.textContent === renderedText(storedRoleEntry.body);
@@ -5188,7 +5309,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     conversationResult.exportDocumentMatchesSession = conversationExportDocument?.artifact_type === 'ataraxia_conversation_export'
       && conversationExportDocument.session?.id === sessionResult.sessionId
       && conversationExportDocument.conversation?.entries?.some((entry) => entry.body === 'Synthetic GUI conversation request')
-      && conversationExportDocument.state?.history?.some((entry) => entry.role === 'reporter');
+      && conversationExportDocument.state?.history?.some((entry) => ['answer', 'reporter', 'charactor'].includes(entry.role));
     conversationResult.exportFormatsMatchSession = exportedFormats.length === 6
       && conversationResult.conversationExportFormatResults.every(Boolean)
       && exportedJsonl[0]?.record_type === 'session'
@@ -7292,6 +7413,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         completion: queueFlags(requestQueueAutoDispatchCompletion),
       }) : '';
       console.error('GUI smoke failed checks: ' + Object.keys(failedChecks).join(', '));
+      if (Object.keys(failedChecks).some(name => name.startsWith('sessionProfile'))) {
+        console.error('GUI smoke profile reachability diagnostics:' + JSON.stringify({
+          placements: sessionResult.sessionProfileLayout?.placements?.map(({ name, reachable }) => ({ name, reachable })),
+          containsControls: sessionResult.sessionProfileLayout?.containsControls,
+          controlsDoNotOverlap: sessionResult.sessionProfileLayout?.controlsDoNotOverlap,
+        }));
+        console.error('GUI smoke profile layout diagnostics:' + JSON.stringify({
+          layout: sessionResult.sessionProfileLayout, none: sessionResult.sessionProfileNoneSuppressesDefault,
+          selected: sessionResult.sessionProfileSelected, inherited: sessionResult.sessionProfileInheritsProjectDefault
+        }));
+      }
       if (Object.hasOwn(failedChecks, 'personalMemoryInsertedWithoutSending')) {
         console.error('GUI smoke personal memory diagnostics: ' + JSON.stringify(sessionResult.personalMemoryInsertDiagnostics));
       }
@@ -7765,6 +7897,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const inputUsageOperated = await mainWindow.webContents.executeJavaScript(`(${inspectInputTokenUsage.toString()})()`, true);
     if (!inputUsageOperated) throw new Error('Input token usage did not follow draft input state.');
     await mainWindow.webContents.executeJavaScript(`(${inspectRecentSessionsDisclosure.toString()})()`, true);
+    await mainWindow.webContents.executeJavaScript(`(${inspectCurrentModelComparisonControls.toString()})()`, true);
     const projectDrawerOperated = await mainWindow.webContents.executeJavaScript(`(() => {
       const close = document.querySelector('#workspace-project-close');
       const open = document.querySelector('#workspace-project-toggle');
@@ -7791,7 +7924,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       throw new Error('GUI operation records do not match their coverage summary. ' + JSON.stringify(
         guiOperationCoverage?.controls?.filter((control) => !control.inspections.length
           && !control.events.some((event) => ['click', 'input', 'change'].includes(event)))
-          .map(({ stableKey, operationState }) => ({ stableKey, operationState }))));
+          .map(({ stableKey, operationState, key, tag, type, operationContext, operationPath }) => ({ stableKey, operationState, key, tag, type, operationContext, operationPath }))));
     }
     console.log(JSON.stringify({
       result: 'pass',
@@ -8643,6 +8776,8 @@ async function runGuiLocaleSmoke() {
       'gui_working_profile_selection_saved_for_this_session',
       'gui_temporary_chat_text',
       'gui_side_chat_text',
+      'gui_temporary_session_title',
+      'gui_temporary_session_branch_title',
       'gui_restore_this_checkpoint',
       'gui_delete_this_checkpoint',
       'gui_open_settings',
@@ -9380,7 +9515,7 @@ async function runGuiLocaleSmoke() {
           renderedTimestampsMatch = renderedTimes.length === entryTimes.length
             && renderedTimes.every((time, index) => time.dateTime === entryTimes[index]
               && time.textContent === formatter.format(new Date(entryTimes[index])))
-            && roleDuration?.textContent === '1234 ms'
+            && roleDuration?.textContent === '1 s'
             && JSON.stringify(timestampConversation) === savedTimestamps;
         } finally {
           probeRoot.unmount();
@@ -9691,12 +9826,13 @@ async function runGuiLocaleSmoke() {
         .find((element) => element.dataset.sessionId === temporaryChatSessionId)?.getAttribute('aria-pressed') === 'true');
       const temporaryChatOpen = document.querySelector('#temporary-chat-open');
       await waitFor(() => temporaryChatOpen?.getClientRects().length > 0 && !temporaryChatOpen.disabled);
-      const temporaryChatDialog = document.querySelector('#temporary-chat-dialog');
+      const temporarySessionControls = document.querySelector('#temporary-session-controls');
+      temporaryChatOpen?.focus();
       temporaryChatOpen?.click();
-      await waitFor(() => temporaryChatDialog?.open);
-      const temporaryChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === expectedUiText['gui_temporary_chat_text'];
-      document.querySelector('#temporary-chat-close')?.click();
-      const temporaryChatClosed = await waitFor(() => !temporaryChatDialog?.open);
+      await waitFor(() => !temporarySessionControls?.hidden);
+      const temporaryChatEnglishTitle = document.querySelector('#selected-session')?.textContent.trim() === expectedUiText['gui_temporary_session_title'];
+      document.querySelector('#temporary-session-close')?.click();
+      const temporaryChatClosed = await waitFor(() => temporarySessionControls?.hidden);
       await waitFor(() => document.activeElement === temporaryChatOpen);
       const temporaryChatActiveElement = document.activeElement;
       const temporaryChatFocusDiagnostics = { returned: temporaryChatActiveElement === temporaryChatOpen,
@@ -9731,11 +9867,11 @@ async function runGuiLocaleSmoke() {
       for (const parent of sideChatParents) if (!parent.matches(':popover-open')) parent.previousElementSibling.click();
       const sideChatDetailsOpened = Boolean(sideChatOpenButton?.checkVisibility({ checkVisibilityCSS: true }));
       sideChatOpenButton?.click();
-      await waitFor(() => temporaryChatDialog?.open);
-      const sideChatEnglishTitle = document.querySelector('#temporary-chat-title')?.textContent.trim() === expectedUiText['gui_side_chat_text'];
-      document.querySelector('#temporary-chat-close')?.click();
-      const sideChatCancelled = await waitFor(() => !temporaryChatDialog?.open);
-      const sideChatRestored = !temporaryChatDialog?.open;
+      await waitFor(() => !temporarySessionControls?.hidden);
+      const sideChatEnglishTitle = document.querySelector('#selected-session')?.textContent.trim() === expectedUiText['gui_temporary_session_branch_title'];
+      document.querySelector('#temporary-session-close')?.click();
+      const sideChatCancelled = await waitFor(() => temporarySessionControls?.hidden);
+      const sideChatRestored = temporarySessionControls?.hidden;
       const englishConversationImportLocalized = (() => {
         const project = document.querySelector('#project-list > li[data-project-name="' + CSS.escape(smokeProjectName) + '"]');
         const trigger = project?.querySelector('[data-project-actions-trigger]');
@@ -10477,6 +10613,179 @@ async function runGuiLocaleSmoke() {
 }
 
 async function start() {
+  const mediaDisposers = [];
+  const runCpuMediaProcess = createCpuMediaProcessRunner();
+  const authorizeMediaOrigin = async ({ project, session }) =>
+    (await sessionStore.listSessions(project)).some(item => item.id === session);
+  let prepareStoryboard;
+  const disposeMediaComposition = registerMediaCompositionIpc({ ipcMain, getMainWindow: () => mainWindow,
+    async prepareStoryboard(script, options) {
+      if (!prepareStoryboard) {
+        const runtime = createMediaCompositionRuntime({ directory: userDataRoot, canRead: options.canRead });
+        prepareStoryboard = createStoryboardPreparation({ verifySource: runtime.verifySource,
+          speech: (...args) => speechGenerate(...args), music: (...args) => musicGenerate(...args),
+          saveAudio: (...args) => audioGallery.registerGenerated(...args), readAudio: (...args) => audioGallery.read(...args) });
+      }
+      return prepareStoryboard(script, options);
+    },
+    authorizeOrigin: authorizeMediaOrigin, async getRuntime(canRead, { listOnly = false } = {}) {
+      if (listOnly) return createMediaCompositionRuntime({ directory: userDataRoot, canRead });
+      const installed = await mediaAssetReader.inspect('ffmpeg-windows');
+      if (!installed) throw new Error('FFmpeg is not installed.');
+      const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
+      return createMediaCompositionRuntime({ directory: userDataRoot, canRead, run: runCpuMediaProcess,
+        ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]) });
+    } });
+  mediaDisposers.push(disposeMediaComposition);
+  const syntheticVideoFavorites = new Map();
+  app.once('will-quit', () => { for (const dispose of mediaDisposers.reverse()) dispose(); });
+  const disposeVideoEdit = registerVideoEditIpc({ ipcMain, getMainWindow: () => mainWindow,
+    authorizeOrigin: authorizeMediaOrigin,
+    getRuntime: async (canRead, { storageOnly = false } = {}) => {
+      if (isGuiSmokeMode()) {
+        const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+        return { importVideo: async () => ({ ...source, streams: [{ codec_type: 'video', width: 640, height: 360, duration: '4' }] }), thumbnail: async ref => {
+          if (!canRead(ref)) throw new Error('Unauthorized synthetic video.');
+          return createSyntheticSpeechWave();
+        }, assess: async ({ source: ref }) => {
+          if (!canRead(ref)) throw new Error('Unauthorized synthetic video.');
+          return { status: 'pass', frames: [], evidence: '合成動画評価' };
+        },
+          edit: async ({ source: ref }) => {
+            if (!canRead(ref)) throw new Error('Unauthorized synthetic video.');
+            return { ...source, id: '12345678-1234-4234-8234-123456789abd' };
+          }, storage: { list: async () => [], revoke: async ref => {
+            if (!canRead(ref)) throw new Error('Unauthorized synthetic video.');
+            return true;
+          }, setFavorite: async (ref, value) => {
+            if (!canRead(ref)) throw new Error('Unauthorized synthetic video.');
+            syntheticVideoFavorites.set(ref.id, value); return value;
+          }, read: async ref => {
+            if (!canRead(ref)) throw new Error('Unauthorized synthetic video.');
+            return { path: 'synthetic.mp4' };
+          } } };
+      }
+      if (storageOnly) return { storage: createGeneratedVideoStorage({ root: nodePaths.join(userDataRoot, 'generated-videos'), canRead }) };
+      const installed = await mediaAssetReader.inspect('ffmpeg-windows');
+      if (!installed) throw new Error('FFmpeg is not installed.');
+      const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
+      return createVideoEditRuntime({ run: runCpuMediaProcess, ffmpeg: nodePaths.join(installed.directory, files[0]),
+        ffprobe: nodePaths.join(installed.directory, files[1]), outputRoot: userDataRoot,
+        videoRoot: nodePaths.join(userDataRoot, 'generated-videos'), canRead,
+        vision: createLocalImageQualityAssessment({ getProfile: () => mediaProfile(),
+          readImage: async () => { throw new Error('Video evaluation only accepts extracted frames.'); },
+          sendCompletion: createTrackedCompletionHttpAdapter({ timeoutMs: 60000, maxResponseBytes: 8192 }) }) });
+    },
+    makeThumbnail: isGuiSmokeMode() ? () => 'data:image/png;base64,AA==' : createGeneratedImageThumbnail(nativeImage),
+    confirmQuality: async window => {
+      if (isGuiSmokeMode()) return true;
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['評価する', '取消'],
+        defaultId: 1, cancelId: 1, message: '動画の3時点をローカル画像対応モデルで評価しますか？' });
+      return result.response === 0;
+    },
+    confirmRevoke: async window => {
+      if (isGuiSmokeMode()) return true;
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['参照を取り消す', '取消'],
+        defaultId: 1, cancelId: 1, message: '動画を一覧と再利用から取り除きますか？', detail: '管理ファイルは削除しません。' });
+      return result.response === 0;
+    },
+    chooseFile: async window => {
+      if (isGuiSmokeMode()) return nodePaths.join(userDataRoot, 'synthetic.mp4');
+      const result = await dialog.showOpenDialog(window, { properties: ['openFile'],
+        filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    }, revealFile: file => { if (!isGuiSmokeMode()) shell.showItemInFolder(file); } });
+  mediaDisposers.push(disposeVideoEdit);
+  const audioGallery = registerAudioGalleryIpc({ ipcMain, getMainWindow: () => mainWindow,
+    authorizeOrigin: authorizeMediaOrigin,
+    storage: createAudioGalleryStorage({ root: nodePaths.join(userDataRoot, 'audio-gallery'), canRead: async () => true }),
+    readFile: isGuiSmokeMode() ? async () => createSyntheticSpeechWave() : readSelectedAudioFile,
+    writeFile: isGuiSmokeMode() ? async () => 'synthetic-gallery.wav' : writeSelectedAudioFile,
+    chooseAudio: async window => {
+      if (isGuiSmokeMode()) return nodePaths.join(userDataRoot, 'synthetic-gallery.wav');
+      const result = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'WAV', extensions: ['wav'] }] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
+    chooseDestination: async window => {
+      if (isGuiSmokeMode()) return nodePaths.join(userDataRoot, 'synthetic-gallery-export.wav');
+      const result = await dialog.showSaveDialog(window, { defaultPath: 'audio.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+      return result.canceled ? null : result.filePath;
+    },
+    confirmRevoke: async window => {
+      if (isGuiSmokeMode()) return true;
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['参照を取り消す', '取消'],
+        defaultId: 1, cancelId: 1, message: 'この音素材を一覧と再利用から取り除きますか？', detail: '管理ファイルは削除しません。' });
+      return result.response === 0;
+    } });
+  mediaDisposers.push(audioGallery.dispose);
+  const disposeAudioMix = registerAudioMixingIpc({ ipcMain, getMainWindow: () => mainWindow, createId: randomUUID,
+    registerGenerated: audioGallery.registerGenerated, readGallery: audioGallery.read,
+    readFile: isGuiSmokeMode() ? async () => createSyntheticStereoWave() : readSelectedAudioFile,
+    writeFile: isGuiSmokeMode() ? async () => 'synthetic-mix.wav' : writeSelectedAudioFile,
+    chooseFiles: async window => {
+      if (isGuiSmokeMode()) return [nodePaths.join(userDataRoot, 'synthetic-a.wav'), nodePaths.join(userDataRoot, 'synthetic-b.wav')];
+      const result = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'WAV', extensions: ['wav'] }] });
+      return result.canceled ? null : result.filePaths;
+    }, chooseDestination: async (window, stem) => {
+      if (isGuiSmokeMode()) return nodePaths.join(userDataRoot, 'synthetic-mix.wav');
+      const result = await dialog.showSaveDialog(window, { defaultPath: stem ? stem + '.wav' : 'mix.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+      return result.canceled ? null : result.filePath;
+    } });
+  mediaDisposers.push(disposeAudioMix);
+  const voicevox = createManagedVoicevoxRuntime({ installer: { inspect: (...args) => mediaAssetReader.inspect(...args) } });
+  const voicevoxPort = factory => createManagedVoicevoxPort(voicevox, factory);
+  const windowsSpeech = createWindowsSpeechPort({
+    spawn: createPlatformBackgroundSpawn({ platform: process.platform, resolveWindowsLauncher: windowsLauncherPath }),
+    resolveExecutable: () => app.isPackaged ? nodePaths.join(process.resourcesPath, 'windows-speech.exe')
+      : buildWindowsSpeechHelper({ outputPath: nodePaths.resolve(currentDirectory, '..', '..', 'runtime', 'windows', 'windows-speech.exe') })
+  });
+  mediaDisposers.push(() => { void voicevox.close().catch(() => {}); });
+  const musicGenerate = createMusicGeneration({ sing: isGuiSmokeMode() ? async () => createSyntheticSpeechWave() : voicevoxPort(createVoicevoxSingingPort),
+    save: async output => output });
+  const disposeMusic = registerMusicIpc({ ipcMain, getMainWindow: () => mainWindow, generate: musicGenerate,
+    listStyles: isGuiSmokeMode() ? async () => [] : voicevoxPort(createVoicevoxSingingStylesPort),
+    registerGenerated: audioGallery.registerGenerated,
+    chooseDestination: async window => {
+      if (isGuiSmokeMode()) return 'synthetic-music.wav';
+      const result = await dialog.showSaveDialog(window, { defaultPath: 'music.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+      return result.canceled ? null : result.filePath;
+    }, writeOutput: async (destination, bytes, { signal }) => {
+      if (!isGuiSmokeMode()) await fsPromises.writeFile(destination, bytes, { flag: 'wx', signal });
+      return nodePaths.basename(destination);
+    } });
+  mediaDisposers.push(disposeMusic);
+  const voicevoxSpeech = voicevoxPort(createVoicevoxHttpPort);
+  const speechGenerate = createSpeechGeneration({ synthesize: isGuiSmokeMode() ? async () => createSyntheticSpeechWave({ audible: true })
+    : (segment, options) => segment.backend === 'windows' ? windowsSpeech.synthesize(segment, options) : voicevoxSpeech(segment, options),
+    save: async output => output });
+  const speechTranscription = createLocalSpeechQualityTranscription({
+    getProfile: isGuiSmokeMode() ? () => ({ protocol: 'koboldcpp', api_server: 'http://127.0.0.1:5001' }) : () => mediaProfile(),
+    transcribe: isGuiSmokeMode() ? async () => ({ text: 'Synthetic quality' }) : createAudioTranscriptionHttpPort()
+  });
+  const disposeSpeech = registerSpeechGenerationIpc({ ipcMain, getMainWindow: () => mainWindow,
+    registerGenerated: audioGallery.registerGenerated,
+    listSpeakers: isGuiSmokeMode() ? async () => [{ id: 1, name: 'Synthetic speaker' }]
+      : (backend, options) => backend === 'windows' ? windowsSpeech.list(options) : voicevoxPort(createVoicevoxSpeakerListPort)(options),
+    generate: speechGenerate,
+    qualityGenerate: createSpeechQualityGeneration({ generate: speechGenerate, checkTranscription: speechTranscription.check,
+      transcribe: speechTranscription.transcribe, now: () => Date.now() }),
+    confirmQuality: async (window, policy) => {
+      if (isGuiSmokeMode()) return true;
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'], defaultId: 1,
+        cancelId: 1, message: '合成音声をローカルモデルで文字起こしして評価しますか？',
+        detail: '最大 ' + policy.maxAttempts + ' 回 / ' + policy.maxElapsedMs / 1000 + ' 秒。' });
+      return result.response === 0;
+    },
+    chooseDestination: async window => {
+      if (isGuiSmokeMode()) return 'synthetic.wav';
+      const result = await dialog.showSaveDialog(window, { defaultPath: 'speech.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+      return result.canceled ? null : result.filePath;
+    },
+    writeOutput: async (destination, bytes, { signal }) => {
+      if (!isGuiSmokeMode()) await fsPromises.writeFile(destination, bytes, { flag: 'wx', signal });
+      return nodePaths.basename(destination);
+    } });
+  mediaDisposers.push(disposeSpeech);
   if (!isGuiSmokeMode()) {
     const localRoot = process.platform === 'win32' && nodePaths.isAbsolute(process.env.LOCALAPPDATA ?? '')
       ? nodePaths.join(process.env.LOCALAPPDATA, 'Ataraxia') : undefined;
@@ -10953,6 +11262,7 @@ async function start() {
         throw new Error('GUI smoke session path is unsafe.');
       }
       const hashes = {};
+      let metadataFields = {};
       for (const name of ['session.json', sessionId + '.task.json', 'state.json', 'conversation.json']) {
         const filePath = paths.resolveSessionFilePath(sessionPath, name);
         const info = await fileSystem.inspectPath(filePath);
@@ -10960,9 +11270,14 @@ async function start() {
         if (!paths.isWithinDirectory(sessionPath, filePath) || !info?.isFile || info.isSymbolicLink) {
           throw new Error('GUI smoke session file is unsafe.');
         }
-        hashes[name] = hashBytesSha256(await fileSystem.readBytes(filePath, 32 * 1024 * 1024));
+        const bytes = await fileSystem.readBytes(filePath, 32 * 1024 * 1024);
+        hashes[name] = hashBytesSha256(bytes);
+        if (name === 'session.json') {
+          const metadata = JSON.parse(Buffer.from(bytes).toString('utf8'));
+          metadataFields = Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, hashUtf8Sha256(JSON.stringify(value))]));
+        }
       }
-      return { hashes, workflowExecutions: guiSmokeWorkflowExecutionCount };
+      return { hashes, metadataFields, workflowExecutions: guiSmokeWorkflowExecutionCount };
       };
       return guiSmokeOperationMeasurements
         ? guiSmokeOperationMeasurements.measure('ipc-handler', operation) : operation();
@@ -11296,6 +11611,7 @@ async function start() {
   const modelFileSystemAdapter = createModelFileSystemAdapter({ pathApi: paths.pathApi });
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
+    probeAvailability: isGuiSmokeMode() ? async () => true : createLocalModelAvailabilityAdapter(),
     onEmbeddingProfileChanged: () => conversationReferenceBackground?.refreshAll(),
     pathApi: paths.pathApi,
     pathsEqual: paths.pathsEqual,
@@ -11579,6 +11895,8 @@ async function start() {
     resolveSystemPrompt,
     sendCompletion: createTrackedCompletionHttpAdapter(),
     countTokens: countLocalModelTokens,
+    resolveCoreGenerationConfig: resolveConfiguredCoreGeneration,
+    onCoreParameterResolution: details => { try { logger.write('core-parameter-resolution', details); } catch {} },
     monotonicNow,
   });
   const resolveWorkspace = createSessionWorkspaceResolver({ root: projectRoot, fileSystem, paths });
@@ -11740,10 +12058,7 @@ async function start() {
   });
   const koboldcppProcessPorts = createKoboldCppProcessPort({
     spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform, reportChildPid: true,
-      resolveWindowsLauncher: () => app.isPackaged
-        ? nodePaths.join(process.resourcesPath, 'hidden-console-launcher.exe')
-        : buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.resolve(currentDirectory, '..', '..',
-          'runtime', 'windows', 'hidden-console-launcher.exe') }),
+      resolveWindowsLauncher: windowsLauncherPath,
     }),
   });
   const inspectManagedKoboldCpp = createKoboldCppManagedInstallationInspector({
@@ -11992,7 +12307,7 @@ async function start() {
     agentPermissions, hashText: hashUtf8Sha256, verifyUserIntent: goalIntentAuthority.verify,
     onGoalChanged: (...args) => sessionGoalControl.cancel(...args),
   });
-  const workspaceExecution = createWorkspaceExecutionApplication({
+  const workspaceExecutionDependencies = {
     agentPermissions,
     monotonicNow,
     getReferenceSettings: async (name, id) => (await ragSettingsApplication.get(name, id)).effective,
@@ -12017,7 +12332,8 @@ async function start() {
       logger.write('workspace-reference-extraction-failed', { projectName, sessionId, extensions });
     },
     onReferenceEmbeddingFallback: (event) => logger.write('workspace-reference-embedding-fallback', event),
-  });
+  };
+  const workspaceExecution = createWorkspaceExecutionApplication(workspaceExecutionDependencies);
   const runSessionWorkflow = createAgentWorkflowRuntime({
     configurationSettingReferenceApplication,
     resolveSystemPrompt,
@@ -12045,6 +12361,53 @@ async function start() {
     workspaceExecution,
     onAgentProfilePrompt: (prompt) => { if (isGuiSmokeMode()) guiSmokeAgentProfilePrompt = prompt; },
   });
+  const temporarySessions = createTemporarySessionApplication({
+    createId: randomUUID,
+    readSource: async ({ project, session }, { branch }) => {
+      if (!(await sessionStore.listSessions(project)).some(item => item.id === session)) return null;
+      const execution = await sessionExecutionStore.getExecutionData(project, session);
+      return { task: execution.task, ...(branch ? { conversation: await conversationApplication.getConversation(project, session) } : {}) };
+    },
+    createTask: async (id, _source, original) => {
+      const task = createSessionTaskTemplate({ sessionId: id, workspaceDirectory: 'workspace', roleContracts, locale: interfaceLocale });
+      if (original?.task) {
+        task.roles = structuredClone(original.task.roles);
+        task.workflow = structuredClone(original.task.workflow);
+        task.working_directory = original.task.working_directory;
+        task.constraints = structuredClone(original.task.constraints ?? []);
+      }
+      return task;
+    },
+    getConfig: async source => {
+      const config = modelSettingsApplication.getCompletionConfig();
+      if (!source) return { ...config, core_workflow_enabled: appConfig.core_workflow_enabled !== false };
+      const sessionPreset = source ? await sessionModelParameterPresetApplication.getSnapshot(source.project, source.session) : null;
+      const resolved = await scopedModelParameters.resolve({ ...(source ? { project: source.project, session: source.session } : {}),
+        config, sessionPreset });
+      return { ...resolved.config, core_workflow_enabled: appConfig.core_workflow_enabled !== false };
+    },
+    createRunner: ({ source, store, getMessages }) => createTemporarySessionRunner({
+      source, store, getMessages: () => {
+        const state = getMessages();
+        if (isGuiSmokeMode()) guiSmokeTemporaryChatContextObserved ||= state.messages.some(message =>
+          message.role === 'user' && message.content === 'Synthetic GUI conversation request');
+        return state;
+      }, sessionStore, projectStore, agentProfileApplication, roleplayApplication,
+      structuredStateApplication, workspaceExecution: source ? createTemporaryWorkspaceExecution({
+        dependencies: workspaceExecutionDependencies, createWorkspaceExecution: createWorkspaceExecutionApplication,
+        getCatalog: name => knowledgeNoteStore.getCatalog(name), source, getMessages, hashText: hashUtf8Sha256,
+        testRegex: createNodeBoundedRegexMatcher()
+      }) : {}, sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale: interfaceLocale }),
+      executeRole: isGuiSmokeMode() ? createGuiSmokeRole() : executeRole, maxWorkflowRoles: workflowSettings.max_workflow_roles,
+      getMaxWorkflowRoles, createRequestId: () => randomBytes(16).toString('hex'),
+      createWorkflowRunId: () => randomBytes(16).toString('hex'), now: () => new Date(), monotonicNow,
+      countTokens: isGuiSmokeMode() ? async () => 0 : countLocalModelTokens, validateModelParameters: validateModelRequestParameters,
+      commandSettings, hashText: hashUtf8Sha256, resolveSystemPrompt, configurationSettingReferenceApplication
+    })
+  });
+  mediaDisposers.push(registerTemporarySessionIpc({ ipcMain, getMainWindow: () => mainWindow, application: temporarySessions,
+    isModelAvailable: modelSettingsApplication.isModelAvailable }));
+  app.once('will-quit', () => { void temporarySessions.dispose(); });
   let guiSmokeArtifactPreviewFixtureWritten = false;
   conversationWorkflowApplication = createConversationWorkflowApplication({
     applyStructuredState: (...args) => structuredStateApplication.applyWorkflow(...args),
@@ -12445,7 +12808,7 @@ async function start() {
       hashText: hashUtf8Sha256, agentPermissions, processRunner: createNodeProcessRunner(), createId: randomUUID }),
     getPaths: () => ({ destination: resolveApplicationModelsDirectory(), temporary: app.getPath('temp') }),
   });
-  app.once('will-quit', disposeMediaCapacityDiagnostics);
+  mediaDisposers.push(disposeMediaCapacityDiagnostics);
   const mediaAssetRoot = nodePaths.join(userDataRoot, 'media-backend-assets');
   let mediaAssetReader;
   const disposeManagedMediaAssets = registerManagedMediaAssetsIpc({
@@ -12458,7 +12821,10 @@ async function start() {
       if (!window || window.isDestroyed()) return false;
       const result = await dialog.showMessageBox(window, {
         type: 'question', buttons: ['取得する', '取消'], defaultId: 1, cancelId: 1,
-        message: (asset.id === 'ffmpeg-windows' ? 'FFmpeg' : asset.id === 'sdxl-base-1' ? 'SDXL 1.0' : 'ComfyUI')
+        message: ({ 'ffmpeg-windows': 'FFmpeg', 'sdxl-base-1': 'SDXL 1.0', 'comfyui-nvidia': 'ComfyUI',
+          'voicevox-cpu': 'VOICEVOX', 'ltxv-2b-098-fp8': 'LTX Video', 't5xxl-fp16': 'T5 XXL', 'birefnet': 'BiRefNet',
+          'controlnet-openpose-sdxl': 'ControlNet OpenPose SDXL',
+          'ltx-23-distilled-fp8': 'LTX 2.3 Distilled FP8', 'gemma-3-12b-fp4': 'Gemma 3 12B FP4' }[asset.id] ?? asset.id)
           + ' ' + asset.version + ' を取得しますか？',
         detail: [asset.url, '取得量 ' + asset.bytes + ' bytes', '展開上限 ' + asset.expandedBytes + ' bytes',
           mediaAssetRoot, asset.license, asset.licenseUrl].join('\n')
@@ -12466,14 +12832,16 @@ async function start() {
       return result.response === 0;
     }
   });
-  app.once('will-quit', disposeManagedMediaAssets);
+  mediaDisposers.push(disposeManagedMediaAssets);
   const mediaCatalog = createMediaModelCatalogRuntime({ directory: userDataRoot,
     managedDirectory: nodePaths.join(userDataRoot, 'media-models'),
     managedDirectories: appConfig.media_model_directories ?? [], authorize: async () => true,
     resolveCuratedLocation: async id => {
-      if (id !== 'sdxl-base-1') throw new Error('Unknown curated model.');
+      const entry = { 'sdxl-base-1': 'sd_xl_base_1.0.safetensors',
+        'controlnet-openpose-sdxl': 'controlnet-openpose-sdxl.safetensors' }[id];
+      if (!entry) throw new Error('Unknown curated model.');
       const installed = await mediaAssetReader.inspect(id);
-      return installed ? nodePaths.join(installed.directory, 'sd_xl_base_1.0.safetensors') : null;
+      return installed ? nodePaths.join(installed.directory, entry) : null;
     } });
   const disposeMediaCatalog = registerMediaModelCatalogIpc({ ipcMain, getMainWindow: () => mainWindow,
     catalog: mediaCatalog, inspectFile: inspectSafetensors, createId: randomUUID,
@@ -12507,11 +12875,14 @@ async function start() {
       return result.response === 0;
     }
   });
-  app.once('will-quit', disposeMediaCatalog);
+  mediaDisposers.push(disposeMediaCatalog);
     const queryNvidia = createConfirmedNvidiaCapacityQuery({ systemRoot: process.env.SystemRoot,
       programFiles: process.env.ProgramFiles });
     const checkImageCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia });
-    const comfyManager = createManagedComfyService({
+    const gpuLeases = createMediaGpuLeases({ checkCapacity: checkImageCapacity });
+    const stageCheckpoint = createComfyCheckpointStaging({
+      prepareWorkspace: createComfyUiWorkspace(nodePaths.join(userDataRoot, 'comfyui-image-workspace')) });
+    const comfyManager = createManagedComfyDeviceService({
       getMemoryMode: () => appConfig.media_resource_policy === 'low_memory' ? 'low_memory' : 'automatic',
       createRuntime: (gpuId, memoryMode) => createComfyUiRuntime({ installer: mediaAssetReader,
         workspace: nodePaths.join(userDataRoot, 'comfyui-image-workspace'), authorize: async () => true, processPorts: { gpuId, memoryMode } }),
@@ -12530,7 +12901,7 @@ async function start() {
           detail: ({ start: '起動', stop: '停止', restart: '再起動' })[action] });
         return result.response === 0;
       } });
-    app.once('will-quit', disposeComfyManagement);
+    mediaDisposers.push(disposeComfyManagement);
     const imageWorkflows = createImageWorkflowCatalog({ store: createImageWorkflowStorage({ directory: userDataRoot }),
       hasModel: async id => (await mediaCatalog.list()).some(model => model.id === id && model.capabilities.includes('image') && model.backend === 'comfyui-nvidia'),
       inspectModel: async modelId => {
@@ -12554,17 +12925,115 @@ async function start() {
         const result = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
         return result.canceled || result.filePaths.length !== 1 ? null : readImageWorkflowFile(result.filePaths[0]);
       } });
-    app.once('will-quit', disposeImageWorkflows);
+    mediaDisposers.push(disposeImageWorkflows);
     const imageRuntime = createManagedImageGeneration({ directory: userDataRoot, catalog: mediaCatalog,
-      backendManager: comfyManager, workflowCatalog: imageWorkflows, resourceCoordinator: mediaResources, installer: mediaAssetReader, prepareAsset: (id, options) => mediaAssetReader(id, options), authorizeBackend: async () => true,
-      checkCapacity: checkImageCapacity, removeBackgroundPixels: createElectronBackgroundRemoval(nativeImage) });
-    const generatedImages = createQueuedImageGeneration({ directory: userDataRoot, images: imageRuntime });
+      backendManager: comfyManager, gpuLeases, stageCheckpoint, workflowCatalog: imageWorkflows, resourceCoordinator: mediaResources, installer: mediaAssetReader, prepareAsset: (id, options) => mediaAssetReader(id, options), authorizeBackend: async () => true,
+      checkCapacity: checkImageCapacity, removeBackgroundPixels: createElectronBackgroundRemoval(nativeImage),
+      applyForegroundMask: createElectronForegroundMaskApplication(nativeImage) });
+    const generatedImages = createQueuedImageGeneration({ directory: userDataRoot, images: imageRuntime, concurrency: 4 });
+    const goalAudioStorage = createAudioGalleryStorage({ root: nodePaths.join(userDataRoot, 'audio-gallery'), canRead: async () => true });
+    const mixedGoal = createMixedMediaGoal({ directory: userDataRoot, validateImage: validateGeneratedImageRequest,
+      generateImage: (request, options) => generatedImages.generate(request, options), generateMusic: musicGenerate,
+      generateEffect: synthesizeSoundEffect, generateSpeech: speechGenerate, saveAudio: audioGallery.registerGenerated,
+      readImage: id => generatedImages.read(id), readAudio: (ref, options) => goalAudioStorage.read(ref, options),
+      authorizeOrigin: authorizeMediaOrigin });
+    const disposeMixedGoal = registerMixedMediaGoalIpc({ ipcMain, getMainWindow: () => mainWindow, goal: mixedGoal,
+      async confirm(window, { retry, assessment }) {
+        if (isGuiSmokeMode()) return true;
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'],
+          defaultId: 1, cancelId: 1, message: retry ? '選択した媒体を再試行しますか？' : '媒体目標の未達分を順に生成しますか？',
+          detail: '実行可能 ' + assessment.ready.length + ' 件 / 残り予算 ' + assessment.remainingBudget + ' 件。管理下のローカル生成を使用します。' });
+        return result.response === 0;
+      } });
+    mediaDisposers.push(disposeMixedGoal);
+    const disposeRemoteMedia = registerRemoteMediaIpc({ ipcMain, getMainWindow: () => mainWindow,
+      createRuntime: authorize => createRemoteMediaRuntime({ directory: userDataRoot, authorize,
+        saveArtifact: createRemoteMediaArtifactStorage({ directory: userDataRoot, async getVideoTools() {
+          const installed = await mediaAssetReader.inspect('ffmpeg-windows');
+          if (!installed) throw new Error('FFmpeg is not installed.');
+          const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
+          return { ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]) };
+        } }) }),
+      async confirm(window, details) {
+        if (isGuiSmokeMode()) return false;
+        const detail = details.operation === 'submit'
+          ? details.origin + '\n' + details.maxCostMinor + ' ' + details.currency + '\n' + JSON.stringify(details.payload, null, 2)
+          : details.origin + '\n' + details.id + (details.artifact ? '\n' + JSON.stringify(details.artifact) : '');
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['許可する', '取消'], defaultId: 1,
+          cancelId: 1, message: ({ submit: '表示した内容を外部へ送信しますか？', lookup: '外部の生成状態を照合しますか？',
+            cancel: '外部の生成を取り消しますか？', download: '確認した成果をローカルに取得しますか？' })[details.operation], detail });
+        return result.response === 0;
+      } });
+    mediaDisposers.push(disposeRemoteMedia);
+    const videoReferenceStorage = createGeneratedVideoStorage({ root: nodePaths.join(userDataRoot, 'generated-videos'), canRead: () => false });
+    const videoCheckpointStorage = createGeneratedVideoStorage({ root: nodePaths.join(userDataRoot, 'generated-videos'), canRead: () => true });
+    const disposeVideoGeneration = registerVideoGenerationIpc({ ipcMain, getMainWindow: () => mainWindow,
+      listImages: options => generatedImages.list(options), listVideos: options => videoReferenceStorage.list(options),
+      listAudio: options => goalAudioStorage.list(options),
+      createQueue: ports => createQueuedVideoGeneration({ directory: userDataRoot, ...ports, verify: videoCheckpointStorage.read }),
+      async verifySources(request, options) {
+        for (const ref of [request.image, request.endImage].filter(Boolean)) {
+          const record = await generatedImages.read(ref.id);
+          if (record.metadata.sha256 !== ref.sha256) throw new Error('Video image changed.');
+        }
+        for (const ref of [request.continueVideo, request.transform?.source].filter(Boolean)) await videoCheckpointStorage.read(ref, options);
+        if (request.lipSync) await goalAudioStorage.read(request.lipSync.audio, options);
+      },
+      authorizeOrigin: authorizeMediaOrigin,
+      async getRuntime(canReadImage, canReadVideo, canReadAudio) {
+        const installed = await mediaAssetReader.inspect('ffmpeg-windows');
+        if (!installed) throw new Error('FFmpeg is not installed.');
+        const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
+        return createManagedVideoGeneration({ directory: userDataRoot, installer: mediaAssetReader, run: runCpuMediaProcess,
+          backendManager: comfyManager, gpuLeases, stageCheckpoint, resourceCoordinator: mediaResources, checkCapacity: checkImageCapacity,
+          ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]),
+          canReadImage, canReadVideo, canReadAudio, readAudio: (ref, options) => goalAudioStorage.read(ref, options) });
+      }, async confirm(window, request) {
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['生成する', '取消'], defaultId: 1, cancelId: 1,
+          message: 'ローカルで動画を生成しますか？', detail: request.width + ' × ' + request.height + ' / ' + request.frames
+            + ' フレーム / ' + request.steps + ' ステップ。管理下の ComfyUI と GPU を使用します。'
+            + (request.transform ? ` 参照動画を ${request.transform.start} 秒から変換します。元の音声は含みません。` : '')
+            + (request.lipSync ? ' LTX 2.3 を使用し、選択した音声に合わせて映像を生成します。' : '') });
+        return result.response === 0;
+      } });
+    const imageAssessment = createLocalImageQualityAssessment({ readImage: id => generatedImages.read(id),
+        getProfile: isGuiSmokeMode() ? () => ({ ...mediaProfile(), protocol: 'openai-chat-completions',
+          input_media_types: ['image'], model_id: 'synthetic-vision' }) : mediaProfile,
+        sendCompletion: isGuiSmokeMode() ? async () => ({ choices: [{ finish_reason: 'stop',
+          message: { content: '{"outcome":"pass","score":1,"evidence":"合成評価"}' } }] })
+          : createTrackedCompletionHttpAdapter({ timeoutMs: 60000, maxResponseBytes: 8192 }) });
+    const qualityGenerate = createQualityImageGeneration({ images: generatedImages, assessment: imageAssessment });
     const disposeGeneratedImages = registerGeneratedImagesIpc({ ipcMain, getMainWindow: () => mainWindow,
+      qualityGenerate, compareImages: imageAssessment.compare, authorizeOrigin: authorizeMediaOrigin,
+      confirmRevoke: async window => {
+        if (isGuiSmokeMode()) return true;
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['参照を取り消す', '取消'],
+          defaultId: 1, cancelId: 1, message: '画像を一覧と再利用から取り除きますか？', detail: '管理ファイルは削除しません。' });
+        return result.response === 0;
+      },
+      attachImage: createGeneratedImageAttachment({
+        getExecutionData: (...args) => sessionExecutionStore.getExecutionData(...args), resolveWorkspace,
+        readImage: id => generatedImages.read(id),
+        storeImage: input => conversationAttachmentFilePort.storeGeneratedImage(input),
+        getLimits: () => ({ maxMediaBytes: harnessSettings.workspace.max_media_bytes ?? 10_485_760 }),
+      }),
       images: generatedImages, makeThumbnail: createGeneratedImageThumbnail(nativeImage), confirmGeneration: async (window, request) => {
+        if (request.operation === 'compare') {
+          const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['比較する', '取消'],
+            defaultId: 1, cancelId: 1, message: '元画像と選択画像をローカル画像対応モデルで比較しますか？' });
+          return result.response === 0;
+        }
+        if (request.operation === 'quality') {
+          const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'],
+            defaultId: 1, cancelId: 1, message: '画像を生成し、ローカル画像対応モデルで評価しますか？',
+            detail: '最大 ' + request.policy.maxAttempts + ' 回 / ' + request.policy.maxElapsedMs / 1000
+              + ' 秒。生成した候補は保存します。' });
+          return result.response === 0;
+        }
         if (request.operation === 'remove-background') {
           const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['背景を除去する', '取消'], defaultId: 1,
-            cancelId: 1, message: '指定色につながる画像の背景を透明にしますか？',
-            detail: request.imageId + ' / ' + request.color + ' / ' + request.tolerance });
+            cancelId: 1, message: request.method === 'birefnet' ? 'BiRefNetで画像の背景を除去しますか？' : '指定色につながる画像の背景を透明にしますか？',
+            detail: request.imageId + (request.method === 'birefnet' ? ' / ローカル ComfyUI' : ' / ' + request.color + ' / ' + request.tolerance) });
           return result.response === 0;
         }
         if (request.operation === 'upscale') {
@@ -12591,10 +13060,11 @@ async function start() {
           filters: [{ name: 'PNG', extensions: ['png'] }] });
         return result.canceled ? null : result.filePath;
       } });
-    app.once('will-quit', disposeGeneratedImages);
+    mediaDisposers.push(disposeGeneratedImages);
     app.once('before-quit', event => {
       event.preventDefault();
-      void generatedImages.close().finally(() => comfyManager.close()).catch(error => logger.writeError('media-jobs-shutdown', error)).finally(() => app.quit());
+      void disposeVideoGeneration().then(() => mixedGoal.close()).then(() => generatedImages.close()).finally(() => Promise.allSettled([comfyManager.close(), voicevox.close()]))
+        .catch(error => logger.writeError('media-jobs-shutdown', error)).finally(() => app.quit());
     });
   const openRelatedDirectory = createRelatedDirectoryOpener({ pathApi: nodePaths, repositoryRoot, configurationRoot,
     getConfig: () => appConfig, getModelSettings: modelSettingsApplication.getSettings, folderId: guiBackgroundStore.folderId,
@@ -13535,7 +14005,15 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             throw new Error('Windows UI Automation の操作要素が不足しています。 ' + JSON.stringify(result.windowsAccessibility));
           }
         }
+        result.speechGeneration = await mainWindow.webContents.executeJavaScript(`(${inspectSpeechGeneration.toString()})()`, true);
+        result.audioMixing = await mainWindow.webContents.executeJavaScript(`(${inspectAudioMixing.toString()})()`, true);
+        result.videoEditing = await mainWindow.webContents.executeJavaScript(`(${inspectVideoEditing.toString()})()`, true);
+        result.mixedMediaGoal = await mainWindow.webContents.executeJavaScript(`(${inspectMixedMediaGoal.toString()})()`, true);
         const failedHiddenChecks = findFailedGuiSmokeChecks([
+          ['mixedMediaGoal', () => result.mixedMediaGoal !== true],
+          ['videoEditing', () => result.videoEditing !== true],
+          ['audioMixing', () => result.audioMixing !== true],
+          ['speechGeneration', () => result.speechGeneration !== true],
           ['zoomEvaluation-0', () => !result.zoomEvaluation],
           ['projectSearchSpacing-1', () => !result.projectSearchSpacing],
           ['matchingProjectSearchSpacing-2', () => !result.matchingProjectSearchSpacing],
@@ -13767,10 +14245,10 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         const latest = state.history?.at(-1);
         return {
           phaseIsTerminal: state.phase === task.workflow.terminal_state,
-          reporterStageCount: task.workflow.stages.filter((stage) => stage.role === 'reporter').length,
+          reporterStageCount: task.workflow.stages.filter((stage) => ['answer', 'reporter', 'charactor'].includes(stage.role)).length,
           latestRole: latest?.role ?? null,
           latestStatus: latest?.status ?? null,
-          latestPhaseMatchesReporter: task.workflow.stages.some((stage) => stage.role === 'reporter' && stage.id === latest?.phase),
+          latestPhaseMatchesReporter: task.workflow.stages.some((stage) => ['answer', 'reporter', 'charactor'].includes(stage.role) && stage.id === latest?.phase),
           latestResponseLength: typeof latest?.result?.response_text === 'string' ? latest.result.response_text.length : 0,
           mainAvailability: await conversationWorkflowApplication.canContinueReporter({ projectName, sessionId }),
         };

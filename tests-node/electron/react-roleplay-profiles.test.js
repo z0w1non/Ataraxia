@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFile } from 'node:fs/promises';
 import { RoleplayProfilePanel, RoleplaySelectionOptions, RoleplayEditorFields, RoleplayDialogHeader, RoleplayDialogActions } from '../../src/electron/react-roleplay-profiles.js';
 
 test('ロールプレイ一覧は種別ごとの追加・編集・削除を表示する', () => {
@@ -16,6 +17,16 @@ test('ロールプレイ一覧は種別ごとの追加・編集・削除を表�
   assert.match(html, /data-roleplay-id="p1"/);
   assert.match(html, /data-icon="add"/);
   assert.match(html, /data-roleplay-duplicate=""/);
+  assert.match(html, /data-icon="edit-last"[^>]*>編集</u);
+  assert.match(html, /data-icon="copy"[^>]*>複製</u);
+});
+
+test('設定画面の編集と複製はそれぞれの SVG を参照する', async () => {
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  for (const icon of ['edit-last', 'copy', 'dialog-file', 'remove-attachment']) {
+    assert.match(css, new RegExp(`button\\[data-icon="${icon}"\\]\\s*\\{\\s*--ui-action-mask: url\\("[^"]*/${icon}\\.svg"\\)`, 'u'));
+    await readFile(new URL(`../../assets/ui-icons/${icon}.svg`, import.meta.url));
+  }
 });
 
 test('選択肢は未選択を含み変更された識別子を通知する', () => {

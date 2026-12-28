@@ -6,6 +6,26 @@ import { readOnlyReviewFixture, handoffReviewFixture, onboardingReviewFixture } 
 import { evaluateReviewImprovementDetailed, improvementFixture } from '../support/review-improvement-scenario.js';
 import { evaluateSecurityWorkflowDetailed } from '../support/security-workflow-scenario.js';
 import { scoreCoreWorkflowOutcome } from '../support/core-workflow-outcome-score.js';
+import { evaluateDirectAnswer } from '../support/direct-answer-scenario.js';
+
+test('直接回答の実測は作業なし、回答内容、保存証拠を独立に照合する', () => {
+  const responseText = '2 + 2 = 4 です。';
+  const evidence = { answerKind: 'arithmetic', before: [], after: [], executedRoles: ['core', 'answer'],
+    roleResults: [{ role: 'core', result: {} }, { role: 'answer', result: { response_text: responseText } }], responseText };
+  assert.equal(evaluateDirectAnswer(evidence), true);
+  assert.equal(evaluateDirectAnswer({ ...evidence, responseText: '答えを調べます。' }), false);
+  assert.equal(evaluateDirectAnswer({ ...evidence, executedRoles: ['core', 'researcher', 'answer'] }), false);
+  assert.equal(evaluateDirectAnswer({ ...evidence, after: [{ path: 'unexpected.txt' }] }), false);
+  const benchmark = { schema_version: 1, cases: [{ id: 'direct', scenario: 'direct_answer',
+    answer_kind: 'arithmetic', expected_roles: [] }] };
+  const run = { caseId: 'direct', repetition: 1, rawRoles: [], normalizedRoles: [], executedRoles: evidence.executedRoles,
+    roleResults: evidence.roleResults, workflowComplete: true, responseText, answerValid: true, elapsedMs: 1,
+    workspaceArtifacts: [], scenarioEvidence: { scenario: 'direct_answer', answer_kind: 'arithmetic', valid: true, initial_artifacts: [] } };
+  const options = { ...defaults, benchmark };
+  assert.equal(createCoreWorkflowMeasurementArtifact({ ...options, runs: [run] }).measurements[0].successful, true);
+  assert.throws(() => createCoreWorkflowMeasurementArtifact({ ...options, runs: [{ ...run,
+    scenarioEvidence: { ...run.scenarioEvidence, answer_kind: 'greeting' } }] }), /inconsistent/u);
+});
 
 test('成果採点は固定された許可範囲と前後の内容を使い成功申告を独立して照合する', () => {
   const before = [{ path: 'discount_pricing.py', content: 'old' }];

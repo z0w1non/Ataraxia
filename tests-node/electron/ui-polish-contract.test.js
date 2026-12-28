@@ -16,10 +16,9 @@ test('会話とプロジェクトのコンテキストメニューは共通の�
   assert.match(surface, /\.project-context-menu\[popover\]:popover-open/u);
   assert.match(surface, /\.conversation-entry-context-menu/u);
   for (const state of ['', ':hover', ':active', ':focus-visible']) {
-    const rule = [...styles.matchAll(/([^{}]+)\{[^{}]*\}/gu)].find((match) =>
-      match[1].includes(`.conversation-entry-context-menu > button${state}`)
-      && match[1].includes(`.project-context-menu[popover] > button${state}`));
-    assert.ok(rule, `共有状態 ${state || '通常'}`);
+    const selector = `:is(.project-context-menu, .conversation-entry-context-menu) button.ui-button${state}`;
+    assert.ok([...styles.matchAll(/([^{}]+)\{[^{}]*\}/gu)].some(match => match[1].trim().endsWith(selector)),
+      `共有状態 ${state || '通常'}`);
   }
 });
 
@@ -225,8 +224,8 @@ test('モーダル内のツールチップは最上位レイヤーに表示し�
 
 test('設定、モデルファイル選択、一覧更新の操作は既存SVGを使うアイコンボタンにする', () => {
   for (const [id, icon] of [['settings-view-toggle', 'settings'],
-    ['koboldcpp-model-file-refresh', 'refresh-models'], ['koboldcpp-transcription-model-refresh', 'refresh-models'],
-    ['koboldcpp-embedding-model-refresh', 'refresh-models'], ['conversation-attachment-pick', 'add'],
+    ['koboldcpp-model-file-refresh', 'refresh-models'], ['koboldcpp-transcription-model-refresh', 'transcription-refresh'],
+    ['koboldcpp-embedding-model-refresh', 'embedding-refresh'], ['conversation-attachment-pick', 'add'],
     ['model-parameter-preset-import', 'import']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';
     assert.match(tag, /class="[^"]*icon-button/u, `${id}をアイコンボタンにしてください`);
@@ -234,11 +233,12 @@ test('設定、モデルファイル選択、一覧更新の操作は既存SVG�
     assert.match(tag, /aria-label="[^"]+"/u, `${id}にアクセシブルな名前を付けてください`);
     assert.match(tag, /data-tooltip="[^"]+"/u, `${id}の説明を自前ツールチップで示してください`);
   }
-  for (const id of ['agent-profile-import-sillytavern', 'agent-profile-import-openwebui']) {
-    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="import"[^>]*>[^<]+</button>`, 'u'));
+  for (const [id, icon] of [['agent-profile-import-sillytavern', 'character-import'], ['agent-profile-import-openwebui', 'skills-import']]) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="${icon}"[^>]*>[^<]+</button>`, 'u'));
   }
-  for (const id of ['koboldcpp-model-file-directory-add', 'koboldcpp-transcription-model-directory-add', 'koboldcpp-embedding-model-directory-add']) {
-    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="folder-add"[^>]*>探索ディレクトリを追加`, 'u'));
+  for (const [id, icon] of [['koboldcpp-model-file-directory-add', 'folder-add'],
+    ['koboldcpp-transcription-model-directory-add', 'transcription-folder-add'], ['koboldcpp-embedding-model-directory-add', 'embedding-folder-add']]) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*data-icon="${icon}"[^>]*>探索ディレクトリを追加`, 'u'));
   }
   assert.ok(/\[data-icon="settings"\][^}]*mask/u.test(styles));
   assert.ok(/\[data-icon="dialog-file"\][^}]*mask/u.test(styles));
@@ -259,7 +259,7 @@ test('既存SVGに対応するプロジェクト操作へアイコンを適用�
 
 test('メディア操作とコードコピーに用途の合う既存SVGを使う', async () => {
   for (const [id, icon] of [['media-caption-run', 'image-caption'], ['media-transcription-run', 'audio-transcribe'],
-    ['media-microphone-start', 'microphone'], ['media-microphone-stop', 'stop'], ['media-microphone-transcribe', 'audio-transcribe']]) {
+    ['media-microphone-start', 'microphone'], ['media-microphone-stop', 'stop'], ['media-microphone-transcribe', 'recording-transcribe']]) {
     const tag = html.match(new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>`, 'u'))?.[0] ?? '';
     assert.match(tag, new RegExp(`data-icon="${icon}"`, 'u'));
     assert.match(tag, /icon-button/u);
@@ -268,7 +268,7 @@ test('メディア操作とコードコピーに用途の合う既存SVGを使�
   }
   const model = await readFile(new URL('../../src/electron/conversation-action-model.js', import.meta.url), 'utf8');
   assert.ok(model.includes("add('copy',") && model.includes('copyCodeBlocks'));
-  for (const icon of ['copy', 'image-caption', 'audio-transcribe', 'microphone', 'stop']) {
+  for (const icon of ['copy', 'image-caption', 'audio-transcribe', 'recording-transcribe', 'microphone', 'stop']) {
     assert.ok(styles.includes(`ui-icons/${icon}.svg`), `${icon} SVGを利用してください`);
   }
 });

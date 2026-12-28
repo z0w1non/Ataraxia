@@ -11,7 +11,7 @@ import { createWorkspaceChangeReview } from '../domain/workspace-change-review.j
 import { assertRequiredArtifactChanges, assertRequiredArtifactContract, getRequiredArtifactContract,
   createRequiredArtifactEvidence, normalizeRequiredArtifactChanges, mentionsExactArtifactPath, checkArtifactQuoteEvidence } from '../domain/workspace-artifact-contract.js';
 
-const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
 
 function committedFileOperations(plan, filesChanged) {
   const changed = new Set(filesChanged.map(normalizedPath));

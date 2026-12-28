@@ -6,7 +6,8 @@ import path from 'node:path';
 import { createComfyImageReferenceStage } from '../../src/platform/comfy-image-reference-stage.js';
 import { createGeneratedImageStorage, readSelectedReferencePng } from '../../src/platform/generated-image-storage.js';
 import { createGeneratedImageThumbnail } from '../../src/platform/electron-generated-image-thumbnail.js';
-import { createElectronBackgroundRemoval } from '../../src/platform/electron-background-removal.js';
+import { createElectronBackgroundRemoval, createElectronForegroundMaskApplication } from '../../src/platform/electron-background-removal.js';
+import { birefnetSha256 } from '../../src/domain/image-background-removal.js';
 import { readImageWorkflowFile } from '../../src/platform/read-image-workflow-file.js';
 import { createComfyImageWorkflow } from '../../src/domain/comfy-image-workflow.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
@@ -54,17 +55,41 @@ test('画像変換は BGRA の色と透明度を扱い、検証済み PNG だけ
   assert.equal(bitmap[0], 255);
 });
 
+test('前景マスクは元画像の透明度を乗算し、寸法不一致を拒否する', () => {
+  const source = png(2, 1), mask = png(2, 1), original = Buffer.from([100, 80, 60, 128, 20, 30, 40, 255]);
+  let output;
+  const codec = { createFromBuffer: bytes => ({ isEmpty: () => false, getSize: () => ({ width: 2, height: 1 }),
+    toBitmap: () => bytes === source ? original : Buffer.from([0, 0, 0, 255, 128, 128, 128, 255]) }),
+    createFromBitmap: value => { output = value; return { toPNG: () => source }; } };
+  const apply = createElectronForegroundMaskApplication(codec);
+  assert.deepEqual(apply(source, mask), source);
+  assert.deepEqual([...output], [0, 0, 0, 0, 10, 15, 20, 128]);
+  assert.equal(original[0], 100);
+  assert.throws(() => apply(source, png(1, 1)), /dimensions/u);
+});
+
 test('背景透明化の保存は元画像と同じ寸法と処理条件を保持する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {
     const store = createGeneratedImageStorage({ root: path.join(isolated.root, 'images') });
     const parent = await store.save({ bytes: png(3, 3), width: 3, height: 3, modelId: 'sample',
-      modelSha256: 'a'.repeat(64), seed: 1, steps: 2, cfg: 5 });
+      modelSha256: 'a'.repeat(64), seed: 1, steps: 2, cfg: 5, originSession: { project: 'Sample', session: 'session-test' } });
     const request = { imageId: parent.id, color: '#FFFFFF', tolerance: 20 };
     await assert.rejects(store.saveBackgroundRemoved({ bytes: png(2, 2), request }));
     const child = await store.saveBackgroundRemoved({ bytes: png(3, 3), request });
     assert.equal(child.parentId, parent.id); assert.equal(child.source, 'background_removed');
+    assert.deepEqual(child.originSession, { project: 'Sample', session: 'session-test' });
     assert.deepEqual((await store.read(child.id)).metadata.backgroundRemoval, { color: '#ffffff', tolerance: 20 });
+    const semantic = await store.saveBackgroundRemoved({ bytes: png(3, 3), request: { imageId: parent.id, method: 'birefnet' } });
+    assert.deepEqual((await store.read(semantic.id)).metadata.backgroundRemoval, { method: 'birefnet', modelSha256: birefnetSha256 });
+    await store.revoke(semantic.id);
+    await store.revoke(parent.id);
+    await assert.rejects(store.read(parent.id), /revoked/u);
+    await assert.rejects(store.saveBackgroundRemoved({ bytes: png(3, 3), request }), /revoked/u);
+    const remaining = await store.list();
+    assert.deepEqual(remaining.map(item => item.id), [child.id]);
+    assert.equal(remaining[0].parentId, null);
+    assert.equal(remaining[0].sourceReferenceRevoked, true);
   } finally { isolated.cleanup(); }
 });
 

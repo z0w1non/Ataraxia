@@ -26,16 +26,17 @@ async function digest(file, signal) {
 // 検証済みのモデルを所有ワークスペースへ複製し、再利用時にも照合する。
 export function createComfyCheckpointStaging({ prepareWorkspace } = {}) {
   if (typeof prepareWorkspace !== 'function') throw new TypeError('A workspace preparation port is required.');
-  return async function stage({ ref, sha256, bytes, kind = 'checkpoint' }, { signal } = {}) {
+  const pending = new Map();
+  async function stage({ ref, sha256, bytes, kind = 'checkpoint' }, { signal } = {}) {
     if (typeof ref !== 'string' || !path.isAbsolute(ref) || path.resolve(ref) !== ref
-        || !['checkpoint', 'lora', 'controlnet', 'upscale'].includes(kind) || !/^[a-f0-9]{64}$/u.test(sha256) || !Number.isSafeInteger(bytes) || bytes < 1) {
+        || !['checkpoint', 'lora', 'controlnet', 'upscale', 'text_encoder', 'background_removal'].includes(kind) || !/^[a-f0-9]{64}$/u.test(sha256) || !Number.isSafeInteger(bytes) || bytes < 1) {
       throw new TypeError('Invalid checkpoint descriptor.');
     }
     signal?.throwIfAborted();
     const root = await prepareWorkspace({ signal });
     await regular(root, true);
     await regular(ref);
-    const models = path.join(root, 'models'), checkpoints = path.join(models, { checkpoint: 'checkpoints', lora: 'loras', controlnet: 'controlnet', upscale: 'upscale_models' }[kind]);
+    const models = path.join(root, 'models'), checkpoints = path.join(models, { checkpoint: 'checkpoints', lora: 'loras', controlnet: 'controlnet', upscale: 'upscale_models', text_encoder: 'text_encoders', background_removal: 'background_removal' }[kind]);
     await directory(models); await directory(checkpoints);
     const checkpoint = sha256 + '.safetensors';
     const target = path.join(checkpoints, checkpoint), marker = target + '.ataraxia-owner.json';
@@ -76,5 +77,13 @@ export function createComfyCheckpointStaging({ prepareWorkspace } = {}) {
       if (created) await unlink(target);
       throw error;
     }
+  }
+  return function stageSerially(descriptor, options) {
+    const key = String(descriptor?.kind ?? 'checkpoint') + ':' + String(descriptor?.sha256);
+    const previous = pending.get(key) ?? Promise.resolve();
+    const result = previous.catch(() => {}).then(() => stage(descriptor, options));
+    pending.set(key, result);
+    void result.finally(() => { if (pending.get(key) === result) pending.delete(key); }).catch(() => {});
+    return result;
   };
 }

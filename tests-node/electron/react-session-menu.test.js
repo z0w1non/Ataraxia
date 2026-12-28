@@ -17,6 +17,8 @@ test('セッション詳細メニューは操作群、分類、書き出しを�
   assert.match(html, /data-session-status="s"/u);
   assert.match(html, /aria-label="会話の状態"/u);
   assert.match(html, /data-session-submenu-trigger="export"/u);
+  assert.match(html, /aria-controls="session-submenu-export-s"/u);
+  assert.match(html, /id="session-submenu-export-s"/u);
   assert.match(html, /data-icon="trash"/u);
 });
 

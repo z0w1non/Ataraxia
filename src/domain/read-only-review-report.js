@@ -1,4 +1,5 @@
 import { getExpectedCoreWorkflowRoles } from './core-workflow-intent.js';
+import { isWorkflowWorkRoleId } from './workflow-model.js';
 
 export function normalizeReadOnlyReviewReport(output, task, state, workspaceFiles, language = 'Japanese') {
   const goal = [task?.goal, ...(Array.isArray(task?.constraints) ? task.constraints : [])].filter(Boolean).join('\n');
@@ -41,7 +42,7 @@ export function normalizeReviewImprovementReport(output, task, state, workspaceF
   if (typeof output?.response_text !== 'string' || !Array.isArray(workspaceFiles)) return output;
   const history = Array.isArray(state?.history) ? state.history : [];
   const current = history.slice(Math.max(0, history.findLastIndex((entry) => entry?.role === 'core')));
-  const workRoles = current.filter((entry) => !['core', 'router', 'reporter', 'context_compressor', 'session_namer'].includes(entry?.role))
+  const workRoles = current.filter((entry) => isWorkflowWorkRoleId(entry?.role))
     .map((entry) => entry.role);
   if (workRoles.length !== 2 || workRoles[0] !== 'reviewer' || workRoles[1] !== 'improver') return output;
   if (current.some((entry) => entry?.role === 'executor' || entry?.files_changed?.length

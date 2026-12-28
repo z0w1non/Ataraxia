@@ -1,0 +1,28 @@
+import { validateMediaCheckpoint } from '../domain/media-checkpoint.js';
+
+// 素材の参照権限と保存先は構成側の Port が決定する。
+export function createVideoEditApplication({ readAuthorized, editVideo, save, release } = {}) {
+  if (![readAuthorized, editVideo, save, release].every(port => typeof port === 'function')) {
+    throw new TypeError('Video editing ports are required.');
+  }
+  return async function edit({ source, edit: settings, originSession } = {}, { signal } = {}) {
+    const reference = validateMediaCheckpoint('source', source);
+    if (reference.kind !== 'video' || !settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      throw new TypeError('A video reference and edit settings are required.');
+    }
+    signal?.throwIfAborted();
+    const input = await readAuthorized(reference, { signal });
+    signal?.throwIfAborted();
+    if (!input || input.sha256 !== reference.sha256 || typeof input.path !== 'string') {
+      throw new Error('Video source integrity could not be verified.');
+    }
+    const result = await editVideo(input.path, structuredClone(settings), { signal });
+    try {
+      signal?.throwIfAborted();
+      const saved = validateMediaCheckpoint('result', await save({ file: result.operation.file,
+        metadata: result.metadata, parent: reference, edit: structuredClone(settings), originSession }, { signal }));
+      if (saved.kind !== 'video') throw new Error('Video output reference is invalid.');
+      return Array.isArray(result.metadata?.streams) ? { ...saved, streams: result.metadata.streams } : saved;
+    } finally { await release(result.operation); }
+  };
+}

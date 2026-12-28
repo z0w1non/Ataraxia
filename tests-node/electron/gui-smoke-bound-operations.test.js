@@ -1,4 +1,11 @@
 import test from 'node:test';
+import { readFile as readSmokeSource } from 'node:fs/promises';
+
+test('セッション切替の可視検証は対象依頼のロールだけを待機させる', async () => {
+  const source = await readSmokeSource(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
+  assert.match(source, /workflowGate\.matches\(input\)/u);
+  assert.match(source, /createGuiSmokeWorkflowGate\('Synthetic workflow Session-switch request'\)/u);
+});
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { inspectConversationBranch, inspectExpandedComposer, inspectComposerSizing, inspectConversationPaging } from '../../src/electron/gui-smoke-conversation-checks.js';
@@ -7,6 +14,23 @@ import { assessGuiOperationCoverage } from '../../src/electron/gui-smoke-operati
 import { inspectGuiSupplementalOperations, inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from '../../src/electron/gui-smoke-supplemental-operations.js';
 import { inspectKeyboardShortcutsDialog } from '../../src/electron/gui-smoke-keyboard-shortcuts.js';
 import { createGuiObservedWait, createGuiSmokeBooleanWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
+import { inspectCurrentModelComparisonControls } from '../../src/electron/gui-smoke-conversation-checks.js';
+
+test('再描画された回答比較操作は依頼の識別と利用可能状態を検査する', () => {
+  const previous = { document: globalThis.document, window: globalThis.window };
+  const button = { dataset: { compareModelsEntryIndex: '2', compareModelsRequestId: 'request', icon: 'compare-text', tooltip: 'Compare' },
+    getAttribute: () => 'Compare', disabled: false };
+  const marked = [];
+  try {
+    globalThis.document = { querySelectorAll: () => [button] };
+    globalThis.window = { __ataraxiaGuiSmokeMarkInspected: (...args) => marked.push(args) };
+    inspectCurrentModelComparisonControls();
+    assert.deepEqual(marked[0], [button, 'model-comparison-request-control', true]);
+    button.dataset.compareModelsRequestId = '';
+    assert.throws(inspectCurrentModelComparisonControls, /identify/u);
+    assert.equal(marked.length, 1);
+  } finally { Object.assign(globalThis, previous); }
+});
 
 test('GUI非同期状態はDOM通知で再読取し購読を解除する', async () => {
   const root = new EventTarget();

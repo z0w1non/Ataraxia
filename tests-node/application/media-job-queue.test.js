@@ -2,10 +2,67 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMediaJobQueue } from '../../src/application/media-job-queue.js';
 import { createMediaJobStorage } from '../../src/platform/media-job-storage.js';
+import { createMediaGoalReconciliation } from '../../src/application/media-goal-reconciliation.js';
 import { createQueuedImageGeneration } from '../../src/composition/queued-image-generation.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('実行状態の保存中に終了した場合は生成を開始せず中断を記録する', async () => {
+  let state = { revision: 0, jobs: [] }, releaseSave, enteredSave, calls = 0;
+  const entered = new Promise(resolve => { enteredSave = resolve; });
+  const gate = new Promise(resolve => { releaseSave = resolve; });
+  const queue = createMediaJobQueue({ createId: () => 'job', now: () => 'now', store: {
+    read: async () => structuredClone(state),
+    async save(jobs, revision) {
+      if (jobs[0]?.status === 'running') { enteredSave(); await gate; }
+      state = { revision: revision + 1, jobs: structuredClone(jobs) }; return state.revision;
+    }
+  }, execute: async () => { calls++; return { id: 'unexpected' }; } });
+  const job = await queue.enqueue({ name: 'synthetic' });
+  await entered;
+  const closing = queue.close(); releaseSave();
+  await closing;
+  assert.equal(calls, 0);
+  assert.equal((await queue.wait(job.id)).status, 'interrupted');
+});
+
+test('媒体目標は権限取消と照合中の変更を成功にしない', async () => {
+  const sha256 = 'a'.repeat(64), request = { prompt: 'synthetic' };
+  const job = { id: 'job', request, status: 'completed', result: { id: 'artifact', sha256 } };
+  const plan = { mode: 'active', maxJobs: 2, items: [{ id: 'item', kind: 'image', request, dependsOn: [], jobId: 'job' }] };
+  let permitted = true, changed = false;
+  const reconcile = createMediaGoalReconciliation({ listJobs: async () => [{ ...job, ...(changed ? { status: 'failed' } : {}) }],
+    readArtifact: async ref => { if (!permitted) throw Error('revoked'); return ref; } });
+  assert.equal((await reconcile(plan)).complete, true);
+  permitted = false;
+  assert.equal((await reconcile(plan)).entries[0].status, 'unverified');
+  const stale = createMediaGoalReconciliation({ listJobs: async () => [{ ...job, ...(changed ? { status: 'failed' } : {}) }],
+    readArtifact: async ref => { changed = true; return ref; } });
+  const refreshed = await stale(plan);
+  assert.equal(refreshed.complete, false);
+  assert.equal(refreshed.entries[0].status, 'failed');
+});
+
+test('画像目標は確認済みの未達項目だけを予約し重複依頼しない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  const id = '12345678-1234-4234-8234-123456789012', sha256 = 'a'.repeat(64);
+  let calls = 0;
+  const metadata = { id, sha256 };
+  const images = { generate: async () => { calls++; return metadata; }, read: async () => ({ metadata }),
+    list: async () => [], exportTo: async () => {} };
+  const queue = createQueuedImageGeneration({ directory: isolated.root, images });
+  try {
+    const plan = { mode: 'active', maxJobs: 1, items: [{ id: 'first', kind: 'image', request: { prompt: 'synthetic' }, dependsOn: [] }] };
+    const saved = await queue.goal.save(plan, 0);
+    const dispatched = await queue.goal.dispatch('first', saved.revision);
+    await assert.rejects(queue.goal.dispatch('first', saved.revision));
+    for (let i = 0; i < 100 && (await queue.jobs())[0]?.status !== 'completed'; i++) await tick();
+    const result = await queue.goal.reconcile(dispatched.state.plan);
+    assert.equal(result.complete, true); assert.equal(calls, 1);
+    await assert.rejects(queue.goal.dispatch('first', dispatched.state.revision));
+  } finally { await queue.close(); isolated.cleanup(); }
+});
 
 test('画像後処理は失敗後に確定済み工程を照合して残りだけ再試行する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd()), saved = new Map(), calls = [];
@@ -31,6 +88,38 @@ test('画像後処理は失敗後に確定済み工程を照合して残りだ�
     assert.equal((await queue.retry(job.id)).source, 'background_removed');
     assert.deepEqual(calls, ['generate', 'upscale', 'background', 'background']);
     assert.equal(saved.get(job.checkpoints.upscale.id).parentId, job.checkpoints.image.id);
+  } finally { await queue.close(); isolated.cleanup(); }
+});
+
+test('画像生成後のBiRefNetは指定方法とモデル指紋を保持して再試行する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd()), saved = new Map();
+  const sha256 = 'a'.repeat(64), calls = [];
+  const id = n => '12345678-1234-4234-8234-123456789ab' + n;
+  const images = {
+    generate: async request => { calls.push('generate'); const record = { ...request, id: id(1), sha256 };
+      saved.set(record.id, record); return record; },
+    removeBackground: async request => { calls.push('background'); assert.equal(request.method, 'birefnet');
+      const record = { id: id(2), sha256, source: 'background_removed', parentId: request.imageId,
+        backgroundRemoval: { method: 'birefnet', modelSha256: '9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154' } };
+      saved.set(record.id, record); return record; },
+    read: async imageId => ({ metadata: saved.get(imageId) }), list: async () => [], exportTo: async () => {}
+  };
+  const queue = createQueuedImageGeneration({ directory: isolated.root, images });
+  try {
+    const request = { modelId: 'sample', prompt: 'synthetic', negative: '', width: 64, height: 64, steps: 2,
+      cfg: 5, seed: 1, postprocess: { background: { method: 'birefnet' } } };
+    assert.equal((await queue.generate(request)).id, id(2));
+    const [job] = await queue.jobs(); await queue.close();
+    const store = createMediaJobStorage({ directory: isolated.root }), state = await store.read();
+    state.jobs[0].status = 'interrupted'; await store.save(state.jobs, state.revision);
+    const reopened = createQueuedImageGeneration({ directory: isolated.root, images });
+    try { assert.equal((await reopened.retry(job.id)).id, id(2)); assert.deepEqual(calls, ['generate', 'background']); }
+    finally { await reopened.close(); }
+    const altered = await store.read(); altered.jobs[0].status = 'interrupted'; await store.save(altered.jobs, altered.revision);
+    saved.get(id(2)).backgroundRemoval.modelSha256 = 'b'.repeat(64);
+    const rejected = createQueuedImageGeneration({ directory: isolated.root, images });
+    try { await assert.rejects(rejected.retry(job.id)); assert.deepEqual(calls, ['generate', 'background']); }
+    finally { await rejected.close(); }
   } finally { await queue.close(); isolated.cleanup(); }
 });
 
@@ -90,6 +179,61 @@ function memoryStore(initial = { revision: 0, jobs: [] }) {
     state = { revision: revision + 1, jobs: structuredClone(jobs) }; return state.revision;
   } };
 }
+
+test('終了開始後は待機中の追加と再試行を永続化しない', async () => {
+  const store = memoryStore({ revision: 0, jobs: [{ id: 'failed', request: {}, priority: 0,
+    sequence: 0, attempt: 1, status: 'failed', created: 'then', updated: 'then' }] });
+  let enter, release, first = true, calls = 0;
+  const entered = new Promise(resolve => { enter = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const save = store.save;
+  store.save = async (...args) => {
+    if (first) { first = false; enter(); await gate; }
+    return save(...args);
+  };
+  let sequence = 0;
+  const queue = createMediaJobQueue({ store, createId: () => 'new-' + ++sequence, now: () => 'now',
+    execute: async () => { calls++; return 'done'; } });
+  const firstEnqueue = queue.enqueue({ name: 'first' });
+  await entered;
+  const rejectedEnqueue = assert.rejects(queue.enqueue({ name: 'second' }), /closed/u);
+  const rejectedRetry = assert.rejects(queue.retry('failed'), /closed/u);
+  await tick();
+  const closing = queue.close();
+  release();
+  await Promise.all([firstEnqueue, rejectedEnqueue, rejectedRetry, closing]);
+  assert.deepEqual((await store.read()).jobs.map(job => job.status), ['failed', 'interrupted']);
+  assert.equal(calls, 0);
+});
+
+test('終了時の実行中ジョブは中断として保存し、明示再試行で確定済み成果を引き継ぐ', async () => {
+  const store = memoryStore();
+  const reference = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  let ready;
+  const started = new Promise(resolve => { ready = resolve; });
+  const queue = createMediaJobQueue({ store, createId: () => 'job-1', now: () => 'now',
+    execute: async (_request, { checkpoint, signal }) => {
+      await checkpoint('image', reference);
+      ready();
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      return 'late result';
+    } });
+  const job = await queue.enqueue({ name: 'synthetic' });
+  await started;
+  const waiting = queue.wait(job.id);
+  await queue.close();
+  assert.equal((await waiting).status, 'interrupted');
+  assert.equal((await store.read()).jobs[0].result, undefined);
+  let calls = 0;
+  const reopened = createMediaJobQueue({ store, createId: () => 'job-2', now: () => 'now',
+    execute: async (_request, { checkpoints }) => { calls++; assert.deepEqual(checkpoints.image, reference); return 'resumed'; } });
+  assert.equal((await reopened.list())[0].status, 'interrupted');
+  assert.equal(calls, 0);
+  await reopened.retry(job.id);
+  assert.equal((await reopened.wait(job.id)).result, 'resumed');
+  assert.equal(calls, 1);
+  await reopened.close();
+});
 test('媒体ジョブは優先順と取消を保存し、中断した処理を明示的に再試行する', async () => {
   const store = memoryStore(), started = [], releases = new Map();
   let index = 0;
@@ -172,8 +316,10 @@ test('検証済み成果の記録と進捗を中断後の再試行へ引き継�
   const store = memoryStore(), reference = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
   let attempt = 0;
   const queue = createMediaJobQueue({ store, createId: () => 'job-1', now: () => 'now',
-    execute: async (_request, { checkpoints, checkpoint, reportProgress }) => {
+    execute: async (_request, { checkpoints, checkpoint, reportProgress, reportStage }) => {
       if (++attempt === 1) {
+        await reportStage('checking');
+        assert.throws(() => reportStage('unknown'), /Invalid media job stage/u);
         await reportProgress(30);
         await assert.rejects(reportProgress(20), /backwards/u);
         await checkpoint('image', reference);
@@ -186,11 +332,11 @@ test('検証済み成果の記録と進捗を中断後の再試行へ引き継�
     } });
   const job = await queue.enqueue({ name: 'sample' });
   const failed = await queue.wait(job.id);
-  assert.equal(failed.status, 'failed'); assert.equal(failed.progress, 30);
+  assert.equal(failed.status, 'failed'); assert.equal(failed.progress, 30); assert.equal(failed.stage, 'checking');
   assert.deepEqual(failed.checkpoints.image, reference);
   await queue.retry(job.id);
   const completed = await queue.wait(job.id);
-  assert.equal(completed.status, 'completed'); assert.equal(completed.progress, 100);
+  assert.equal(completed.status, 'completed'); assert.equal(completed.progress, 100); assert.equal(completed.stage, undefined);
   await queue.close();
 });
 
@@ -223,8 +369,8 @@ test('画像の再試行は一致する保存済み成果を再利用し、改�
   try {
     const store = createMediaJobStorage({ directory: isolated.root });
     const id = '12345678-1234-4234-8234-123456789abc', sha256 = 'a'.repeat(64);
-    const request = { modelId: 'sample', prompt: 'synthetic', negative: '', width: 64, height: 64, steps: 2, cfg: 5, seed: 1 };
-    const metadata = { id, sha256, ...request, parentId: null };
+    const request = { modelId: 'sample', prompt: 'synthetic', width: 64, height: 64, steps: 2, cfg: 5, seed: 1 };
+    const metadata = { id, sha256, ...request, negative: '', parentId: null };
     await store.save([{ id: 'job-1', request, priority: 0, sequence: 0, attempt: 1, status: 'interrupted',
       created: 'then', updated: 'then', checkpoints: { image: { kind: 'image', id, sha256 } } }], 0);
     let calls = 0;
@@ -238,10 +384,13 @@ test('画像の再試行は一致する保存済み成果を再利用し、改�
     const current = await store.read();
     current.jobs[0].status = 'interrupted';
     await store.save(current.jobs, current.revision);
-    metadata.sha256 = 'b'.repeat(64);
     const reopened = createQueuedImageGeneration({ directory: isolated.root, images });
-    await assert.rejects(reopened.retry('job-1'));
-    assert.equal(calls, 0);
-    await reopened.close();
+    try {
+      metadata.negative = 'changed';
+      await assert.rejects(reopened.retry('job-1'));
+      metadata.negative = ''; metadata.sha256 = 'b'.repeat(64);
+      await assert.rejects(reopened.retry('job-1'));
+      assert.equal(calls, 0);
+    } finally { await reopened.close(); }
   } finally { isolated.cleanup(); }
 });

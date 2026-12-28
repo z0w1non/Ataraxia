@@ -25,6 +25,8 @@
       ],
       "source_tests": [
         { "path": "src/domain/image-upscale.js", "tests": ["domain/comfy-image-workflow.test.js"] },
+        { "path": "src/domain/video-motion-observation.js", "tests": ["domain/video-motion-observation.test.js"] },
+        { "path": "src/domain/manuscript-storyboard.js", "tests": ["domain/manuscript-storyboard.test.js"] },
         { "path": "src/domain/image-background-removal.js", "tests": ["domain/comfy-image-workflow.test.js"] },
         { "path": "src/domain/image-postprocessing.js", "tests": ["domain/comfy-image-workflow.test.js"] },
         { "path": "src/domain/media-resource-policy.js", "tests": ["domain/media-capacity.test.js"] },
@@ -579,7 +581,22 @@
           "tests": [
             "domain/roleplay.test.js"
           ]
-        }
+        },
+        { "path": "src/domain/media-goal.js", "tests": ["domain/media-composition.test.js"] },
+        { "path": "src/domain/media-device-allocation.js", "tests": ["domain/media-composition.test.js"] },
+        { "path": "scripts/candidate-role-quality-cases.js", "tests": ["domain/candidate-role-quality-cases.test.js"] },
+        { "path": "scripts/role-quality-rubric.js", "tests": ["domain/role-quality-rubric.test.js"] },
+        { "path": "src/domain/media-execution-comparison.js", "tests": ["domain/media-execution-comparison.test.js"] },
+        { "path": "src/domain/media-quality.js", "tests": ["domain/media-quality.test.js"] },
+        { "path": "src/domain/audio-mix.js", "tests": ["domain/audio-mix.test.js"] },
+        { "path": "src/domain/audio-harmonic-percussive.js", "tests": ["domain/audio-mix.test.js"] },
+        { "path": "src/domain/comfy-lip-sync-workflow.js", "tests": ["domain/comfy-video-workflow.test.js"] },
+        { "path": "src/domain/audio-stem-separation.js", "tests": ["domain/audio-mix.test.js"] },
+        { "path": "src/domain/audio-waveform.js", "tests": ["domain/audio-mix.test.js"] },
+        { "path": "src/domain/sound-effect.js", "tests": ["domain/sound-effect.test.js"] },
+        { "path": "src/domain/media-job-stage.js", "tests": ["domain/media-job-stage.test.js"] },
+        { "path": "src/domain/video-edit.js", "tests": ["domain/video-edit.test.js"] },
+        { "path": "src/domain/speech-plan.js", "tests": ["domain/speech-plan.test.js"] }
       ]
     },
     {
@@ -624,6 +641,7 @@
           "path": "src/composition/queued-image-generation.js",
           "tests": ["application/media-job-queue.test.js"]
         },
+        {"path":"src/composition/queued-video-generation.js","tests":["application/queued-video-generation.test.js"]},
         {
           "path": "src/composition/managed-image-generation-runtime.js",
           "tests": ["application/comfy-image-generation.test.js"]
@@ -632,10 +650,14 @@
           "path": "src/composition/comfy-image-runtime.js",
           "tests": ["application/comfy-image-generation.test.js"]
         },
-        {
-          "path": "src/composition/comfyui-runtime.js",
-          "tests": ["application/comfyui-runtime.test.js"]
-        },
+        {"path":"src/composition/comfyui-runtime.js","tests":["application/comfyui-runtime.test.js"]},
+        {"path":"src/application/storyboard-preparation.js","tests":["application/storyboard-preparation.test.js"]},
+        {"path":"src/domain/media-storyboard.js","tests":["application/storyboard-preparation.test.js"]},
+        {"path":"src/composition/cpu-media-process-runner.js","tests":["application/cpu-media-process-runner.test.js"]},
+        {"path":"src/composition/remote-media-runtime.js","tests":["composition/remote-media-runtime.test.js"]},
+        {"path":"src/composition/mixed-media-goal.js","tests":["composition/mixed-media-goal.test.js"]},
+        {"path":"src/composition/voicevox-runtime.js","tests":["application/voicevox-runtime.test.js"]},
+        {"path":"src/platform/voicevox-process-port.js","tests":["application/voicevox-runtime.test.js"]},
         {
           "path": "src/composition/managed-asset-runtime.js",
           "tests": ["application/managed-asset-installation.test.js"]
@@ -1051,7 +1073,26 @@
           "tests": [
             "application/tracked-backend-completion.test.js"
           ]
-        }
+        },
+        { "path": "src/composition/media-composition-runtime.js", "tests": ["application/media-composition-runtime.test.js"] },
+        { "path": "src/composition/managed-video-generation.js", "tests": ["application/comfy-video-generation.test.js"] },
+        { "path": "src/application/media-goal-reconciliation.js", "tests": ["application/media-goal-reconciliation.test.js"] },
+        { "path": "src/application/media-composition.js", "tests": ["application/media-goal-reconciliation.test.js"] },
+        { "path": "src/application/media-quality-retry.js", "tests": ["application/media-quality-retry.test.js"] },
+        { "path": "src/application/local-image-quality-assessment.js", "tests": ["application/local-image-quality-assessment.test.js"] },
+        { "path": "src/application/speech-quality-generation.js", "tests": ["application/speech-quality-generation.test.js"] },
+        { "path": "src/domain/speech-plan.js", "tests": ["application/speech-quality-generation.test.js"] },
+        { "path": "src/application/video-quality-assessment.js", "tests": ["application/video-quality-assessment.test.js"] },
+        { "path": "src/application/local-speech-quality-transcription.js", "tests": ["application/speech-quality-generation.test.js"] },
+        { "path": "src/composition/quality-image-generation.js", "tests": ["composition/quality-image-generation.test.js"] },
+        { "path": "src/composition/image-quality-evaluation.js", "tests": ["composition/image-quality-evaluation.test.js"] },
+        { "path": "src/application/audio-mixing.js", "tests": ["application/audio-mixing.test.js"] },
+        { "path": "src/application/audio-stem-separation.js", "tests": ["application/audio-mixing.test.js"] },
+        { "path": "src/application/sound-effect-generation.js", "tests": ["application/sound-effect-generation.test.js"] },
+        { "path": "src/application/generated-image-attachment.js", "tests": ["application/generated-image-attachment.test.js"] },
+        { "path": "src/application/video-edit-application.js", "tests": ["application/video-edit-application.test.js"] },
+        { "path": "src/application/speech-generation.js", "tests": ["application/speech-generation.test.js"] },
+        { "path": "src/composition/video-edit-runtime.js", "tests": ["composition/video-edit-runtime.test.js"] }
       ]
     },
     {
@@ -1081,6 +1122,7 @@
         }
       ],
       "source_tests": [
+        { "path": "src/platform/local-model-availability-adapter.js", "tests": ["platform/local-model-availability.test.js"] },
         {
           "path": "src/platform/media-job-storage.js",
           "tests": ["platform/media-job-storage.test.js"]
@@ -1410,7 +1452,28 @@
           "tests": [
             "platform/gui-background-store.test.js"
           ]
-        }
+        },
+        { "path": "src/platform/remote-media-journal.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "src/platform/remote-media-artifact-storage.js", "tests": ["platform/remote-media-artifact-storage.test.js"] },
+        { "path": "src/platform/remote-media-http-port.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "src/platform/media-goal-storage.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "src/platform/ffmpeg-video-frames.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "src/platform/ffmpeg-media-composition.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "src/platform/windows-process-ownership.js", "tests": ["platform/windows-hidden-console-spawn.test.js"] },
+        { "path": "src/platform/windows/HiddenConsoleLauncher.cs", "tests": ["platform/windows-hidden-console-spawn.test.js"] },
+        { "path": "tests-node/run-windows-process-ownership-smoke.js", "tests": ["platform/windows-hidden-console-spawn.test.js"] },
+        { "path": "tests-node/run-ffmpeg-video-edit-smoke.js", "tests": ["platform/ffmpeg-media-processing.test.js"] },
+        { "path": "src/platform/generated-video-storage.js", "tests": ["platform/generated-video-storage.test.js"] },
+        { "path": "src/platform/audio-gallery-storage.js", "tests": ["platform/audio-gallery-storage.test.js"] },
+        { "path": "src/platform/selected-audio-files.js", "tests": ["platform/selected-audio-files.test.js"] },
+        { "path": "src/platform/voicevox-http-port.js", "tests": ["platform/voicevox-http-port.test.js"] },
+        { "path": "src/platform/windows-speech-port.js", "tests": ["platform/windows-speech-port.test.js"] },
+        { "path": "src/platform/windows-speech-build.js", "tests": ["platform/windows-speech-port.test.js"] },
+        { "path": "src/platform/windows/WindowsSpeech.cs", "tests": ["platform/windows-speech-port.test.js"] },
+        { "path": "assets/fonts/BIZUDGothic-Bold.ttf", "tests": ["platform/electron-packaging.test.js"] },
+        { "path": "assets/fonts/BIZUDGothic-Regular.ttf", "tests": ["platform/electron-packaging.test.js"] },
+        { "path": "assets/fonts/UDEVGothic-Regular.ttf", "tests": ["platform/electron-packaging.test.js"] },
+        { "path": "assets/fonts/manifest.json", "tests": ["platform/electron-packaging.test.js"] }
       ]
     },
     {
@@ -1458,6 +1521,7 @@
         "node-test-execution-partitions.test.js",
         "legacy-test-crosswalk.test.js",
         "test-infrastructure/development-context.test.js",
+        "test-infrastructure/media-memory-comparison.test.js",
         "test-infrastructure/typescript-tooling.test.js",
         "test-infrastructure/backend-comparison-evidence.test.js",
         "test-infrastructure/backend-artifact-fingerprint.test.js",
@@ -1571,7 +1635,8 @@
         "tests-node/run-session-execution-lock-smoke.js",
         "package.json",
         "package-lock.json",
-        ".github/workflows/node-platform-tests.yml"
+        ".github/workflows/node-platform-tests.yml",
+        "tests-node/run-ffmpeg-video-edit-smoke.js"
       ],
       "source_tests": [
         {
@@ -1593,6 +1658,10 @@
         {
           "path": "tests-node/test-infrastructure/gui-sandbox.js",
           "tests": ["test-infrastructure/gui-sandbox.test.js"]
+        },
+        {
+          "path": "scripts/media-memory-comparison.js",
+          "tests": ["test-infrastructure/media-memory-comparison.test.js"]
         },
         {
           "path": "scripts/backend-artifact-fingerprint.js",
@@ -2036,6 +2105,7 @@
         "electron/close-guard-smoke-contract.test.js",
         "electron/config-path.test.js",
         "electron/main-composition.test.js",
+        "electron/model-availability-monitor.test.js",
         "electron/navigation-policy.test.js",
         "electron/package-entrypoint.test.js",
         "electron/pending-queue-close-confirmation.test.js",
@@ -2050,7 +2120,16 @@
         "electron/startup-failure-gui-smoke-contract.test.js",
         "electron/startup-presentation.test.js",
         "electron/window-options.test.js",
-        "electron/window-state.test.js"
+        "electron/window-state.test.js",
+        "electron/music-ipc.test.js",
+        "electron/remote-media-ipc.test.js",
+        "electron/mixed-media-goal-ipc.test.js",
+        "electron/media-composition-ipc.test.js",
+        "electron/temporary-session-ipc.test.js",
+        "electron/audio-mixing-ipc.test.js",
+        "electron/video-edit-ipc.test.js",
+        "electron/audio-gallery-ipc.test.js",
+        "electron/speech-generation-ipc.test.js"
       ],
       "source_roots": [],
       "source_tests": [
@@ -2219,7 +2298,18 @@
           "tests": [
             "electron/package-entrypoint.test.js"
           ]
-        }
+        },
+        { "path": "src/electron/music-ipc.js", "tests": ["electron/music-ipc.test.js"] },
+        { "path": "src/electron/remote-media-ipc.js", "tests": ["electron/remote-media-ipc.test.js"] },
+        { "path": "src/electron/mixed-media-goal-ipc.js", "tests": ["electron/mixed-media-goal-ipc.test.js"] },
+        { "path": "src/electron/media-composition-ipc.js", "tests": ["electron/media-composition-ipc.test.js"] },
+        { "path": "src/electron/video-generation-ipc.js", "tests": ["electron/media-composition-ipc.test.js"] },
+        { "path": "src/electron/speech-generation-ipc.js", "tests": ["electron/speech-generation-ipc.test.js"] },
+        { "path": "src/electron/audio-mixing-ipc.js", "tests": ["electron/audio-mixing-ipc.test.js"] },
+        { "path": "src/electron/video-edit-ipc.js", "tests": ["electron/video-edit-ipc.test.js"] },
+        { "path": "src/electron/audio-gallery-ipc.js", "tests": ["electron/audio-gallery-ipc.test.js"] },
+        { "path": "src/electron/temporary-session-ipc.js", "tests": ["electron/temporary-session-ipc.test.js"] },
+        { "path": "src/electron/model-availability-monitor.js", "tests": ["electron/model-availability-monitor.test.js"] }
       ]
     },
     {
@@ -3309,7 +3399,13 @@
         "electron/openapi-settings-submit-gui-smoke-contract.test.js",
         "electron/parameter-preset-delete-focus.test.js",
         "electron/profile-delete-pending-contract.test.js",
-        "electron/prompt-preset-import-file-adapter.test.js"
+        "electron/prompt-preset-import-file-adapter.test.js",
+        "electron/temporary-session-ui.test.js",
+        "electron/audio-mixing-ui.test.js",
+        "electron/video-edit-ui.test.js",
+        "electron/audio-gallery-ui.test.js",
+        "electron/media-gallery-ui.test.js",
+        "electron/speech-generation-ui.test.js"
       ],
       "source_roots": [],
       "source_tests": [
@@ -3432,7 +3528,23 @@
             "electron/mcp-oauth-disconnect-focus.test.js",
             "electron/mcp-oauth-cancel-gui-smoke-contract.test.js"
           ]
-        }
+        },
+        { "path": "src/electron/music-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/remote-media-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
+        { "path": "src/electron/mixed-media-goal-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
+        { "path": "src/electron/gui-smoke-mixed-media-goal.js", "tests": ["electron/generated-images-ui.test.js"] },
+        { "path": "src/electron/media-goal-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
+        { "path": "src/electron/video-generation-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/media-composition-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/speech-generation-ui.js", "tests": ["electron/speech-generation-ui.test.js"] },
+        { "path": "src/electron/audio-mixing-ui.js", "tests": ["electron/audio-mixing-ui.test.js"] },
+        { "path": "src/electron/audio-gallery-ui.js", "tests": ["electron/audio-gallery-ui.test.js"] },
+        { "path": "src/electron/temporary-session-ui.js", "tests": ["electron/temporary-session-ui.test.js"] },
+        { "path": "src/electron/media-gallery-ui.js", "tests": ["electron/media-gallery-ui.test.js"] },
+        { "path": "src/electron/sound-effect-ui.js", "tests": ["electron/audio-mixing-ui.test.js"] },
+        { "path": "src/electron/video-edit-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/gui-smoke-video-edit.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/gui-smoke-speech.js", "tests": ["electron/speech-generation-ui.test.js"] }
       ]
     },
     {

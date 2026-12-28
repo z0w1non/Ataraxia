@@ -4,6 +4,8 @@ import { isModelRejectionCategory, modelRejectionCategory } from '../../src/doma
 
 test('モデル拒否は本文を含まない固定分類に変換する', () => {
   const cases = [
+    ['answer', 'workflow_policy', { code: 'REPORTER_SECURITY_EVIDENCE' }, 'reporter_security_evidence'],
+    ['charactor', 'workflow_policy', {}, 'reporter_validation'],
     ['reporter', 'model_response', { code: 'MODEL_RESPONSE_EMPTY' }, 'empty_response'],
     ['reporter', 'workflow_policy', { code: 'REPORTER_SECURITY_EVIDENCE' }, 'reporter_security_evidence'],
     ['reporter', 'workflow_policy', { code: 'REPORTER_VERIFICATION_SCOPE' }, 'reporter_verification_scope'],

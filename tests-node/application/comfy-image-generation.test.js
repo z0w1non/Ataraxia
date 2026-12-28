@@ -1,4 +1,24 @@
 import { createImageWorkflowCatalog } from '../../src/application/image-workflow-catalog.js';
+import { createSdxlEditEvaluationCases } from '../../scripts/sdxl-edit-evaluation-cases.js';
+
+test('画像編集の実測計画は承認件数内で合成参照と寸法の整合を保つ', () => {
+  const options = { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456',
+    referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' };
+  for (const limit of [3, 12]) {
+    const cases = createSdxlEditEvaluationCases(limit), sources = new Map();
+    assert.equal(cases.length, limit);
+    for (const item of cases) {
+      assert.doesNotThrow(() => createComfyImageWorkflow(item.request, options));
+      if (!item.source) { sources.set(item.id, item.request); continue; }
+      const source = sources.get(item.source);
+      assert.ok(source);
+      const padding = item.request.edit.padding ?? { left: 0, right: 0, top: 0, bottom: 0 };
+      assert.equal(source.width + padding.left + padding.right, item.request.width);
+      assert.equal(source.height + padding.top + padding.bottom, item.request.height);
+    }
+  }
+  assert.throws(() => createSdxlEditEvaluationCases(4));
+});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crc32, deflateSync } from 'node:zlib';
@@ -7,9 +27,70 @@ import { EventEmitter } from 'node:events';
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createManagedImageGeneration } from '../../src/composition/managed-image-generation-runtime.js';
+import { createQueuedImageGeneration } from '../../src/composition/queued-image-generation.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 import { createComfyImageRuntime } from '../../src/composition/comfy-image-runtime.js';
 import { createComfyImageWorkflow } from '../../src/domain/comfy-image-workflow.js';
+import { createSdxlEditEvaluationWorkflows } from '../../scripts/sdxl-edit-evaluation-workflows.js';
+import { decodeEvaluationPng, measureSdxlEditPixels } from '../../scripts/measure-sdxl-edit-pixels.js';
+
+test('画像評価の合成ケースは編集方式と二つの工程版を選択できる', async () => {
+  const resolve = createSdxlEditEvaluationWorkflows('sd_xl_base_1.0.safetensors');
+  const cases = createSdxlEditEvaluationCases(12);
+  assert.equal(cases.length, 12);
+  assert.equal(createSdxlEditEvaluationCases(3).length, 3);
+  assert.throws(() => createSdxlEditEvaluationCases(4));
+  for (let index = 0; index < 4; index++) {
+    assert.equal(cases[index].memoryMode, 'automatic');
+    assert.equal(cases[index + 4].memoryMode, 'low_memory');
+    assert.deepEqual(cases[index].request, cases[index + 4].request);
+  }
+  for (const item of cases) {
+    const first = await resolve(item.request, 1), second = await resolve(item.request, 2);
+    assert.equal(first.id, second.id);
+    assert.equal(first.mode, item.request.edit?.mode ?? 'text');
+    assert.deepEqual(first.sampling, { sampler: 'euler', scheduler: 'normal' });
+    assert.deepEqual(second.sampling, { sampler: 'dpmpp_2m', scheduler: 'karras' });
+    assert.deepEqual(await resolve.resolveSelection({ id: first.id, version: 1, modelId: item.request.modelId,
+      edit: item.request.edit }), first);
+  }
+});
+
+test('画像評価は PNG の全フィルターを復元し編集範囲外の保持を測る', () => {
+  function fixture(width, height, channels, pixels) {
+    const chunk = (type, body) => {
+      const tag = Buffer.from(type), size = Buffer.alloc(4), checksum = Buffer.alloc(4);
+      size.writeUInt32BE(body.length); checksum.writeUInt32BE(crc32(Buffer.concat([tag, body])));
+      return Buffer.concat([size, tag, body, checksum]);
+    };
+    const stride = width * channels, raw = Buffer.alloc((stride + 1) * height);
+    const paeth = (a, b, c) => {
+      const p = a + b - c, distances = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+      return [a, b, c][distances.indexOf(Math.min(...distances))];
+    };
+    for (let y = 0; y < height; y++) {
+      const filter = y % 5; raw[y * (stride + 1)] = filter;
+      for (let x = 0; x < stride; x++) {
+        const i = y * stride + x, a = x >= channels ? pixels[i - channels] : 0;
+        const b = y ? pixels[i - stride] : 0, c = y && x >= channels ? pixels[i - stride - channels] : 0;
+        raw[y * (stride + 1) + x + 1] = (pixels[i] - [0, a, b, Math.floor((a + b) / 2), paeth(a, b, c)][filter]) & 255;
+      }
+    }
+    const header = Buffer.alloc(13); header.writeUInt32BE(width); header.writeUInt32BE(height, 4);
+    header[8] = 8; header[9] = channels === 4 ? 6 : 2;
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+      chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  }
+  const pixels = Buffer.from(Array.from({ length: 3 * 5 * 4 }, (_, index) => (index * 37) & 255));
+  const source = fixture(3, 5, 4, pixels), changed = Buffer.from(pixels); changed[0] += 5;
+  assert.deepEqual(decodeEvaluationPng(source).pixels, pixels);
+  const output = fixture(3, 5, 4, changed);
+  const measured = measureSdxlEditPixels(source, output, { mode: 'region', region: { x: 0, y: 0, width: 1, height: 1 } });
+  assert.equal(measured.inside.mean_rgb_difference, 5 / 3);
+  assert.equal(measured.outside.mean_rgb_difference, 0);
+  assert.equal(measured.outside.pixels, 14);
+  assert.throws(() => measureSdxlEditPixels(source, output, { mode: 'outpaint', padding: { left: 1, right: 0, top: 0, bottom: 0 } }));
+});
 import { validateGeneratedPng } from '../../src/platform/validate-generated-png.js';
 
 function png(width, height) {
@@ -96,8 +177,15 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
     const lora = { id: 'sample-lora', sha256: createHash('sha256').update(loraContent).digest('hex'),
       bytes: loraContent.length, ram_bytes: 1, vram_bytes: 1, locations: [{ ref: loraRef }] };
     const control = { ...lora, id: 'sample-control' };
-    let stopped = 0, marked = 0, checks = 0, filename, outputWidth = 64, outputHeight = 64;
+    let stopped = 0, marked = 0, checks = 0, filename, outputWidth = 64, outputHeight = 64, expectedSampler = 'euler';
+    let workflowState = { revision: 0, entries: [] };
+    const workflows = createImageWorkflowCatalog({ hasModel: async modelId => modelId === 'sample',
+      createId: () => '12345678-1234-4234-8234-123456789abc', now: () => 'now', store: {
+        read: async () => structuredClone(workflowState),
+        save: async (entries, revision) => { workflowState = { entries, revision: revision + 1 }; }
+      } });
     const runtime = createManagedImageGeneration({ directory: root,
+      workflowCatalog: workflows,
       catalog: { select: async query => ({ model: query.capability === 'image-lora' ? lora
         : query.capability === 'image-controlnet' ? control : query.capability === 'image-upscale' ? { ...model, id: 'sample-upscale' } : model, requiresAcquisition: false }), markUsed: async () => { marked++; } },
       installer: { inspect: async () => ({ directory: installation, version: 'test' }) },
@@ -123,6 +211,7 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
       fetchImpl: async (url, options) => {
         if (url.endsWith('/prompt')) {
           const graph = JSON.parse(options.body).prompt;
+          if (graph['5']?.class_type === 'KSampler') assert.equal(graph['5'].inputs.sampler_name, expectedSampler);
           if (graph['2'].class_type === 'UpscaleModelLoader') {
             assert.equal(graph['2'].inputs.model_name, model.sha256 + '.safetensors');
             assert.equal(graph['3'].class_type, 'ImageUpscaleWithModel');
@@ -182,6 +271,21 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
     assert.equal((await runtime.read(upscaled.id)).metadata.source, 'upscaled');
     assert.deepEqual(await readdir(path.join(root, 'comfyui-image-workspace', 'input')), []);
     await assert.rejects(runtime.upscale({ imageId: reference.id, modelId: 'sample-upscale', scale: 4 }), /dimensions/u);
+    const graph = createComfyImageWorkflow(request, { checkpoint: 'sample.safetensors', outputPrefix: 'ataraxia-1234567890123456' });
+    const definition = { name: 'Evaluation', modelId: 'sample', automatic: false, graph };
+    const first = await workflows.save(definition), secondGraph = structuredClone(graph);
+    secondGraph['5'].inputs.sampler_name = expectedSampler = 'dpmpp_2m';
+    secondGraph['5'].inputs.scheduler = 'karras';
+    await workflows.save({ ...definition, graph: secondGraph }, { id: first.id, version: 1 });
+    outputWidth = outputHeight = 64;
+    const queued = createQueuedImageGeneration({ directory: root, images: runtime });
+    try {
+      const selected = await queued.generate({ ...request, workflowId: first.id, workflowVersion: 2 });
+      assert.deepEqual((await queued.read(selected.id)).metadata.workflow, { id: first.id, version: 2 });
+      const [job] = await queued.jobs();
+      assert.equal(job.status, 'completed');
+      assert.deepEqual(job.checkpoints.image, { kind: 'image', id: selected.id, sha256: selected.sha256 });
+    } finally { await queued.close(); }
   } finally { isolated.cleanup(); }
 });
 
@@ -210,7 +314,9 @@ test('画像生成は固定工程、所有接続、容量判定と実 PNG 検証
     },
     artifacts: { save: async result => { calls.push('save'); assert.deepEqual(result.bytes, image); return { id: 'artifact' }; } }
   });
-  assert.deepEqual(await generate(request), { id: 'artifact' });
+  const stages = [];
+  assert.deepEqual(await generate(request, { reportStage: async stage => { stages.push(stage); } }), { id: 'artifact' });
+  assert.deepEqual(stages, ['generating', 'saving']);
   assert.deepEqual(calls, ['generation', '/prompt', '/history/' + id, '/view', 'save']);
   expectedSampler = 'dpmpp_2m';
   await generate(request, { workflow: { id, version: 1, mode: 'text', sampling: { sampler: expectedSampler, scheduler: 'karras' } } });
@@ -281,6 +387,10 @@ test('画像工程は版と自動選択を管理し、競合とモデル不一�
   await assert.rejects(catalog.save(input, { id: first.id, version: 1 }), { code: 'WORKFLOW_CONFLICT' });
   assert.equal(await catalog.resolve({ modelId: 'sample' }), null);
   assert.equal((await catalog.resolve({ id: first.id, modelId: 'sample' })).version, 2);
+  assert.equal((await catalog.resolve({ id: first.id, version: 1, modelId: 'sample' })).version, 1);
+  await assert.rejects(catalog.resolve({ id: first.id, version: 3, modelId: 'sample' }), /version/u);
+  await assert.rejects(catalog.resolve({ version: 1, modelId: 'sample' }), /version/u);
+  await assert.rejects(catalog.resolve({ id: first.id, version: 1, modelId: 'other' }), /mismatch/u);
   await assert.rejects(catalog.resolve({ id: first.id, modelId: 'sample', edit: { mode: 'reference' } }));
 });
 

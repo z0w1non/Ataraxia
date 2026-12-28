@@ -8,3 +8,14 @@ export function validateMediaCheckpoint(name, reference) {
   return { kind: reference.kind, id: reference.id, sha256: reference.sha256 };
 }
 
+// セッションの識別子だけを媒体の生成元として保存する。
+export function validateMediaOriginSession(value) {
+  if (value == null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+      || Object.keys(value).some(key => !['project', 'session'].includes(key))
+      || typeof value.project !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.project)
+      || typeof value.session !== 'string' || !/^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(value.session)) {
+    throw new TypeError('Invalid media origin session.');
+  }
+  return { project: value.project, session: value.session };
+}

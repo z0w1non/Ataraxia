@@ -2,7 +2,8 @@ import { projectConversationActions } from './conversation-action-model.js';
 import { proposePermissionFromDraft } from './agent-permission-ui.js';
 import { formatConversationTimestamp } from '../presentation/conversation-timestamp.js';
 import { projectWorkspaceChangeReview } from '../domain/workspace-change-review.js';
-import { conversationMediaKind } from '../domain/media-attachments.js';
+import { conversationPreviewKind } from '../domain/media-attachments.js';
+import { isWorkflowWorkRoleId } from '../domain/workflow-model.js';
 
 const builtInRoleIcons = new Set(['core', 'planner', 'executor', 'reviewer', 'improver', 'router', 'researcher',
   'verifier', 'security_reviewer', 'impact_reviewer', 'context_compressor', 'reporter', 'charactor', 'session_namer']);
@@ -54,9 +55,11 @@ export function projectConversationRoleHistory(workflowResult) {
   const roles = Array.isArray(workflowResult?.task?.roles) ? workflowResult.task.roles : [];
   const stages = Array.isArray(workflowResult?.task?.workflow?.stages) ? workflowResult.task.workflow.stages : [];
   const nonempty = (value) => typeof value === 'string' && value.trim() ? value : undefined;
+  const hasWork = history.some(entry => entry?.status === 'complete' && isWorkflowWorkRoleId(entry.role));
+  const directAnswer = !hasWork && history.some(entry => entry?.role === 'answer' && entry.status === 'complete');
   const projected = [];
   for (const entry of history) {
-    if (entry?.status !== 'complete') continue;
+    if (entry?.status !== 'complete' || entry.role === 'answer' || (entry.role === 'core' && directAnswer)) continue;
     const roleText = typeof entry.result?.role_text === 'string' ? entry.result.role_text : entry.report?.body;
     if (typeof roleText !== 'string' || !roleText.trim()) continue;
     const stage = stages.find((item) => item?.id === entry.phase && item.role === entry.role);
@@ -64,7 +67,7 @@ export function projectConversationRoleHistory(workflowResult) {
     const heading = (entry.role === 'core' ? nonempty(role?.display_name) : undefined)
       ?? nonempty(stage?.display_name) ?? nonempty(role?.display_name) ?? nonempty(entry.report?.heading)
       ?? nonempty(entry.role) ?? nonempty(entry.phase) ?? '';
-    const response = ['reporter', 'charactor'].includes(entry.role) ? nonempty(entry.result?.response_text) : undefined;
+    const response = ['answer', 'reporter', 'charactor'].includes(entry.role) ? nonempty(entry.result?.response_text) : undefined;
     if (response && roleText.trim() === response.trim()) continue;
     projected.push({ heading, roleIcon: builtInRoleIcons.has(entry.role) ? entry.role : undefined,
       body: roleText,
@@ -142,7 +145,7 @@ export function projectConversationRows(options) {
     const attachments = [];
     const mediaPreviews = kind === 'user_query' && typeof entry.entry_id === 'string' && Array.isArray(entry.attachments)
       ? entry.attachments.slice(0, 16).flatMap((path, index) => {
-        const mediaKind = conversationMediaKind(path);
+        const mediaKind = conversationPreviewKind(path);
         return mediaKind ? [{ entryId: entry.entry_id, index, path, kind: mediaKind }] : [];
       }) : [];
     if (kind === 'user_query') {

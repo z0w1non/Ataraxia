@@ -1,9 +1,21 @@
 import { inspectImageWorkflow } from '../../src/domain/image-workflow-catalog.js';
-import { findBackgroundPixels, validateBackgroundRemoval } from '../../src/domain/image-background-removal.js';
+import { birefnetSha256, createComfyBackgroundWorkflow, findBackgroundPixels, validateBackgroundRemoval } from '../../src/domain/image-background-removal.js';
 import { validateImagePostprocessing } from '../../src/domain/image-postprocessing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createComfyImageWorkflow, validateComfyImageOutput } from '../../src/domain/comfy-image-workflow.js';
+
+test('前景マスクの工程は固定し、背景除去の入力に任意のパスや設定を許可しない', () => {
+  const imageId = '12345678-1234-4234-8234-123456789abc';
+  assert.deepEqual(validateBackgroundRemoval({ imageId, method: 'birefnet' }), { operation: 'remove-background', imageId, method: 'birefnet' });
+  assert.throws(() => validateBackgroundRemoval({ imageId, method: 'birefnet', filename: '../x' }));
+  assert.throws(() => validateBackgroundRemoval({ imageId, method: 'unknown' }));
+  const assets = { filename: birefnetSha256 + '.safetensors', referenceName: 'ataraxia-input-' + imageId + '.png', outputPrefix: 'ataraxia-' + imageId };
+  const graph = createComfyBackgroundWorkflow(assets);
+  assert.equal(graph['2'].class_type, 'LoadBackgroundRemovalModel');
+  assert.deepEqual(graph['4'].inputs.mask, ['3', 0]);
+  assert.throws(() => createComfyBackgroundWorkflow({ ...assets, filename: '../model' }));
+});
 
 test('後処理は単一画像と対応寸法を要求し、工程順を固定する', () => {
   const stages = { upscale: { modelId: 'upscaler', scale: 2 }, background: { color: '#FFFFFF', tolerance: 20 } };

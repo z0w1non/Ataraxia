@@ -49,7 +49,7 @@ import { createLmStudioSdkTokenizerAdapter } from '../platform/lmstudio-sdk-toke
 import { createLocalModelTokenCountAdapter } from '../platform/local-model-token-count-adapter.js';
 import { createModelCompletionConfig } from '../platform/model-completion-config.js';
 import { createConfiguredRolePromptResolver } from '../platform/role-prompt-resolver.js';
-import { createRoleExecutionApplication } from '../application/role-execution-application.js';
+import { createRoleExecutionApplication, resolveConfiguredCoreGeneration } from '../application/role-execution-application.js';
 import { createSessionWorkspaceResolver } from '../platform/session-workspace-resolver.js';
 import { createWorkspaceChangeAdapter } from '../platform/workspace-change-adapter.js';
 import { createWorkspaceExecutionApplication } from '../application/workspace-execution-application.js';
@@ -81,7 +81,7 @@ function resolveConfiguredPath(pathApi, configurationRoot, configured, fallbackN
 export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, configurationPath,
   applicationConfig, fileSystem, paths, logger, workflowLogger = logger, platform = process.platform,
   sendCompletion = createCompletionHttpAdapter(), tokenizeWithSdk, countTokens: countTokensAdapter,
-  getMaxWorkflowRoles: getMaxWorkflowRolesAdapter, resolveCoreGenerationConfig,
+  getMaxWorkflowRoles: getMaxWorkflowRolesAdapter, resolveCoreGenerationConfig = resolveConfiguredCoreGeneration,
   now = () => new Date(), monotonicNow = () => performance.now(), createId = randomUUID, restrictedLocalWeb = false,
   verifyUserIntent, verifyGoalControlIntent } = {}) {
   if (typeof userDataRoot !== 'string' || !userDataRoot || typeof repositoryRoot !== 'string' || !repositoryRoot

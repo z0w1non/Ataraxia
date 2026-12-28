@@ -1,4 +1,4 @@
-import { validateWorkspaceMedia } from '../domain/media-attachments.js';
+import { validateConversationVideoPreview, validateWorkspaceMedia } from '../domain/media-attachments.js';
 import { createHash } from 'node:crypto';
 
 const definitions = Object.freeze({
@@ -21,7 +21,7 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
   const { pathApi } = paths;
   const mimeByExtension = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
     wav: 'audio/wav', mp3: 'audio/mpeg', flac: 'audio/flac' };
-  async function readWorkspacePath(root, selected, { maxFileBytes = 10_485_760 } = {}) {
+  async function readWorkspacePath(root, selected, { maxFileBytes = 10_485_760, videoPreview = false } = {}) {
     if (!within(root, selected, pathApi)) throw new RangeError('Selected media must be inside the active workspace.');
     const realRoot = await fileSystem.realpath(root);
     const realSelected = await fileSystem.realpath(selected);
@@ -37,13 +37,14 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
       if (isLast && Number.isFinite(info.size) && info.size > maxFileBytes) throw new RangeError('Selected media exceeds its configured file-size limit.');
     }
     const extension = pathApi.extname(selected).slice(1).toLowerCase();
-    const kind = ['png', 'jpg', 'jpeg', 'webp'].includes(extension) ? 'image' : 'audio';
+    const kind = videoPreview && extension === 'mp4' ? 'video' : ['png', 'jpg', 'jpeg', 'webp'].includes(extension) ? 'image' : 'audio';
     const bytes = await fileSystem.readFile(selected);
     if (!Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > maxFileBytes) {
       throw new RangeError('Selected media exceeds its configured file-size limit.');
     }
-    const media = validateWorkspaceMedia({ path: pathApi.relative(root, selected).split(pathApi.sep).join('/'),
-      mime_type: mimeByExtension[extension], data_base64: bytes.toString('base64'), byte_length: bytes.length }, kind);
+    const record = { path: pathApi.relative(root, selected).split(pathApi.sep).join('/'),
+      mime_type: kind === 'video' ? 'video/mp4' : mimeByExtension[extension], data_base64: bytes.toString('base64'), byte_length: bytes.length };
+    const media = kind === 'video' ? validateConversationVideoPreview(record) : validateWorkspaceMedia(record, kind);
     return { ...media, kind, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
   return Object.freeze({
@@ -123,11 +124,11 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
       if (media.kind !== kind) throw new TypeError('Selected media extension does not match the requested kind.');
       return validateWorkspaceMedia(media, kind);
     },
-    async readSelected({ workspaceRoot, paths: selectedPaths, maxFileBytes = 262_144, maxTotalBytes = 524_288 } = {}) {
+    async readSelected({ workspaceRoot, paths: selectedPaths, maxFileBytes = 262_144, maxTotalBytes = 524_288, videoPreview = false } = {}) {
       if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
           || !Array.isArray(selectedPaths) || selectedPaths.length > 16
           || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1
-          || !Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < 1) {
+          || !Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < 1 || typeof videoPreview !== 'boolean') {
         throw new TypeError('Selected workspace media paths or limits are invalid.');
       }
       const root = pathApi.resolve(workspaceRoot);
@@ -143,7 +144,7 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
         const selected = pathApi.resolve(root, ...relativePath.split('/'));
         if (seen.some((existing) => paths.pathsEqual(existing, selected))) throw new TypeError('Selected media paths must be unique.');
         seen.push(selected);
-        const item = await readWorkspacePath(root, selected, { maxFileBytes });
+        const item = await readWorkspacePath(root, selected, { maxFileBytes, videoPreview });
         total += item.byte_length;
         if (total > maxTotalBytes) throw new RangeError('Selected media exceeds its aggregate size limit.');
         media.push(item);

@@ -266,24 +266,28 @@ test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操
   const profileFlow = source.match(/const sessionProfilePlacements = \[\];[\s\S]*?const profileImportButton =/u)?.[0] ?? '';
   assert.match(profileFlow, /sessionActionsSummary\.click\(\)/u,
     'Sessionプロフィールの前に親「その他の操作」summaryを開いてください');
-  assert.match(profileFlow, /data-session-submenu-trigger="agent-profile"[\s\S]{0,500}sessionProfileTrigger\.focus\(\)/u,
-    'Sessionプロフィールは親Popover項目へのフォーカス・ホバー操作で開いてください');
-  assert.match(profileFlow, /sessionProfileTrigger\.dispatchEvent\(new PointerEvent\('pointerenter'/u,
-    '既にフォーカス済みのtriggerでも、利用者のhover経路からsubmenuを開いてください');
-  assert.doesNotMatch(profileFlow, /if\s*\(!sessionProfilePanel\.matches\(':popover-open'\)\)\s*sessionProfileTrigger\.click\(\)/u,
-    '親Popover配下のsubmenuをクリック開閉扱いにしないでください');
+  assert.match(profileFlow, /data-session-submenu-trigger="agent-profile"[\s\S]*?sessionProfileTrigger\.click\(\)/u,
+    'Sessionプロフィールは親Popover項目のクリックで開いてください');
+  assert.match(profileFlow, /openSessionProfileSettings = async[\s\S]*?sessionProfileTrigger\?\.getClientRects\(\)\.length > 0/u,
+    'プロフィール項目を含む親メニューの表示を確認してください');
+  assert.match(profileFlow, /trigger\.click\(\)[\s\S]*?waitForDom\(\(\) => parent\.matches\(':popover-open'\)/u,
+    '祖先のPopoverは利用者の操作で順に開き、表示を待ってください');
+  assert.doesNotMatch(profileFlow, /parent\.showPopover\(\)/u,
+    '祖先Popoverを直接開いて操作経路を省略しないでください');
   assert.match(profileFlow, /revealSidebarControl\([\s\S]{0,100}sessionActionsSummary, 'session-actions-summary', sessionProfilePlacements\)/u,
     '親summaryのProject sidebar scroll到達性を実測してください');
   assert.match(source, /const measureOverlayControl = async \(control, name, placements\)/u,
     'Popover内のコントロールは画面内のオーバーレイ配置で測定してください');
   assert.match(source, /const parentMenu = control\.closest\('\.session-management-menu, \.project-context-menu'\)[\s\S]{0,450}parentMenu\.scrollTop \+= rect\.bottom - menuRect\.bottom/u,
     'Project／Sessionメニュー内で表示領域からはみ出した項目を内部スクロールで到達可能にしてください');
-  assert.match(source, /control\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/u,
-    '画面下端にある親メニュー項目を測定する前に、メニュー内部で可視化してください');
+  assert.doesNotMatch(source.match(/const measureOverlayControl = async[\s\S]*?const projectProfileReadyDeadline/u)?.[0] ?? '',
+    /control\.scrollIntoView\(/u, 'Popoverの測定で祖先のサイドバーをスクロールしないでください');
   assert.match(source, /const viewportRoundingTolerance = 8;[\s\S]{0,500}rect\.bottom <= viewport\.bottom \+ viewportRoundingTolerance/u,
     'ウィンドウ境界のDIP丸め誤差を測定許容幅として明示してください');
-  assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileTrigger, 'session-profile-trigger', sessionProfilePlacements\)/u,
+  assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileTrigger, 'session-profile-trigger', \[\]\)/u,
     'Sessionプロフィールのsubmenu triggerをsidebar scrollportで測らないでください');
+  assert.match(profileFlow, /sessionProfilePlacements\.push\(sessionProfileTriggerPlacement\)/u,
+    '表示確認後に測った起点を一度だけ配置検査に含めてください');
   assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileSelect, 'select-' \+ name, sessionProfilePlacements\)/u,
     'SessionプロフィールselectをPopoverの表示配置で測定してください');
   assert.match(profileFlow, /measureOverlayControl\([\s\S]{0,120}sessionProfileSave, 'save-' \+ name, sessionProfilePlacements\)/u,

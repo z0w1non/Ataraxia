@@ -48,6 +48,25 @@ test('固定モデルは取得前後を区別し管理資産をカタログ操�
   } finally { isolated.cleanup(); }
 });
 
+test('固定姿勢制御モデルは導入済み資産だけを制御用に選択する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    let installed = false;
+    const catalog = createMediaModelCatalogRuntime({ directory: isolated.root, managedDirectory: path.join(isolated.root, 'managed'),
+      authorize: async () => true, resolveCuratedLocation: async id => {
+        assert.equal(id, 'controlnet-openpose-sdxl'); return installed ? 'verified-pose' : null;
+      } });
+    const request = { mode: 'custom', modelId: 'controlnet-openpose-sdxl', capability: 'image-controlnet', platform: 'win32',
+      backends: ['comfyui-nvidia'], ram_bytes: 8 * 1024 ** 3, vram_bytes: 8 * 1024 ** 3 };
+    assert.equal((await catalog.select(request)).requiresAcquisition, true);
+    installed = true;
+    const selected = await catalog.select(request);
+    assert.equal(selected.requiresAcquisition, false);
+    assert.deepEqual(selected.model.locations, [{ ref: 'verified-pose', owned: false }]);
+    assert.equal((await catalog.select({ ...request, capability: 'image' })).model, null);
+  } finally { isolated.cleanup(); }
+});
+
 test('実ファイルの登録・共有・移動と所有外の削除拒否を検証する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {

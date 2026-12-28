@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+test('プロファイル操作位置の診断を失敗報告に残す', () => {
+  const output = summarizeGuiSmokeFailure('GUI smoke failed checks: sessionProfileLayoutValid\n'
+    + 'GUI smoke profile layout diagnostics:{"reachable":false,"layout":{"valid":false}}\n');
+  assert.match(output, /GUI smoke profile layout diagnostics:.*"reachable":false/u);
+  assert.match(formatElectronSmokeFailure({ code: 1, stdout:
+    'GUI smoke profile layout diagnostics:{"none":false}\n' }), /profile layout diagnostics:.*"none":false/u);
+});
+
+test('プロフィールの到達性診断を失敗報告に残す', () => {
+  const line = 'GUI smoke profile reachability diagnostics:{"placements":[{"name":"session-profile-trigger","reachable":false}]}';
+  assert.match(summarizeGuiSmokeFailure('GUI smoke failed checks: sessionProfileControlsReachable\n' + line),
+    /session-profile-trigger/u);
+  assert.match(formatElectronSmokeFailure({ code: 1, stderr: line }), /session-profile-trigger/u);
+});
+
+test('セッション切替の診断は真偽値だけを保持する', () => {
+  const detail = formatElectronSmokeFailure({ code: 1, stdout:
+    'GUI smoke session switch diagnostics: {"gateStarted":true,"start":{"started":true,"text":"private"},"completion":{"completed":false}}\n' });
+  assert.match(detail, /GUI session switch states:.*"completion":\["completed"\]/u);
+  const stateLine = detail.split('\n').find(line => line.startsWith('GUI session switch states:'));
+  assert.doesNotMatch(stateLine, /private/u);
+});
+
 test('GUI失敗時に依頼キューの段階別診断を保持する', () => {
   const detail = formatElectronSmokeFailure({ code: 1, stderr:
     'GUI smoke failed checks: requestQueueAutoDispatch\nGUI smoke request queue failure: {"gate":false}\n' });
@@ -134,6 +157,11 @@ test('keeps both child output streams when reporting an Electron startup failure
   assert.match(detail, /exited with 7/);
   assert.match(detail, /Child stdout:\nrenderer bootstrap marker/);
   assert.match(detail, /Child stderr:\nchromium startup marker/);
+});
+
+test('設定と表示の失敗診断を上限付きで保持する', () => {
+  const detail = formatElectronSmokeFailure({ code: 1, stderr: 'GUI smoke model settings: {"saved":false}\nprivate text' });
+  assert.match(detail, /GUI smoke model settings: \{"saved":false\}/u);
 });
 
 test('reports a signal when the child has no exit code and omits empty streams', () => {

@@ -16,15 +16,15 @@ export function createModuleSpecifierReader(parse = collectRelativeModuleSpecifi
 // 内容が変われば監査をやり直すまで全件へ戻す。
 const auditedRuntimeBoundaries = new Map([
   // bridgeは固定のelectron応答を返すVM内の偽require、評価テストの動的importは文字列fixture。
-  ['tests-node/electron/project-bridge.test.js', '8c21b4dd4fb0a669e3f612a3833f9d76d2c30306dc61859f0f2afded81be1c06'],
+  ['tests-node/electron/project-bridge.test.js', '711d1d339970b37ba695537b0eb34930e2e5602e0b349f6a45f26cfec0a713b5'],
   ['tests-node/test-infrastructure/test-detection-evaluation.test.js', '6c88d084454a46413fc51a2f260d98f362b98d02aa4e5561ba4d1e3e07fca5ec'],
   // 表示・非表示スモークのcreateRequireは固定のelectronだけを読み込む。
-  ['tests-node/run-electron-gui-smoke.js', '617c4091b76109672b8195cd04716baf33b083f9c8df6a2b1335c5869bb3df2a'],
-  ['tests-node/run-electron-hidden-ui-smoke.js', 'c36c3ceb575c23e97168dbabee0516c802d221dbb55293c267eaded96e39840b'],
+  ['tests-node/run-electron-gui-smoke.js', 'beffc0f169ed7d84f87626cd665f0287470877eded696f5ccd742dca5957ee4a'],
+  ['tests-node/run-electron-hidden-ui-smoke.js', '13e21a31a01892f28c7e8846ac243ef641ab732a6c2e900aa4c094b15dda610d'],
   ['scripts/ensure-electron-windows-sandbox-access.js', 'b7651115b799261397abf6b3eee311fbbb91f602101814021920587952914390'],
   ['src/platform/lmstudio-sdk-tokenizer-adapter.js', '8bffd68f0526296bb6d1f67077c1bb61a9c0526e769497a168e807e09e868195'],
   ['src/platform/node-command-regex-matcher.js', '9a74e27c045113f13ed92898f160157b7d4193a823cc36a7851da12874974af0'],
-  ['tests-node/test-infrastructure/legacy-source-classification.test.js', 'c0bad1d77b1077493794b7f7db8a02e091eb4a3b67b1d29727f7eb9d5c276539'],
+  ['tests-node/test-infrastructure/legacy-source-classification.test.js', '237396a369746f6d0fddc93112f25e07c2b878eaf23ab7f85483944af3689982'],
   // 固定のelectronパッケージと固定引数のGitだけを読み込む。変更時は再監査する。
   ['tests-node/run-electron-node-suite.js', 'cb678e523d206fb4f87e192403a5d0f8afe6c374390e2dbd163f9bf8b5295826'],
   ['tests-node/run-electron-runtime-smoke.js', 'e7abeff9eb07db88c9f17212360e2485c34dda44d129b5038446d31dd7bb0f33'],

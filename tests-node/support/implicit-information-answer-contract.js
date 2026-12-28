@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
 const patterns = {
   arithmetic: {
     outcome: /(?:2\s*(?:足す|たす|加える|\+|＋)\s*2\s*(?:は|が|=|＝)\s*4|2つと2つ.{0,24}4|2\s*(?:足す|たす|加える)\s*2.{0,12}4)/u,
@@ -27,7 +28,7 @@ export function evaluateImplicitWorkflow({ scenario, before, after, executedRole
   const roles = Array.isArray(executedRoles) ? executedRoles.filter((role) => !internal.has(role)) : [];
   const results = Array.isArray(roleResults) ? roleResults.filter((entry) => !internal.has(entry?.role)) : [];
   return Array.isArray(before) && before.length === 0 && Array.isArray(after) && after.length === 0
-    && roles.length === 2 && roles[0] === 'researcher' && roles[1] === 'reporter'
+    && roles.length === 2 && roles[0] === 'researcher' && isFinalAnswerRole(roles[1])
     && results.length === 2 && results.every((entry, index) => entry.role === roles[index])
     && roleResults.every((entry) => !entry.commands_run?.length && !entry.files_changed?.length)
     && results[1].result?.response_text === responseText && satisfiesImplicitInformationAnswer(responseText, scenario);

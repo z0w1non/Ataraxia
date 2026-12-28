@@ -9,7 +9,7 @@ export function assertUserVisibleLanguage(output, language, roleId) {
     const prose = typeof value === 'string' ? value.replace(/"[^"\r\n]*"|「[^」\r\n]*」|https?:\/\/\S+|\b[\w.-]+\.[a-z]{2,5}\b/giu, ' ') : '';
     const englishWords = (prose.match(/\b[A-Za-z]{2,}\b/gu) ?? []).length;
     const japaneseCharacters = (prose.match(/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/gu) ?? []).length;
-    const predominantlyEnglish = japanese && roleId === 'reporter' && field === 'response_text'
+    const predominantlyEnglish = japanese && ['answer', 'reporter', 'charactor'].includes(roleId) && field === 'response_text'
       && englishWords >= 12 && japaneseCharacters < englishWords * 1.5;
     if (typeof value === 'string' && /\p{L}/u.test(value) && (!expected.test(value) || predominantlyEnglish)) {
       throw Object.assign(new TypeError(`Role '${roleId}' field '${field}' must contain text in the configured ${japanese ? 'Japanese' : 'English'} output language. Write the complete explanation in that language; preserve quoted source text as needed.`), {

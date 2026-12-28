@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { validateMediaCheckpoint } from '../domain/media-checkpoint.js';
+import { validateMediaJobStage } from '../domain/media-job-stage.js';
 import lockfile from 'proper-lockfile';
 
 const owner = 'ataraxia-media-jobs-v1';
@@ -19,6 +20,7 @@ function validate(jobs) {
         || !Number.isSafeInteger(job.sequence) || job.sequence < 0 || !Number.isSafeInteger(job.attempt)
         || job.attempt < 0 || !job.request || typeof job.request !== 'object')) throw new Error('Invalid media job state.');
   for (const job of jobs) {
+    if (job.stage !== undefined) validateMediaJobStage(job.stage);
     if (job.started !== undefined && (typeof job.started !== 'string' || !Number.isFinite(Date.parse(job.started)))) throw new Error('Invalid media start time.');
     if (job.progress !== undefined && (!Number.isSafeInteger(job.progress) || job.progress < 0 || job.progress > 100)) throw new Error('Invalid media progress.');
     if (job.checkpoints !== undefined) {
@@ -28,10 +30,12 @@ function validate(jobs) {
   }
   return jobs;
 }
-export function createMediaJobStorage({ directory } = {}) {
+export function createMediaJobStorage({ directory, namespace = 'default' } = {}) {
   if (!path.isAbsolute(directory ?? '')) throw new TypeError('An absolute media job directory is required.');
   directory = path.resolve(directory);
-  const file = path.join(directory, 'media-jobs.json');
+  if (!['default', 'mixed', 'video'].includes(namespace)) throw new TypeError('Invalid media job namespace.');
+  const name = namespace === 'default' ? 'media-jobs' : namespace + '-media-jobs';
+  const file = path.join(directory, name + '.json');
   async function read() {
     await regular(directory, true);
     let info;
@@ -43,8 +47,8 @@ export function createMediaJobStorage({ directory } = {}) {
   }
   return Object.freeze({ read, async save(jobs, revision) {
     validate(jobs); await regular(directory, true);
-    const release = await lockfile.lock(directory, { realpath: true, retries: 0, lockfilePath: path.join(directory, '.media-jobs-lock') });
-    const temporary = path.join(directory, '.media-jobs-' + randomUUID() + '.tmp');
+    const release = await lockfile.lock(directory, { realpath: true, retries: 0, lockfilePath: path.join(directory, '.' + name + '-lock') });
+    const temporary = path.join(directory, '.' + name + '-' + randomUUID() + '.tmp');
     let created = false;
     try {
       const current = await read();

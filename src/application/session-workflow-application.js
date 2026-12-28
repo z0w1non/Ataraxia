@@ -101,9 +101,10 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
           && !isReporterContinuationCurrent(await workflowDependencies.getConversation(projectName, sessionId), current.state, { pendingRequest: request })) {
         throw Object.assign(new Error('The latest answer no longer matches the workflow.'), { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
       }
-      const conversationMessages = workflowDependencies.getConversation
-        ? getConversationContextMessages(await workflowDependencies.getConversation(projectName, sessionId), current.state)
-        : [];
+      const conversationMessages = workflowDependencies.getConversationMessages
+        ? await workflowDependencies.getConversationMessages(projectName, sessionId)
+        : workflowDependencies.getConversation
+          ? getConversationContextMessages(await workflowDependencies.getConversation(projectName, sessionId), current.state) : [];
       const executionConfig = structuredClone(config);
       if (workflowDependencies.configurationSettingReferenceApplication && typeof request === 'string' && request.trim()) {
         const settingReferences = await workflowDependencies.configurationSettingReferenceApplication.search(request);

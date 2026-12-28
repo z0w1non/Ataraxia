@@ -23,7 +23,7 @@ test('セッション削除は共通メニュー行のアイコン配置を使�
   const ui = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   assert.match(ui, /danger: \[action\('delete', 'trash'/u);
-  assert.match(css, /\.project-context-menu\[popover\] \.session-menu-group > button[\s\S]{0,200}border:\s*0/u);
+  assert.match(css, /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\.ui-button\s*\{[^}]*border:\s*0/u);
   assert.match(css, /button\[data-icon="trash"\]::before\s*\{[^}]*trash\.svg/u);
 });
 

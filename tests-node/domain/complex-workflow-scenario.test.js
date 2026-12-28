@@ -32,6 +32,10 @@ function fixture(id = 'migration') {
 
 test('複雑な移行と取込の成果物・全ロール・監査・最終回答を検証する', () => {
   for (const id of ['migration', 'data_import']) assert.equal(evaluateComplexWorkflow(fixture(id)).valid, true);
+  for (const id of ['migration', 'data_import']) {
+    const value = fixture(id); value.executedRoles[value.executedRoles.length - 1] = 'answer';
+    value.roleResults.at(-1).role = 'answer'; assert.equal(evaluateComplexWorkflow(value).valid, true);
+  }
 });
 
 test('複雑なワークフローの欠落、順序違い、根拠不足と未確認の断定を拒否する', () => {

@@ -20,6 +20,13 @@ export function resolveConfiguredTaskRoles(roleContracts) {
   }
   const ids = new Set(roles.map(role => role?.id));
   const ordering = candidates.after_if_selected ?? {};
+  const substitutes = candidates.substitutes_for ?? {};
+  if (!substitutes || typeof substitutes !== 'object' || Array.isArray(substitutes)
+      || Object.entries(substitutes).some(([id, targets]) => !Object.hasOwn(candidates.purposes, id)
+        || !Array.isArray(targets) || !targets.length || new Set(targets).size !== targets.length
+        || targets.some(target => !['researcher', 'reviewer', 'planner'].includes(target) || !ids.has(target)))) {
+    throw new TypeError('Candidate role substitutions are invalid.');
+  }
   if (!ordering || typeof ordering !== 'object' || Array.isArray(ordering)
       || Object.entries(ordering).some(([id, after]) => !Object.hasOwn(candidates.purposes, id)
         || !Array.isArray(after) || new Set(after).size !== after.length || after.some(other =>
@@ -45,6 +52,7 @@ export function resolveConfiguredTaskRoles(roleContracts) {
     ids.add(id);
     const predecessors = Object.hasOwn(ordering, id) ? ordering[id].filter(other => enabledIds.has(other)) : [];
     return { id, system_prompt: `agent_${id}`, purpose: candidates.purposes[id],
+      ...(Object.hasOwn(substitutes, id) ? { substitutes_for: [...substitutes[id]] } : {}),
       ...(predecessors.length ? { after_if_selected: predecessors } : {}),
       input_schema_ref: candidates.input_schema_ref, output_schema_ref: candidates.output_schema_ref,
       message_structure: { roles: ['system', 'user'] } };
@@ -83,6 +91,7 @@ export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
       display_name: typeof localizedName === 'string' && localizedName.trim() ? localizedName : role.id,
       system_prompt: role.system_prompt,
       purpose: role.purpose,
+      ...(role.substitutes_for ? { substitutes_for: [...role.substitutes_for] } : {}),
       ...(role.after_if_selected ? { after_if_selected: [...role.after_if_selected] } : {}),
       input_schema: resolveSchema(roleContracts, role.input_schema_ref),
       output_schema: outputSchema,

@@ -238,9 +238,11 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
     save.dataset.permissionAction = 'review';
     const approval = button('承認と監査', () => void showApprovals());
     approval.dataset.permissionAction = 'approvals';
+    const closeButton = button('閉じる', close);
+    closeButton.dataset.permissionAction = 'close';
     dialog.replaceChildren(title, identity, field('検索', search), field('変更項目のみ', changed), field('プリセット', preset),
       rows, field('対象別例外（JSON）', exceptions), targetDetails, field('独自プリセット名', presetName), presetSave,
-      preview, status, reset, inherit, save, approval, button('再読込', () => void open(scope, opener)), button('閉じる', close));
+      preview, status, reset, inherit, save, approval, button('再読込', () => void open(scope, opener)), closeButton);
     updateExceptions(); renderRows(); void refreshPreview();
   }
   function confirmAction(title, details, action) {

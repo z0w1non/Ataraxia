@@ -7,6 +7,16 @@ import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 const root = path.resolve('C:/synthetic/session/workspace');
 const png = Buffer.from('89504e470d0a1a0a00000000', 'hex');
 
+test('動画の読取は明示したプレビュー経路に限る', async () => {
+  const data = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+  const { port } = createPort({ selected: path.join(root, 'clips', 'a.mp4'), data });
+  const options = { workspaceRoot: root, paths: ['clips/a.mp4'], maxFileBytes: 1024, maxTotalBytes: 1024 };
+  await assert.rejects(port.readSelected(options));
+  const [video] = await port.readSelected({ ...options, videoPreview: true });
+  assert.equal(video.kind, 'video'); assert.equal(video.mime_type, 'video/mp4');
+  await assert.rejects(port.pick({ workspaceRoot: root, kind: 'video' }));
+});
+
 function createPort({ selected = path.join(root, 'images', 'sample.png'), linked = false, data = png } = {}) {
   let opened;
   const port = createWorkspaceMediaFilePort({

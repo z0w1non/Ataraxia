@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertCoreWorkflowMatchesRequest } from '../../src/domain/core-workflow-intent.js';
+import { assertCoreWorkflowMatchesRequest, getRequiredCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
+
+test('明示された読取専用の代替ロールだけを対応する工程で許可する', () => {
+  const roles = [{ id: 'researcher' }, { id: 'reviewer' }, { id: 'analyst', substitutes_for: ['researcher'] },
+    { id: 'critic', substitutes_for: ['reviewer'] }, { id: 'executor' }, { id: 'verifier' }];
+  const goal = 'Explain why the total differs.';
+  assert.deepEqual(getRequiredCoreWorkflowRoles(goal, roles), ['researcher']);
+  assert.equal(assertCoreWorkflowMatchesRequest(goal, design('analyst'), roles.map(role => role.id), roles), true);
+  assert.throws(() => assertCoreWorkflowMatchesRequest(goal, design('critic'), roles.map(role => role.id), roles), /researcher/u);
+  assert.throws(() => assertCoreWorkflowMatchesRequest(goal, design('analyst', 'reviewer'), roles.map(role => role.id), roles), /exactly one/u);
+  const change = 'Implement the change and verify it.';
+  assert.deepEqual(getRequiredCoreWorkflowRoles(change, roles), ['executor', 'verifier']);
+  assert.throws(() => assertCoreWorkflowMatchesRequest(change, design('analyst'), roles.map(role => role.id), roles), /executor/u);
+});
 
 const availableRoles = ['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver'];
 const design = (...roles) => ({ workflow: { roles: roles.map((role) => ({ role, display_name: role })) } });

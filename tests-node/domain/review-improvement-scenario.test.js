@@ -17,6 +17,8 @@ test('改善計画はレビュー根拠と順序を保持し、原本を変更�
     responseText: 'discount_pricing.py の割引率の式をまず修正し、200 の10%が180になるテストを追加する計画です。未適用です。' };
   run.roleResults = [reviewer, improver, report(run.responseText)];
   assert.equal(evaluateReviewImprovement(run), true);
+  assert.equal(evaluateReviewImprovement({ ...run, executedRoles: ['core', 'reviewer', 'improver', 'answer'],
+    roleResults: [reviewer, improver, { ...run.roleResults[2], role: 'answer' }] }), true);
   assert.equal(evaluateReviewImprovement({ ...run, after: [artifact(original.path, 'changed')] }), false);
   assert.equal(evaluateReviewImprovement({ ...run, roleResults: [reviewer, { ...improver, result: { ...improver.result, changes: [...improver.result.changes].reverse() } }] }), false);
   assert.equal(evaluateReviewImprovement({ ...run, responseText: run.responseText + ' 修正しました。' }), false);

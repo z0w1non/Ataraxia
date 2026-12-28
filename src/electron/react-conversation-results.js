@@ -2,7 +2,7 @@ import { createElement as element } from 'react';
 import { FilePathLabel, UiButton } from './react-ui-components.js';
 
 export function createTemporaryMessageRows(messages) {
-  return messages.map((message, index) => element('li', { key: index,
+  return messages.map((message, index) => element('li', { key: 'temporary:' + index, 'data-list-key': 'temporary:' + index,
     'data-entry-kind': message.role === 'user' ? 'user_query' : 'assistant_report' },
   element('p', null, message.content)));
 }

@@ -24,6 +24,8 @@ test('日本語指定の回答に英語の説明文を混ぜた出力を拒否�
   const response = 'The word it in this phrase is not explicitly defined in the text. The condition clears is not explicitly defined in the text. 読み取り専用の確認のみで、ファイルは変更していません。';
   assert.throws(() => assertUserVisibleLanguage({ role_text: '確認しました', response_text: response }, 'ja', 'reporter'),
     { code: 'ROLE_OUTPUT_LANGUAGE_MISMATCH' });
+  assert.throws(() => assertUserVisibleLanguage({ role_text: '確認しました', response_text: response }, 'ja', 'answer'),
+    { code: 'ROLE_OUTPUT_LANGUAGE_MISMATCH' });
   assert.doesNotThrow(() => assertUserVisibleLanguage({
     role_text: '確認しました', response_text: 'onboarding-checklist.md の「Wait until it clears.」の指示対象と完了条件は未定義です。'
   }, 'ja', 'reporter'));

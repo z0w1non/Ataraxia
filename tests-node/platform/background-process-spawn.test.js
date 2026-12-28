@@ -21,7 +21,7 @@ test('Windowsだけ非表示ランチャーを経由し起動失敗時に直接�
     spawnProcess: (...args) => { calls.push(args); return 'child'; } });
   const options = { detached: false, shell: false, stdio: ['ignore', 'pipe', 'pipe'] };
   assert.equal(start('C:\\app\\koboldcpp.exe', ['--model', 'a b'], options), 'child');
-  assert.deepEqual(calls, [['C:\\app\\launcher.exe', ['C:\\app\\koboldcpp.exe', '--model', 'a b'],
+  assert.deepEqual(calls, [['C:\\app\\launcher.exe', ['--ataraxia-owner-pid', String(process.pid), 'C:\\app\\koboldcpp.exe', '--model', 'a b'],
     { ...options, windowsHide: true }]]);
   const failed = createPlatformBackgroundSpawn({ platform: 'win32',
     resolveWindowsLauncher: () => { throw new Error('launcher unavailable'); },

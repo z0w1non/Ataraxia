@@ -1,5 +1,25 @@
-const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
-export const isFinalAnswerRole = (id) => id === 'reporter' || id === 'charactor';
+const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
+export const isFinalAnswerRole = (id) => id === 'answer' || id === 'reporter' || id === 'charactor';
+
+// 最終回答の契約は作業ロールの登録に依存しない。
+export function withAnswerContract(task) {
+  const existing = task.roles.find(role => role.id === 'answer');
+  if (existing) {
+    if (existing.contract === 'final-answer-v1') return task;
+    throw invalid('Reserved answer identifier is already in use.');
+  }
+  const string = { type: 'string' };
+  const role = { id: 'answer', contract: 'final-answer-v1', system_prompt: '', display_name: 'Answer', purpose: 'Answer the user directly in the requested language and style. Use available work results when relevant.',
+    input_schema: { type: 'object', required: ['goal', 'constraints', 'phase', 'latest_stage', 'results', 'user_output_language', 'internal_language'],
+      properties: { goal: string, context: string, constraints: { type: 'array', items: string }, phase: string,
+        latest_stage: string, results: { type: 'object' }, context_summary: { anyOf: [{ type: 'object' }, { type: 'null' }] },
+        workspace_media: { type: 'array', items: { type: 'object', properties: { path: string, mime_type: string, sha256: string,
+          byte_length: { type: 'integer', minimum: 1 } }, required: ['path', 'mime_type', 'sha256', 'byte_length'], additionalProperties: false } },
+        user_output_language: string, internal_language: string }, additionalProperties: false },
+    output_schema: { type: 'object', properties: { role_text: { type: 'string', minLength: 1, pattern: '\\S' },
+      response_text: string, result: { type: 'string', minLength: 1 } }, required: ['role_text', 'response_text', 'result'], additionalProperties: false } };
+  return { ...task, roles: [...task.roles, role] };
+}
 
 export function isWorkflowWorkRoleId(id) {
   return typeof id === 'string' && id.length > 0 && !internalRoleIds.has(id);
@@ -50,8 +70,8 @@ function validateDynamicPlan(task, coreResult, maxWorkflowRoles, finalRole) {
     throw invalid('Core role did not provide workflow.roles.');
   }
   const roleSpecs = coreResult.workflow.roles;
-  if (roleSpecs.length < 1 || roleSpecs.length > maxWorkflowRoles) {
-    throw invalid(`Designed workflow must contain between 1 and the configured maximum of ${maxWorkflowRoles} roles before Reporter is appended.`);
+  if (roleSpecs.length > maxWorkflowRoles) {
+    throw invalid(`Designed workflow exceeds the configured maximum of ${maxWorkflowRoles} work roles.`);
   }
   if (!Array.isArray(task?.roles) || !Array.isArray(task?.workflow?.stages)) {
     throw invalid('Task role definitions and workflow stages are required.');

@@ -166,6 +166,19 @@ export async function inspectSessionManagement(projectName, waitForState, openSe
         });
         button.click();
         if (!(await saved).matched) throw new Error('Synthetic session pin did not reach the saved state.');
+        await waitFor(() => {
+          const rows = [...document.querySelectorAll('[data-session-select], [data-recent-session-select]')]
+            .filter(row => row.dataset.sessionId === sessionId);
+          return rows.length > 0 && rows.every(row => {
+            const indicator = row.querySelector('.session-pin-indicator');
+            if (!value) return !indicator;
+            if (!indicator) return false;
+            if (!row.checkVisibility()) return true;
+            const style = getComputedStyle(indicator), rect = indicator.getBoundingClientRect();
+            return indicator.checkVisibility() && rect.width > 0 && rect.height > 0
+              && style.maskImage.includes('/pin.svg') && !['transparent', 'rgba(0, 0, 0, 0)'].includes(style.backgroundColor);
+          });
+        }, 'session pin indicator');
       } else {
         button.click();
         try {

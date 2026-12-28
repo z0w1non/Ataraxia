@@ -65,7 +65,8 @@ export function replayWorkflowDecisions(input) {
       if (step.status === 'complete') {
         if (stage.role === 'core' && task) {
           task = installDesignedWorkflow(task, step.result, { maxWorkflowRoles: input.max_workflow_roles,
-            state, createRequestId: () => step.core_request_id });
+            state, createRequestId: () => step.core_request_id,
+            finalRole: task.roles?.some(role => role.id === 'answer' && role.contract === 'final-answer-v1') ? 'answer' : 'reporter' });
           workflow = task.workflow;
           state.core_request_id = workflow.core_request_id;
           stage = getWorkflowStage(workflow, stage.id);

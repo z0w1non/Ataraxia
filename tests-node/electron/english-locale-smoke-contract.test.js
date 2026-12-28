@@ -325,9 +325,9 @@ test('英語localeの作業プロフィール操作は設定画面の表示中�
     '取込dialog close後のfocus先とtrigger到達状態を安全な分類で残してください');
   assert.match(profileFlow, /localeSettingsPanel\.hidden\) document\.querySelector\('#settings-close'\)\.click\(\)[\s\S]{0,180}await waitFor\(\(\) => localeSettingsPanel\.hidden\)/u,
     '会話画面の一時チャットを設定画面を閉じた可視状態で操作してください');
-  assert.match(localeFlow, /const temporaryChatClosed = await waitFor\(\(\) => !temporaryChatDialog\?\.open\)/u);
+  assert.match(localeFlow, /const temporaryChatClosed = await waitFor\(\(\) => temporarySessionControls\?\.hidden\)/u);
   assert.match(localeFlow, /temporaryChatFocusDiagnostics/u,
-    'dialog閉鎖と起点focusを分け、focus先・表示状態を診断してください');
+    '一時セッション終了と起点focusを分け、focus先・表示状態を診断してください');
   assert.match(localeFlow, /const localeTextComparisonClosed = await waitFor\(\(\) => !localeTextComparisonDialog\?\.open\)/u);
   assert.match(localeFlow, /localeTextComparisonFocusDiagnostics/u,
     '英語localeでの文章比較適用後にcomposer focusと表示状態を記録してください');

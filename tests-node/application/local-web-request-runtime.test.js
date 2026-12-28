@@ -51,7 +51,7 @@ test('Web依頼は合成応答で実際の会話ワークフローを完了し�
           const role = completion.response_format.json_schema.name.replace(/_response$/u, '');
           const value = role === 'session_namer' ? { result: 'named', role_text: '名前', title: '合成' }
             : role === 'core' ? { result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
-            : role === 'reporter' ? { result: 'summary', role_text: '報告', response_text: '合成回答' }
+            : role === 'answer' ? { result: 'summary', role_text: '報告', response_text: '合成回答' }
             : { result: 'findings', role_text: '調査', findings: ['確認'], workspace_sources: [], open_questions: [] };
           return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], ...value } : value) } }] };
         } });

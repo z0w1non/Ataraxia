@@ -29,9 +29,6 @@ export async function inspectContextMenuLayout(inspectText) {
     const rect = row?.getBoundingClientRect();
     return row?.checkVisibility({ checkVisibilityCSS: true }) && rect?.width > 0 && rect?.height > 0;
   });
-  const projectTrigger = visibleTrigger('[data-project-actions-trigger]');
-  const sessionTrigger = visibleTrigger('[data-session-actions-trigger]');
-  if (!projectTrigger || !sessionTrigger) throw new Error('Project and session menu fixtures are required.');
   const focused = document.activeElement;
   const scrolls = [...document.querySelectorAll('*')].filter((element) => element === document.scrollingElement
     || element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth)
@@ -48,12 +45,25 @@ export async function inspectContextMenuLayout(inspectText) {
     && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1;
   const cases = [];
   const submenus = [];
+  let expandedForCheck;
   try {
-    for (const [kind, trigger] of [['project', projectTrigger], ['session', sessionTrigger]]) {
-      const target = kind === 'project' ? trigger.closest('[data-project-row]') : trigger.parentElement;
-      const menu = document.getElementById(trigger.getAttribute('popovertarget'));
+    // 前の操作や拡大率変更で折りたたまれた一覧は検査中だけ展開する。
+    if (!visibleTrigger('#project-list [data-session-actions-trigger]')) {
+      expandedForCheck = [...document.querySelectorAll('#project-list [data-project-row]')]
+        .find(row => row.querySelector('[data-session-actions-trigger]') && row.querySelector('[data-project-accordion][aria-expanded="false"]'))
+        ?.querySelector('[data-project-accordion]');
+      expandedForCheck?.click();
+    }
+    await waitFor(() => visibleTrigger('#project-list [data-project-actions-trigger]')
+      && visibleTrigger('#project-list [data-session-actions-trigger]'), 'fixtures');
+    for (const kind of ['project', 'session']) {
       for (const [edge, x, y] of [['top-left', 1, 1], ['top-right', innerWidth - 1, 1],
         ['bottom-left', 1, innerHeight - 1], ['bottom-right', innerWidth - 1, innerHeight - 1]]) {
+        // 他のメニューの開閉で React が一覧を再描画するため操作直前に取得する。
+        const trigger = visibleTrigger(`#project-list [data-${kind}-actions-trigger]`);
+        const target = kind === 'project' ? trigger?.closest('[data-project-row]') : trigger?.parentElement;
+        const menu = document.getElementById(trigger?.getAttribute('popovertarget'));
+        if (!target || !menu) throw new Error('Menu fixture disappeared: ' + kind);
         target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
         await waitFor(() => menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0
           && (kind !== 'session' || (trigger.getAttribute('aria-expanded') === 'true' && Boolean(menu.style.left))), kind + '-' + edge);
@@ -121,10 +131,22 @@ export async function inspectContextMenuLayout(inspectText) {
     }
   } finally {
     for (const menu of document.querySelectorAll('.project-context-menu:popover-open')) menu.hidePopover();
-    focused?.focus({ preventScroll: true });
+    if (expandedForCheck?.isConnected && expandedForCheck.getAttribute('aria-expanded') === 'true') expandedForCheck.click();
+    // body は通常 focus() で復帰できないため、現在の操作要素のフォーカスを解除する。
+    if (focused === document.body) document.activeElement?.blur();
+    else focused?.focus({ preventScroll: true });
     for (const { element, top, left } of scrolls) element.scrollTo({ top, left, behavior: 'instant' });
-    await waitFor(() => document.activeElement === focused && scrolls.every(({ element, top, left }) =>
-      Math.abs(element.scrollTop - top) <= 1 && Math.abs(element.scrollLeft - left) <= 1), 'restore');
+    try {
+      await waitFor(() => document.activeElement === focused && scrolls.every(({ element, top, left }) =>
+        Math.abs(element.scrollTop - top) <= 1 && Math.abs(element.scrollLeft - left) <= 1), 'restore');
+    } catch (error) {
+      const describe = element => ({ tag: element?.tagName, id: element?.id, connected: element?.isConnected });
+      throw new Error(error.message + ' ' + JSON.stringify({ focused: describe(focused),
+        active: describe(document.activeElement), scrolls: scrolls.filter(({ element, top, left }) =>
+          Math.abs(element.scrollTop - top) > 1 || Math.abs(element.scrollLeft - left) > 1)
+          .map(({ element, top, left }) => ({ ...describe(element), top, left, actualTop: element.scrollTop,
+            actualLeft: element.scrollLeft })).slice(0, 12) }));
+    }
   }
   return { cases, submenus, restored: document.activeElement === focused
     && scrolls.every(({ element, top, left }) => Math.abs(element.scrollTop - top) <= 1 && Math.abs(element.scrollLeft - left) <= 1) };

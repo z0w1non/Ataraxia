@@ -1,4 +1,5 @@
-export function createElectronRestart(app, { onError = (error) => console.error('Application relaunch failed:', error) } = {}) {
+export function createElectronRestart(app, { onError = (error) => console.error('Application relaunch failed:', error),
+  relaunch = () => app.relaunch() } = {}) {
   if (typeof app?.relaunch !== 'function' || typeof app?.quit !== 'function'
       || typeof app?.once !== 'function' || typeof app?.removeListener !== 'function' || typeof app?.exit !== 'function') {
     throw new TypeError('Electron restart requires relaunch and quit.');
@@ -6,7 +7,15 @@ export function createElectronRestart(app, { onError = (error) => console.error(
   let scheduled = false;
   const relaunchOnQuit = (event) => {
     scheduled = false;
-    try { app.relaunch(); }
+    try {
+      const result = relaunch();
+      if (result && typeof result.then === 'function') {
+        event.preventDefault();
+        void result.then(() => app.exit(0), error => {
+          try { onError(error); } finally { app.exit(1); }
+        });
+      }
+    }
     catch (error) {
       event.preventDefault();
       try { onError(error); } finally { app.exit(1); }

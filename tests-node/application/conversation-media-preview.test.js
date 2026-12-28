@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readConversationMediaPreview } from '../../src/application/conversation-media-preview.js';
-import { conversationMediaKind } from '../../src/domain/media-attachments.js';
+import { conversationMediaKind, conversationPreviewKind, validateConversationVideoPreview } from '../../src/domain/media-attachments.js';
 
 const request = { projectName: '研究', sessionId: 'session-a', entryId: 'entry-a', index: 0 };
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]).toString('base64');
@@ -45,4 +45,19 @@ test('形式の偽装と異なるファイルの応答を拒否する', async ()
     ports.readSelected = async () => [media];
     await assert.rejects(readConversationMediaPreview(request, ports));
   }
+});
+
+test('動画プレビューは保存済み添付だけを読み、モデル入力形式を拡張しない', async () => {
+  const bytes = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+  const media = { kind: 'video', path: 'clips/a.mp4', mime_type: 'video/mp4',
+    data_base64: bytes.toString('base64'), byte_length: bytes.length };
+  const { ports } = fixture();
+  ports.getConversation = async () => ({ entries: [{ entry_id: 'entry-a', kind: 'user_query', attachments: [media.path] }] });
+  ports.readSelected = async options => { assert.equal(options.videoPreview, true); return [media]; };
+  assert.equal(conversationMediaKind(media.path), null);
+  assert.equal(conversationPreviewKind(media.path), 'video');
+  assert.equal(conversationPreviewKind('../a.mp4'), null);
+  assert.deepEqual(await readConversationMediaPreview(request, ports), { kind: 'video', mimeType: 'video/mp4', base64: media.data_base64 });
+  for (const invalid of [{ ...media, mime_type: 'text/html' }, { ...media, byte_length: 1 },
+    { ...media, data_base64: Buffer.alloc(24).toString('base64') }]) assert.throws(() => validateConversationVideoPreview(invalid));
 });

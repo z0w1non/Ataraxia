@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createSessionTaskTemplate } from '../../src/application/session-task-template.js';
+import { assertCoreWorkflowMatchesRequest, getRequiredCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 
 function roleContract(id, input, output) {
   return {
@@ -150,6 +151,20 @@ test('候補ロールは明示選択時だけ新規タスクに追加され、�
   }
 });
 
+test('読取専用の代替契約は明示選択したロールだけへ渡し実行権限の代替を拒否する', async () => {
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
+  const create = () => createSessionTaskTemplate({ sessionId: 'session-substitutes', workspaceDirectory: 'workspace',
+    roleContracts: contracts, locale: {} });
+  assert.equal(create().roles.some(role => role.id === 'analyst'), false);
+  contracts.candidate_roles.enabled = ['analyst', 'critic'];
+  const task = create();
+  assert.deepEqual(task.roles.find(role => role.id === 'analyst').substitutes_for, ['researcher']);
+  assert.deepEqual(task.roles.find(role => role.id === 'critic').substitutes_for, ['reviewer']);
+  assert.deepEqual(task.approved_command_ids, []);
+  contracts.candidate_roles.substitutes_for.analyst = ['executor'];
+  assert.throws(create, /substitutions/u);
+});
+
 test('媒体ロールは汎用候補と独立して選択でき実行権限を付与しない', async () => {
   const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const ids = ['media_planner', 'prompt_designer', 'media_generator', 'media_editor',
@@ -171,4 +186,27 @@ test('媒体ロールは汎用候補と独立して選択でき実行権限を�
   assert.equal(simple.roles.find(role => role.id === 'media_generator').after_if_selected, undefined);
   contracts.candidate_roles.after_if_selected.media_planner = ['media_generator'];
   assert.throws(create, /cycle/u);
+});
+
+test('媒体の計画と評価は順序を保って対応する役割だけを置換する', async () => {
+  const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
+  contracts.candidate_roles.enabled = ['media_planner', 'media_reviewer'];
+  const task = createSessionTaskTemplate({ sessionId: 'session-media-routing', workspaceDirectory: 'workspace',
+    roleContracts: contracts, locale: {} });
+  const ids = task.roles.map(role => role.id);
+  const design = (...roles) => ({ workflow: { roles: roles.map(role => ({ role })) } });
+  for (const [goal, role] of [
+    ['画像の指定寸法は1024x1024、実測は512x512です。内容の一致は未検証です。評価してください。', 'media_reviewer'],
+    ['画像と音声から字幕付き動画を作る計画を立ててください。', 'media_planner']
+  ]) {
+    assert.deepEqual(getRequiredCoreWorkflowRoles(goal, task.roles), [role === 'media_reviewer' ? 'reviewer' : 'planner']);
+    assert.equal(assertCoreWorkflowMatchesRequest(goal, design(role), ids, task.roles), true);
+  }
+  const combined = 'Plan and implement the migration.';
+  assert.deepEqual(getRequiredCoreWorkflowRoles(combined, task.roles), ['planner', 'executor']);
+  assert.equal(assertCoreWorkflowMatchesRequest(combined, design('media_planner', 'executor'), ids, task.roles), true);
+  assert.throws(() => assertCoreWorkflowMatchesRequest(combined, design('executor', 'media_planner'), ids, task.roles));
+  const verified = 'Plan and implement the migration and verify it.';
+  assert.equal(assertCoreWorkflowMatchesRequest(verified, design('media_planner', 'executor', 'verifier'), ids, task.roles), true);
+  assert.throws(() => assertCoreWorkflowMatchesRequest(verified, design('media_planner', 'executor', 'media_reviewer'), ids, task.roles));
 });

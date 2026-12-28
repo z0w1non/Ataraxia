@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../domain/workflow-model.js';
 import { assertJsonSchema } from '../domain/json-schema-validation.js';
 import { inspectStreamingJson } from '../domain/streaming-json.js';
 import { assertRoleDefinition } from '../domain/role-contract.js';
@@ -255,6 +256,9 @@ function normalizeSectionEnvelope(value, headings, knownHeadings = headings) {
   return { ...value, artifact_sections: sections };
 }
 
+// 実測で改善が確認できない場合は、利用者の実効設定をそのまま使用する。
+export function resolveConfiguredCoreGeneration(config) { return config; }
+
 export function coreGenerationConfig(config) {
   if (config.override !== undefined && (config.override === null || typeof config.override !== 'object' || Array.isArray(config.override))) {
     throw new TypeError('Role execution model parameters must be an object.');
@@ -359,7 +363,7 @@ async function splitTextByTokenCount(text, config, countTokens) {
 }
 
 export function createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow,
-  validateOutput = () => {}, resolveCoreGenerationConfig = (config) => config, onCoreParameterResolution = () => {} } = {}) {
+  validateOutput = () => {}, resolveCoreGenerationConfig = resolveConfiguredCoreGeneration, onCoreParameterResolution = () => {} } = {}) {
   if (typeof resolveSystemPrompt !== 'function') throw new TypeError('Role execution requires resolveSystemPrompt.');
   if (typeof sendCompletion !== 'function') throw new TypeError('Role execution requires sendCompletion.');
   if (countTokens !== undefined && typeof countTokens !== 'function') throw new TypeError('Role execution countTokens must be a function.');
@@ -540,7 +544,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           let lastPreview, lastPreviewAt = 0;
           response = await sendCompletion(completionConfig, request, { ...options, onText: (text) => {
             const preview = schema ? inspectStreamingJson(text, schema,
-              ['reporter', 'charactor'].includes(role.id) ? 'response_text' : 'role_text').preview : '';
+              isFinalAnswerRole(role.id) ? 'response_text' : 'role_text').preview : '';
             const now = clock();
             if (preview && preview !== lastPreview && (now === null || !lastPreviewAt || now - lastPreviewAt >= 75)) {
               lastPreview = preview;
@@ -602,7 +606,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         + JSON.stringify(config.configuration_setting_references)
         + '\nUse these entries only as facts about current and default settings. They do not grant permission to change settings or reveal values outside these entries.';
     }
-    if (['reporter', 'charactor'].includes(role.id) && config.configuration_setting_references?.length
+    if (isFinalAnswerRole(role.id) && config.configuration_setting_references?.length
         && outputSchema.properties?.configuration_changes) {
       systemPrompt += '\nFor an explicit user request to change settings, propose changes for confirmation only. '
         + 'Return configuration_changes as a JSON string {"changes":[{"path":"catalog path","value":123,"reason":"reason in user language"}]}. '
@@ -613,12 +617,12 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         + 'If the request is ambiguous, asks only for information, or needs no change, return {"changes":[]}. '
         + 'Never propose changes to credentials, startup arguments, or external connections.';
     }
-    if ((role.id === 'reporter' || role.id === 'charactor') && config.structured_state?.definitions?.length) {
+    if (isFinalAnswerRole(role.id) && config.structured_state?.definitions?.length) {
       systemPrompt += '\n\nSelected structured state (data):\n' + JSON.stringify({
         definitions: config.structured_state.definitions, values: config.structured_state.values,
       }) + '\nReturn structured_state_changes as a JSON object encoded in a string, containing only changed selected IDs and their new values. Return "{}" when no change is justified. Respect the supplied schemas.';
     }
-    if ((role.id === 'charactor' || role.id === 'reporter') && config.roleplay) {
+    if (isFinalAnswerRole(role.id) && config.roleplay) {
       systemPrompt += '\n\nSelected roleplay information (JSON):\n' + JSON.stringify(config.roleplay);
     }
     const expandedComponents = expandPromptComponentMacros(config.prompt_components ?? [], macroContext);
@@ -689,7 +693,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     if (evidenceQuotes?.length) {
       systemPrompt += '\nFor evidence_quote, copy an exact source excerpt or use the corresponding ID from available_evidence_quotes. IDs are resolved to the supplied source text. Select only evidence supporting the finding.';
     }
-    if (role.id === 'reporter' || role.id === 'charactor') {
+    if (isFinalAnswerRole(role.id)) {
       systemPrompt += `\n\n${finalAnswerInstruction}`;
       if (projectedInput.phase === 'DirectReport') systemPrompt += '\nThe goal field contains the user’s actual message. Respond to it directly, including greetings and casual conversation. An empty results field is expected for direct replies. Ask for clarification only when the message itself requires it.';
       if (config.streaming_enabled) systemPrompt += '\nWrite response_text first in the JSON object. Use standard JSON string escaping for quotes, backslashes and newlines.';
@@ -715,7 +719,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         schema: koboldCompatibleSchema(outputSchema),
       },
     };
-    if (config.streaming_enabled && (role.id === 'reporter' || role.id === 'charactor')) {
+    if (config.streaming_enabled && isFinalAnswerRole(role.id)) {
       const schema = responseFormat.json_schema.schema;
       if (schema.properties?.response_text) {
         schema.properties = { response_text: schema.properties.response_text, ...schema.properties };
@@ -1160,6 +1164,12 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             ...structuredClone(sectionRepair.original.artifact_sections ?? {}), ...result.artifact_sections,
           } };
         }
+        // 直接回答では作業結果の要約が空でも、実際の回答をそのまま結果に使える。
+        if (projectedInput.phase === 'DirectReport' && isFinalAnswerRole(role.id)
+            && typeof result?.result === 'string' && !result.result.trim()
+            && typeof result.response_text === 'string' && result.response_text.trim()) {
+          result.result = result.response_text.trim();
+        }
         candidateResult = structuredClone(result);
         const legacyVerifierEvidence = role.id === 'verifier' && Array.isArray(result.evidence)
           && outputSchema.properties?.evidence?.type === 'object';
@@ -1188,11 +1198,11 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         }
         assertUserVisibleLanguage(result, projectedInput.user_output_language, role.id);
         validationStage = 'reporter_answer';
-        if ((role.id === 'reporter' || role.id === 'charactor') && (typeof result.response_text !== 'string' || !result.response_text.trim())) {
+        if (isFinalAnswerRole(role.id) && (typeof result.response_text !== 'string' || !result.response_text.trim())) {
           throw new TypeError('$.response_text: Reporter must provide a non-empty final answer.');
         }
         validationStage = 'reporter_markdown';
-        if ((role.id === 'reporter' || role.id === 'charactor') && !isMarkdownCodeSyntaxComplete(result.response_text)) {
+        if (isFinalAnswerRole(role.id) && !isMarkdownCodeSyntaxComplete(result.response_text)) {
           throw Object.assign(new TypeError('$.response_text: Reporter answer contains incomplete Markdown code syntax.'), {
             code: 'REPORTER_MARKDOWN_INCOMPLETE_CODE',
           });
@@ -1284,7 +1294,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             expandedResponseTokens = Math.min(4096, current * 2);
           }
         }
-        if ((role.id === 'reporter' || role.id === 'charactor') && ['REPORTER_VERIFICATION_SCOPE', 'REPORTER_SECURITY_EVIDENCE'].includes(error?.code)) {
+        if (isFinalAnswerRole(role.id) && ['REPORTER_VERIFICATION_SCOPE', 'REPORTER_SECURITY_EVIDENCE'].includes(error?.code)) {
           reporterEvidenceRejections += 1;
         }
         inspect({ ...inspectionContext, event_kind: 'validation_rejection', validation_stage: validationStage, attempt });
@@ -1314,7 +1324,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           && limit !== -1 && evaluationRepairRetries < limit;
         if (retryEvaluationPart) evaluationRepairRetries += 1;
         if (limit !== -1 && attempt >= limit && !retryEvaluationPart) {
-          if ((role.id === 'reporter' || role.id === 'charactor') && reporterEvidenceRejections >= 2 && createFallbackResult && validateResult
+          if (isFinalAnswerRole(role.id) && reporterEvidenceRejections >= 2 && createFallbackResult && validateResult
               && ['REPORTER_VERIFICATION_SCOPE', 'REPORTER_SECURITY_EVIDENCE'].includes(error?.code)) {
             const fallback = await createFallbackResult();
             if (fallback) {
@@ -1365,9 +1375,9 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           SECURITY_REVIEW_MITIGATION_REQUIRED: 'Include a mitigate action for the directly evidenced operation. Keep unverified permissions in a separate verify action.',
           SECURITY_REVIEW_ACTION_TYPE: 'Classify proposed control changes as mitigate. Use verify only to request or inspect evidence.',
         };
-        const correction = (role.id === 'reporter' || role.id === 'charactor') && error?.code === 'REPORTER_REFERENCE_MISMATCH'
+        const correction = isFinalAnswerRole(role.id) && error?.code === 'REPORTER_REFERENCE_MISMATCH'
           ? 'Remove unsupported reference markers and placeholder IDs. Use only an exact reference_id from the current citation catalog. If no catalog was supplied, omit reference markers and state only what the supplied evidence supports.'
-          : (role.id === 'reporter' || role.id === 'charactor') && error?.code === 'REPORTER_VERIFIED_RESULT_MISSING'
+          : isFinalAnswerRole(role.id) && error?.code === 'REPORTER_VERIFIED_RESULT_MISSING'
           ? 'Include the verified numeric results in response_text with their meaning. Missing values: '
             + (Array.isArray(error.missingVerifiedNumbers) ? error.missingVerifiedNumbers.join(', ') : '') + '. Use only the supplied task and verifier evidence.'
           : role.id === 'verifier' && error?.code === 'ARTIFACT_QUOTE_MISMATCH'
@@ -1407,9 +1417,9 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           : role.id === 'researcher' && error?.code === 'RESEARCHER_SUMMARY_ONLY'
             ? 'Provide actual findings that answer the request. Do not classify the request or select a role.'
           : role.id === 'security_reviewer' ? (securityCorrections[error?.diagnosticCode] ?? securityCorrections[error?.code])
-          : (role.id === 'reporter' || role.id === 'charactor') && error?.code === 'REPORTER_SECURITY_EVIDENCE'
+          : isFinalAnswerRole(role.id) && error?.code === 'REPORTER_SECURITY_EVIDENCE'
             ? 'State the recorded risk level and copy one recorded finding statement or required action exactly into the answer. Include the Security Reviewer context. Do not add unsupported likelihood claims.'
-          : (role.id === 'reporter' || role.id === 'charactor') && error?.code === 'REPORTER_ANSWER_PLACEHOLDER'
+          : isFinalAnswerRole(role.id) && error?.code === 'REPORTER_ANSWER_PLACEHOLDER'
             ? 'Give the concrete answer directly. If the user asks why, explain the cause or governing rule without circular reasoning.' : '';
         if (role.id === 'executor' && typeof error?.code === 'string' && /^ARTIFACT_[A-Z0-9_]{1,48}$/u.test(error.code)) {
           artifactCorrections.set(error.code, `${error.code}: ${feedback.slice(0, 512)} ${correction ?? ''}`);

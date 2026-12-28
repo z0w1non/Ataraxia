@@ -196,6 +196,12 @@ export async function inspectRoleplayProfiles() {
       const row = document.querySelector('[data-roleplay-id="' + owned.id + '"]');
       return row?.textContent.includes(name + ' updated') && row;
     });
+    const masks = ['edit-last', 'copy', 'trash'].map(icon =>
+      getComputedStyle(updated.querySelector('[data-icon="' + icon + '"]'), '::before').maskImage);
+    if (new Set(masks).size !== masks.length
+        || !masks.every((mask, index) => mask.includes(['edit-last', 'copy', 'trash'][index] + '.svg'))) {
+      throw new Error('Profile action icons must be distinct.');
+    }
     stage = 'duplicate-cancel';
     updated.querySelector('[data-roleplay-duplicate]').click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');

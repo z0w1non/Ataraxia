@@ -1,3 +1,5 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
+import { evaluateDirectAnswer } from './direct-answer-scenario.js';
 import { evaluateReadOnlyReview, evaluateHandoffReview, evaluateOnboardingReview } from './read-only-review-scenario.js';
 import { evaluateImplicitWorkflow } from './implicit-information-answer-contract.js';
 import { evaluateReviewImprovement, evaluateReviewImprovementDetailed } from './review-improvement-scenario.js';
@@ -216,6 +218,10 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
           || !isDeepStrictEqual(item.security_case, run.scenarioEvidence.security_case))) {
         throw new TypeError(`Core live measurement scenario evidence has an inconsistent security rubric: ${run.caseId}`);
       }
+      if (item.scenario === 'direct_answer' && (run.scenarioEvidence.answer_kind !== item.answer_kind
+          || !['greeting', 'arithmetic'].includes(item.answer_kind))) {
+        throw new TypeError(`Core live measurement direct answer contract is inconsistent: ${run.caseId}`);
+      }
       const evidence = { scenario: item.scenario, before: run.scenarioEvidence.initial_artifacts,
         after: run.workspaceArtifacts, executedRoles, roleResults: run.roleResults, responseText: run.responseText,
         securityCase: item.security_case, expectedCommand: run.scenarioEvidence.expected_command };
@@ -230,7 +236,8 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
             questions: run.roleResults?.find((entry) => entry.role === 'core')?.result?.clarification_questions } } },
         before: run.scenarioEvidence.initial_artifacts, after: run.workspaceArtifacts, executedRoles,
       }) : null;
-      const evaluate = item.scenario === 'clarification_probe' ? () => clarificationEvaluation.valid
+      const evaluate = item.scenario === 'direct_answer' ? input => evaluateDirectAnswer({ ...input, answerKind: item.answer_kind })
+        : item.scenario === 'clarification_probe' ? () => clarificationEvaluation.valid
         : item.scenario === 'read_only_document_review' ? evaluateReadOnlyReview
         : item.scenario === 'handoff_document_review' ? evaluateHandoffReview
           : item.scenario === 'onboarding_document_review' ? evaluateOnboardingReview
@@ -262,11 +269,11 @@ export function createCoreWorkflowMeasurementArtifact({ benchmarkFile, benchmark
     const expectedRoles = [...item.expected_roles];
     const rawExact = exactRoles(rawRoles, expectedRoles);
     const normalizedExact = exactRoles(normalizedRoles, expectedRoles);
-    const internalRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter']);
+    const internalRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
     const executedWorkRoles = executedRoles.filter((role) => !internalRoles.has(role));
     const executedExact = exactRoles(executedWorkRoles, expectedRoles);
     const reporterResult = run.roleResults?.at(-1);
-    const reporterEvidence = executedRoles.at(-1) === 'reporter' && reporterResult?.role === 'reporter'
+    const reporterEvidence = isFinalAnswerRole(executedRoles.at(-1)) && reporterResult?.role === executedRoles.at(-1)
       && typeof reporterResult.result?.response_text === 'string' && reporterResult.result.response_text.trim().length > 0
       && reporterResult.result.response_text === run.responseText;
     const roleResultEvidence = Array.isArray(run.roleResults) && run.roleResults.length === executedRoles.length

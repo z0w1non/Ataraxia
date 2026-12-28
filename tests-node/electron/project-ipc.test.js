@@ -47,6 +47,7 @@ test('設定参照IPCは信頼済みRendererから読み取り専用検索だけ
 });
 
 function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', configurationSettings, configurationSettingReferenceApplication, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
+  let modelAvailable = true;
   const handlers = new Map();
   const calls = [];
   const ipcMain = {
@@ -99,6 +100,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   };
   const modelSettingsCalls = [];
   const modelSettingsApplication = modelSettingsOverride ?? {
+    async isModelAvailable() { return modelAvailable; },
     getSettings() { modelSettingsCalls.push(['get']); return { thinking_enabled: true }; },
     async updateSettings(value) { modelSettingsCalls.push(['update', value]); return value; },
     async createProfile(value) { modelSettingsCalls.push(['create-profile', value]); return value; },
@@ -356,21 +358,42 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
   return { handlers, calls, sessionCalls, relatedConversationSearchCalls, modelSettingsCalls, modelParameterPresetCalls, guiThemeCalls, promptAutocompleteCalls, followUpCalls, conversationCalls, conversationApplication, workflowCalls, conversationWorkflowApplication,
     refinementCalls, responseCandidateSelectionCalls, workspaceArtifactPreviewCalls, sessionSnapshotManagementCalls, modelComparisonCalls, policyCalls, exportCalls, importCalls, clipboardCalls, promptComponentImportCalls, promptVersionCalls, mstyCalls, knowledgeNoteCalls, personalMemoryCalls, agentProfileCalls, profileImportCalls, translationCalls, temporaryChatCalls, sessionModelParameterPresetCalls, messageTokenCountCalls, event, dispose,
     setImportFile(value) { importFile = value; },
+    setModelAvailable(value) { modelAvailable = value; },
     setWorkflowImplementation(value) { workflowImplementation = value; },
     setProfileImportFailure(error) { profileImportFailure = error; } };
 }
 
+test('モデル未接続時は通常・一時セッションを実行せず、再接続後は実行できる', async () => {
+  const { handlers, event, setModelAvailable, workflowCalls, temporaryChatCalls, dispose } = setup(null);
+  setModelAvailable(false);
+  assert.equal(await handlers.get('ataraxia:models:availability')(event()), false);
+  await assert.rejects(handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help'),
+    /Model is unavailable/u);
+  await assert.rejects(handlers.get('ataraxia:temporary-chat:turn')(event(), '11111111-1111-4111-8111-111111111111', {}, 'Help'),
+    /Model is unavailable/u);
+  assert.equal(workflowCalls.length, 0);
+  assert.equal(temporaryChatCalls.length, 0);
+  setModelAvailable(true);
+  assert.equal(await handlers.get('ataraxia:models:availability')(event()), true);
+  await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help');
+  assert.equal(workflowCalls.length, 1);
+  dispose();
+});
+
 test('実行停止IPCは対象の実行だけを中断し終了後に解放する', async () => {
   const { handlers, event, dispose, setWorkflowImplementation } = setup(null);
   const operationId = '11111111-1111-4111-8111-111111111111';
-  let receivedSignal;
+  let receivedSignal, markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
   setWorkflowImplementation(({ signal }) => new Promise((resolve, reject) => {
     receivedSignal = signal;
+    markStarted();
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   }));
   const run = handlers.get('ataraxia:conversation:run-workflow');
   const stop = handlers.get('ataraxia:conversation:stop-workflow');
   const pending = run(event(), 'Sample', 'session-a', 'Help', undefined, undefined, false, false, undefined, undefined, operationId);
+  await started;
   assert.equal(receivedSignal?.aborted, false);
   await assert.rejects(stop(event('file:///untrusted'), operationId), { code: 'IPC_UNTRUSTED_SENDER' });
   assert.equal(await stop(event(), '22222222-2222-4222-8222-222222222222'), false);

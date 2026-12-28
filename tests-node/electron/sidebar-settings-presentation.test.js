@@ -18,6 +18,8 @@ test('固定セッションは名前の前に装飾アイコンを持ち、状�
   const state = row.match(/const state = ([^;]+);/u)?.[1] ?? '';
   assert.doesNotMatch(state, /固定済み/u);
   assert.match(css, /\.session-pin-indicator\s*\{[^}]*position:\s*absolute/u);
+  assert.match(css, /#project-panel \.session-row > :is\(\[data-session-select\], \[data-recent-session-select\]\) > \.session-pin-indicator\s*\{[^}]*inset-inline-start:\s*var\(--sidebar-row-padding\)[^}]*width:\s*var\(--sidebar-icon-size\)[^}]*background:\s*currentColor/u,
+    '固定アイコンは行の透過背景指定に負けず、プロジェクトアイコンと同じ領域に描画する');
 });
 
 test('ワークフロー詳細は枠線を持たず、ロールの経過時間を生成時間として表示する', async () => {

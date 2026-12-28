@@ -31,8 +31,8 @@ test('一時チャットは最近のセッションの下、サイドチャッ�
   const renderer = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
   assert.ok(html.indexOf('id="temporary-chat-open"') > html.indexOf('id="recent-sessions-details"'));
   assert.ok(html.indexOf('id="temporary-chat-open"') < html.indexOf('id="conversation-panel"'));
-  assert.match(html, /id="temporary-chat-open"[^>]*>一時チャットを開く/u);
+  assert.match(html, /id="temporary-chat-open"[^>]*>一時セッションを開く/u);
   assert.doesNotMatch(html, /id="side-chat-open"/u);
   assert.match(renderer, /action\('side-chat', 'side-chat'/u);
-  assert.match(renderer, /openTemporaryChat\('side', createTemporaryChatStateFromConversation\(await window\.ataraxia\.conversation\.get\(projectName, session\.id\)\), trigger\)/u);
+  assert.match(renderer, /openTemporarySession\(\{ project: projectName, session: session\.id \}, true, trigger\)/u);
 });

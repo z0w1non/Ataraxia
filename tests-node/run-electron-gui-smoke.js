@@ -1100,6 +1100,12 @@ try {
     result.startupFailureLogPath = startupFailureLogPath;
     const summary = createGuiSmokeSummary(result);
     guiCheckCounts = summarizeGuiCheckEvidence(summary.checks);
+    if (summary.checks.failed.some(name => name.startsWith('sessionProfile'))) {
+      console.error('GUI smoke profile layout diagnostics:' + JSON.stringify({
+        reachable: result.sessionProfileControlsReachable, layout: result.sessionProfileLayout,
+        none: result.sessionProfileNoneSuppressesDefault
+      }));
+    }
     if (summary.checks.failed.length > 0) {
       throw new Error(`GUI smoke failed required checks: ${summary.checks.failed.join(', ')}`);
     }

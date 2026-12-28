@@ -38,10 +38,17 @@ function subpageFixtures(pages, getActive) {
   for (const page of pages) page.querySelectorAll = () => groups[page.id.replace(/^settings-page-|^page-/u, '')] ?? [];
   return () => (groups[getActive()] ?? []).map(group => ({
     dataset: { settingsSubpageButton: group.dataset.settingsSubpage },
+    getBoundingClientRect: () => ({ left: 0 }),
     click: () => { selected = group.dataset.settingsSubpage; },
     getAttribute: () => selected === group.dataset.settingsSubpage ? 'page' : null,
   }));
 }
+
+const navigationGeometry = {
+  createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ left: 30 }) }),
+};
+const navigationComputedStyle = () => ({ borderLeftWidth: '0px', paddingLeft: '30px', justifyContent: 'flex-start',
+  transitionDuration: '0.22s', backgroundColor: 'selected' });
 
 test('設定タブの監査は複数パネル表示と誤った関連付けを拒否する', () => {
   const states = Array.from({ length: 8 }, (_, index) => ({ pageId: String(index), selected: true, pageVisible: true,
@@ -62,6 +69,7 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
     getClientRects: () => ({ length: active === id && frame >= clickedFrame + 2 ? 1 : 0 }) }));
   const subpages = subpageFixtures(pages, () => active);
   const document = {
+    ...navigationGeometry,
     querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages
       : selector === '[data-settings-subpage-button]' ? subpages() : tabs,
     querySelector: (selector) => {
@@ -73,7 +81,7 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
     },
   };
   const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
-    document, assessSettingsDrawerStates,
+    document, assessSettingsDrawerStates, getComputedStyle: navigationComputedStyle,
     waitForDom: async (predicate) => {
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (predicate()) return true;
@@ -121,8 +129,8 @@ test('画面遷移検査は設定の排他表示とフォーカス復帰を確�
 });
 
 test('設定タブ検査は各ページの選択と検索欄を確認して表示設定へ戻す', async () => {
-  for (const { hideSearch, brokenGeneration, brokenModel, leakedModel } of [
-    {}, { hideSearch: true }, { brokenGeneration: true }, { brokenModel: true }, { leakedModel: true },
+  for (const { hideSearch, brokenGeneration, brokenModel, leakedModel, brokenAlignment } of [
+    {}, { hideSearch: true }, { brokenGeneration: true }, { brokenModel: true }, { leakedModel: true }, { brokenAlignment: true },
   ]) {
     const ids = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
     let active = 'display';
@@ -137,6 +145,7 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
       getAttribute: () => 'settings-tab-' + id, getClientRects: () => rects(active === id) }));
     const subpages = subpageFixtures(pages, () => active);
     const document = {
+      ...navigationGeometry,
       querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages
         : selector === '[data-settings-subpage-button]' ? subpages() : tabs,
       querySelector: (selector) => {
@@ -150,10 +159,11 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
       },
     };
     const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
-      document, assessSettingsDrawerStates, waitForDom: async (predicate) => predicate(),
+      document, assessSettingsDrawerStates, getComputedStyle: () => ({ ...navigationComputedStyle(),
+        paddingLeft: brokenAlignment ? '45px' : '30px' }), waitForDom: async (predicate) => predicate(),
     });
     assert.equal(result.settingsDrawerStates.length, ids.length);
-    assert.equal(result.settingsDrawersOperated, !(hideSearch || brokenGeneration || brokenModel || leakedModel));
+    assert.equal(result.settingsDrawersOperated, !(hideSearch || brokenGeneration || brokenModel || leakedModel || brokenAlignment));
     assert.equal(active, 'display');
   }
 });
@@ -271,13 +281,35 @@ test('Core workflowの有効状態は日本語・英語で機能を明示する'
 test('設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す', () => {
   assert.match(html, /<button id="settings-tab-[^"]+"[^>]*class="ui-button"/u,
     '各設定タブを共通buttonテンプレートへ接続してください');
-  assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*border-radius:\s*unset/su);
-  assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*transition:[^;]*(?:2[0-9]{2}|[3-9][0-9]{2})ms/su,
+  assert.match(styles, /#settings-navigation :is\(\[role="tab"\], \.settings-subpage\)\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su);
+  assert.match(styles, /#settings-navigation :is\(\[role="tab"\], \.settings-subpage\)\s*\{[^}]*transition:[^;]*(?:2[0-9]{2}|[3-9][0-9]{2})ms/su,
     '設定タブの状態遷移は200ms以上にしてください');
-  assert.match(styles, /#settings-navigation \[role="tab"\]\s*\{[^}]*width:\s*100%/su);
+  assert.match(styles, /#settings-navigation :is\(\[role="tab"\], \.settings-subpage\)\s*\{[^}]*width:\s*100%/su);
   assert.match(styles, /button\.ui-button:hover\s*\{\s*background:/su);
-  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*color-mix/su);
-  assert.match(styles, /#settings-navigation \[role="tab"\]\[aria-selected="true"\]:hover\s*\{[^}]*background:\s*color-mix/su);
+  assert.match(styles, /#settings-navigation :is\(\[role="tab"\]\[aria-selected="true"\], \.settings-subpage\[aria-current="page"\]\)\s*\{[^}]*background:\s*color-mix\([^;]*12%/su);
+  assert.match(styles, /:is\(\[role="tab"\]\[aria-selected="true"\], \.settings-subpage\[aria-current="page"\]\):hover\s*\{[^}]*background:\s*color-mix\([^;]*18%/su);
+});
+
+test('設定の子項目はラベル長に依存せず親アイコン幅と間隔だけ字下げする', () => {
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const match = styles.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}', 'u'));
+    assert.ok(match, selector);
+    return match[1];
+  };
+  const tab = rule('#settings-navigation [role="tab"]');
+  const icon = rule('#settings-navigation [role="tab"][data-icon]::before');
+  const child = rule('.settings-subpages .settings-subpage');
+  const childIcon = rule('.settings-subpages .settings-subpage::before');
+  const axis = rule('.settings-subpages::before');
+  assert.match(tab, /gap:\s*var\(--settings-nav-icon-gap\)/u);
+  assert.match(icon, /width:\s*var\(--settings-nav-icon-size\)/u);
+  assert.match(child, /justify-content:\s*flex-start/u);
+  assert.match(child, /padding-inline-start:\s*calc\(var\(--control-padding-inline\) \+ var\(--settings-nav-icon-size\) \+ var\(--settings-nav-icon-gap\)\)/u);
+  assert.match(childIcon, /width:\s*var\(--settings-nav-icon-size\)/u);
+  assert.match(axis, /inset-inline-start:\s*calc\(var\(--control-padding-inline\) \+ var\(--settings-nav-icon-size\) \/ 2\)/u);
+  assert.match(styles, /#settings-panel button\.ui-button:not\(\.icon-button\):not\(\.background-image-choice\):not\(\.settings-subpage\):not\(\[role="tab"\]\):not\(\[hidden\]\)/u,
+    '一般の設定ボタンの中央揃えを子項目へ適用しない');
 });
 
 test('検索構文の説明は検索入力欄の自前tooltipになる', () => {

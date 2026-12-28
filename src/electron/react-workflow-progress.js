@@ -38,12 +38,15 @@ export function WorkflowProgress({ progress, expanded = [], translate, fadeMs = 
     const reason = step.retry_reason ?? step.error_code;
     const hasMetrics = step.status !== 'running' || (retries !== null && retries > 0);
     const body = step.status === 'complete' ? step.body : step.preview;
+    const heading = [step.role_name, step.heading, step.role, step.phase].find(value => typeof value === 'string' && value.trim());
+    const label = [heading, translate(statusLabels[step.status] ?? '実行中')].filter(Boolean).join(' · ');
     return element('details', { key: index, className: 'ui-disclosure', open: expanded[index] ?? false,
       'data-workflow-timeline-step': step.status, 'data-role': step.role },
       element('summary', { className: 'ui-disclosure-trigger', 'aria-live': 'polite' },
-        fadeMs ? element('span', { key: step.status, className: 'workflow-stream-label' },
-          step.heading + ' · ' + translate(statusLabels[step.status] ?? '実行中'))
-          : step.heading + ' · ' + translate(statusLabels[step.status] ?? '実行中'),
+        step.status === 'running' ? element('span', { className: 'workflow-running-heading' },
+          element('strong', { className: 'workflow-stream-label' }, label),
+          element('span', { className: 'workflow-running-spinner', 'aria-hidden': 'true' }))
+          : element('strong', { className: 'workflow-stream-label' }, label),
         element('small', { className: 'conversation-generation-duration' },
           step.status === 'running' ? element(RunningWorkflowMetrics, { startedAt: step.displayStartedAt,
             retryCount: retries, retryLimit: limit })
@@ -54,11 +57,8 @@ export function WorkflowProgress({ progress, expanded = [], translate, fadeMs = 
   });
 }
 
-export function PendingWorkflowFields({ progress, expanded, translate, open = true, fadeMs = 0 }) {
-  return element('details', { className: 'ui-disclosure conversation-workflow-details' + (fadeMs ? ' workflow-streaming' : ''),
-    style: fadeMs ? { '--workflow-fade-duration': fadeMs + 'ms' } : undefined, open },
-    element('summary', { className: 'ui-disclosure-trigger workflow-running-heading' }, translate('ワークフローを実行中')),
-    element('p', { role: 'status' }, translate('Workflowを実行しています。依頼欄から順番待ちへ追加できます。')),
-    element('div', { className: 'conversation-pending-workflow-roles', 'data-workflow-timeline': 'true' },
-      element(WorkflowProgress, { progress, expanded, translate, fadeMs })));
+export function PendingWorkflowFields({ progress, expanded, translate, fadeMs = 0 }) {
+  return element('div', { className: 'conversation-workflow-details conversation-pending-workflow-roles' + (fadeMs ? ' workflow-streaming' : ''),
+    'data-workflow-timeline': 'true', style: fadeMs ? { '--workflow-fade-duration': fadeMs + 'ms' } : undefined },
+    element(WorkflowProgress, { progress, expanded, translate, fadeMs }));
 }

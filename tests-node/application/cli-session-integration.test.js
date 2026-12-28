@@ -117,7 +117,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
           ? { result: 'named', role_text: 'セッション名', title: '依頼の調査結果' }
           : roleId === 'core'
           ? { result: 'plan', role_text: '調査を選択', clarification_questions: [], workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
-          : roleId === 'reporter'
+          : roleId === 'answer'
             ? { result: 'summary', role_text: '調査を報告', response_text: '実行結果' }
             : { result: 'findings', role_text: '調査結果', findings: ['確認'], workspace_sources: [], open_questions: [] };
         return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }] };
@@ -144,7 +144,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const result = await runAtaraxiaCli({ ...common, stdout: { write: (text) => output.push(text) }, runtimeOptions,
       args: ['resume', created.session_id, '--project', created.project,
         '--config', path.join(repositoryRoot, 'config.json')] });
-    assert.deepEqual(roleCalls, ['session_namer', 'core', 'researcher', 'reporter']);
+    assert.deepEqual(roleCalls, ['session_namer', 'core', 'researcher', 'answer']);
     assert.equal(result.complete, true);
     assert.equal(result.response_text, '実行結果');
     assert.match(researcherInputs[0], /Knowledge note evidence for the requested task\./u);
@@ -226,7 +226,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     assert.equal(stepOne.complete, false);
     assert.equal(stepTwo.complete, false);
     assert.equal(stepThree.complete, true);
-    assert.deepEqual(stepCalls, ['session_namer', 'core', 'researcher', 'reporter']);
+    assert.deepEqual(stepCalls, ['session_namer', 'core', 'researcher', 'answer']);
     const steppedPath = path.join(projectPath, 'sessions', steppedSession.session_id);
     const recoveryWorkspace = path.join(steppedPath, 'workspace');
     const recoveryFile = path.join(recoveryWorkspace, 'recovery.txt');
@@ -261,7 +261,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     assert.equal(task.goal, 'Please help with this.');
     assert.equal(state.phase, 'Complete');
     assert.equal(metadata.knowledge_evidence_snapshot[0].id, 'local-note');
-    assert.deepEqual(state.history.map((entry) => entry.role), ['core', 'researcher', 'reporter']);
+    assert.deepEqual(state.history.map((entry) => entry.role), ['core', 'researcher', 'answer']);
     const steppedState = JSON.parse(await readFile(path.join(steppedPath, 'state.json'), 'utf8'));
     assert.equal(steppedState.phase, 'Complete');
     assert.deepEqual(steppedState.history.map((entry) => entry.role), stepCalls.filter((role) => role !== 'session_namer'));
@@ -282,7 +282,7 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
       args: ['run', continuationSession.session_id, 'Please add a concise explanation.', '--continue-reporter',
         '--project', created.project, '--config', path.join(repositoryRoot, 'config.json')] });
     assert.equal(continued.complete, true);
-    assert.deepEqual(continuationCalls, ['reporter']);
+    assert.deepEqual(continuationCalls, ['answer']);
     const continuationPath = path.join(projectPath, 'sessions', continuationSession.session_id);
     const continuationMetadata = JSON.parse(await readFile(path.join(continuationPath, 'session.json'), 'utf8'));
     const continuationTask = JSON.parse(await readFile(path.join(continuationPath, continuationMetadata.task_file), 'utf8'));

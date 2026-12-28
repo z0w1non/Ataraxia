@@ -199,7 +199,7 @@ test('GUI smokeのProject renameはdialogを開閉してから保存する', asy
 
 test('プロジェクトmenu内の操作は枠線なしで中央揃えし、アイコンを読みやすい大きさにする', async () => {
   const css = await read('../../src/electron/styles.css');
-  assert.match(css, /\.project-context-menu\[popover\] > button,\s*\.project-context-menu\[popover\] \.context-submenu-items > button,\s*\.project-context-menu\[popover\] \.session-menu-group > button\s*\{[^}]*align-items:\s*center;[^}]*border:\s*0/su);
+  assert.match(css, /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\.ui-button\s*\{[^}]*align-items:\s*center;[^}]*border:\s*0/su);
   assert.match(css, /:is\(\.project-context-menu, \.conversation-entry-context-menu\) button\[data-icon\]::before\s*\{[^}]*height:\s*1\.35rem;[^}]*width:\s*1\.35rem/su);
   assert.doesNotMatch(css, /\.project-context-menu[^\{]*details|\.project-context-menu[^\{]*summary/u,
     'menu階層にdisclosureを使わないでください');

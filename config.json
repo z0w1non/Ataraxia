@@ -201,6 +201,17 @@
   "role_contracts": {
     "candidate_roles": {
       "enabled": [],
+      "substitutes_for": {
+        "media_planner": ["planner"],
+        "media_reviewer": ["reviewer"],
+        "analyst": ["researcher"],
+        "diagnostician": ["researcher"],
+        "synthesizer": ["researcher"],
+        "consistency_checker": ["reviewer"],
+        "critic": ["reviewer"],
+        "fact_checker": ["reviewer"],
+        "quality_assessor": ["reviewer"]
+      },
       "after_if_selected": {
         "storyboard_designer": ["media_planner"],
         "prompt_designer": ["media_planner", "storyboard_designer"],
@@ -333,6 +344,14 @@
                 },
                 "purpose": {
                   "type": "string"
+                },
+                "substitutes_for": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "after_if_selected": {
+                  "type": "array",
+                  "items": { "type": "string" }
                 }
               },
               "required": [

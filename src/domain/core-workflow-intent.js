@@ -11,6 +11,8 @@ export function explicitlyRequestsRoleplayFiles(goal) {
 function stripNegativeActions(goal) {
   let text = goal
     .replace(/「[^」]*(?:してください|してほしい|しないで|するな)[^」]*」|『[^』]*(?:してください|してほしい|しないで|するな)[^』]*』|“[^”]*”|"[^"]*"/gu, ' ')
+    .replace(/(?:ファイル|コード|文書|ソース)(?:の)?(?:変更|編集|修正|更新|実装)(?:を|が|は)(?:完了|実行済み|実施済み|適用済み)(?:だ)?と(?:断言|主張|報告|説明)(?:せず(?:に)?|しない(?:で(?:ください)?)?|しません)/gu, ' ')
+    .replace(/\b(?:do\s+not|don['’]t|must\s+not|never)\s+(?:claim|assert|say|report)\s+(?:that\s+)?(?:the\s+)?(?:file|code|document|source)\s+(?:change|edit|update|fix)\s+(?:is|was|has\s+been)\s+(?:complete|completed|applied|executed|done)\b/giu, ' ')
     .replace(/\b(?:do\s+not|don['’]t|cannot|can['’]t|must\s+not|should\s+not|never)\s+(?:please\s+)?(?:create|write|draft|edit|modify|change|update|fix|implement|build|make|delete|remove|move|rename|refactor|run|execute|install|publish|deploy|patch|revise|correct|repair|upgrade|improve|review|audit|inspect|critique|assess|evaluate|examine|verify|validate|test|check|analy[sz]e|search|scan|confirm)\b[^,;.!?。！？\r\n]*[,;.!?。！？]?/giu, ' ')
     .replace(/\bwithout\s+(?:creating|writing|editing|modifying|changing|updating|fixing|implementing|building|deleting|removing|moving|renaming|refactoring|running|executing|patching|revising|correcting|repairing)\b(?:\s+(?:the|this|that|it|file|files|source|code|document|anything))*/giu, ' ')
     .replace(/(?:変更|編集|修正|更新|作成|記述|削除|移動|追加|実装|実行|公開|改修|レビュー|監査|点検|調査|検査|確認|検証|評価|分析|批評)(?:せず(?:に)?|してい(?:ない|ません)|しない(?:で|と)?|しません(?:か)?|しないでください)|(?:手を加え|触れ)(?:ず|ないで)(?:に)?/gu, ' ');
@@ -166,7 +168,20 @@ function workflowQueryMismatch(message) {
   return Object.assign(new TypeError(message), { code: 'WORKFLOW_INVALID' });
 }
 
-export function assertCoreWorkflowMatchesRequest(goal, coreResult, availableRoles) {
+// 読取専用の役割に限り、タスクが明示した代替ロールを選べる。
+export function isDeclaredSubstitute(id, expected, definitions) {
+  return ['researcher', 'reviewer', 'planner'].includes(expected) && typeof id === 'string'
+    && !['core', 'executor', 'router', 'reporter', 'charactor', 'answer'].includes(id)
+    && Array.isArray(definitions) && definitions.some(role => role?.id === id
+      && Array.isArray(role.substitutes_for) && role.substitutes_for.includes(expected));
+}
+
+export function getRequiredCoreWorkflowRoles(goal, definitions) {
+  if (!Array.isArray(definitions)) throw new TypeError('Role definitions are required.');
+  return getExpectedCoreWorkflowRoles(goal, definitions.map(role => role.id));
+}
+
+export function assertCoreWorkflowMatchesRequest(goal, coreResult, availableRoles, definitions = []) {
   if (typeof goal !== 'string' || !Array.isArray(availableRoles)
       || availableRoles.some((role) => typeof role !== 'string')) {
     throw new TypeError('Core workflow validation requires a goal and available role IDs.');
@@ -185,17 +200,24 @@ export function assertCoreWorkflowMatchesRequest(goal, coreResult, availableRole
   };
   const singleRole = hasSingleRoleIntent(goal, positiveGoal, flags);
   const expectedRoles = getExpectedCoreWorkflowRoles(goal, availableRoles);
+  if (!flags.executor && selectedIds.includes('executor') && positiveGoal !== goal
+      && /(?:変更|編集|修正|更新|実装)(?:を|が|は)(?:完了|実行済み|実施済み|適用済み)(?:だ)?と(?:断言|主張|報告|説明)(?:せず|しない|しません)|\b(?:do\s+not|don['’]t|must\s+not|never)\s+(?:claim|assert|say|report)\b/iu.test(goal)) {
+    throw workflowQueryMismatch('A request to report the status of an unexecuted change cannot select the executor.');
+  }
+  const matches = (id, expected) => id === expected || isDeclaredSubstitute(id, expected, definitions);
+  const roleIndex = expected => selectedIds.findIndex(id => matches(id, expected));
   if (singleRole) {
     if (selectedRoles.length !== 1) {
       throw workflowQueryMismatch('A focused request with one sufficient work role requires exactly one work role.');
     }
     const preferredRole = expectedRoles.length === 1 ? expectedRoles[0] : '';
-    if (preferredRole && selectedIds[0] !== preferredRole) {
+    if (preferredRole && selectedIds[0] !== preferredRole
+        && !matches(selectedIds[0], preferredRole)) {
       throw workflowQueryMismatch(`This focused request should use the available '${preferredRole}' role because its purpose best matches the requested outcome.`);
     }
   }
   if (expectedRoles.length > 1 && (selectedIds.length !== expectedRoles.length
-      || selectedIds.some((role, index) => role !== expectedRoles[index]))) {
+      || expectedRoles.some((role, index) => !matches(selectedIds[index], role)))) {
     throw workflowQueryMismatch(`This request requires the ordered work roles: ${expectedRoles.join(' -> ')}.`);
   }
   if (flags.executor && !singleRole && availableRoles.includes('executor')) {
@@ -203,7 +225,7 @@ export function assertCoreWorkflowMatchesRequest(goal, coreResult, availableRole
     if (executorIndex < 0) {
       throw workflowQueryMismatch('A requested workspace file change requires the available executor role to apply a validated file diff.');
     }
-    if (selectedIds.some((role, index) => ['reviewer', 'verifier'].includes(role) && index < executorIndex)) {
+    if (selectedIds.some((role, index) => (matches(role, 'reviewer') || role === 'verifier') && index < executorIndex)) {
       throw workflowQueryMismatch('The executor must run before reviewer or verifier roles for a requested workspace file change.');
     }
     if (flags.verify && availableRoles.includes('verifier')) {
@@ -218,7 +240,7 @@ export function assertCoreWorkflowMatchesRequest(goal, coreResult, availableRole
   }
   const executorIndex = selectedIds.indexOf('executor');
   if (executorIndex >= 0) {
-    if (flags.verify && !flags.review && selectedIds.includes('reviewer')) {
+    if (flags.verify && !flags.review && roleIndex('reviewer') >= 0) {
       throw workflowQueryMismatch('The request already calls for verification; do not add a separate reviewer unless review was also requested.');
     }
     const orderedRequirements = [
@@ -230,7 +252,7 @@ export function assertCoreWorkflowMatchesRequest(goal, coreResult, availableRole
     ];
     for (const requirement of orderedRequirements) {
       if (!requirement.required || !availableRoles.includes(requirement.role)) continue;
-      const requiredIndex = selectedIds.indexOf(requirement.role);
+      const requiredIndex = roleIndex(requirement.role);
       if (requiredIndex < 0) throw workflowQueryMismatch(`The request requires the available '${requirement.role}' role. ${requirement.label}`);
       if ((requirement.before && requiredIndex > executorIndex) || (!requirement.before && requiredIndex < executorIndex)) {
         throw workflowQueryMismatch(requirement.label);

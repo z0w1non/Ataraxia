@@ -52,7 +52,7 @@ export function getConversationContextMessages(conversation, state) {
     return typeof selected?.response_text === 'string' ? [selected.response_text] : [];
   }));
   for (const entry of state?.history ?? []) {
-    const response = ['reporter', 'charactor'].includes(entry?.role) ? entry.result?.response_text : undefined;
+    const response = ['answer', 'reporter', 'charactor'].includes(entry?.role) ? entry.result?.response_text : undefined;
     if (typeof response !== 'string' || !response.trim() || !legacySelectedAnswers.has(response)
         || (unselectedCandidates.has(response) && !includedReports.has(response))
         || (excludedAnswers.has(response) && !includedAnswers.has(response))

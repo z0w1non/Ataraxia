@@ -52,6 +52,30 @@ export function conversationMediaKind(path) {
   return Object.keys(MEDIA).find((kind) => Object.hasOwn(MEDIA[kind], extension)) ?? null;
 }
 
+// 動画は会話の再生専用とし、モデル入力の対応形式は拡張しない。
+export function conversationPreviewKind(path) {
+  const kind = conversationMediaKind(path);
+  if (kind) return kind;
+  if (typeof path !== 'string' || !/\.mp4$/iu.test(path)) return null;
+  return conversationMediaKind(path.slice(0, -4) + '.png') ? 'video' : null;
+}
+
+export function validateConversationVideoPreview(media) {
+  if (!media || conversationPreviewKind(media.path) !== 'video' || media.mime_type !== 'video/mp4'
+      || !Number.isSafeInteger(media.byte_length) || media.byte_length < 16 || media.byte_length > 10_485_760
+      || typeof media.data_base64 !== 'string' || media.data_base64.length > 13_981_016
+      || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(media.data_base64)) {
+    throw new TypeError('Invalid video preview.');
+  }
+  const bytes = decodeBase64(media.data_base64);
+  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
+  const brand = readAscii(bytes, 8, 4);
+  if (bytes.length !== media.byte_length || encodeBase64(bytes) !== media.data_base64
+      || readAscii(bytes, 4, 4) !== 'ftyp' || size < 16 || size > bytes.length
+      || !/^(?:isom|iso[2-9]|mp4[12]|avc1|M4V )$/u.test(brand)) throw new TypeError('Invalid video preview format.');
+  return media;
+}
+
 export function validateWorkspaceMedia(media, kind) {
   if (!Object.hasOwn(MEDIA, kind) || !media || typeof media !== 'object' || Array.isArray(media)) {
     throw new TypeError('Workspace media kind or record is invalid.');

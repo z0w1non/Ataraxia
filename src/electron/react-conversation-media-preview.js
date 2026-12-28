@@ -3,6 +3,7 @@ import { createElement as element, useState } from 'react';
 const mimeTypes = {
   image: new Set(['image/png', 'image/jpeg', 'image/webp']),
   audio: new Set(['audio/wav', 'audio/mpeg', 'audio/flac']),
+  video: new Set(['video/mp4']),
 };
 
 export function conversationPreviewSource(preview, kind) {
@@ -30,6 +31,6 @@ export function ConversationMediaPreview({ item, preview, translate }) {
         finally { setBusy(false); }
       } }, translate(source ? '添付メディアのプレビューを閉じる' : '添付メディアをプレビュー') + ' · ' + item.path),
     source ? item.kind === 'image' ? element('img', { src: source, alt: item.path })
-      : element('audio', { src: source, controls: true, preload: 'none', 'aria-label': item.path }) : null,
+      : element(item.kind === 'video' ? 'video' : 'audio', { src: source, controls: true, preload: 'none', 'aria-label': item.path }) : null,
     failed ? element('p', { role: 'status' }, translate('添付メディアを表示できませんでした。')) : null);
 }

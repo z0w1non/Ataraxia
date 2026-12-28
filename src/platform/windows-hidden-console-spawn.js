@@ -1,19 +1,22 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import process from 'node:process';
 import { createNodePathAdapter } from './node-path-adapter.js';
 
 const win32 = createNodePathAdapter({ platform: 'win32' }).pathApi;
 
-export function createWindowsHiddenConsoleSpawn({ launcherPath, spawnProcess = spawn, reportChildPid = false, checkJobMember = execFile } = {}) {
+export function createWindowsHiddenConsoleSpawn({ launcherPath, spawnProcess = spawn, reportChildPid = false, checkJobMember = execFile, ownerPid = process.pid } = {}) {
   if (typeof launcherPath !== 'string' || !win32.isAbsolute(launcherPath) || typeof spawnProcess !== 'function') {
     throw new TypeError('An absolute Windows hidden-console launcher path is required.');
   }
+  if (!Number.isSafeInteger(ownerPid) || ownerPid < 1 || ownerPid > 0xffffffff) throw new TypeError('Invalid owner process ID.');
   return (executable, args, options) => {
     if (typeof executable !== 'string' || !win32.isAbsolute(executable) || !Array.isArray(args)) {
       throw new TypeError('An absolute executable path and argument array are required.');
     }
     const jobId = reportChildPid ? randomUUID() : null;
-    const child = spawnProcess(launcherPath, [...(reportChildPid ? ['--ataraxia-report-child-pid', '--ataraxia-job-id', jobId] : []), executable, ...args],
+    const child = spawnProcess(launcherPath, [...(reportChildPid ? ['--ataraxia-report-child-pid', '--ataraxia-job-id', jobId] : []),
+      '--ataraxia-owner-pid', String(ownerPid), executable, ...args],
       { ...options, shell: false, windowsHide: true });
     if (reportChildPid) {
       // 一式実行ファイルが起動した子孫も、起動時の Job に属する場合だけ許可する。

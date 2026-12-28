@@ -42,7 +42,7 @@ test('保存済みロールと実行履歴を展開可能な領域に表示す�
     timeline: { steps: [{ heading: '確認', status: 'failed', elapsedMs: null, retryCount: 1, retryLimit: -1, errorCode: 'FAILED' }], waiting: true, replanCount: 2 },
     generating: true, translate: String, mountQuote: () => {},
   }));
-  assert.match(html, /workflow-running-heading/u);
+  assert.doesNotMatch(html, /ワークフローを実行中|workflow-running-heading/u);
   assert.match(html, /data-workflow-role="true"/u);
   assert.match(html, /data-role-icon="researcher"/u);
   assert.match(html, /data-token-count-source-kind="role_result"/u);

@@ -1,6 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { validateComfyImageOutput } from '../domain/comfy-image-workflow.js';
 import { createComfyUpscaleWorkflow } from '../domain/image-upscale.js';
+import { createComfyBackgroundWorkflow } from '../domain/image-background-removal.js';
+import { createComfyLtxWorkflow } from '../domain/comfy-video-workflow.js';
+import { createComfyLipSyncWorkflow } from '../domain/comfy-lip-sync-workflow.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
@@ -59,6 +62,28 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
     await request(connection, '/interrupt', { body: { prompt_id: id } });
     owned.delete(id);
   }
+  async function submitGraph(connection, workflow, signal) {
+    const result = await request(connection, '/prompt', { body: { prompt: workflow }, signal });
+    if (!idPattern.test(result.prompt_id) || owned.has(result.prompt_id)) throw new Error('ComfyUI rejected the workflow.');
+    owned.set(result.prompt_id, connection);
+    if (result.node_errors && Object.keys(result.node_errors).length) {
+      await cancelOwned(result.prompt_id);
+      throw new Error('ComfyUI rejected part of the workflow.');
+    }
+    return result.prompt_id;
+  }
+  async function history(connection, id, signal) {
+    requireOwned(id, connection);
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      signal?.throwIfAborted();
+      const result = (await request(connection, '/history/' + id, { signal }))[id];
+      if (result?.status?.status_str === 'error') throw new Error('ComfyUI generation failed.');
+      if (result?.status?.completed === true) return result;
+      await wait(Math.min(1000, Math.max(1, deadline - Date.now())), undefined, { signal });
+    }
+    throw new Error('ComfyUI generation timed out.');
+  }
   return Object.freeze({ ensure,
     async submit(connection, workflow, { signal } = {}) {
       let upscale = false;
@@ -70,34 +95,29 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
       if (!upscale && (!workflow || Object.keys(workflow).length < 7 || Object.keys(workflow).length > 16 || Object.values(workflow).some(node => !classes.has(node?.class_type)))) {
         throw new TypeError('Unsupported ComfyUI workflow.');
       }
-      const result = await request(connection, '/prompt', { body: { prompt: workflow }, signal });
-      if (!idPattern.test(result.prompt_id) || owned.has(result.prompt_id)) {
-        throw new Error('ComfyUI rejected the workflow.');
-      }
-      owned.set(result.prompt_id, connection);
-      if (result.node_errors && Object.keys(result.node_errors).length) {
-        await cancelOwned(result.prompt_id);
-        throw new Error('ComfyUI rejected part of the workflow.');
-      }
-      return result.prompt_id;
+      return submitGraph(connection, workflow, signal);
     },
     async wait(connection, id, { signal } = {}) {
-      requireOwned(id, connection);
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        signal?.throwIfAborted();
-        const history = await request(connection, '/history/' + id, { signal });
-        const result = history[id];
-        if (result?.status?.status_str === 'error') throw new Error('ComfyUI generation failed.');
-        if (result?.status?.completed === true) {
-          const images = result.outputs?.['7']?.images;
-          if (!Array.isArray(images) || images.length !== 1) throw new Error('ComfyUI output is invalid.');
-          owned.delete(id);
-          return images[0];
-        }
-        await wait(Math.min(1000, Math.max(1, deadline - Date.now())), undefined, { signal });
+      const result = await history(connection, id, signal), images = result.outputs?.['7']?.images;
+      if (!Array.isArray(images) || images.length !== 1) throw new Error('ComfyUI output is invalid.');
+      owned.delete(id); return images[0];
+    },
+    async submitBackground(connection, assets, { signal } = {}) {
+      return submitGraph(connection, createComfyBackgroundWorkflow(assets), signal);
+    },
+    async submitVideo(connection, request, assets, { signal } = {}) {
+      return submitGraph(connection, assets.audioName ? createComfyLipSyncWorkflow(request, assets)
+        : createComfyLtxWorkflow(request, assets), signal);
+    },
+    async waitVideo(connection, id, { frames, prefix, signal } = {}) {
+      if (!Number.isSafeInteger(frames) || frames < 9 || frames > 97 || !/^ataraxia-[a-f0-9-]{36}$/u.test(prefix ?? '')) {
+        throw new TypeError('Invalid video output request.');
       }
-      throw new Error('ComfyUI generation timed out.');
+      const result = await history(connection, id, signal), images = result.outputs?.['7']?.images;
+      if (!Array.isArray(images) || images.length !== frames) throw new Error('ComfyUI video frame count is invalid.');
+      const references = images.map(image => validateComfyImageOutput(image, prefix));
+      if (new Set(references.map(image => image.filename)).size !== frames) throw new Error('Duplicate video frames.');
+      owned.delete(id); return references;
     },
     async read(connection, reference, { signal } = {}) {
       const prefix = /^ataraxia-[a-f0-9-]{16,64}/u.exec(reference?.filename ?? '')?.[0];

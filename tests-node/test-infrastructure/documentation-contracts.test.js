@@ -453,7 +453,7 @@ test('仕様書はワークフローとロール結果の受け入れ済み動�
   const [requirements, specification] = await Promise.all([
     read('docs/REQUIREMENTS.md'), read('docs/SPECIFICATION.md'),
   ]);
-  assert.match(requirements, /\| REQ-012 \| 必須 \| 受け入れ済み \|[\s\S]*?各ロールの結果/u);
+  assert.match(requirements, /^\| REQ-012 \| 必須 \| 受け入れ済み \|[^\r\n]*最終回答[^\r\n]*直接回答/mu);
   assert.match(requirements, /\| REQ-013 \| 必須 \| 受け入れ済み \|[\s\S]*?最終回答/u);
   assert.match(specification, /\| ロール結果 \|/u);
   assert.match(specification, /role_text/u);

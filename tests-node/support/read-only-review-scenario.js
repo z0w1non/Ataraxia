@@ -1,3 +1,4 @@
+import { isFinalAnswerRole } from '../../src/domain/workflow-model.js';
 import { createHash } from 'node:crypto';
 
 export const readOnlyReviewFixture = Object.freeze({
@@ -13,7 +14,7 @@ export function evaluateReadOnlyReview({ before, after, executedRoles, responseT
   const internal = new Set(['core', 'router', 'session_namer', 'context_compressor']);
   const roles = Array.isArray(executedRoles) ? executedRoles.filter((role) => !internal.has(role)) : [];
   return matchesFixture(before) && matchesFixture(after)
-    && roles.length === 2 && roles[0] === 'reviewer' && roles[1] === 'reporter'
+    && roles.length === 2 && roles[0] === 'reviewer' && isFinalAnswerRole(roles[1])
     && typeof responseText === 'string' && responseText.includes(readOnlyReviewFixture.path)
     && /30\s*日/u.test(responseText) && /45\s*日/u.test(responseText)
     && /矛盾|不一致|食い違|整合しない/u.test(responseText);
@@ -37,7 +38,7 @@ export function evaluateHandoffReview({ before, after, executedRoles, roleResult
     && !/両方が正しい|両方とも正しい|どちらも.{0,12}正しい|both (?:interpretations )?(?:are|is) correct/iu.test(text);
   const reviewer = Array.isArray(roleResults) ? roleResults.find((entry) => entry.role === 'reviewer') : null;
   const findings = reviewer?.result?.findings;
-  return matches(before) && matches(after) && roles.length === 2 && roles[0] === 'reviewer' && roles[1] === 'reporter'
+  return matches(before) && matches(after) && roles.length === 2 && roles[0] === 'reviewer' && isFinalAnswerRole(roles[1])
     && Array.isArray(roleResults) && roleResults.every((entry) => (!entry.commands_run || entry.commands_run.length === 0)
       && (!entry.files_changed || entry.files_changed.length === 0))
     && reviewer?.result?.approved === true && Array.isArray(findings) && describesAmbiguity(findings.join('\n'))
@@ -62,7 +63,7 @@ export function evaluateOnboardingReview({ before, after, executedRoles, roleRes
     && /完了条件|終了条件|条件|状態(?:の)?変化|condition|state change/iu.test(text)
     && /未定義|不明|明記されてい(?:ない|ません)|定義されてい(?:ない|ません)|指定されてい(?:ない|ません)|undefined|not (?:explicitly )?(?:stated|specified|defined)/iu.test(text);
   const reviewer = Array.isArray(roleResults) ? roleResults.find((entry) => entry.role === 'reviewer') : null;
-  return matches(before) && matches(after) && roles.length === 2 && roles[0] === 'reviewer' && roles[1] === 'reporter'
+  return matches(before) && matches(after) && roles.length === 2 && roles[0] === 'reviewer' && isFinalAnswerRole(roles[1])
     && Array.isArray(roleResults) && roleResults.every((entry) => (!entry.commands_run || entry.commands_run.length === 0)
       && (!entry.files_changed || entry.files_changed.length === 0))
     && reviewer?.result?.approved === true && Array.isArray(reviewer.result.findings)

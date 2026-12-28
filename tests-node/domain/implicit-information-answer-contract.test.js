@@ -25,6 +25,8 @@ test('間接的な情報依頼はResearcherとReporterの実行、無変更、�
   const run = { scenario: 'arithmetic', before: [], after: [], executedRoles: ['core', 'researcher', 'reporter'],
     roleResults: [{ role: 'researcher', result: {} }, { role: 'reporter', result: { response_text: answer } }], responseText: answer };
   assert.equal(evaluateImplicitWorkflow(run), true);
+  assert.equal(evaluateImplicitWorkflow({ ...run, executedRoles: ['core', 'researcher', 'answer'],
+    roleResults: [run.roleResults[0], { ...run.roleResults[1], role: 'answer' }] }), true);
   assert.equal(evaluateImplicitWorkflow({ ...run, after: [{ path: 'answer.txt' }] }), false);
   assert.equal(evaluateImplicitWorkflow({ ...run, executedRoles: ['core', 'reporter'] }), false);
   assert.equal(evaluateImplicitWorkflow({ ...run, roleResults: [{ ...run.roleResults[0], commands_run: ['test'] }, run.roleResults[1]] }), false);

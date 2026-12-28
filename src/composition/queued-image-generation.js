@@ -1,23 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { createMediaJobQueue } from '../application/media-job-queue.js';
 import { createMediaJobStorage } from '../platform/media-job-storage.js';
+import { createMediaGoalStorage } from '../platform/media-goal-storage.js';
+import { createMediaGoalReconciliation } from '../application/media-goal-reconciliation.js';
 import { validateImageUpscale } from '../domain/image-upscale.js';
-import { validateBackgroundRemoval } from '../domain/image-background-removal.js';
+import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
 
-export function createQueuedImageGeneration({ directory, images } = {}) {
+export function createQueuedImageGeneration({ directory, images, concurrency = 1 } = {}) {
   if (['generate', 'list', 'read', 'exportTo'].some(key => typeof images?.[key] !== 'function')) {
     throw new TypeError('Image ports are required.');
   }
-  const queue = createMediaJobQueue({ store: createMediaJobStorage({ directory }), createId: randomUUID,
-    now: () => new Date().toISOString(), execute: async (request, { signal, checkpoints, checkpoint, reportProgress }) => {
+  const queue = createMediaJobQueue({ store: createMediaJobStorage({ directory }), createId: randomUUID, concurrency,
+    now: () => new Date().toISOString(), execute: async (request, { signal, checkpoints, checkpoint, reportProgress, reportStage }) => {
+      await reportStage('preparing');
       if (request.operation === 'remove-background') {
+        await reportStage('postprocessing');
         const input = validateBackgroundRemoval(request), saved = checkpoints.background;
         if (saved) {
           const { metadata } = await images.read(saved.id);
           if (saved.kind !== 'image' || metadata.sha256 !== saved.sha256 || metadata.source !== 'background_removed'
-              || metadata.parentId !== input.imageId || metadata.backgroundRemoval?.color !== input.color
-              || metadata.backgroundRemoval?.tolerance !== input.tolerance) throw new Error('Background checkpoint does not match.');
+              || metadata.parentId !== input.imageId || (input.method === 'birefnet'
+                ? metadata.backgroundRemoval?.method !== 'birefnet' || metadata.backgroundRemoval?.modelSha256 !== birefnetSha256
+                : metadata.backgroundRemoval?.method !== undefined || metadata.backgroundRemoval?.color !== input.color
+                  || metadata.backgroundRemoval?.tolerance !== input.tolerance)) throw new Error('Background checkpoint does not match.');
           return metadata;
         }
         if (typeof images.removeBackground !== 'function') throw new Error('Background removal unavailable.');
@@ -27,6 +33,7 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
         return result;
       }
       if (request.operation === 'upscale') {
+        await reportStage('postprocessing');
         const input = validateImageUpscale(request), saved = checkpoints.upscale;
         if (saved) {
           const { metadata } = await images.read(saved.id);
@@ -61,18 +68,20 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
           if (saved.kind !== 'image') throw new Error('Invalid image checkpoint.');
           const { metadata } = await images.read(saved.id);
           if (metadata.sha256 !== saved.sha256 || metadata.modelId !== current.modelId
-              || ['prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed'].some(key => metadata[key] !== current[key])
+              || (metadata.negative ?? '') !== (current.negative ?? '')
+              || ['prompt', 'width', 'height', 'steps', 'cfg', 'seed'].some(key => metadata[key] !== current[key])
               || (metadata.parentId ?? null) !== (current.parentId ?? null)
               || JSON.stringify(metadata.edit ?? null) !== JSON.stringify(current.edit ?? null)
               || (metadata.lora?.id ?? null) !== (current.lora?.id ?? null)
               || (metadata.lora?.strength ?? null) !== (current.lora?.strength ?? null)
               || ['id', 'imageId', 'strength', 'start', 'end'].some(key => (metadata.control?.[key] ?? null) !== (current.control?.[key] ?? null))
-              || (current.workflowId && current.workflowId !== 'standard' && metadata.workflow?.id !== current.workflowId)) {
+              || (current.workflowId && current.workflowId !== 'standard' && metadata.workflow?.id !== current.workflowId)
+              || (current.workflowVersion !== undefined && metadata.workflow?.version !== current.workflowVersion)) {
             throw new Error('Image checkpoint does not match the request.');
           }
           result = metadata;
         } else {
-          result = await images.generate(current, { signal });
+          result = await images.generate(current, { signal, reportStage });
           await checkpoint(name, { kind: 'image', id: result.id, sha256: result.sha256 });
         }
         results.push(result);
@@ -80,6 +89,7 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
           : Math.floor(95 * (index + 1) / count));
       }
       if (postprocess) {
+        await reportStage('postprocessing');
         let result = results[0], completed = 1;
         for (const [stage, settings] of Object.entries(postprocess)) {
           signal.throwIfAborted();
@@ -87,8 +97,10 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
           if (saved) {
             const { metadata } = await images.read(saved.id);
             const matches = stage === 'background'
-              ? metadata.source === 'background_removed' && metadata.backgroundRemoval?.color === settings.color
-                && metadata.backgroundRemoval?.tolerance === settings.tolerance
+              ? metadata.source === 'background_removed' && (settings.method === 'birefnet'
+                ? metadata.backgroundRemoval?.method === 'birefnet' && metadata.backgroundRemoval?.modelSha256 === birefnetSha256
+                : metadata.backgroundRemoval?.method === undefined && metadata.backgroundRemoval?.color === settings.color
+                  && metadata.backgroundRemoval?.tolerance === settings.tolerance)
               : metadata.source === 'upscaled' && metadata.upscale?.modelId === settings.modelId
                 && metadata.upscale?.scale === settings.scale;
             if (saved.kind !== 'image' || metadata.sha256 !== saved.sha256 || metadata.parentId !== result.id || !matches) {
@@ -107,6 +119,13 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
       }
       return count === 1 ? results[0] : { ...results.at(-1), candidates: results.map(item => item.id) };
     } });
+  const goalStore = createMediaGoalStorage({ directory });
+  const reconcileGoal = createMediaGoalReconciliation({ listJobs: () => queue.list(),
+    async readArtifact(reference, options) {
+      if (reference.kind !== 'image') throw new Error('Unsupported media goal kind.');
+      const { metadata } = await images.read(reference.id, options);
+      return { kind: 'image', id: metadata.id, sha256: metadata.sha256 };
+    } });
   async function waitFor(job, signal) {
     const cancel = () => { void queue.cancel(job.id).catch(() => {}); };
     if (signal?.aborted) cancel();
@@ -118,7 +137,62 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
       return result.result;
     } finally { signal?.removeEventListener('abort', cancel); }
   }
+  async function publicJob(job) {
+    if (!job || typeof images.isRevoked !== 'function') return job;
+    const ids = new Set([job.request?.parentId, job.request?.imageId, job.request?.control?.imageId,
+      job.result?.id, ...(job.result?.candidates ?? []),
+      ...Object.values(job.checkpoints ?? {}).map(value => value?.id)].filter(Boolean));
+    for (const id of ids) {
+      if (await images.isRevoked(id)) {
+        const { request: _request, result: _result, checkpoints: _checkpoints, ...status } = job;
+        return status;
+      }
+    }
+    return job;
+  }
+  async function checkGoalAccess(plan) {
+    if (!plan || !Array.isArray(plan.items) || plan.items.some(item => item.kind !== 'image')) throw new TypeError('Invalid image goal.');
+    const jobs = await queue.list();
+    for (const item of plan.items) {
+      if (item.jobId) {
+        const job = jobs.find(entry => entry.id === item.jobId);
+        if (job && !(await publicJob(job))?.request) throw new Error('Image goal reference is unavailable.');
+      }
+      for (const id of [item.request?.parentId, item.request?.imageId, item.request?.control?.imageId].filter(Boolean)) {
+        if (typeof images.isRevoked === 'function' && await images.isRevoked(id)) throw new Error('Image goal reference is unavailable.');
+      }
+    }
+  }
   return Object.freeze({
+    goal: Object.freeze({ async read() {
+      const saved = await goalStore.read();
+      if (saved) await checkGoalAccess(saved.plan);
+      return saved;
+    }, async save(plan, revision) {
+      await checkGoalAccess(plan);
+      return goalStore.save(plan, revision);
+    },
+      async dispatch(itemId, revision, { signal } = {}) {
+        signal?.throwIfAborted();
+        const saved = await goalStore.read();
+        if (!saved || saved.revision !== revision) throw new Error('Image goal revision changed.');
+        await checkGoalAccess(saved.plan);
+        const result = await reconcileGoal(saved.plan, { signal });
+        const item = saved.plan.items.find(entry => entry.id === itemId);
+        if (!item || !result.ready.includes(itemId)) throw new Error('Image goal item is not ready.');
+        const jobId = randomUUID(), plan = structuredClone(saved.plan);
+        plan.items.find(entry => entry.id === itemId).jobId = jobId;
+        // 先に予約を保存する。中断時は未確認として残し、自動再発行しない。
+        signal?.throwIfAborted();
+        const state = await goalStore.save(plan, revision);
+        signal?.throwIfAborted();
+        const job = await queue.enqueue(item.request, { id: jobId, priority: item.request.priority ?? 0 });
+        return { state, job };
+      },
+      async reconcile(plan, options) {
+        if (plan?.items?.some(item => item.kind !== 'image')) throw new TypeError('This queue supports image goals only.');
+        return reconcileGoal(plan, options);
+      } }),
     enqueue(request) { return queue.enqueue(request, { priority: request.priority ?? 0 }); },
     enqueueUpscale(request) { return queue.enqueue(validateImageUpscale(request)); },
     enqueueBackgroundRemoval(request) { return queue.enqueue(validateBackgroundRemoval(request)); },
@@ -132,9 +206,11 @@ export function createQueuedImageGeneration({ directory, images } = {}) {
       const job = await queue.retry(id);
       return waitFor(job, signal);
     },
-    jobs: () => queue.list(), cancelJob: id => queue.cancel(id), close: () => queue.close(),
+    jobs: async () => Promise.all((await queue.list()).map(publicJob)),
+    cancelJob: async id => publicJob(await queue.cancel(id)), close: () => queue.close(),
     importReference: bytes => images.importReference(bytes),
     setFavorite: (id, favorite) => images.setFavorite(id, favorite),
+    revoke: id => images.revoke(id),
     list: () => images.list(), read: id => images.read(id), exportTo: (id, destination) => images.exportTo(id, destination)
   });
 }

@@ -81,6 +81,7 @@ const createModelProfileChannel = 'ataraxia:models:create-profile';
 const updateModelProfileChannel = 'ataraxia:models:update-profile';
 const deleteModelProfileChannel = 'ataraxia:models:delete-profile';
 const testModelConnectionChannel = 'ataraxia:models:test-connection';
+const modelAvailabilityChannel = 'ataraxia:models:availability';
 const getModelParameterPresetsChannel = 'ataraxia:models:get-parameter-presets';
 const getSessionModelParameterPresetChannel = 'ataraxia:models:get-session-parameter-preset';
 const setSessionModelParameterPresetChannel = 'ataraxia:models:set-session-parameter-preset';
@@ -217,6 +218,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       || typeof modelSettingsApplication?.updateProfile !== 'function'
       || typeof modelSettingsApplication?.deleteProfile !== 'function'
       || typeof modelSettingsApplication?.testConnection !== 'function'
+      || typeof modelSettingsApplication?.isModelAvailable !== 'function'
       || typeof modelParameterPresetApplication?.getCatalog !== 'function'
       || typeof sessionModelParameterPresetApplication?.getSelection !== 'function'
       || typeof sessionModelParameterPresetApplication?.setSelection !== 'function'
@@ -919,6 +921,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   });
   ipcMain.handle(temporaryChatTurnChannel, async (event, operationId, state, requestText) => {
     assertTrustedSender(event);
+    if (!await modelSettingsApplication.isModelAvailable()) {
+      throw Object.assign(new Error('Model is unavailable.'), { code: 'MODEL_UNAVAILABLE' });
+    }
     if (typeof operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(operationId)
         || activeTemporaryChatTurns.has(operationId)) {
       throw Object.assign(new Error('一時会話操作IDが不正か重複しています。'), { code: 'TEMPORARY_CHAT_OPERATION_INVALID' });
@@ -1027,6 +1032,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
     referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse, requestParameters) => {
     assertTrustedSender(event);
+    if (!await modelSettingsApplication.isModelAvailable()) {
+      throw Object.assign(new Error('Model is unavailable.'), { code: 'MODEL_UNAVAILABLE' });
+    }
     if (typeof capturePromptInspection !== 'boolean') {
       throw Object.assign(new TypeError('Prompt Inspection flag must be boolean.'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
     }
@@ -1133,6 +1141,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   ipcMain.handle(testModelConnectionChannel, async (event, profileId) => {
     assertTrustedSender(event);
     return modelSettingsApplication.testConnection(profileId);
+  });
+  ipcMain.handle(modelAvailabilityChannel, async (event) => {
+    assertTrustedSender(event);
+    return modelSettingsApplication.isModelAvailable();
   });
   ipcMain.handle(addKoboldCppModelDirectoryChannel, async (event, kind) => {
     assertTrustedSender(event);
@@ -1615,6 +1627,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(updateModelProfileChannel);
     ipcMain.removeHandler(deleteModelProfileChannel);
     ipcMain.removeHandler(testModelConnectionChannel);
+    ipcMain.removeHandler(modelAvailabilityChannel);
     ipcMain.removeHandler(addKoboldCppModelDirectoryChannel);
     ipcMain.removeHandler(removeKoboldCppModelDirectoryChannel);
     ipcMain.removeHandler(listKoboldCppModelFilesChannel);

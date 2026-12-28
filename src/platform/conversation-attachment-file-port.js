@@ -19,6 +19,34 @@ export function createConversationAttachmentFilePort({ paths, fileSystem, showOp
     return relative && !pathApi.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + pathApi.sep);
   };
   return Object.freeze({
+    async storeGeneratedImage({ workspaceRoot, imageId, bytes, maxMediaBytes = 10_485_760 } = {}) {
+      if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
+          || typeof imageId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(imageId)
+          || !Number.isSafeInteger(maxMediaBytes) || maxMediaBytes < 1 || maxMediaBytes > 10_485_760
+          || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > maxMediaBytes) {
+        throw new TypeError('生成画像の添付設定が不正です。');
+      }
+      const id = createId();
+      if (typeof id !== 'string' || !/^[a-f0-9]{32}$/u.test(id)) throw new TypeError('添付識別子が不正です。');
+      const root = pathApi.resolve(workspaceRoot);
+      const info = await fileSystem.lstat(root);
+      if (!info.isDirectory() || info.isSymbolicLink() || !paths.pathsEqual(root, await fileSystem.realpath(root))) {
+        throw new TypeError('作業領域はリンクを含まない実ディレクトリである必要があります。');
+      }
+      const directory = pathApi.join(root, 'attachments-' + id);
+      const name = 'generated-' + imageId + '.png';
+      const relative = 'attachments-' + id + '/' + name;
+      const media = validateWorkspaceMedia({ path: relative, mime_type: 'image/png',
+        data_base64: bytes.toString('base64'), byte_length: bytes.length }, 'image');
+      await fileSystem.createDirectory(directory);
+      try {
+        await fileSystem.writeBytesExclusive(pathApi.join(directory, name), bytes);
+      } catch (error) {
+        await fileSystem.removeDirectory(directory);
+        throw error;
+      }
+      return { kind: 'image', path: relative, sha256: createHash('sha256').update(bytes).digest('hex'), media };
+    },
     async pick({ parentWindow, workspaceRoot, maxMediaBytes = 10_485_760, maxTotalMediaBytes = 20_971_520 } = {}) {
       if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
           || !Number.isSafeInteger(maxMediaBytes) || maxMediaBytes < 1 || maxMediaBytes > 10_485_760
