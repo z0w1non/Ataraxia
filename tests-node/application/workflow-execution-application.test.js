@@ -15,7 +15,8 @@ import { createDiagnosticLogger } from '../../src/platform/diagnostic-logger.js'
 import { withAnswerContract } from '../../src/domain/workflow-model.js';
 
 function serializeRoleFixture(result) {
-  return JSON.stringify(result.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, ...result } : result);
+  return JSON.stringify(result.workflow ? { clarification_questions: [], ...result,
+    interpretation: { modes: ['work'], generation_style: 'balanced', ...result.interpretation, answer_review: result.interpretation?.answer_review ?? 'direct' } } : result);
 }
 
 test('作業ロールのない挨拶と直接回答は共通の回答契約を使う', async () => {
@@ -35,7 +36,7 @@ test('作業ロールのない挨拶と直接回答は共通の回答契約を�
   }
 });
 
-test('媒体の合成実行は選んだ役割だけを順番に実行し最終回答へ結果を渡す', async () => {
+test('メディアの合成実行は選んだ役割だけを順番に実行し最終回答へ結果を渡す', async () => {
   const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const ids = ['media_planner', 'prompt_designer', 'media_generator', 'media_reviewer'];
   contracts.candidate_roles.enabled = ids;
@@ -56,7 +57,7 @@ test('媒体の合成実行は選んだ役割だけを順番に実行し最終�
       return { result: '条件案', role_text: '準備' };
     }, { commitStageResult: async () => ({ files_changed: [], commands_run: [] }) });
     const result = await app({ sessionId: 'session-a', task, state: { cycle: 0, phase: 'Core', history: [], results: {} },
-      request: '合成媒体の条件を準備してください' });
+      request: '合成メディアの条件を準備してください' });
     assert.deepEqual(calls, ['core', ...selected, 'answer']);
     assert.deepEqual(commitCalls, []);
     assert.ok(result.state.history.some(entry => entry.role === 'answer' && entry.status === 'complete'));
@@ -1352,6 +1353,15 @@ test('Verifierが否定した成果物をReporterの完了主張として保存�
     output_schema: outputSchema({ verified: { type: 'boolean' }, evidence: { type: 'array', items: { type: 'string' } } }) });
   const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async ({ id }) => `Prompt ${id}`,
     sendCompletion: async (_config, request) => {
+      if (request.response_format?.json_schema?.name === 'answer_quality_requirements_response') {
+        return { choices: [{ message: { content: JSON.stringify({ result: 'checked',
+          requirements: ['Create brief.md', 'Answer in English'] }) } }] };
+      }
+      if (request.response_format?.json_schema?.name === 'answer_quality_review_response') {
+        const ids = Object.keys(request.response_format.json_schema.schema.properties.checks.properties);
+        return { choices: [{ message: { content: JSON.stringify({ result: 'checked',
+          checks: Object.fromEntries(ids.map(id => [id, { status: 'pass', segment_ids: ['S1'], feedback: '確認済み' }])) }) } }] };
+      }
       const prompt = request.messages[0].content;
       const result = prompt.includes('Prompt core') ? { result: 'plan', role_text: 'plan',
         interpretation: { modes: ['work'], generation_style: 'precise', output_language: 'English',
@@ -1654,7 +1664,7 @@ test('restricts Executor generation schema to the exact task-approved command id
     sendCompletion: async (_config, request) => {
       requests.push(structuredClone(request));
       if (request.response_format.json_schema.name === 'core_response') return { choices: [{ message: { content: JSON.stringify({
-        clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
+        clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', answer_review: 'direct' }, result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
       }) } }] };
       if (request.response_format.json_schema.name === 'executor_response') {
         const priorExecutorCalls = requests.filter((entry) => entry.response_format.json_schema.name === 'executor_response').length;
@@ -2210,7 +2220,7 @@ test('retries a safety-rejected Executor response within Role execution and comm
     sendCompletion: async (_config, request) => {
       requests.push(structuredClone(request));
       const prompt = request.messages[0].content;
-      if (prompt.includes('Prompt core')) return { choices: [{ message: { content: JSON.stringify({ clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, result: 'plan', role_text: '役割選択',
+      if (prompt.includes('Prompt core')) return { choices: [{ message: { content: JSON.stringify({ clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', answer_review: 'direct' }, result: 'plan', role_text: '役割選択',
         workflow: { roles: [{ role: 'executor', display_name: '実行' }] } }) } }] };
       if (prompt.includes('Prompt executor')) {
         const previousRetry = requests.filter((item) => item.messages[0].content.includes('Prompt executor')).length;
@@ -2257,7 +2267,7 @@ test('stops after Executor safety retries are exhausted without committing the r
     sendCompletion: async (_config, request) => {
       requests.push(structuredClone(request));
       if (request.messages[0].content.includes('Prompt core')) return { choices: [{ message: { content: JSON.stringify({
-        clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, result: 'plan', role_text: '役割選択', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
+        clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', answer_review: 'direct' }, result: 'plan', role_text: '役割選択', workflow: { roles: [{ role: 'executor', display_name: '実行' }] },
       }) } }] };
       return { choices: [{ message: { content: JSON.stringify({ result: 'rejected', role_text: '拒否案',
         file_changes: [{ path: '../outside.txt' }], commands: [] }) } }] };

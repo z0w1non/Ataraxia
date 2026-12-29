@@ -53,7 +53,7 @@ test('Web依頼は合成応答で実際の会話ワークフローを完了し�
             : role === 'core' ? { result: 'plan', role_text: '計画', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
             : role === 'answer' ? { result: 'summary', role_text: '報告', response_text: '合成回答' }
             : { result: 'findings', role_text: '調査', findings: ['確認'], workspace_sources: [], open_questions: [] };
-          return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, ...value } : value) } }] };
+          return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', answer_review: 'direct' }, ...value } : value) } }] };
         } });
       const head = await agent.conversationApplication.getConversationHead(created.project, created.session_id);
       assert.match(head, /^[a-f0-9]{64}$/u);

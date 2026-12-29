@@ -1,9 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { connectDisplaySettingsPreview } from '../../src/electron/display-settings-preview.js';
 import { connectMediaDirectoryEditor } from '../../src/electron/media-directory-editor.js';
 import { mediaInputSchemas } from '../../src/electron/media-input-schemas.js';
 import { connectStructuredJsonForm, refreshStructuredJsonForm } from '../../src/electron/structured-json-form.js';
+
+test('メディア導入とサービス操作は意味に対応する異なる図柄を表示する', async () => {
+  const read = path => readFile(new URL(path, import.meta.url), 'utf8');
+  const html = await read('../../src/electron/index.html');
+  const css = await read('../../src/electron/styles.css');
+  const expected = {
+    'managed-media-check': 'document-check', 'managed-media-install': 'download',
+    'managed-media-repair': 'package-repair', 'comfy-backend-status': 'service-status',
+    'comfy-backend-start': 'play', 'comfy-backend-stop': 'stop', 'comfy-backend-restart': 'refresh',
+  };
+  const drawings = new Set();
+  for (const [id, icon] of Object.entries(expected)) {
+    const button = [...html.matchAll(/<button\b[^>]*>/gu)].map(match => match[0])
+      .find(tag => tag.includes(`id="${id}"`));
+    assert.ok(button?.includes(`data-icon="${icon}"`), id);
+    assert.ok(css.includes(`button[data-icon="${icon}"] { --ui-action-mask:`), icon);
+    const svg = await read(`../../assets/ui-icons/${icon}.svg`);
+    assert.match(svg, /<svg\b/u);
+    drawings.add(svg);
+  }
+  assert.equal(drawings.size, Object.keys(expected).length);
+});
 
 test('表示サンプルは設定値を反映し、動きの抑制時は全文を表示する', () => {
   const controls = new Map();
@@ -71,7 +94,7 @@ test('保存先編集は選択と保存を分け、重複したパスを送信�
   } finally { globalThis.MutationObserver = originalObserver; }
 });
 
-test('媒体入力スキーマは用途別の項目と音声種別を保持する', () => {
+test('メディア入力スキーマは用途別の項目と音声種別を保持する', () => {
   assert.equal(mediaInputSchemas['image-goal-plan'].fields.items.item.type, 'object');
   const request = mediaInputSchemas['mixed-goal-plan'].fields.items.item.fields({ kind: 'audio' }).request;
   const audio = request.fields({ type: 'speech' });

@@ -67,8 +67,8 @@ test('GUI smoke measures responsive regions and composer at 200 percent zoom', a
     'セッションDOMが未展開なら合成smokeプロジェクトの保存済みsessionから行を展開してください');
   assert.match(main, /projectSessionInventory = await Promise\.all/u,
     'DOMにSessionがない場合も保存済み一覧との不整合をevidenceへ記録してください');
-  assert.match(main, /sessionActionsTrigger\?\.click\(\);\s*await waitFor\(\(\) => sessionActions\.matches\(':popover-open'\)\);[\s\S]{0,300}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointerenter', \{ bubbles: false \}\)\);\s*await waitFor\(\(\) => closedExportMenu\.matches\(':popover-open'\)\)/u,
-    'Popoverとpointerenter起動のsubmenuが開いてから実測してください');
+  assert.match(main, /sessionActionsTrigger\?\.click\(\);\s*await waitFor\(\(\) => sessionActions\.matches\(':popover-open'\)\);[\s\S]{0,300}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointermove', \{ bubbles: false \}\)\);\s*await waitFor\(\(\) => closedExportMenu\.matches\(':popover-open'\)\)/u,
+    'Popoverとpointermove起動のsubmenuが開いてから実測してください');
   assert.match(main, /sessionMenuDiagnostics: \{ selectedId: zoomSessionSelect\?\.dataset\.sessionId/u,
     '選択行と各PopoverのDOM/open状態をGUI失敗evidenceに含めてください');
   assert.match(main, /zoomEvaluation\.document\.scrollWidth\s*<=\s*zoomEvaluation\.document\.clientWidth/u);

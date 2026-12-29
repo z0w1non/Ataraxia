@@ -1,6 +1,15 @@
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
-import { createPoseControlPng, posePoints, poseLinks } from '../../scripts/pose-control-fixture.js';
+import { createPoseControlPng, createPoseComparisonRequests, posePoints, poseLinks } from '../../scripts/pose-control-fixture.js';
+
+test('姿勢の比較入力は制御の有無以外を一致させる', () => {
+  const [controlled, baseline] = createPoseComparisonRequests('synthetic-image');
+  const { control, ...settings } = controlled;
+  assert.deepEqual(settings, baseline);
+  assert.deepEqual(control, { id: 'controlnet-openpose-sdxl', imageId: 'synthetic-image', strength: 0.8, start: 0, end: 1 });
+  assert.equal(Object.hasOwn(baseline, 'control'), false);
+  assert.throws(() => createPoseComparisonRequests(''));
+});
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -11,6 +20,15 @@ import { createComfyCheckpointStaging } from '../../src/platform/comfyui-checkpo
 import { createConfirmedNvidiaCapacityQuery } from '../../src/platform/confirmed-nvidia-capacity-query.js';
 import { nvidiaCapacityQueryArguments } from '../../src/platform/electron-media-gpu-inventory.js';
 import { createComfyUiProcessPort } from '../../src/platform/comfyui-process-port.js';
+
+test('口唇同期の静的照合入口は取得済み定義だけを明示実行で読む', async () => {
+  const source = await readFile(new URL('../../scripts/verify-local-lip-sync-schema.js', import.meta.url), 'utf8');
+  assert.match(source, /--inspect-installed-comfy/u);
+  assert.match(source, /active-comfyui-nvidia\.json/u);
+  assert.match(source, /\['-I', '-S', '-c', inspect\]/u);
+  assert.match(source, /ast\.parse/u);
+  assert.doesNotMatch(source, /\b(?:fetch|https?\.request)\s*\(/u);
+});
 import { createManagedAssetStorage } from '../../src/platform/managed-asset-storage.js';
 import { createMediaModelFileStorage } from '../../src/platform/media-model-catalog-storage.js';
 import { validateGeneratedPng } from '../../src/platform/validate-generated-png.js';
@@ -82,7 +100,7 @@ test('背景マスク工程は所有接続へ固定グラフだけを送信し�
   assert.equal(calls.length, 3);
 });
 
-test('媒体アダプターは未所有接続、破損画像と所有外ファイルの削除を拒否する', async () => {
+test('メディアアダプターは未所有接続、破損画像と所有外ファイルの削除を拒否する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {
     const workspace = createComfyUiWorkspace(path.join(isolated.root, 'workspace'));

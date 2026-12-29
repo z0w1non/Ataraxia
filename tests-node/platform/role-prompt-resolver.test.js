@@ -202,7 +202,7 @@ test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解
       assert.match(expected, /Include a concrete test plan/u);
     }
     if (role.id === 'impact_reviewer') {
-      assert.match(role.purpose, /before the executor creates[\s\S]*not the created artifact/u);
+      assert.match(role.purpose, /Assess before implementation when a change is requested/u);
       assert.match(expected, /Assess the proposed change before the executor creates/u);
       assert.match(expected, /do not review the created artifact/u);
     }

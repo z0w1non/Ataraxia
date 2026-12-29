@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { inspectTextModelAcquisition } from '../../src/electron/gui-smoke-text-model-acquisition.js';
 import { inspectMediaModelAcquisition } from '../../src/electron/gui-smoke-media-model-acquisition.js';
 
-test('媒体モデルのスモークは取得を開始せず選択と確認の状態を復元する', async () => {
+test('メディアモデルのスモークは取得を開始せず選択と確認の状態を復元する', async () => {
   const controls = new Map(['select', 'preview', 'details', 'install', 'cancel', 'register'].map(id => [id, {
     value: '', disabled: true, textContent: '', dispatchEvent() {}, checkVisibility: () => true
   }]));

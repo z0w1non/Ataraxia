@@ -193,8 +193,8 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /duplicateProfileRemovalStatus\s*===\s*expectedUiText\['gui_there_are_no_profiles_to_save'\]/u,
     '重複候補を取り除いた後の空取込statusを確認してください');
   const zoom = await readFile(path.join(repositoryRoot, 'src/electron/gui-smoke-zoom-layout.js'), 'utf8');
-  assert.match(zoom, /let exportMenuElement = targetSessionRow\?\.querySelector\('\.session-export-menu:popover-open'\);\s*if \(!exportMenuElement\)\s*\{[\s\S]{0,800}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointerenter', \{ bubbles: false \}\)\)/u,
-    '共通サブメニューのpointerenter操作で開いた状態を計測してください');
+  assert.match(zoom, /let exportMenuElement = targetSessionRow\?\.querySelector\('\.session-export-menu:popover-open'\);\s*if \(!exportMenuElement\)\s*\{[\s\S]{0,800}exportTrigger\?\.dispatchEvent\(new PointerEvent\('pointermove', \{ bubbles: false \}\)\)/u,
+    '共通サブメニューのpointermove操作で開いた状態を計測してください');
   assert.match(projectUi, /agentProfileImportDialog\.close\('saved'\); finish\(\); await refreshProjects\(\); projectStatus\.textContent\s*=\s*savedStatus/u,
     'profile catalogを再描画しても取込結果の成功statusを消さないでください');
   assert.match(main, /'gui_option_not_set', 'gui_session_status_backlog', 'gui_session_status_todo'/u);

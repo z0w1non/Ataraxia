@@ -32,10 +32,14 @@ const roleContracts = JSON.parse((await readConfigurationSection('role_contracts
 
 function roleplayPlanningResponse(request) {
   const name = request.response_format?.json_schema?.name;
-  const value = name === 'roleplay_format_response' ? { format: { dialogue_prefix: '', dialogue_suffix: '',
-    narration_prefix: '', narration_suffix: '', separator: '', voice: '', dialogue_policy: 'required', narration_policy: 'optional' } }
-    : null;
-  return value && { choices: [{ message: { content: JSON.stringify({ result: 'ok', role_text: '確認', ...value }) } }] };
+  const value = name === 'roleplay_format_response' ? { settings: {
+    separator: '', voice: '', dialogue_policy: 'required', narration_policy: 'optional' } }
+    : ['roleplay_format_source_dialogue_response', 'roleplay_format_source_narration_response', 'roleplay_format_source_order_response'].includes(name)
+      ? { source_id: 'none' }
+    : ['roleplay_format_dialogue_response', 'roleplay_format_narration_response'].includes(name)
+      ? { decision: { mode: 'unspecified', source_id: 'none', prefix: '', suffix: '' } }
+      : name === 'roleplay_format_order_response' ? { decision: { mode: 'free', kinds: [], source_id: 'none' } } : null;
+  return value && { choices: [{ message: { content: JSON.stringify({ result: 'ok', ...value }) } }] };
 }
 
 test('ロール取消は実行中の入力トークン計数へ伝播し生成を開始しない', async () => {
@@ -1754,6 +1758,26 @@ test('Coreの生成スキーマは提示した工程ロールIDだけを許可�
   assert.deepEqual(request.response_format.json_schema.schema.properties.workflow.properties.roles.items.properties.role.enum, ['reviewer']);
 });
 
+test('Coreの生成IDをカタログ名へ復元し宣言済みの依存順を適用する', async () => {
+  let wire;
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    wire = request.response_format.json_schema.schema;
+    return { choices: [{ message: { content: JSON.stringify({ result: '工程を設計', role_text: '工程を設計',
+      workflow: { roles: [{ role: 'verify' }, { role: 'change' }] } }) } }] };
+  }));
+  const core = role({ id: 'core', output_schema: { type: 'object', required: ['result', 'role_text', 'workflow'], properties: {
+    result: { type: 'string' }, role_text: { type: 'string' }, workflow: { type: 'object', required: ['roles'], properties: {
+      roles: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['role', 'display_name'],
+        properties: { role: { type: 'string' }, display_name: { type: 'string' } } } },
+    } },
+  } } });
+  const catalog = [{ id: 'verify', display_name: '検証', after_if_selected: ['change'] }, { id: 'change', display_name: '変更' }];
+  const result = await execute({ role: core, availableRoles: catalog, input: { goal: '変更して検証',
+    available_roles: catalog, user_output_language: 'Japanese', internal_language: 'Japanese' } });
+  assert.equal(Object.hasOwn(wire.properties.workflow.properties.roles.items.properties, 'display_name'), false);
+  assert.deepEqual(result.workflow.roles, [{ role: 'change', display_name: '変更' }, { role: 'verify', display_name: '検証' }]);
+});
+
 test('役柄の直接回答には共通条件の範囲と今回の依頼を分けて渡す', async () => {
   let sent;
   const stop = new Error('synthetic transport stop');
@@ -1769,6 +1793,69 @@ test('役柄の直接回答には共通条件の範囲と今回の依頼を分�
   const data = JSON.parse(sent.messages.at(-1).content);
   assert.equal(data.current_request, '港を案内して');
   assert.equal(data.presentation_conditions[0].scope, 'project');
+});
+
+test('継続時の役柄書式は元の依頼より今回の指定を使う', async () => {
+  let sent;
+  const stop = new Error('synthetic transport stop');
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    sent = request; throw stop;
+  }));
+  const definition = withAnswerContract({ roles: [] }).roles[0];
+  await assert.rejects(execute({ role: definition, input: { goal: '港を案内して', constraints: [],
+    phase: 'DirectReport', latest_stage: '', results: {} }, trailingUserMessage: '今は台詞だけ。',
+    config: { roleplay: { character: { name: '汐' } }, project_common_prompt: '台詞を「」で囲む' } }), error => error === stop);
+  const input = sent.messages.filter(message => message.role === 'user').map(message => {
+    try { return JSON.parse(message.content); } catch { return null; }
+  }).find(value => value?.presentation_conditions);
+  assert.equal(input.current_request, '今は台詞だけ。');
+});
+
+test('役柄書式は明示された上位の出典を選び、区切りと順序を描画へ渡す', async () => {
+  const calls = [];
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    const name = request.response_format.json_schema.name;
+    calls.push(name);
+    let response;
+    if (name === 'roleplay_format_response') response = { result: 'ok', settings: {
+      separator: '\n', voice: '丁寧', dialogue_policy: 'required', narration_policy: 'forbidden' } };
+    else if (name.startsWith('roleplay_format_source_')) {
+      const input = request.messages.filter(message => message.role === 'user').map(message => {
+        try { return JSON.parse(message.content); } catch { return null; }
+      }).find(value => value?.sources);
+      const source = input.sources.find(item => item.scope === 'session');
+      response = { result: 'ok', source_id: name.includes('dialogue') && source ? source.id : 'none' };
+    } else if (name === 'roleplay_format_dialogue_response') {
+      const input = request.messages.filter(message => message.role === 'user').map(message => {
+        try { return JSON.parse(message.content); } catch { return null; }
+      }).find(value => value?.sources);
+      response = { result: 'ok', decision: { mode: 'literal', source_id: input.sources[0].id, prefix: '「', suffix: '」' } };
+    } else if (name === 'answer_response') response = { result: 'ok', role_text: '案内',
+      presentation: { segments: [{ kind: 'dialogue', text: 'こちらです。' }] } };
+    else throw new Error('Unexpected role: ' + name);
+    return { choices: [{ message: { content: JSON.stringify(response) } }] };
+  }));
+  const result = await execute({ role: withAnswerContract({ roles: [] }).roles[0],
+    input: { goal: '案内して', constraints: [], phase: 'DirectReport', latest_stage: '', results: {} },
+    config: { roleplay: { character: { name: '汐' } }, project_common_prompt: '台詞は括弧なし。',
+      session_common_prompt: '台詞は「」で囲む。' } });
+  assert.equal(result.response_text, '「こちらです。」');
+  assert.ok(calls.includes('roleplay_format_dialogue_response'));
+  assert.ok(!calls.includes('roleplay_format_narration_response'));
+});
+
+test('書式の事前解釈に失敗しても区間の生成経路を維持する', async () => {
+  const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
+    const name = request.response_format.json_schema.name;
+    if (name === 'roleplay_format_response') throw Object.assign(new Error('synthetic format failure'), { code: 'ROLEPLAY_FORMAT_INVALID' });
+    assert.equal(name, 'answer_response');
+    return { choices: [{ message: { content: JSON.stringify({ result: 'ok', role_text: '案内',
+      presentation: { separator: '', segments: [{ kind: 'dialogue', prefix: '「', suffix: '」', text: 'こちらです。' }] } }) } }] };
+  }));
+  const result = await execute({ role: withAnswerContract({ roles: [] }).roles[0],
+    input: { goal: '案内して', constraints: [], phase: 'DirectReport', latest_stage: '', results: {} },
+    config: { roleplay: { character: { name: '汐' } }, project_common_prompt: '台詞を「」で囲む。' } });
+  assert.equal(result.response_text, '「こちらです。」');
 });
 
 test('conversation context filtering excludes hidden entries from the captured Completion payload', async () => {

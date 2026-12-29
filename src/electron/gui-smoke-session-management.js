@@ -293,6 +293,10 @@ export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
   };
   const dialog = document.querySelector('#session-summary-dialog');
   const editor = document.querySelector('#session-summary-editor');
+  const sidebar = document.querySelector('#secondary-view');
+  const openedSidebar = sidebar?.dataset.sidebarOpen === 'false';
+  if (openedSidebar) document.querySelector('#workspace-project-toggle')?.click();
+  try {
   const summary = () => window.ataraxia.sessions.getSummary(projectName, sessionId);
   const action = async (selector) => {
     const row = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]
@@ -303,6 +307,10 @@ export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
     if (!menu?.matches(':popover-open')) trigger.click();
     const button = row.querySelector(selector);
     if (!button) throw new Error('Synthetic summary action is missing.');
+    const parents = [];
+    for (let parent = button.parentElement?.closest('[data-session-submenu]'); parent;
+      parent = parent.parentElement?.closest('[data-session-submenu]')) parents.unshift(parent);
+    for (const parent of parents) if (!parent.matches(':popover-open')) parent.previousElementSibling.click();
     button.click();
     return trigger;
   };
@@ -358,4 +366,7 @@ export async function inspectSessionSummaryRoundTrip(projectName, sessionId) {
     details: { summaryEditOpened, focusReturned, cancelSummaryUnchanged: cancelPreserved, generatedSummaryCandidate,
       summaryGenerationStatus, generatedSummaryWasNotSaved: generatedUnsaved, generatedSummarySaved: saved,
       restoredSummary: finalState.summary, restoredHistoryCount: finalState.history.length } };
+  } finally {
+    if (openedSidebar) document.querySelector('#workspace-project-close')?.click();
+  }
 }

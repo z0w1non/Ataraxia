@@ -373,9 +373,9 @@ test('英語の静的UI補完辞書が日本語固定の主要HTML文言を解�
   assert.equal(dictionary['このJSONを修復する'], 'Repair this JSON');
   assert.equal(dictionary['Ctrl+Nで新しいSession、Ctrl+Kでセッション検索（依頼欄ではインラインコード）、Ctrl+Lで依頼欄へ移動、Ctrl+,で設定と会話を切替。依頼欄ではCtrl+Enterで送信、Ctrl+B／Ctrl+I／Ctrl+KでMarkdown書式を切替。ウィンドウ操作は依頼欄と検索欄で有効、ほかのフォーム入力中は無効です。'].startsWith('Ctrl+N'), true);
   const translate = createLocaleTextTranslator(parseJson(jaSource), parseJson(enSource), dictionary);
-  for (const literal of ['配置済みGGUFモデル', '共有モデルパラメータプリセット', '接続profileを管理',
+  for (const literal of ['配置済みGGUFモデル', '共有モデルパラメータプリセット', '接続プロファイルを管理',
     'MCPサーバー設定のJSON配列', 'OpenAPI server設定のJSON配列', 'SearXNG互換API endpoint',
-    'workspaceメディア', '音声認識モデル（.bin／.gguf）を選択']) {
+    '作業領域のメディア', '音声認識モデル（.bin／.gguf）を選択']) {
     assert.notEqual(translate(literal), literal, `Settings UI translation is missing for: ${literal}`);
   }
   const html = await readFile(path.join(repositoryRoot, 'src', 'electron', 'index.html'), 'utf8');
@@ -562,7 +562,7 @@ test('Rendererの製品UI文字列は辞書で英語化し、外部データ出�
     assert.notEqual(translate(literal), literal, `Dynamic UI status translation is missing for: ${literal}`);
   }
   for (const literal of ['クイックリクエストを管理', 'クイックリクエストを保存', '取込内容を統合して確認',
-    '比較を中止', '比較中…', '比較profileを2〜4件選択してください。', '選択したprofileで比較を実行',
+    '比較を中止', '比較中…', '比較プロファイルを2〜4件選択してください。', '選択したプロファイルで比較を実行',
     '改訂した回答候補を保存しました。元の回答も残っています。', '回答候補を保存できませんでした。対象回答の状態を確認してください。']) {
     assert.notEqual(translate(literal), literal, `Workflow dialog translation is missing for: ${literal}`);
   }
@@ -574,7 +574,7 @@ test('Rendererの製品UI文字列は辞書で英語化し、外部データ出�
   }
   for (const literal of ['音声認識モデルなし', 'Embeddingモデルなし', '配置済みモデル一覧を読み込めませんでした。モデルフォルダーを確認してください。',
     'モデル設定を保存しました。次の生成から適用されます。', '個人プリセットを保存して選択しました。',
-    '接続profileを保存できませんでした。Loopback host、API path、Tokenizer契約、メディア能力を確認してください。']) {
+    '接続プロファイルを保存できませんでした。ループバックホスト、APIパス、トークナイザー契約、メディアの入力能力を確認してください。']) {
     assert.notEqual(translate(literal), literal, `Model settings translation is missing for: ${literal}`);
   }
   for (const literal of ['プロンプトの取込をキャンセルしました。設定は変更されていません。', '作業プロフィールを読み込めませんでした。保存ファイルを確認してください。',

@@ -380,7 +380,8 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
 .background-image-name { width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roleplay-dialog { width: min(42rem, calc(100vw - 2rem)); }
 .roleplay-profile-row { display: flex; align-items: center; gap: 0.5rem; }
-.roleplay-profile-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.roleplay-profile-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.roleplay-profile-icon-slot { width: 2.5rem; height: 2.5rem; flex: 0 0 2.5rem; }
 .startup-parameter-header, .settings-group.startup-parameter-row {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr) 2.75rem;
   align-items: center; gap: var(--field-gap, 0.2rem);
@@ -390,8 +391,48 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
 .startup-parameter-header { border: 1px solid transparent; }
 .startup-parameter-row > :is(input, select) { min-width: 0; width: 100%; }
 .startup-parameter-row > .ui-input:is([type="checkbox"]) { width: auto; justify-self: start; }
-#startup-parameter-rows { display: grid; gap: var(--field-gap, 0.2rem); }
+.startup-parameter-rows { display: grid; gap: var(--field-gap, 0.2rem); }
 .startup-parameter-header[hidden] { display: none; }
+.command-policy-header, .settings-group.command-policy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.7fr) 2.75rem;
+  align-items: center; gap: var(--field-gap, 0.2rem);
+  padding: 0.35rem 0.5rem 0.35rem 3.25rem; box-sizing: border-box; min-inline-size: 0;
+}
+.command-policy-header { border: 1px solid transparent; }
+.command-policy-header[hidden] { display: none; }
+.command-policy-row > input { min-width: 0; width: 100%; }
+.structured-definition-row { padding-inline-start: 3.25rem; }
+.structured-definition-row > .settings-reorder-handle { top: 1.2rem; transform: none; }
+.structured-definition-details > summary { cursor: pointer; overflow-wrap: anywhere; }
+.structured-definition-details > .structured-json-form { margin-block-start: var(--field-gap, 0.2rem); }
+.structured-definition-details { container-type: inline-size; }
+.structured-design-field {
+  grid-template-columns: 10rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--group-gap, 0.75rem);
+}
+.structured-design-field:has(textarea) { align-items: start; }
+.structured-design-field > input:where([type="checkbox"]) { justify-self: start; }
+.structured-design-field > :is(input:not([type="checkbox"]), select, textarea) { min-width: 0; width: 100%; }
+@container (max-width: 32rem) {
+  .structured-design-field { grid-template-columns: minmax(0, 1fr); }
+}
+.schema-array-scalar {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: var(--field-gap, 0.2rem); padding-inline-start: 3.25rem;
+}
+.schema-array-scalar > .ui-field {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: var(--field-gap, 0.2rem);
+}
+.schema-array-scalar > .ui-field > .ui-label {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+}
+.schema-array-complex > .settings-reorder-handle { top: 1.2rem; transform: none; }
+.schema-array-complex.settings-reorder-item,
+.structured-definition-row.settings-reorder-item { min-block-size: 4rem; padding-inline-start: 3.5rem; }
+.schema-array-complex > details > summary { cursor: pointer; }
 .roleplay-icon-preview { width: 5rem; height: 5rem; object-fit: contain; }
 #gui-background-status:empty { display: none; }
 
@@ -724,6 +765,7 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
 .model-directory-list > li > span { overflow-wrap: anywhere; min-width: 0; }
 .media-gallery-thumbnail { max-width: min(180px, 100%); max-height: 120px; object-fit: contain; }
 .media-gallery-thumbnail[hidden] { display: none; }
+#settings-navigation .settings-subpage { border: 0; }
 #settings-navigation :is([role="tab"], .settings-subpage) {
   background: transparent;
   border-radius: var(--control-radius);
@@ -801,7 +843,14 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
   max-height: max(7rem, calc(100dvh - var(--settings-search-inset, 5rem) - 1rem));
 }
 #settings-search-area { background: transparent; isolation: isolate; padding-block: 0.4rem; position: sticky; top: 0; z-index: 4; }
-#settings-content [id] { scroll-margin-block-start: calc(var(--settings-search-inset, 5rem) + 0.5rem); }
+.settings-search-matches:not([hidden]) {
+  position: absolute; inset-inline: 0; top: 100%; max-height: min(40vh, 24rem);
+  overflow: auto; display: grid; background: var(--panel, #303030);
+  border: 1px solid var(--border, #666); border-radius: var(--control-radius);
+}
+#settings-panel .settings-search-matches button { justify-content: flex-start; text-align: start; }
+#settings-panel .settings-search-matches button::before { content: none; }
+#settings-content :is([id], input, select, textarea, button, h3, h4, legend) { scroll-margin-block-start: calc(var(--settings-search-inset, 5rem) + 0.5rem); }
 .search-input:has(> input.ui-input#settings-search) { background: var(--drawer, #1d1d1d); }
 #settings-search-status,
 #model-settings-status,
@@ -1031,6 +1080,14 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
   position-area: block-end span-inline-end;
   position-try-fallbacks: flip-block, flip-inline;
 }
+.conversation-entry-context-menu[popover]:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-inline-size: min(24rem, calc(100vw - 1rem));
+  max-block-size: calc(100vh - 1rem);
+  overflow: auto;
+}
 .project-context-menu[popover]::backdrop { background: transparent; }
 /* メニューの配置やグループ構造にかかわらず操作行の外観を統一する。 */
 :is(.project-context-menu, .conversation-entry-context-menu) button.ui-button {
@@ -1106,6 +1163,8 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
   #settings-panel { grid-template-columns: 1fr; }
   #settings-navigation { position: static; }
   #settings-navigation [role="tablist"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 右列のタブの副項目は、そのタブと同じ列に揃える。 */
+  #settings-navigation .settings-subpages:nth-child(odd) { margin-inline-start: calc((100% + 0.25rem) / 2); }
 }
 
 #app-workspace {
@@ -1131,7 +1190,7 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
 }
 
 #secondary-view[data-sidebar-open="false"] > #project-panel { display: none; }
-.workspace-details { min-width: 0; padding: 0.75rem; border-radius: var(--panel-radius); background: var(--sidebar-surface); }
+.workspace-details { box-sizing: border-box; min-width: 0; padding: 0.75rem; border-radius: var(--panel-radius); background: var(--sidebar-surface); }
 .workspace-details[hidden], .workspace-find[hidden] { display: none; }
 .workspace-details-header, .workspace-find { display: flex; align-items: center; flex-wrap: wrap; gap: var(--field-gap); }
 .workspace-details-header { justify-content: space-between; }
@@ -1292,7 +1351,7 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
   #secondary-view > #project-panel, #secondary-view > .workspace-details:not([hidden]) {
     position: fixed; z-index: 50; top: 1rem; bottom: 1rem; overflow: auto; max-height: none;
   }
-  #secondary-view > #project-panel { left: 1rem; width: min(var(--project-panel-width, 23rem), calc(100vw - 2rem)); }
+  #secondary-view > #project-panel { box-sizing: border-box; left: 1rem; width: min(var(--project-panel-width, 23rem), calc(100vw - 2rem)); }
   #secondary-view > .workspace-details { right: 1rem; width: min(var(--details-width, 20rem), calc(100vw - 2rem)); }
   #secondary-view[data-sidebar-open="true"] #workspace-project-boundary {
     position: fixed; top: 1rem; height: calc(100vh - 2rem); z-index: 51;
@@ -1577,11 +1636,11 @@ span.ui-status-indicator {
   width: 0.7rem;
 }
 
-#koboldcpp-connection-indicator[data-state="connected"] { background: #2e7d32; }
-#koboldcpp-connection-indicator[data-state="starting"],
-#koboldcpp-connection-indicator[data-state="stopping"],
-#koboldcpp-connection-indicator[data-state="stop_unconfirmed"] { background: #d99100; }
-#koboldcpp-connection-indicator[data-state="disconnected"] { background: #c62828; }
+.ui-status-indicator[data-state="connected"] { background: #2e7d32; }
+.ui-status-indicator[data-state="starting"],
+.ui-status-indicator[data-state="stopping"],
+.ui-status-indicator[data-state="stop_unconfirmed"] { background: #d99100; }
+.ui-status-indicator[data-state="disconnected"] { background: #c62828; }
 #koboldcpp-model-file-selection {
   box-sizing: border-box;
   display: grid;
@@ -1748,20 +1807,20 @@ span.ui-status-indicator {
 #koboldcpp-build-selection > fieldset { margin-block-start: 0.5rem; }
 
 .koboldcpp-build-actions,
-.koboldcpp-process-controls {
+.local-backend-process-controls {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
 }
 
-.koboldcpp-process-controls {
+.local-backend-process-controls {
   border: 1px solid var(--border, #666666);
   border-radius: var(--control-radius);
   padding: 0.3rem;
 }
 
-.koboldcpp-process-controls > p { margin: 0; }
+.local-backend-process-controls > p { margin: 0; }
 
 #model-profile-editor-form fieldset label.ui-label {
   align-items: center;
@@ -3722,10 +3781,12 @@ button[data-icon="dialog-close"]:not(:hover):not(:active) { background: transpar
 dialog.ui-dialog button.button-with-icon::before {
   mask-image: var(--dialog-action-icon, url("../../assets/ui-icons/dialog-text.svg"));
 }
-dialog.ui-dialog button.icon-button[aria-label] {
+dialog.ui-dialog button.icon-button[aria-label]:not(.settings-reorder-handle) {
   display: inline-flex; align-items: center; gap: 0.55rem; width: auto; padding-inline: 0.6rem;
 }
-dialog.ui-dialog button.icon-button[aria-label]::after { content: attr(aria-label); }
+dialog.ui-dialog button.icon-button[aria-label]:not(.settings-reorder-handle)::after { content: attr(aria-label); }
+/* 並べ替えハンドルは隣の入力欄に重ならないようアイコン幅に収める。 */
+dialog.ui-dialog button.settings-reorder-handle { width: 2.75rem; height: 2.75rem; padding: 0; }
 dialog.ui-dialog .conversation-header-actions {
   flex-wrap: wrap; overflow: visible;
 }
@@ -3736,7 +3797,7 @@ dialog.ui-dialog button.icon-button::before { flex: none; }
 
 #settings-navigation [role="tab"][data-icon="roleplay"]::before { mask-image: url("../../assets/ui-icons/roleplay.svg"); }
 .roleplay-profile-icon, .conversation-roleplay-avatar { aspect-ratio: 1; object-fit: cover; border-radius: var(--control-radius); }
-.roleplay-profile-icon { width: 2.5rem; flex: none; }
+.roleplay-profile-icon { width: 100%; height: 100%; }
 .roleplay-selection-list { max-height: 14rem; overflow: auto; display: grid; gap: 0.25rem; }
 .roleplay-selection-option { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; overflow-wrap: anywhere; }
 .roleplay-selection { min-width: 0; margin: 0; }
@@ -4082,3 +4143,38 @@ dialog.ui-dialog button.button-with-icon[data-icon="text-insert"]::before { mask
   font: inherit;
 }
 .text-model-details:empty { display: none; }
+
+/* 共有ボタンの図柄をラベル付き・アイコンのみの両方で参照する。 */
+button[data-icon="import"] { --ui-action-mask: url("../../assets/ui-icons/import.svg"); }
+button[data-icon="dialog-close"] { --ui-action-mask: url("../../assets/ui-icons/dialog-close.svg"); }
+button[data-icon="new-project"] { --ui-action-mask: url("../../assets/ui-icons/new-project.svg"); }
+button[data-icon="trash"] { --ui-action-mask: url("../../assets/ui-icons/trash.svg"); }
+button[data-icon="search"] { --ui-action-mask: url("../../assets/ui-icons/search.svg"); }
+button[data-icon="settings"] { --ui-action-mask: url("../../assets/ui-icons/settings.svg"); }
+button[data-icon="chevron-right"] { --ui-action-mask: url("../../assets/ui-icons/chevron-right.svg"); }
+button[data-icon="scroll-to-latest"] { --ui-action-mask: url("../../assets/ui-icons/scroll-to-latest.svg"); }
+button[data-icon="run-task"] { --ui-action-mask: url("../../assets/ui-icons/run-task.svg"); }
+button[data-icon="shield"] { --ui-action-mask: url("../../assets/ui-icons/shield.svg"); }
+button[data-icon="dialog-up"] { --ui-action-mask: url("../../assets/ui-icons/dialog-up.svg"); }
+button[data-icon="dialog-text"] { --ui-action-mask: url("../../assets/ui-icons/dialog-text.svg"); }
+button[data-icon="add"] { --ui-action-mask: url("../../assets/ui-icons/add.svg"); }
+button[data-icon="image-caption"] { --ui-action-mask: url("../../assets/ui-icons/image-caption.svg"); }
+button[data-icon="emoji-picker"] { --ui-action-mask: url("../../assets/ui-icons/emoji-picker.svg"); }
+button[data-icon="audio-transcribe"] { --ui-action-mask: url("../../assets/ui-icons/audio-transcribe.svg"); }
+button[data-icon="microphone"] { --ui-action-mask: url("../../assets/ui-icons/microphone.svg"); }
+button[data-icon="save"] { --ui-action-mask: url("../../assets/ui-icons/save.svg"); }
+button[data-icon="folder-open"] { --ui-action-mask: url("../../assets/ui-icons/folder-open.svg"); }
+button[data-icon="arrow-left"] { --ui-action-mask: url("../../assets/ui-icons/arrow-left.svg"); }
+button[data-icon="landscape"] { --ui-action-mask: url("../../assets/ui-icons/landscape.svg"); }
+button[data-icon="refresh-models"] { --ui-action-mask: url("../../assets/ui-icons/refresh-models.svg"); }
+button[data-icon="checkbox-checked"] { --ui-action-mask: url("../../assets/ui-icons/checkbox-checked.svg"); }
+button[data-icon="remove-directory-reference"] { --ui-action-mask: url("../../assets/ui-icons/remove-directory-reference.svg"); }
+button[data-icon="star"] { --ui-action-mask: url("../../assets/ui-icons/star.svg"); }
+button[data-icon="attach-file"] { --ui-action-mask: url("../../assets/ui-icons/attach-file.svg"); }
+button[data-icon="create-task"] { --ui-action-mask: url("../../assets/ui-icons/create-task.svg"); }
+button[data-icon="send"] { --ui-action-mask: url("../../assets/ui-icons/send.svg"); }
+button[data-icon="search-clear"] { --ui-action-mask: url("../../assets/ui-icons/search-clear.svg"); }
+button[data-icon="package-repair"] { --ui-action-mask: url("../../assets/ui-icons/package-repair.svg"); }
+button[data-icon="service-status"] { --ui-action-mask: url("../../assets/ui-icons/service-status.svg"); }
+button[data-icon="play"] { --ui-action-mask: url("../../assets/ui-icons/play.svg"); }
+button[data-icon="media-review"] { --ui-action-mask: url("../../assets/ui-icons/media-review.svg"); }

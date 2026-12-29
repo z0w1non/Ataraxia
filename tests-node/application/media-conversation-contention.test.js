@@ -3,7 +3,32 @@ import assert from 'node:assert/strict';
 import { createMediaResourceCoordinator } from '../../src/application/media-resource-coordinator.js';
 import { createMediaJobQueue } from '../../src/application/media-job-queue.js';
 
-test('同時常駐では容量確認済みの媒体を会話中に実行し、取消後も会話を維持する', async () => {
+test('媒体の承認待ち中に会話状態または方針が変わった場合は再確認を要する', async () => {
+  for (const change of ['none', 'generation', 'ownership', 'policy']) {
+    let state = 'waiting', owned = true, policy = 'manual', approve, entered, stops = 0;
+    const prompted = new Promise(resolve => { entered = resolve; });
+    const coordinator = createMediaResourceCoordinator({ getPolicy: () => policy, getIntent: () => '',
+      confirm: async () => { entered(); return new Promise(resolve => { approve = resolve; }); } });
+    const conversation = coordinator.wrapBackend({
+      getLifecycleStatus: () => ({ state, owned, activeGenerations: state === 'generating' ? 1 : 0 }),
+      beginGeneration() { state = 'generating'; return () => { state = 'waiting'; }; },
+      async stop() { stops++; }, async start() {}, async restart() {}, async recover() {}
+    });
+    const acquisition = coordinator.acquireMedia({ capacity: 'available' });
+    await prompted;
+    if (change === 'generation') conversation.beginGeneration();
+    if (change === 'ownership') owned = false;
+    if (change === 'policy') policy = 'conversation_first';
+    approve(true);
+    if (change === 'none') {
+      const lease = await acquisition;
+      await lease.release();
+    } else await assert.rejects(acquisition, { code: 'MEDIA_RESOURCE_BUSY' });
+    assert.equal(stops, 0);
+  }
+});
+
+test('同時常駐では容量確認済みのメディアを会話中に実行し、取消後も会話を維持する', async () => {
   let active = 0, revision = 0, jobs = [], enter;
   const events = [];
   const backend = {

@@ -5,14 +5,14 @@ const settingsGroups = [
   { id: 'application', terms: ['application and resources', 'application', 'resources', 'resource root path', 'resource user id', 'interface language',
     'default response language', 'configuration file paths', 'default project name', 'リソース', 'アプリケーション', '既定のプロジェクト名',
     'リソースのルートパス', 'リソース利用者ID', '画面の言語', '生成する回答の既定言語', '設定ファイルの場所'] },
-  { id: 'media', terms: ['media generation', '媒体生成', '実行環境', '画像生成', 'image generation',
+  { id: 'media', terms: ['media generation', 'メディア生成', '実行環境', '画像生成', 'image generation',
     '動画生成', '動画の編集', 'video generation', 'video editing', '音声合成', 'speech synthesis',
-    'VOICEVOX', 'ComfyUI', 'FFmpeg', 'メディア一覧', '音素材', '楽曲', '効果音', '媒体目標', 'リモート媒体生成'] },
+    'VOICEVOX', 'ComfyUI', 'FFmpeg', 'メディア一覧', '音素材', '楽曲', '効果音', 'メディア目標', 'リモートメディア生成'] },
   { id: 'model-profile', parents: ['model'], terms: ['connection profile', 'display name', 'model id', 'completion API path',
     'embedding model id', 'embedding API path', 'connection test', 'test connection', 'tokenizer API path', 'tokenizer API', 'tokenizer path',
     'tokenizer', 'loopback host', 'port', 'protocol', '表示名', 'Model ID', 'Completion API path', 'Embedding Model ID', 'Embedding API path',
     '接続をテスト', '画像', 'image', '音声', 'audio', '接続profile', '接続プロファイル', 'profile manager', 'profile管理', 'プロファイル管理', 'profile', 'プロファイル'] },
-  { id: 'generation', terms: ['diagnostic objective', '設定診断の目的', 'overrides for this scope (json)', 'この範囲の上書き値（json）', 'generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens', 'maximum model output tokens', 'model max tokens', 'モデルの最大生成トークン数',
+  { id: 'generation', terms: ['design work steps automatically', '作業手順を自動設計する', '作業手順・コンテキスト', 'diagnostic objective', '設定診断の目的', 'overrides for this scope (json)', 'この範囲の上書き値（json）', 'generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens', 'maximum model output tokens', 'model max tokens', 'モデルの最大生成トークン数',
     'temperature', 'top_p', 'top_k', 'presence penalty', 'frequency penalty', 'repetition penalty', 'stop sequence', 'stop strings',
     'thinking mode', 'thinking', 'workflow', 'ワークフロー', '生成設定', '生成パラメータ', 'パラメータ', '温度', '思考モード', '思考', '停止文字列', '停止語'] },
   { id: 'model', terms: ['VOICEVOX', 'speech synthesis', '音声合成', 'connection type', 'model api type', 'model settings file', 'local connection profiles', 'installation directory', 'executable path',
@@ -31,7 +31,7 @@ export function resolveSettingsSearchGroups(query) {
   if (!text) return [];
   if (['scope', '適用範囲'].includes(text)) return ['generation'];
   const candidates = settingsGroups.map((group, index) => {
-    const matchedTerms = group.terms.filter((term) => text.includes(term.toLocaleLowerCase()));
+    const matchedTerms = [...new Set(group.terms.filter((term) => text.includes(term.toLocaleLowerCase())))];
     const mostSpecificMatches = matchedTerms.filter((term) =>
       !matchedTerms.some((other) => other.length > term.length
         && other.toLocaleLowerCase().includes(term.toLocaleLowerCase())));
@@ -57,7 +57,7 @@ const settingsSearchTargets = [
   ['動画の編集', 'video-edit-refresh'], ['video editing', 'video-edit-refresh'],
   ['動画生成', 'video-generation-run'], ['video generation', 'video-generation-run'],
   ['メディア一覧', 'media-gallery-list'], ['音素材の一覧', 'audio-gallery-list'],
-  ['媒体目標', 'mixed-goal-example'], ['リモート媒体生成', 'remote-media-list'],
+  ['メディア目標', 'mixed-goal-example'], ['リモートメディア生成', 'remote-media-list'],
   ['ffmpeg', 'managed-media-asset'], ['comfyui', 'managed-media-asset'],
   ['voicevox', 'speech-generation-add'], ['speech synthesis', 'speech-generation-add'], ['音声合成', 'speech-generation-add'],
   ['display density', 'gui-density'], ['表示密度', 'gui-density'],
@@ -87,6 +87,7 @@ const settingsSearchTargets = [
   ['json indentation width', 'config-json-indent'], ['JSONのインデント幅', 'config-json-indent'],
   ['maximum model output tokens', 'model-parameter-max_tokens'], ['モデルの最大生成トークン数', 'model-parameter-max_tokens'],
   ['maximum web search results', 'web-search-maximum-results'], ['web検索の最大結果数', 'web-search-maximum-results'],
+  ['design work steps automatically', 'core-workflow-enabled'], ['作業手順を自動設計する', 'core-workflow-enabled'],
   ['maximum workflow roles', 'config-workflow-max-roles'], ['ワークフローの最大ロール数', 'config-workflow-max-roles'],
   ['format json output', 'config-json-pretty'], ['JSONを整形して保存する', 'config-json-pretty'],
   ['enable context compression', 'config-context-enabled'], ['コンテキスト圧縮を有効にする', 'config-context-enabled'],
@@ -95,6 +96,10 @@ const settingsSearchTargets = [
   ['Character and persona icon size', 'gui-roleplay-icon-size'], ['キャラクターとペルソナのアイコンサイズ', 'gui-roleplay-icon-size'],
   ['conversation width', 'gui-conversation-width'], ['会話の幅', 'gui-conversation-width'],
   ['automatic detection or explicit selection', 'koboldcpp-build-request'], ['自動判定または明示選択', 'koboldcpp-build-request'],
+  ['llama.cpp runtime build', 'llama-cpp-build'], ['llama.cppの実行ビルド', 'llama-cpp-build'],
+  ['llama.cpp startup management', 'llama-cpp-toggle'], ['llama.cppの起動管理', 'llama-cpp-toggle'],
+  ['llama.cpp executable path', 'llama-cpp-executable'], ['llama.cppの実行ファイル', 'llama-cpp-executable'],
+  ['llama.cpp additional launch arguments', 'llama-startup-parameters'], ['llama.cppの追加の起動引数', 'llama-startup-parameters'],
   ['installation directory', 'koboldcpp-install-directory'], ['インストール先ディレクトリ', 'koboldcpp-install-directory'],
   ['executable path', 'koboldcpp-executable'], ['実行ファイルのパス', 'koboldcpp-executable'],
   ['additional launch arguments', 'koboldcpp-startup-parameters'], ['追加の起動引数', 'koboldcpp-startup-parameters'],
@@ -196,8 +201,9 @@ export function connectSettingsSearchInset({ searchArea, content, ResizeObserver
 
 export function connectSettingsSearch({ input, status, groups, scrollContainer = null,
   targets = {}, requestFrame = (callback) => callback(), translate = (text) => text, reduceMotion = () => false,
-  onGroupSelected = () => {}, refreshScrollInset = () => {},
-  getNavigationState = () => null, restoreNavigationState = () => {}, searchReferences, onReferencesChanged = () => {} }) {
+  onGroupSelected = () => {}, refreshScrollInset = () => {}, getScrollInset = () => 0,
+  getNavigationState = () => null, restoreNavigationState = () => {}, searchReferences, onReferencesChanged = () => {},
+  findEntries = () => [], selectEntry = () => {}, showEntries = () => {} }) {
   if (!input || !status || !groups || typeof groups !== 'object') throw new TypeError('設定検索の要素が不足しています。');
   if (typeof translate !== 'function') throw new TypeError('設定検索の翻訳関数が不正です。');
   if (typeof reduceMotion !== 'function') throw new TypeError('動きの設定取得関数が不正です。');
@@ -209,9 +215,36 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
   let navigationBeforeSearch = null;
   let searchRevision = 0;
   let focusTarget = null;
+  const ensureTargetVisible = (target) => {
+    const rect = target?.getBoundingClientRect?.();
+    if (!rect || !scrollContainer?.clientHeight || !Number.isFinite(scrollContainer.scrollTop)) return;
+    const inset = Math.max(0, Number(getScrollInset()) || 0);
+    const targetHeight = Math.min(rect.height ?? 44, 44);
+    if (rect.top < inset || rect.top + targetHeight > scrollContainer.clientHeight) {
+      scrollContainer.scrollTop += rect.top - Math.max(120, inset + 8);
+    }
+  };
+  const revealEntry = (entry, focus = false) => {
+    if (!entry?.target) return;
+    selectEntry(entry);
+    for (let parent = entry.target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    focusTarget = entry.target;
+    refreshScrollInset();
+    entry.target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    // 最小化中などでネイティブのスクロールが反映されない場合も移動先を表示する。
+    ensureTargetVisible(entry.target);
+    if (focus) {
+      if (!entry.target.matches?.('input, select, textarea, button')) entry.target.tabIndex = -1;
+      entry.target.focus({ preventScroll: true });
+    }
+  };
   input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') showEntries([], () => {});
     if (event.key !== 'Enter' || !focusTarget) return;
     event.preventDefault();
+    showEntries([], () => {});
     focusTarget.focus({ preventScroll: true });
   });
   input.addEventListener('input', () => {
@@ -245,10 +278,25 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
       scrollTopBeforeSearch = null;
       navigationBeforeSearch = null;
       focusTarget = null;
+      showEntries([], () => {});
       status.textContent = '';
       return;
     }
+    const entries = findEntries(query);
+    showEntries(entries, entry => { showEntries([], () => {}); revealEntry(entry, true); });
+    const aliasTarget = targets[resolveSettingsSearchTarget(query)];
     const matchingGroups = resolveSettingsSearchGroups(query);
+    if (entries.length && !(aliasTarget && matchingGroups.length) && matchingGroups.length <= 1) {
+      // 既存の別名に対応する移動先があれば、同じ候補の中で優先する。
+      const selected = entries.find(entry => entry.target === aliasTarget) ?? entries[0];
+      revealEntry(selected);
+      // 参照情報の描画後に移動先が押し出された場合は再表示する。
+      realignAfterReferences = () => requestFrame(() => {
+        if (revision === searchRevision) revealEntry(selected);
+      });
+      status.textContent = translate('該当する設定を表示しました。Enterキーで設定へ移動できます。');
+      return;
+    }
     if (matchingGroups.length) onGroupSelected(matchingGroups[0]);
     const expandedGroups = new Set(matchingGroups);
     for (const id of matchingGroups) {
@@ -282,12 +330,14 @@ export function connectSettingsSearch({ input, status, groups, scrollContainer =
         if (revision !== searchRevision) return;
         refreshScrollInset();
         destination?.scrollIntoView({ block: 'start', behavior: immediate || reduceMotion() ? 'instant' : 'smooth' });
+        ensureTargetVisible(destination);
       };
       // 参照結果の非同期描画で移動先が押し下げられた場合だけ位置を補正する。
       realignAfterReferences = () => requestFrame(() => {
         if (revision !== searchRevision || !scrollContainer?.clientHeight) return;
         const rect = destination?.getBoundingClientRect?.();
-        if (rect && (rect.top < 0 || rect.top + Math.min(rect.height, 44) > scrollContainer.clientHeight)) scroll(true);
+        if (rect && (rect.top < (Number(getScrollInset()) || 0)
+            || rect.top + Math.min(rect.height, 44) > scrollContainer.clientHeight)) scroll(true);
       });
       if (target) requestFrame(() => scroll());
       else scroll();

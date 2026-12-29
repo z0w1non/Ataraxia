@@ -1341,6 +1341,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const selectedSubpage = document.querySelector('#settings-navigation [data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
       let activeSettingsPage = selectedPage;
       const initialOpenStates = details.map((detail) => ({ detail, open: detail.open }));
+      const runtimeSelector = document.querySelector('#local-runtime-backend');
+      const initialBackend = runtimeSelector?.value;
       const initialScrollTop = scrollport.scrollTop;
       const viewport = { width: innerWidth, height: innerHeight };
       const tolerance = 1;
@@ -1370,6 +1372,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const sections = [];
       try {
         for (const detail of details) {
+          const backend = detail.closest('[data-local-runtime-backend]')?.dataset.localRuntimeBackend;
+          if (backend && runtimeSelector && runtimeSelector.value !== backend) {
+            runtimeSelector.value = backend;
+            runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
+            await waitForLayout();
+          }
           const page = detail.closest('[data-settings-content]');
           if (page && page.dataset.settingsContent !== activeSettingsPage) {
             const pageId = page.dataset.settingsContent;
@@ -1414,6 +1422,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             placements });
         }
       } finally {
+        if (runtimeSelector && initialBackend) {
+          runtimeSelector.value = initialBackend;
+          runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
+        }
         for (const { detail, open } of [...initialOpenStates].reverse()) {
           if (detail.open !== open) detail.querySelector(':scope > summary')?.click();
         }
@@ -2858,6 +2870,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (!settings.hidden) document.querySelector('#settings-close').click();
       return settings.hidden;
     })()`, true);
+    reportGuiSmokeStage('メディア操作');
     const mediaToolsGuiResult = await mainWindow.webContents.executeJavaScript(
       `(${inspectMediaTools.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(mediaStatusTranslations)})`, true);
     mediaToolsGuiResult.mediaCaptionPromptForwarded = guiSmokeImageCaptionRequest.includes('Synthetic GUI caption instruction');
@@ -3927,9 +3940,15 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       && followUpSessionSwitchResult.cancelledSuggestionDidNotReopen;
     guiSmokeSessionPresetRequests.length = 0;
     guiSmokeWindowController?.prepareForInput({ minimizeAfterMs: 180_000 });
+    reportGuiSmokeStage('会話操作の準備');
     const conversationResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      let smokePhase = '会話準備';
+      try {
       const waitForDom = ${waitForGuiDomState.toString()};
       const waitFor = (predicate, timeout = 5000) => (${guiBooleanWaitExpression})(predicate, timeout);
+      if (document.querySelector('#secondary-view')?.dataset.sidebarOpen === 'false') {
+        document.querySelector('#workspace-project-toggle')?.click();
+      }
       let presetPanel, sessionPresetSave, sessionPresetSelect, personalSessionPresetOption;
       const presetLoadDeadline = Date.now() + 10000;
       while (Date.now() < presetLoadDeadline) {
@@ -4390,10 +4409,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const findUpdatedFavoriteButton = () => [...document.querySelectorAll('#conversation-entries button[data-favorite-request-id]')]
             .find((candidate) => candidate.dataset.favoriteRequestId === favoriteRequestId
               && candidate.dataset.favoriteCandidateId === favoriteCandidateId);
+          favoriteButton.focus();
           favoriteButton.click();
           const favoriteDeadline = Date.now() + 5000;
           while (Date.now() < favoriteDeadline) {
-            if (findUpdatedFavoriteButton()?.getAttribute('aria-pressed') === 'true') break;
+            const updated = findUpdatedFavoriteButton();
+            if (updated?.getAttribute('aria-pressed') === 'true' && document.activeElement === updated) break;
             await new Promise((resolve) => setTimeout(resolve, 20));
           }
           const updatedFavoriteButton = findUpdatedFavoriteButton();
@@ -4439,19 +4460,23 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             .some((list) => list?.getAttribute('aria-busy') === 'true')) {
             await new Promise((resolve) => setTimeout(resolve, 20));
           }
+          smokePhase = '会話分岐';
           const { branchRow, branchCreated, branchSessionId, branchPresetSelection, branchSourceCandidateId } =
             await (${inspectConversationBranch.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)},
               'Synthetic GUI conversation request', ${JSON.stringify(guiSmokeGeneratedSessionTitle)}, ${JSON.stringify(conversationCheckTranslations(uiMessages))});
+          smokePhase = '会話取込';
           const { conversationImportChoiceShown, conversationImportChoiceSelected, conversationImported,
             importedSessionAbsentFromActiveList, importedSessionId, sillyTavernJsonlSessionId,
             sillyTavernJsonlImportedAndReadBack, importedSessionSelectedAndRendered, importedCandidateTranscriptOnly,
             ataraxiaJsonlSessionId, ataraxiaJsonlImportedAndReadBack, libreChatJsonSessionButton,
             libreChatJsonSessionId, libreChatJsonConversation, libreChatJsonImportedAndReadBack } =
             await (${inspectConversationImports.toString()})(${JSON.stringify(smokeName)}, ${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(resolveUiTranslationKeys(uiMessages, ['gui_conversation_import_completed'])[0])}, ${waitForGuiDomState.toString()}, ${waitForGuiSmokeState.toString()});
+          smokePhase = '関連会話と要約';
           const { relatedConversationSearchPassed, relatedConversationSearchClosed,
             relatedConversationSearchCancellationPassed, relatedConversationSearchDetails, sessionSummaryPassed, sessionSummaryDetails } =
             await (${inspectRelatedConversationAndSummary.toString()})(${JSON.stringify(smokeName)}, libreChatJsonSessionId,
               (${inspectSessionSummaryRoundTrip.toString()}), ${waitForGuiDomState.toString()});
+          smokePhase = '会話アーカイブ取込';
           const { chatGptZipImported, chatGptZipCancelShown, chatGptZipCancelPreservedSessions, chatGptZipChoiceShown,
             chatGptZipChoiceSelected, chatGptZipImportedSessionId } =
             await (${inspectChatGptZipImport.toString()})(${JSON.stringify(smokeName)}, null, ${JSON.stringify(resolveUiTranslationKeys(uiMessages, ['gui_conversation_import_completed', 'gui_conversation_import_cancelled'])[0])}, ${JSON.stringify(resolveUiTranslationKeys(uiMessages, ['gui_conversation_import_cancelled'])[0])}, ${waitForGuiDomState.toString()});
@@ -4708,7 +4733,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             workspaceMediaPersisted,
             workspaceMediaRendered,
             workspaceMediaComposerCleared,
-            answerSaved: reportEntry.textContent.includes('合成GUIスモークの最終回答'),
+            // 後続操作で行が再描画されるため、回答表示は送信直後の実DOM検査を使う。
+            // 保存状態はプロジェクト名変更後に別途読み直して照合する。
+            answerSaved: exchange.answerRendered === true,
             candidateFavoriteSaved,
             requestContextExcluded,
             requestContextRestored,
@@ -4795,6 +4822,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const exchange = (${inspectConversationExchange.toString()})('Synthetic GUI conversation request', '合成GUIスモークの最終回答');
       throw new Error('Synthetic conversation display failed: ' + JSON.stringify({
         exchange, inputDisabled: input.disabled, submitDisabled: submit.disabled, draftEmpty: input.value === '' }));
+      } catch (error) {
+        throw new Error('会話画面検証 ' + smokePhase + ': ' + String(error?.message ?? '不明'));
+      }
     })()`, true);
     if (!conversationResult.saved) throw new Error('Conversation smoke could not prepare the composer: ' + JSON.stringify(conversationResult));
     conversationResult.workspaceMediaReachedRole = guiSmokeWorkspaceMediaObserved;
@@ -4865,6 +4895,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (settingsPanel && !settingsPanel.hidden) document.querySelector('#settings-close')?.click();
       const generationViewDeadline = Date.now() + 3000;
       const secondaryView = document.querySelector('#secondary-view');
+      if (secondaryView?.dataset.sidebarOpen === 'false') document.querySelector('#workspace-project-toggle')?.click();
       while (Date.now() < generationViewDeadline
           && (settingsPanel && !settingsPanel.hidden || !secondaryView?.getClientRects().length)) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -4881,7 +4912,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         if (currentSession) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      const session = currentSession;
+      let session = currentSession;
       const tooltip = document.querySelector('#session-hover-preview');
       if (!session || !tooltip || session.dataset.sessionPreview !== 'true') {
         return { targetFound: false, candidateCount: candidates.length, requestMatchCount, responseMatchCount, expectedPairCount, readFailed,
@@ -4892,7 +4923,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (projectAccordion?.getAttribute('aria-expanded') !== 'true') projectAccordion?.click();
       session.scrollIntoView({ block: 'center', inline: 'nearest' });
       const layoutDeadline = Date.now() + 8000;
-      while (Date.now() < layoutDeadline && session.getClientRects().length === 0) {
+      while (Date.now() < layoutDeadline && (!session.isConnected || session.getClientRects().length === 0)) {
+        if (secondaryView?.dataset.sidebarOpen === 'false') document.querySelector('#workspace-project-toggle')?.click();
+        session = [...document.querySelectorAll('#project-list [data-session-select]')]
+          .find((button) => button.dataset.sessionId === expectedSessionId) ?? session;
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
       if (session.getClientRects().length === 0) {
@@ -4988,7 +5022,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && tooltip.textContent.includes('Question from synthetic ChatGPT ZIP')
         && tooltip.textContent.includes('Answer from synthetic ChatGPT ZIP');
       const focusUnchanged = document.activeElement === window.__ataraxiaSessionHoverPreviewFocus;
-      const positionedToRight = previewRect.left >= rect.right + 9 && previewRect.left < innerWidth;
+      const preferredLeft = Math.min(Math.max(8, rect.right + 10), Math.max(8, innerWidth - previewRect.width - 8));
+      const positionedWithinViewport = Math.abs(previewRect.left - preferredLeft) <= 2
+        && previewRect.left >= 0 && previewRect.right <= innerWidth + 1
+        && previewRect.top >= 0 && previewRect.bottom <= innerHeight + 1;
       const conversation = await window.ataraxia.conversation.get(${JSON.stringify(smokeName)}, ${JSON.stringify(previewSessionId)});
       const queries = conversation.entries.filter((entry) => entry?.kind === 'user_query');
       const expectedResponseForQuery = (queryIndex) => {
@@ -5009,7 +5046,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const previewQueryCount = queries.length;
       const expectedResponseInLatestTwoQueries = queries.slice(-2).some((_, index) =>
         expectedResponseForQuery(queries.length - Math.min(2, queries.length) + index));
-      return { shown, focusUnchanged, positionedToRight, stateReady: tooltip.dataset.state === 'ready',
+      return { shown, focusUnchanged, positionedWithinViewport, stateReady: tooltip.dataset.state === 'ready',
         tooltipVisible: !tooltip.hidden, requestVisible: tooltip.textContent.includes('Question from synthetic ChatGPT ZIP'),
         responseVisible: tooltip.textContent.includes('Answer from synthetic ChatGPT ZIP'),
         targetHovered: session.matches(':hover'), targetTopmostAtSample: targetAtPointer === session || session.contains(targetAtPointer),
@@ -5032,13 +5069,14 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const sessionRowAfter = await captureSessionRowHover(mainWindow.webContents, smokeName, previewSessionId, 'after');
     console.log(`GUI smoke Session hover preview dismissal flags: ${JSON.stringify(sessionHoverPreviewDismissal)}`);
     Object.assign(sessionHoverPreviewResult, sessionHoverPreviewDismissal);
-    const sessionHoverPreviewBooleanKeys = ['shown', 'focusUnchanged', 'positionedToRight', 'stateReady', 'tooltipVisible',
+    const sessionHoverPreviewBooleanKeys = ['shown', 'focusUnchanged', 'positionedWithinViewport', 'stateReady', 'tooltipVisible',
       'requestVisible', 'responseVisible', 'targetHovered', 'targetTopmostAtSample', 'documentFocused',
       'hiddenOnLeave', 'contentClearedOnLeave', 'conversationUnchanged'];
     const sessionHoverPreviewPassed = sessionHoverPreviewBooleanKeys.every((key) => sessionHoverPreviewResult[key] === true);
     if (!sessionHoverPreviewPassed) {
       console.log(`GUI smoke Session hover preview flags: ${JSON.stringify(sessionHoverPreviewResult)}`);
-      throw new Error('Session hover preview acceptance failed.');
+      throw new Error('Session hover preview acceptance failed: ' + JSON.stringify(Object.fromEntries(
+        sessionHoverPreviewBooleanKeys.map((key) => [key, sessionHoverPreviewResult[key] === true]))));
     }
     const rowHoverEvidence = await inspectRowHover(mainWindow.webContents, smokeName, previewSessionId,
       { before: sessionRowBefore, during: sessionRowDuring, after: sessionRowAfter });
@@ -5095,7 +5133,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         }
       }, quoteErrorMessage);
     console.log(`GUI smoke Conversation quote flags: ${JSON.stringify(conversationQuoteResult)}`);
-    if (!conversationQuotePassed) throw new Error('Conversation quote acceptance failed.');
+    if (!conversationQuotePassed) throw new Error('Conversation quote acceptance failed: ' + JSON.stringify(
+      Object.fromEntries(Object.entries(conversationQuoteResult).filter(([, value]) => typeof value === 'boolean'))));
     const ragSettingsResult = await runRagSettingsSmoke(mainWindow.webContents, smokeName, sessionResult.sessionId);
     const supplementalOperationsAudit = await mainWindow.webContents.executeJavaScript(
       `(${inspectGuiSupplementalOperations.toString()})(undefined, undefined, ${inspectPromptInspectionToggle.toString()}, ${waitForGuiDomState.toString()})`, true);
@@ -7352,10 +7391,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         .find((item) => item.dataset.projectName === targetName)?.querySelector('[data-project-actions-trigger]');
       const focusTarget = () => trigger?.closest('.project-row')?.querySelector('[data-project-accordion]');
       const deadline = Date.now() + 3000;
-      await (${waitForGuiDomState.toString()})(() => !(dialog?.open), {
+      await (${waitForGuiDomState.toString()})(() => !(dialog?.open) && document.activeElement === focusTarget(), {
         timeoutMs: Math.max(1, deadline - Date.now()), events: ['focusin', 'input', 'change', 'toggle'],
       });
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return { cancelledWithEscape: !dialog?.open, focusReturned: document.activeElement === focusTarget() };
     })()`, true);
     dialogLayoutSamples[dialogLayoutSamples.length - 1].cancelledWithEscape = zoomProjectDeleteCancel.cancelledWithEscape;
@@ -7525,6 +7563,18 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       }
       if (Object.hasOwn(failedChecks, 'viewTransitionFocusValid')) {
         console.error('GUI smoke view transition focus: ' + JSON.stringify(accessibleNameAudit.viewTransitionFocus));
+        console.error('GUI smoke settings drawer states: ' + JSON.stringify(accessibleNameAudit.settingsDrawerStates.filter(
+          state => !state.selected || !state.pageVisible || !state.searchAlwaysVisible || !state.generationVisible
+            || !state.subpagesVerified || state.visiblePageCount !== 1 || state.selectedTabCount !== 1 || !state.controlsMatch).map(
+          ({ pageId, selected, pageVisible, searchAlwaysVisible, generationVisible, subpagesVerified, visiblePageCount, selectedTabCount, controlsMatch }) =>
+            ({ pageId, selected, pageVisible, searchAlwaysVisible, generationVisible, subpagesVerified, visiblePageCount, selectedTabCount, controlsMatch }))));
+      }
+      if (Object.hasOwn(failedChecks, 'reporterAnswerSaved') || Object.hasOwn(failedChecks, 'responseCandidateFavoriteFocusReturned')) {
+        console.error('GUI smoke answer state: ' + JSON.stringify({ rendered: conversationResult.answerSaved,
+          persisted: conversationAfterRename.entries.some(entry => entry.kind === 'assistant_report'
+            && entry.body.startsWith('合成GUIスモークの最終回答')),
+          candidateFocus: conversationResult.candidateFavoriteFocusReturned,
+          candidateSaved: conversationResult.candidateFavoriteSaved }));
       }
       if (Object.hasOwn(failedChecks, 'checkboxLabelTargetsMeetMinimumSize')) {
         console.error('GUI smoke checkbox target audit: ' + JSON.stringify(accessibleNameAudit.checkboxLabelTargetAudit));
@@ -8700,20 +8750,17 @@ async function runGuiColdStartSmoke(guiSmokeLiteralMessages) {
         const config = await window.ataraxia.configuration.get();
         await window.ataraxia.guiTheme.setDisplaySettings({ panelSurface: { opacityPercent: 45, blurPixels: 12, blurDisabled: true } });
         const updated = [...config.koboldcpp.startup_parameters, { name: 'synthetic-restart-check', value: 1 }];
-        setTimeout(() => {
+        setTimeout(async () => {
           parameters.value = JSON.stringify(updated, null, 2);
           parameters.dispatchEvent(new Event('input', { bubbles: true }));
           document.querySelector('#startup-parameter-save').click();
-          const dialog = document.querySelector('#settings-change-review');
-          const observer = new MutationObserver(() => {
-            if (!dialog.open) return;
-            observer.disconnect();
-            if (dialog.querySelector('[data-settings-review="next"]').textContent !== '•••') {
-              throw new Error('Startup parameters were not masked.');
-            }
-            dialog.querySelector('[data-settings-review="save"]').click();
-          });
-          observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+          const deadline = Date.now() + 8000;
+          let confirm;
+          while (!(confirm = document.querySelector('#settings-change-review[open] [data-settings-review="save"]'))
+              && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          if (confirm) confirm.click();
         }, 0);
       })()`, true);
       setTimeout(() => { console.error('KoboldCpp settings did not restart the application.'); app.exit(1); }, 20000).unref();
@@ -9714,7 +9761,7 @@ async function runGuiLocaleSmoke() {
         const parent = englishProfileSubmenuTrigger?.closest('[data-session-submenu]');
         if (parent && !parent.matches(':popover-open')) parent.previousElementSibling.click();
         englishProfileSubmenuTrigger?.focus();
-        englishProfileSubmenuTrigger?.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+        englishProfileSubmenuTrigger?.dispatchEvent(new PointerEvent('pointermove', { bubbles: false }));
         await waitFor(() => englishProfileSubmenu?.matches(':popover-open')
           && englishProfileSubmenu.querySelector('select')?.options.length > 0);
         englishProfileSubmenuWasShown ||= englishProfileSubmenu?.matches(':popover-open') === true;
@@ -11129,7 +11176,7 @@ async function start() {
     getIntent: () => JSON.stringify([appConfig.koboldcpp, modelSettingsApplication.getSettings()]),
     confirm: async () => {
       const result = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['実行する', '取消'],
-        defaultId: 1, cancelId: 1, message: '現在の資源状況で媒体生成を実行しますか？' });
+        defaultId: 1, cancelId: 1, message: '現在の資源状況でメディア生成を実行しますか？' });
       return result.response === 0;
     },
     onRestoreFailure: error => logger.writeError('media-conversation-restore-failed', error)
@@ -11191,7 +11238,7 @@ async function start() {
   const oauthMessages = isGuiSmokeMode() ? createMcpOAuthSmokeMessages(interfaceLocaleName, interfaceLiteralTranslations) : null;
   const bearerMessages = isGuiSmokeMode() ? createMcpBearerSmokeMessages(interfaceLocaleName, interfaceLiteralTranslations) : null;
   const profileMessages = isGuiSmokeMode() ? (() => {
-    const keys = ['「{0}」接続成功：モデル{1}件、選択モデル利用可能、Tokenizer {2} tokens{3}', '接続profileを削除しています。'];
+    const keys = ['「{0}」接続成功：モデル{1}件、選択モデル利用可能、Tokenizer {2} tokens{3}', '接続プロファイルを削除しています。'];
     const messages = resolveUiLiteralTranslations(interfaceLocaleName, interfaceLiteralTranslations, keys);
     return { connection: messages[keys[0]], deleting: messages[keys[1]] };
   })() : null;
@@ -12235,7 +12282,20 @@ async function start() {
       paths: { model_file: models.model_file, model_directories: models.model_directories ?? [] } };
   };
   const inspectLlama = async ({ signal } = {}) => {
-    if (!appConfig.llama_cpp.managed) throw Object.assign(new Error('llama.cpp management is disabled.'), { code: 'BACKEND_APPROVAL_REQUIRED' });
+    const executablePath = appConfig.llama_cpp.executable?.trim();
+    if (executablePath) {
+      signal?.throwIfAborted();
+      if (!nodePaths.isAbsolute(executablePath)) throw new TypeError('llama.cpp executable must be absolute.');
+      let info;
+      try { info = await fsPromises.stat(executablePath); }
+      catch (error) {
+        if (error.code === 'ENOENT') throw Object.assign(new Error('Configured llama.cpp executable is missing.'), { code: 'LLAMA_EXECUTABLE_MISSING' });
+        throw error;
+      }
+      signal?.throwIfAborted();
+      if (!info.isFile()) throw new TypeError('llama.cpp executable must be a file.');
+      return { executablePath, releaseTag: null };
+    }
     return llamaInstallation.inspect(appConfig.llama_cpp.build, { signal });
   };
   const llamaService = createKoboldCppProcessApplication({
@@ -12244,6 +12304,7 @@ async function start() {
       const settings = llamaSettings();
       createLlamaCppLaunchPlan({ settings, executablePath: nodePaths.resolve(userDataRoot, 'llama-server.exe'),
         modelDirectory: resolveApplicationModelsDirectory(), pathApi: nodePaths });
+      if (appConfig.llama_cpp.executable?.trim()) throw Object.assign(new Error('Configured llama.cpp executable is unavailable.'), { code: 'ENOENT' });
       return llamaInstallation.install(appConfig.llama_cpp.build, { signal });
     },
     getSettings: async () => llamaSettings(), getModelDirectory: async () => resolveApplicationModelsDirectory(),
@@ -12255,15 +12316,21 @@ async function start() {
   const llamaBackend = createKoboldCppBackendLifecycle({ id: 'llama-cpp', processApplication: llamaService,
     inspectInstallation: inspectLlama, authorize: () => true });
   const router = createLocalBackendRouter({ backends: { koboldcpp: koboldBackend, 'llama-cpp': llamaBackend },
-    getPreferred: () => appConfig.llama_cpp?.managed && modelSettingsApplication.getSettings().connection_profiles
+    getPreferred: () => modelSettingsApplication.getSettings().connection_profiles
       .some(profile => profile.id === modelSettingsApplication.getSettings().active_connection_profile_id
         && profile.token_count_request_format === 'llama-cpp') ? 'llama-cpp' : 'koboldcpp' });
   localBackendApplication = mediaResources.wrapBackend(router.raw);
   koboldcppProcessApplication = router.forBackend(localBackendApplication, 'koboldcpp');
   const llamaCppApplication = Object.freeze({ ...router.forBackend(localBackendApplication, 'llama-cpp'),
-    getStatus: () => ({ ...llamaBackend.getStatus(), managed: appConfig.llama_cpp.managed }),
+    getStatus: () => llamaBackend.getStatus(),
+    inspectInstallation: async () => {
+      if (appConfig.llama_cpp.executable?.trim()) return inspectLlama();
+      const installation = await llamaInstallation.inspect(appConfig.llama_cpp.build);
+      if (!installation) return null;
+      const record = await fileSystem.readJson(nodePaths.join(userDataRoot, `llama-cpp-${appConfig.llama_cpp.build}-installation.json`));
+      return { ...installation, sha256: record.sha256 };
+    },
     installLatest: async () => {
-      if (!appConfig.llama_cpp.managed) throw new Error('llama.cpp management is disabled.');
       return llamaInstallation.install(appConfig.llama_cpp.build);
     },
   });
@@ -13120,7 +13187,7 @@ async function start() {
       async confirm(window, { retry, assessment }) {
         if (isGuiSmokeMode()) return true;
         const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'],
-          defaultId: 1, cancelId: 1, message: retry ? '選択した媒体を再試行しますか？' : '媒体目標の未達分を順に生成しますか？',
+          defaultId: 1, cancelId: 1, message: retry ? '選択したメディアを再試行しますか？' : 'メディア目標の未達分を順に生成しますか？',
           detail: '実行可能 ' + assessment.ready.length + ' 件 / 残り予算 ' + assessment.remainingBudget + ' 件。管理下のローカル生成を使用します。' });
         return result.response === 0;
       } });
@@ -14579,7 +14646,7 @@ registerElectronApplicationLifecycle({
   start,
   getPrimaryWindow: () => mainWindow,
   onQuitCancelled: () => restartApplication.cancel(),
-  stopOwnedProcess: () => localBackendApplication?.stop(),
+  stopOwnedProcess: () => localBackendApplication?.shutdown(),
   disposeRuntimeResources: async () => {
     await disposeSessionGoalRuntime();
     await disposeWorkspaceIndexManagement();

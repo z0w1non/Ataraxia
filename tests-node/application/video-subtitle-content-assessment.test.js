@@ -23,9 +23,21 @@ test('字幕と発話の内容を明示評価し時刻同期は未判定とす�
   const verify = async () => { events.push('verify'); };
   const result = await assess({ path: 'synthetic.mp4', streams }, { verify });
   assert.equal(result.outcome, 'pass'); assert.equal(result.sync.status, 'indeterminate');
-  assert.deepEqual(events, ['verify', 'check', 'verify', 'transcribe', 'verify']);
+  assert.deepEqual(events, ['verify', 'verify', 'verify', 'check', 'verify', 'transcribe', 'verify']);
   transcript = '別の発話';
   assert.equal((await assess({ path: 'synthetic.mp4', streams }, { verify })).outcome, 'improve');
+});
+
+test('字幕抽出中に参照を取り消した場合は音声抽出を開始しない', async () => {
+  let revoked = false, pcmReads = 0;
+  const assess = createVideoSubtitleContentAssessment({
+    readText: async () => { revoked = true; return text; },
+    readPcm: async () => { pcmReads++; return new Uint8Array(20); },
+    checkTranscription: async () => {}, transcribe: async () => ''
+  });
+  const verify = async () => { if (revoked) throw Error('revoked'); };
+  await assert.rejects(assess({ path: 'synthetic.mp4', streams }, { verify }), /revoked/u);
+  assert.equal(pcmReads, 0);
 });
 
 test('字幕と認識区間が対応する場合だけ時刻差を評価する', () => {

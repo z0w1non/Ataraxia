@@ -12,8 +12,9 @@ export function connectMediaSearchDirectories({ input, choose, translate }) {
     const paths = read();
     if (moveSettingsListItem(paths, from, to)) save(paths);
   } });
-  const button = (label, action) => {
+  const button = (label, icon, action) => {
     const node = doc.createElement('button'); node.type = 'button'; node.className = 'ui-button';
+    node.setAttribute('data-icon', icon);
     node.textContent = translate(label); node.addEventListener('click', action); return node;
   };
   function read() { try { const value = JSON.parse(input.value); return Array.isArray(value) ? value : []; } catch { return []; } }
@@ -21,7 +22,7 @@ export function connectMediaSearchDirectories({ input, choose, translate }) {
     if (!isValidMediaModelDirectories(paths)) { status.textContent = translate('絶対パスを入力してください。重複は指定できません。'); return; }
     input.value = JSON.stringify(paths); sync(); input.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  const add = button('探索ディレクトリを追加', async () => {
+  const add = button('探索ディレクトリを追加', 'folder-add', async () => {
     if (input.disabled) return;
     try { const path = await choose(); if (path && !input.disabled) save([...read(), path]); }
     catch { status.textContent = translate('フォルダを選択できませんでした。'); }
@@ -30,7 +31,7 @@ export function connectMediaSearchDirectories({ input, choose, translate }) {
     const paths = read(); list.replaceChildren();
     for (const path of paths) {
       const item = doc.createElement('li'), label = doc.createElement('span'); label.textContent = path;
-      const remove = button('探索ディレクトリを除外', () => { if (!input.disabled) save(paths.filter(p => p !== path)); });
+      const remove = button('探索ディレクトリを除外', 'remove-directory-reference', () => { if (!input.disabled) save(paths.filter(p => p !== path)); });
       remove.setAttribute('aria-label', translate('探索ディレクトリを除外') + ': ' + path);
       item.append(order.decorate(item), label, remove); list.append(item);
     }

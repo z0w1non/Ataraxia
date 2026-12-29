@@ -57,7 +57,7 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
     return item;
   }
   function field(parent, label, control) {
-    const wrapper = node('label', '', 'ui-field');
+    const wrapper = node('label', '', 'ui-field structured-design-field');
     wrapper.append(node('span', label, 'ui-label'), control);
     parent.append(wrapper);
   }
@@ -140,29 +140,37 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
       if (moveSettingsListItem(catalog.definitions, from, to)) { render(); write(); }
     } });
     for (const definition of catalog.definitions) {
-      const group = node('fieldset', '', 'ui-group'); group.append(node('legend', definition.name), order.decorate(group)); container.append(group);
-      textField(group, '規則ID', definition.id, value => { definition.id = value; });
-      textField(group, '名前', definition.name, value => { definition.name = value; });
-      textField(group, '説明', definition.description, value => { definition.description = value; }, true);
-      const schemaGroup = node('fieldset', '', 'ui-group'); schemaGroup.append(node('legend', '項目の型と制約')); group.append(schemaGroup);
+      const group = node('fieldset', '', 'ui-group'); group.setAttribute('aria-label', definition.name || translate('項目'));
+      group.append(order.decorate(group)); container.append(group);
+      group.classList.add('structured-definition-row');
+      const details = node('details', '', 'structured-definition-details');
+      const summary = node('summary', '', 'ui-disclosure-trigger');
+      const updateSummary = () => { summary.textContent = [definition.name, definition.id].filter(Boolean).join(' · ') || translate('項目'); };
+      updateSummary(); details.append(summary); group.append(details);
+      const body = node('div', '', 'structured-json-form'); details.append(body);
+      textField(body, '規則ID', definition.id, value => { definition.id = value; updateSummary(); });
+      textField(body, '名前', definition.name, value => { definition.name = value; updateSummary(); });
+      textField(body, '説明', definition.description, value => { definition.description = value; }, true);
+      const schemaGroup = node('fieldset', '', 'ui-group'); schemaGroup.append(node('legend', '項目の型と制約')); body.append(schemaGroup);
       schemaFields(schemaGroup, definition.schema, next => { definition.schema = next; }, definition);
-      const details = node('details', '', 'ui-disclosure'); details.append(node('summary', '初期値', 'ui-disclosure-trigger'));
+      const valueDetails = node('details', '', 'ui-disclosure'); valueDetails.append(node('summary', '初期値', 'ui-disclosure-trigger'));
       const input = node('textarea', '', 'ui-textarea'); input.setAttribute('aria-label', translate('初期値'));
-      details.append(input); group.append(details);
+      valueDetails.append(input); body.append(valueDetails);
       const reader = connectSchemaArgumentEditor({ input, translate });
       reader.load({ type: 'object', properties: { value: definition.schema }, required: ['value'], additionalProperties: false },
         { value: definition.initial_value });
       valueReaders.set(definition, reader);
-      button(group, '初期値を型に合わせて設定', () => {
+      button(body, '初期値を型に合わせて設定', () => {
         definition.initial_value = emptyValue(definition.schema); render(); write();
       });
-      button(group, '項目を削除', () => {
+      button(body, '項目を削除', () => {
         catalog.definitions.splice(catalog.definitions.indexOf(definition), 1); render(); write();
       });
     }
     button(container, '項目を追加', () => {
       catalog.definitions.push({ id: '', name: '', description: '', schema: { type: 'string' }, initial_value: '' });
       render(); write();
+      container.querySelector('.structured-definition-row:last-of-type details')?.setAttribute('open', '');
     });
   }
   function sync() {

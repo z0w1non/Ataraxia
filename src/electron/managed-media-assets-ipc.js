@@ -41,7 +41,11 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
     active = { controller, token };
     try {
       const result = await installer(selected, { signal: controller.signal, resumeId, repair, keepPartial: !repair, onProgress: progress => {
-        if (!window.isDestroyed()) window.webContents.send('ataraxia:media-assets:progress', progress);
+        // 画面の破棄と送信が競合しても、取得・検証・切替の結果を変更しない。
+        if (!window.isDestroyed()) {
+          try { window.webContents.send('ataraxia:media-assets:progress', progress); }
+          catch { /* 進捗通知先は既に閉じている場合がある。 */ }
+        }
       } });
       return { ok: true, version: result.version };
     } catch (error) {

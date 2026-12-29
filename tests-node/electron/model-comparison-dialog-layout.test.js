@@ -57,7 +57,7 @@ test('狭いdialogでモデル比較checkboxを縮退させず、全幅のlabel�
   assert.match(profileRule, /display:\s*grid/u);
   assert.match(profileRule, /grid-template-columns:\s*[^;]*minmax\(0,\s*1fr\)/u);
   assert.match(profileRule, /min-height:\s*44px/u);
-  const sharedCheckboxRule = css.match(/input\[type="checkbox"\]\s*\{([^}]+)\}/u)?.[1] ?? '';
+  const sharedCheckboxRule = css.match(/input\.ui-input\[type="checkbox"\]\s*\{([^}]+)\}/u)?.[1] ?? '';
   assert.match(sharedCheckboxRule, /width:\s*1\.25rem/u,
     'モデル比較の選択欄も個別上書きでなく共有checkbox寸法を使ってください');
 });

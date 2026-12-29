@@ -25,14 +25,18 @@ export async function prepareConversationQuote(requestText, waitForDom) {
   const selection = window.getSelection();
   selection.removeAllRanges();
   selection.addRange(range);
-  source.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+  const selectionRect = range.getBoundingClientRect();
+  source.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true,
+    clientX: Math.round(selectionRect.left), clientY: Math.round(selectionRect.bottom) }));
+  await waitForDom(() => document.querySelector('[data-menu-operation="quote"]'), { timeoutMs: 1000 });
   const action = document.querySelector('[data-menu-operation="quote"]');
+  action?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   globalThis.__ataraxiaSmokeQuoteAction = action;
   if (action) {
     action.__ataraxiaSmokeClicked = false;
     action.addEventListener('click', () => { action.__ataraxiaSmokeClicked = true; }, { once: true });
   }
-  if (!action) await waitForDom(() => document.querySelector('[data-menu-operation="quote"]'), { timeoutMs: 1000 });
   const rect = action?.getBoundingClientRect();
   const center = rect ? { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) } : null;
   const hit = center ? document.elementFromPoint(center.x, center.y) : null;

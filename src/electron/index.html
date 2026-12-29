@@ -131,7 +131,7 @@
       <div id="app-workspace">
       <div id="operation-toast-container" class="operation-toast" hidden>
         <p id="project-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
-          <button id="operation-toast-action" class="ui-button" type="button" hidden data-i18n="gui_workflow_failure_details">原因と対処</button>
+          <button id="operation-toast-action" class="ui-button" type="button" hidden data-i18n="gui_workflow_failure_details" data-icon="dialog-question">原因と対処</button>
           <button id="operation-toast-undo" class="ui-button button-with-icon" type="button" hidden data-i18n="workspace_undo" data-icon="document-restore">元に戻す</button>
         <button id="operation-toast-copy" class="icon-button ui-button" data-icon="copy" type="button" aria-label="通知をコピー" data-tooltip="通知をコピー"></button>
       </div>
@@ -253,8 +253,8 @@
             <h3 id="media-tools-title">メディア処理</h3>
           </div>
             <fieldset id="media-tools" disabled class="ui-group">
-              <legend>workspaceメディア</legend>
-            <button id="media-session-gallery-open" class="ui-button" type="button" data-i18n="gui_media_session_gallery">この会話の生成メディアを開く</button>
+              <legend>作業領域のメディア</legend>
+            <button id="media-session-gallery-open" class="ui-button" type="button" data-i18n="gui_media_session_gallery" data-icon="external-link">この会話の生成メディアを開く</button>
             <div class="ui-field">
             <label for="media-caption-prompt" class="ui-label">画像captionへの指示</label>
             <input id="media-caption-prompt" maxlength="1000" class="ui-input"></div>
@@ -640,12 +640,12 @@
         </dialog>
         <dialog id="model-comparison-dialog" aria-labelledby="model-comparison-title" class="ui-dialog">
           <h3 id="model-comparison-title">ローカルモデルの回答を比較</h3>
-          <p>最新の完了依頼と選択中の検証済み回答だけを各profileへ送り、作業ロールは再実行しません。</p>
-          <fieldset class="ui-group"><legend>比較する接続profile（2〜4件）</legend><div id="model-comparison-profiles"></div></fieldset>
+          <p>最新の完了依頼と選択中の検証済み回答だけを各プロファイルへ送り、作業ロールは再実行しません。</p>
+          <fieldset class="ui-group"><legend>比較する接続プロファイル（2〜4件）</legend><div id="model-comparison-profiles"></div></fieldset>
           <p id="model-comparison-status" role="status" aria-live="polite"></p>
           <div class="quick-request-actions">
             <button id="model-comparison-cancel" type="button" autofocus class="ui-button" data-icon="dialog-close">キャンセル</button>
-            <button id="model-comparison-run" class="primary-action ui-button" type="button" data-icon="compare-models">選択したprofileで比較を実行</button>
+            <button id="model-comparison-run" class="primary-action ui-button" type="button" data-icon="compare-models">選択したプロファイルで比較を実行</button>
           </div>
         </dialog>
         <dialog id="message-translation-dialog" aria-labelledby="message-translation-title" class="ui-dialog">
@@ -734,7 +734,7 @@
             <option value="effect" data-i18n="gui_sound_effect_title">効果音</option>
           </select>
           <div id="workspace-media-fields" class="workspace-media-fields"></div>
-          <button id="workspace-media-open" class="ui-button" type="button" data-i18n="gui_media_gallery_open">専用画面で開く</button>
+          <button id="workspace-media-open" class="ui-button" type="button" data-i18n="gui_media_gallery_open" data-icon="external-link">専用画面で開く</button>
         </section>
         <section class="workspace-detail-section"><h3 data-i18n="workspace_artifacts">成果物</h3>
           <p id="workspace-artifacts-empty">表示できる成果物はありません。</p>
@@ -763,7 +763,7 @@
           <button id="settings-tab-structured-state" data-i18n="gui_settings_tab_structured_state" role="tab" aria-selected="false" aria-controls="settings-page-structured-state" data-settings-page="structured-state" data-icon="structured-state" tabindex="-1" class="ui-button">構造化状態</button>
           <button id="settings-tab-application" data-i18n="gui_settings_tab_application" role="tab" aria-selected="false" aria-controls="settings-page-application" data-settings-page="application" data-icon="application" tabindex="-1" class="ui-button">アプリケーション</button>
           <button id="settings-tab-model-connection" data-i18n="gui_settings_tab_model_connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="model-connection" tabindex="-1" class="ui-button">モデル接続</button>
-          <button id="settings-tab-media-generation" data-i18n="gui_settings_tab_media_generation" role="tab" aria-selected="false" aria-controls="settings-page-media-generation" data-settings-page="media-generation" data-icon="media-generation" tabindex="-1" class="ui-button">媒体生成</button>
+          <button id="settings-tab-media-generation" data-i18n="gui_settings_tab_media_generation" role="tab" aria-selected="false" aria-controls="settings-page-media-generation" data-settings-page="media-generation" data-icon="media-generation" tabindex="-1" class="ui-button">メディア生成</button>
           <button id="settings-tab-generation" data-i18n="gui_settings_tab_generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" data-icon="generation-settings" tabindex="-1" class="ui-button">生成設定</button>
           <button id="settings-tab-mcp" data-i18n="gui_settings_tab_mcp" role="tab" aria-selected="false" aria-controls="settings-page-mcp" data-settings-page="mcp" data-icon="server-link" tabindex="-1" class="ui-button">MCPサーバー連携</button>
           <button id="settings-tab-command-policy" data-i18n="gui_settings_tab_command_policy" role="tab" aria-selected="false" aria-controls="settings-page-command-policy" data-settings-page="command-policy" data-icon="permission-rules" tabindex="-1" class="ui-button">グローバルなコマンド許可規則</button>
@@ -779,6 +779,7 @@
             <input id="settings-search" type="search" maxlength="256" autocomplete="off" aria-label="設定を検索" placeholder="設定を検索"  class="ui-input"/>
           </div>
           <p id="settings-search-status" data-persistent-status="true" role="status" aria-live="polite"></p>
+          <div id="settings-search-matches" class="settings-search-matches" hidden></div>
         </div>
         <section id="settings-reference-results" aria-labelledby="settings-reference-results-title" hidden>
           <h3 id="settings-reference-results-title" data-i18n="gui_settings_reference_heading">設定の参照情報</h3>
@@ -819,7 +820,7 @@
                   <small class="display-preview-workflow">ワークフロー　計画 → 実行 → 確認</small></div><small class="display-preview-time">10:25</small><small class="display-preview-duration">生成時間 1.2 秒</small></div>
               </div>
             </div>
-            <button id="display-preview-replay" type="button" class="ui-button">応答の表示を再生</button>
+            <button id="display-preview-replay" type="button" class="ui-button" data-icon="play">応答の表示を再生</button>
           </section>
           <div class="ui-field">
             <label for="gui-theme-select" class="ui-label">画面テーマ</label>
@@ -903,9 +904,6 @@
         </div>
       </section>
       <section id="settings-page-roleplay" role="tabpanel" aria-labelledby="settings-tab-roleplay" data-settings-content="roleplay" hidden>
-        <label class="ui-label"><input id="roleplay-core-workflow-enabled" type="checkbox" class="ui-input" aria-describedby="roleplay-workflow-help"/> 作業手順を自動設計する（全セッション共通）</label>
-        <p id="roleplay-workflow-help">依頼に応じて役割と実行順序を決めます。無効時は直接回答します。</p>
-        <p id="roleplay-core-workflow-status" role="status" aria-live="polite"></p>
         <div id="roleplay-settings-details" class="ui-disclosure" data-static-group>
           <h3 data-i18n="gui_roleplay_text_1">プロフィール</h3>
           <div id="roleplay-profiles"></div>
@@ -928,7 +926,7 @@
             <button id="gui-background-none" class="ui-button" type="button" data-icon="checkbox-unchecked">背景なし</button>
             <button id="gui-background-inherit" class="ui-button" type="button" data-icon="branch">継承する</button>
             <button id="gui-background-position" class="ui-button" type="button" data-icon="landscape">位置を調整</button>
-            <button id="gui-background-play" class="ui-button" type="button">動画を一時停止</button>
+            <button id="gui-background-play" class="ui-button" type="button" data-icon="stop">動画を一時停止</button>
           </div>
           <dialog id="gui-background-tags-dialog" class="ui-dialog" aria-labelledby="gui-background-tags-title">
             <h2 id="gui-background-tags-title">背景タグの管理</h2>
@@ -1012,15 +1010,15 @@
       </section>
       <section id="settings-page-media-generation" role="tabpanel" aria-labelledby="settings-tab-media-generation" data-settings-content="media-generation" hidden>
         <div class="ui-disclosure" data-static-group>
-          <h3 data-i18n="gui_settings_tab_media_generation">媒体生成</h3>
+          <h3 data-i18n="gui_settings_tab_media_generation">メディア生成</h3>
           <fieldset class="settings-group ui-group" data-settings-subpage="environment">
             <legend data-i18n="gui_capacity_title">ハードウェアと容量</legend>
             <button id="media-capacity-check" type="button" class="ui-button" data-i18n="gui_capacity_check" data-icon="diagnose">容量を確認する</button>
             <ul id="media-capacity-results" role="status" aria-live="polite"></ul>
           </fieldset>
           <fieldset class="settings-group ui-group" id="managed-media-assets" data-settings-subpage="environment">
-            <legend data-i18n="gui_managed_media_title">媒体生成の実行環境</legend>
-            <p data-i18n="gui_managed_media_description">媒体生成用の実行環境を取得・検証します。モデルは別途必要です。</p>
+            <legend data-i18n="gui_managed_media_title">メディア生成の実行環境</legend>
+            <p data-i18n="gui_managed_media_description">メディア生成用の実行環境を取得・検証します。モデルは別途必要です。</p>
             <div class="ui-field">
               <label for="managed-media-asset" class="ui-label" data-i18n="gui_managed_media_asset">実行環境・モデル</label>
               <select id="managed-media-asset" class="ui-select">
@@ -1037,20 +1035,20 @@
               </select>
             </div>
             <div class="ui-action-group">
-              <button id="managed-media-check" type="button" class="ui-button" data-i18n="gui_managed_media_check">導入状態を確認</button>
-              <button id="managed-media-install" type="button" class="ui-button" data-i18n="gui_managed_media_install">取得・導入</button>
-              <button id="managed-media-repair" type="button" class="ui-button" data-i18n="gui_managed_media_repair">修復・固定版に更新</button>
-              <button id="comfy-backend-status" class="ui-button" type="button" data-i18n="gui_comfy_status">ComfyUI 状態</button>
-              <button id="comfy-backend-start" class="ui-button" type="button" data-i18n="gui_comfy_start">ComfyUI 起動</button>
-              <button id="comfy-backend-stop" class="ui-button" type="button" data-i18n="gui_comfy_stop">ComfyUI 停止</button>
-              <button id="comfy-backend-restart" class="ui-button" type="button" data-i18n="gui_comfy_restart">ComfyUI 再起動</button>
-              <button id="managed-media-cancel" type="button" class="ui-button" data-i18n="gui_managed_media_cancel" disabled>停止</button>
+              <button id="managed-media-check" type="button" class="ui-button" data-i18n="gui_managed_media_check" data-icon="document-check">導入状態を確認</button>
+              <button id="managed-media-install" type="button" class="ui-button" data-i18n="gui_managed_media_install" data-icon="download">取得・導入</button>
+              <button id="managed-media-repair" type="button" class="ui-button" data-i18n="gui_managed_media_repair" data-icon="package-repair">修復・固定版に更新</button>
+              <button id="comfy-backend-status" class="ui-button" type="button" data-i18n="gui_comfy_status" data-icon="service-status">ComfyUI 状態</button>
+              <button id="comfy-backend-start" class="ui-button" type="button" data-i18n="gui_comfy_start" data-icon="play">ComfyUI 起動</button>
+              <button id="comfy-backend-stop" class="ui-button" type="button" data-i18n="gui_comfy_stop" data-icon="stop">ComfyUI 停止</button>
+              <button id="comfy-backend-restart" class="ui-button" type="button" data-i18n="gui_comfy_restart" data-icon="refresh">ComfyUI 再起動</button>
+              <button id="managed-media-cancel" type="button" class="ui-button" data-i18n="gui_managed_media_cancel" disabled data-icon="stop">停止</button>
             </div>
             <p id="managed-media-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" id="media-model-catalog" data-settings-subpage="media-models">
             <legend data-i18n="gui_media_catalog_title">画像モデルの台帳</legend>
-            <div class="ui-field"><label for="media-resource-policy" class="ui-label" data-i18n="gui_media_resource_policy">媒体生成の資源方針</label>
+            <div class="ui-field"><label for="media-resource-policy" class="ui-label" data-i18n="gui_media_resource_policy">メディア生成の資源方針</label>
               <select id="media-resource-policy" class="ui-select" data-config-path="media_resource_policy">
                 <option value="automatic" data-i18n="gui_media_policy_automatic">自動</option>
                 <option value="concurrent" data-i18n="gui_media_policy_concurrent">同時常駐</option>
@@ -1091,7 +1089,7 @@
                 <input id="media-model-quality" class="ui-input" type="number" min="0" max="100" value="50" required></div>
               <div class="ui-field"><label for="media-model-speed" class="ui-label" data-i18n="gui_media_catalog_speed">速度評価（0〜100）</label>
                 <input id="media-model-speed" class="ui-input" type="number" min="0" max="100" value="50" required></div>
-              <button id="media-model-register" class="ui-button" type="submit" data-i18n="gui_media_catalog_register">選択したファイルを登録</button>
+              <button id="media-model-register" class="ui-button" type="submit" data-i18n="gui_media_catalog_register" data-icon="import">選択したファイルを登録</button>
             </form>
             <div class="ui-field"><label for="media-model-list" class="ui-label" data-i18n="gui_media_catalog_list">登録済みモデル</label>
               <select id="media-model-list" class="ui-select"></select></div>
@@ -1112,14 +1110,14 @@
             <div class="ui-field"><label for="media-model-budget-vram" class="ui-label">VRAM 上限 (GiB)</label>
               <input id="media-model-budget-vram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="8"></div>
             <div class="ui-action-group">
-              <button id="media-model-select" class="ui-button" type="button" data-i18n="gui_media_catalog_select">適合モデルを選択</button>
-              <button id="media-model-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_acquire">固定モデルを取得・修復</button>
-              <button id="media-model-cancel-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_cancel_acquire" disabled>取得を停止</button>
-              <button id="media-model-copy" class="ui-button" type="button" data-i18n="gui_media_catalog_copy">管理領域にコピー</button>
-              <button id="media-model-move" class="ui-button" type="button" data-i18n="gui_media_catalog_move" disabled>管理領域内で移動</button>
-              <button id="media-model-remove-location" class="ui-button" type="button" data-i18n="gui_media_catalog_remove_location">保存先を解除</button>
-              <button id="media-model-refresh" class="ui-button" type="button" data-i18n="gui_media_catalog_refresh">一覧を更新</button>
-              <button id="media-model-remove" class="ui-button" type="button" data-i18n="gui_media_catalog_remove" disabled>登録を解除</button>
+              <button id="media-model-select" class="ui-button" type="button" data-i18n="gui_media_catalog_select" data-icon="checkbox-checked">適合モデルを選択</button>
+              <button id="media-model-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_acquire" data-icon="download">固定モデルを取得・修復</button>
+              <button id="media-model-cancel-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_cancel_acquire" disabled data-icon="stop">取得を停止</button>
+              <button id="media-model-copy" class="ui-button" type="button" data-i18n="gui_media_catalog_copy" data-icon="copy">管理領域にコピー</button>
+              <button id="media-model-move" class="ui-button" type="button" data-i18n="gui_media_catalog_move" disabled data-icon="folder-open">管理領域内で移動</button>
+              <button id="media-model-remove-location" class="ui-button" type="button" data-i18n="gui_media_catalog_remove_location" data-icon="remove-directory-reference">保存先を解除</button>
+              <button id="media-model-refresh" class="ui-button" type="button" data-i18n="gui_media_catalog_refresh" data-icon="refresh">一覧を更新</button>
+              <button id="media-model-remove" class="ui-button" type="button" data-i18n="gui_media_catalog_remove" disabled data-icon="link-disconnect">登録を解除</button>
             </div>
             <p id="media-model-status" role="status" aria-live="polite"></p>
           </fieldset>
@@ -1186,9 +1184,9 @@
               <div class="ui-field"><label class="ui-label" for="generated-image-padding" data-i18n="gui_image_edit_padding">拡張幅 左,上,右,下（8の倍数）</label>
                 <input id="generated-image-padding" class="ui-input" type="text" value="64,0,64,0" maxlength="40"></div>
               <div class="ui-action-group">
-                <button id="generated-image-generate" class="ui-button" type="submit" data-i18n="gui_generated_image_generate">画像を生成</button>
-                <button id="generated-image-queue" class="ui-button" type="button" data-i18n="gui_generated_image_queue">待ち行列に追加</button>
-                <button id="generated-image-cancel" class="ui-button" type="button" data-i18n="gui_generated_image_cancel" disabled>生成を停止</button>
+                <button id="generated-image-generate" class="ui-button" type="submit" data-i18n="gui_generated_image_generate" data-icon="media-generation">画像を生成</button>
+                <button id="generated-image-queue" class="ui-button" type="button" data-i18n="gui_generated_image_queue" data-icon="add">待ち行列に追加</button>
+                <button id="generated-image-cancel" class="ui-button" type="button" data-i18n="gui_generated_image_cancel" disabled data-icon="stop">生成を停止</button>
               </div>
               <div class="ui-field"><label class="ui-label" for="generated-image-quality-attempts" data-i18n="gui_image_quality_attempts">品質評価の最大生成回数</label>
                 <input id="generated-image-quality-attempts" class="ui-input" type="number" min="1" max="4" value="2" required></div>
@@ -1196,7 +1194,7 @@
                 <input id="generated-image-quality-seconds" class="ui-input" type="number" min="1" max="1200" value="120" required></div>
               <div class="ui-field"><label class="ui-label" for="generated-image-quality-resources" data-i18n="gui_image_quality_resources">累積画素ステップ上限（空欄は自動）</label>
                 <input id="generated-image-quality-resources" class="ui-input" type="number" min="1" max="9007199254740991" step="1"></div>
-              <button id="generated-image-quality" class="ui-button" type="button" data-i18n="gui_image_quality_generate">生成して品質を評価</button>
+              <button id="generated-image-quality" class="ui-button" type="button" data-i18n="gui_image_quality_generate" data-icon="media-review">生成して品質を評価</button>
             </form>
             <div class="ui-field"><label class="ui-label" for="generated-image-search" data-i18n="gui_generated_image_search">画像を検索</label>
               <input id="generated-image-search" class="ui-input" type="search" maxlength="200"></div>
@@ -1206,26 +1204,26 @@
             <div id="generated-image-thumbnails" class="generated-image-thumbnails" aria-live="off"></div>
             <img id="generated-image-preview" class="generated-image-preview" alt="" hidden>
             <div class="ui-action-group">
-              <button id="generated-image-refresh" class="ui-button" type="button" data-i18n="gui_generated_image_refresh">一覧を更新</button>
-              <button id="generated-image-import" class="ui-button" type="button" data-i18n="gui_generated_image_import">参照PNGを追加</button>
-              <button id="generated-image-favorite" class="ui-button" type="button" data-i18n="gui_generated_image_favorite" aria-pressed="false" disabled>お気に入り</button>
-              <button id="generated-image-revoke" class="ui-button" type="button" data-i18n="gui_audio_gallery_revoke" disabled>参照を取り消す</button>
-              <button id="generated-image-reuse" class="ui-button" type="button" data-i18n="gui_generated_image_reuse" disabled>条件を再利用</button>
-              <button id="generated-image-attach" class="ui-button" type="button" data-i18n="gui_generated_image_attach" disabled>選択中の会話に添付</button>
-              <button id="generated-image-export" class="ui-button" type="button" data-i18n="gui_generated_image_export" disabled>PNG を保存</button>
-              <button id="generated-image-compare" class="ui-button" type="button" data-i18n="gui_generated_image_compare" disabled>元画像と外見を比較</button>
+              <button id="generated-image-refresh" class="ui-button" type="button" data-i18n="gui_generated_image_refresh" data-icon="refresh">一覧を更新</button>
+              <button id="generated-image-import" class="ui-button" type="button" data-i18n="gui_generated_image_import" data-icon="import">参照PNGを追加</button>
+              <button id="generated-image-favorite" class="ui-button" type="button" data-i18n="gui_generated_image_favorite" aria-pressed="false" disabled data-icon="star">お気に入り</button>
+              <button id="generated-image-revoke" class="ui-button" type="button" data-i18n="gui_audio_gallery_revoke" disabled data-icon="link-disconnect">参照を取り消す</button>
+              <button id="generated-image-reuse" class="ui-button" type="button" data-i18n="gui_generated_image_reuse" disabled data-icon="history">条件を再利用</button>
+              <button id="generated-image-attach" class="ui-button" type="button" data-i18n="gui_generated_image_attach" disabled data-icon="attach-file">選択中の会話に添付</button>
+              <button id="generated-image-export" class="ui-button" type="button" data-i18n="gui_generated_image_export" disabled data-icon="save-as">PNG を保存</button>
+              <button id="generated-image-compare" class="ui-button" type="button" data-i18n="gui_generated_image_compare" disabled data-icon="compare-models">元画像と外見を比較</button>
             </div>
             <div class="ui-field"><label for="generated-image-upscale-model" data-i18n="gui_generated_image_upscale_model">超解像モデル</label>
               <select id="generated-image-upscale-model" class="ui-select"></select></div>
             <div class="ui-field"><label for="generated-image-upscale-scale" data-i18n="gui_generated_image_upscale_scale">拡大倍率</label>
               <select id="generated-image-upscale-scale" class="ui-select"><option value="2">2×</option><option value="4">4×</option></select></div>
-            <button id="generated-image-upscale" class="ui-button" type="button" data-i18n="gui_generated_image_upscale" disabled>選択画像を超解像</button>
+            <button id="generated-image-upscale" class="ui-button" type="button" data-i18n="gui_generated_image_upscale" disabled data-icon="image-center">選択画像を超解像</button>
             <div class="ui-field"><label for="generated-image-background-color" data-i18n="gui_generated_image_background_color">除去する背景色</label>
               <input id="generated-image-background-color" class="ui-input" type="color" value="#ffffff"></div>
             <div class="ui-field"><label for="generated-image-background-tolerance" data-i18n="gui_generated_image_background_tolerance">色の許容差（0〜100）</label>
               <input id="generated-image-background-tolerance" class="ui-input" type="number" min="0" max="100" step="1" value="20"></div>
-            <button id="generated-image-background-remove" class="ui-button" type="button" data-i18n="gui_generated_image_background_remove" disabled>外周につながる背景を透明化</button>
-            <button id="generated-image-background-birefnet" class="ui-button" type="button" data-i18n="gui_generated_image_background_birefnet" disabled>BiRefNetで背景を除去</button>
+            <button id="generated-image-background-remove" class="ui-button" type="button" data-i18n="gui_generated_image_background_remove" disabled data-icon="image-crop">外周につながる背景を透明化</button>
+            <button id="generated-image-background-birefnet" class="ui-button" type="button" data-i18n="gui_generated_image_background_birefnet" disabled data-icon="image-crop">BiRefNetで背景を除去</button>
             <fieldset class="ui-group settings-group">
               <legend data-i18n="gui_image_workflow_title">画像工程の管理</legend>
               <form id="image-workflow-form">
@@ -1238,13 +1236,13 @@
               <div class="ui-field"><label><input id="image-workflow-automatic" type="checkbox" class="ui-input"> <span data-i18n="gui_image_workflow_automatic">選択モデルで自動使用</span></label></div>
               <p data-i18n="gui_image_workflow_hint">画像モデルの選択欄で工程のモデルを指定します。対応する文章画像工程だけを登録できます。</p>
               <div class="ui-action-group">
-                <button id="image-workflow-template" type="button" class="ui-button" data-i18n="gui_image_workflow_template">ひな形を表示</button>
-                <button id="image-workflow-import" type="button" class="ui-button" data-i18n="gui_image_workflow_import">工程 JSON を読み込む</button>
-                <button id="image-workflow-inspect" type="button" class="ui-button" data-i18n="gui_image_workflow_inspect">工程を検査</button>
-                <button id="image-workflow-save" type="button" class="ui-button" data-i18n="gui_image_workflow_save">新規登録</button>
-                <button id="image-workflow-version" type="button" class="ui-button" data-i18n="gui_image_workflow_version">選択工程の新版を保存</button>
-                <button id="image-workflow-duplicate" type="button" class="ui-button" data-i18n="gui_image_workflow_duplicate">選択工程を複製</button>
-                <button id="image-workflow-refresh" type="button" class="ui-button" data-i18n="gui_image_workflow_refresh">工程一覧を更新</button>
+                <button id="image-workflow-template" type="button" class="ui-button" data-i18n="gui_image_workflow_template" data-icon="dialog-text">ひな形を表示</button>
+                <button id="image-workflow-import" type="button" class="ui-button" data-i18n="gui_image_workflow_import" data-icon="import">工程 JSON を読み込む</button>
+                <button id="image-workflow-inspect" type="button" class="ui-button" data-i18n="gui_image_workflow_inspect" data-icon="document-check">工程を検査</button>
+                <button id="image-workflow-save" type="button" class="ui-button" data-i18n="gui_image_workflow_save" data-icon="save">新規登録</button>
+                <button id="image-workflow-version" type="button" class="ui-button" data-i18n="gui_image_workflow_version" data-icon="save-as">選択工程の新版を保存</button>
+                <button id="image-workflow-duplicate" type="button" class="ui-button" data-i18n="gui_image_workflow_duplicate" data-icon="copy">選択工程を複製</button>
+                <button id="image-workflow-refresh" type="button" class="ui-button" data-i18n="gui_image_workflow_refresh" data-icon="refresh">工程一覧を更新</button>
               </div>
               </form>
               <p id="image-workflow-status" role="status" aria-live="polite"></p>
@@ -1253,8 +1251,8 @@
               <select id="generated-image-jobs" class="ui-select"></select></div>
             <p id="generated-image-job-timing"></p>
             <div class="ui-action-group">
-              <button id="generated-image-retry-job" class="ui-button" type="button" data-i18n="gui_generated_job_retry" disabled>ジョブを再試行</button>
-              <button id="generated-image-cancel-job" class="ui-button" type="button" data-i18n="gui_generated_job_cancel" disabled>ジョブを取消</button>
+              <button id="generated-image-retry-job" class="ui-button" type="button" data-i18n="gui_generated_job_retry" disabled data-icon="refresh-models">ジョブを再試行</button>
+              <button id="generated-image-cancel-job" class="ui-button" type="button" data-i18n="gui_generated_job_cancel" disabled data-icon="stop">ジョブを取消</button>
             </div>
             <p id="generated-image-status" role="status" aria-live="polite"></p>
             <details class="ui-group">
@@ -1263,11 +1261,11 @@
               <div class="ui-field"><label class="ui-label" for="image-goal-plan" data-i18n="gui_image_goal_plan">目標計画</label>
                 <textarea id="image-goal-plan" class="ui-textarea" rows="8" maxlength="200000">{"mode":"paused","maxJobs":0,"items":[]}</textarea></div>
               <div class="ui-action-group">
-                <button id="image-goal-load" type="button" class="ui-button" data-i18n="gui_image_goal_load">計画を読み込む</button>
-                <button id="image-goal-template" type="button" class="ui-button" data-i18n="gui_image_goal_template">ジョブから計画案を作る</button>
-                <button id="image-goal-save" type="button" class="ui-button" data-i18n="gui_image_goal_save" disabled>計画を保存</button>
-                <button id="image-goal-check" type="button" class="ui-button" data-i18n="gui_image_goal_check">進捗を照合</button>
-                <button id="image-goal-dispatch" type="button" class="ui-button" data-i18n="gui_image_goal_dispatch" disabled>次の未達画像を依頼</button>
+                <button id="image-goal-load" type="button" class="ui-button" data-i18n="gui_image_goal_load" data-icon="dialog-file">計画を読み込む</button>
+                <button id="image-goal-template" type="button" class="ui-button" data-i18n="gui_image_goal_template" data-icon="create-task">ジョブから計画案を作る</button>
+                <button id="image-goal-save" type="button" class="ui-button" data-i18n="gui_image_goal_save" disabled data-icon="save">計画を保存</button>
+                <button id="image-goal-check" type="button" class="ui-button" data-i18n="gui_image_goal_check" data-icon="document-check">進捗を照合</button>
+                <button id="image-goal-dispatch" type="button" class="ui-button" data-i18n="gui_image_goal_dispatch" disabled data-icon="run-task">次の未達画像を依頼</button>
               </div>
               <p id="image-goal-status" role="status" aria-live="polite"></p>
             </details>
@@ -1292,7 +1290,7 @@
                 <input id="video-generation-seed" class="ui-input" type="number" min="0" max="4294967295" value="123" required></div>
               <div class="ui-field"><label for="video-generation-cfg" class="ui-label">CFG</label>
                 <input id="video-generation-cfg" class="ui-input" type="number" min="1" max="10" step="0.1" value="3" required></div>
-              <button id="video-generation-load" class="ui-button" type="button" data-i18n="gui_video_generate_load">参照画像一覧を読み込む</button>
+              <button id="video-generation-load" class="ui-button" type="button" data-i18n="gui_video_generate_load" data-icon="dialog-file">参照画像一覧を読み込む</button>
               <label class="ui-label"><input id="video-generation-lip-sync" class="ui-input" type="checkbox"> <span data-i18n="gui_video_lip_sync">音声に合わせて口唇同期動画を生成</span></label>
               <div class="ui-field"><label for="video-generation-audio" class="ui-label" data-i18n="gui_video_lip_audio">読み上げ音声</label>
                 <select id="video-generation-audio" class="ui-select"><option value="" data-i18n="gui_video_generate_none">指定なし</option></select></div>
@@ -1307,16 +1305,16 @@
                 <div class="ui-field"><label for="video-generation-strength" class="ui-label" data-i18n="gui_video_transform_strength">参照の強さ</label>
                   <input id="video-generation-strength" class="ui-input" type="number" min="0.1" max="0.95" step="0.05" value="0.65"></div>
                 <p class="ui-help" data-i18n="gui_video_transform_help">指定秒から25 fpsで必要な枚数を読み取り、指定寸法に拡縮します。元動画の音声は含まれません。</p>
-              <button id="video-generation-reuse" class="ui-button" type="button" data-i18n="gui_video_generate_reuse" disabled>選択した動画の生成条件を復元</button>
+              <button id="video-generation-reuse" class="ui-button" type="button" data-i18n="gui_video_generate_reuse" disabled data-icon="history">選択した動画の生成条件を復元</button>
               <div class="ui-field"><label for="video-generation-end-image" class="ui-label" data-i18n="gui_video_generate_end_image">終了時の参照画像</label>
                 <select id="video-generation-end-image" class="ui-select"><option value="" data-i18n="gui_video_generate_none">指定なし</option></select></div>
               <div class="ui-action-group">
-                <button id="video-generation-run" class="ui-button" type="submit" data-i18n="gui_video_generate_run">動画を生成</button>
-                <button id="video-generation-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled>取消</button>
+                <button id="video-generation-run" class="ui-button" type="submit" data-i18n="gui_video_generate_run" data-icon="media-generation">動画を生成</button>
+                <button id="video-generation-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled data-icon="stop">取消</button>
               </div>
               <div class="ui-field"><label class="ui-label" for="video-generation-jobs" data-i18n="gui_generated_job_title">生成ジョブ</label>
                 <select id="video-generation-jobs" class="ui-select"></select></div>
-              <button id="video-generation-retry" class="ui-button" type="button" data-i18n="gui_generated_job_retry" disabled>ジョブを再試行</button>
+              <button id="video-generation-retry" class="ui-button" type="button" data-i18n="gui_generated_job_retry" disabled data-icon="refresh-models">ジョブを再試行</button>
             </form>
             <p id="video-generation-status" role="status" aria-live="polite"></p>
           </fieldset>
@@ -1325,18 +1323,18 @@
             <p data-i18n="gui_video_edit_hint">管理環境のFFmpegを使ってMP4の範囲、速度、切り抜きを変更します。元のファイルは保持します。</p>
             <form id="video-edit-form">
               <div class="ui-action-group">
-                <button id="video-edit-refresh" class="ui-button" type="button" data-i18n="gui_video_edit_refresh">保存済み動画を読み込む</button>
-                <button id="video-edit-select" class="ui-button" type="button" data-i18n="gui_video_edit_select">MP4を選択</button>
-                <button id="video-edit-reveal" class="ui-button" type="button" data-i18n="gui_video_edit_reveal" disabled>保存場所を表示</button>
-                  <button id="video-edit-revoke" class="ui-button" type="button" data-i18n="gui_audio_gallery_revoke" disabled>参照を取り消す</button>
+                <button id="video-edit-refresh" class="ui-button" type="button" data-i18n="gui_video_edit_refresh" data-icon="refresh">保存済み動画を読み込む</button>
+                <button id="video-edit-select" class="ui-button" type="button" data-i18n="gui_video_edit_select" data-icon="dialog-file">MP4を選択</button>
+                <button id="video-edit-reveal" class="ui-button" type="button" data-i18n="gui_video_edit_reveal" disabled data-icon="folder-open">保存場所を表示</button>
+                  <button id="video-edit-revoke" class="ui-button" type="button" data-i18n="gui_audio_gallery_revoke" disabled data-icon="link-disconnect">参照を取り消す</button>
               </div>
               <div class="ui-field"><label class="ui-label" for="video-edit-source" data-i18n="gui_video_edit_source">素材</label>
                 <select id="video-edit-source" class="ui-select"></select></div>
                 <div class="ui-field"><label class="ui-label" for="video-edit-search" data-i18n="gui_video_search">保存動画を検索</label>
                   <input id="video-edit-search" class="ui-input" type="search" maxlength="200"></div>
                 <label class="ui-label"><input id="video-edit-favorites" class="ui-input" type="checkbox"> <span data-i18n="gui_video_favorites">お気に入りのみ</span></label>
-                <button id="video-edit-favorite" class="ui-button" type="button" data-i18n="gui_video_favorite" disabled>お気に入りを切替</button>
-                <button id="video-edit-reuse" class="ui-button" type="button" data-i18n="gui_video_edit_reuse" disabled>編集条件を再利用</button>
+                <button id="video-edit-favorite" class="ui-button" type="button" data-i18n="gui_video_favorite" disabled data-icon="star">お気に入りを切替</button>
+                <button id="video-edit-reuse" class="ui-button" type="button" data-i18n="gui_video_edit_reuse" disabled data-icon="history">編集条件を再利用</button>
               <label class="ui-label"><input id="video-edit-use-ranges" class="ui-input" type="checkbox"> <span data-i18n="gui_video_edit_use_ranges">複数の範囲を順に結合する</span></label>
               <div id="video-edit-range-fields" class="ui-field" hidden><label class="ui-label" for="video-edit-ranges" data-i18n="gui_video_edit_ranges">範囲を開始秒-終了秒で一行ずつ入力</label>
                 <textarea id="video-edit-ranges" class="ui-textarea" maxlength="2000" rows="4"></textarea></div>
@@ -1363,37 +1361,37 @@
                 <textarea id="video-edit-subtitles" class="ui-textarea" maxlength="16000" rows="4"></textarea></div>
               <div class="ui-field"><label class="ui-label" for="video-edit-subtitle-script" data-i18n="gui_video_edit_subtitle_script">字幕原稿（1行につき1字幕、文字数で尺を配分）</label>
                 <textarea id="video-edit-subtitle-script" class="ui-textarea" maxlength="16000" rows="3"></textarea></div>
-              <button id="video-edit-subtitle-generate" class="ui-button" type="button" data-i18n="gui_video_edit_subtitle_generate" disabled>SRT欄へ配分して上書き</button>
+              <button id="video-edit-subtitle-generate" class="ui-button" type="button" data-i18n="gui_video_edit_subtitle_generate" disabled data-icon="dialog-text">SRT欄へ配分して上書き</button>
               <div class="ui-action-group">
-                <button id="video-edit-submit" class="ui-button" type="submit" data-i18n="gui_video_edit_save" disabled>編集して保存</button>
-                <button id="video-edit-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled>取消</button>
+                <button id="video-edit-submit" class="ui-button" type="submit" data-i18n="gui_video_edit_save" disabled data-icon="save-as">編集して保存</button>
+                <button id="video-edit-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled data-icon="dialog-close">取消</button>
               </div>
                 <div class="ui-field"><label class="ui-label" for="video-edit-description" data-i18n="gui_video_quality_description">評価する映像の説明</label>
                   <textarea id="video-edit-description" class="ui-textarea" maxlength="2000" rows="3"></textarea></div>
-                <button id="video-edit-quality" class="ui-button" type="button" data-i18n="gui_video_quality" disabled>選択動画を評価</button>
+                <button id="video-edit-quality" class="ui-button" type="button" data-i18n="gui_video_quality" disabled data-icon="media-review">選択動画を評価</button>
             </form>
             <p id="video-edit-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" data-settings-subpage="automation">
-            <legend data-i18n="gui_mixed_goal_title">媒体目標</legend>
+            <legend data-i18n="gui_mixed_goal_title">メディア目標</legend>
             <p data-i18n="gui_mixed_goal_hint">画像、楽曲、効果音、音声の目標を確認して保存します。実行前に有効状態と予算を指定してください。</p>
             <div class="ui-action-group">
-              <button id="mixed-goal-load" class="ui-button" type="button" data-i18n="gui_mixed_goal_load">読み込む</button>
-              <button id="mixed-goal-example" class="ui-button" type="button" data-i18n="gui_mixed_goal_example">合成例を作成</button>
-              <button id="mixed-goal-save" class="ui-button" type="button" data-i18n="gui_mixed_goal_save">目標を保存</button>
-              <button id="mixed-goal-check" class="ui-button" type="button" data-i18n="gui_mixed_goal_check">成果を照合</button>
-              <button id="mixed-goal-run" class="ui-button" type="button" data-i18n="gui_mixed_goal_run">未達分を実行</button>
-              <button id="mixed-goal-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel">取消</button>
+              <button id="mixed-goal-load" class="ui-button" type="button" data-i18n="gui_mixed_goal_load" data-icon="dialog-file">読み込む</button>
+              <button id="mixed-goal-example" class="ui-button" type="button" data-i18n="gui_mixed_goal_example" data-icon="create-task">合成例を作成</button>
+              <button id="mixed-goal-save" class="ui-button" type="button" data-i18n="gui_mixed_goal_save" data-icon="save">目標を保存</button>
+              <button id="mixed-goal-check" class="ui-button" type="button" data-i18n="gui_mixed_goal_check" data-icon="document-check">成果を照合</button>
+              <button id="mixed-goal-run" class="ui-button" type="button" data-i18n="gui_mixed_goal_run" data-icon="run-task">未達分を実行</button>
+              <button id="mixed-goal-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" data-icon="dialog-close">取消</button>
             </div>
             <div class="ui-field"><label class="ui-label" for="mixed-goal-plan" data-i18n="gui_mixed_goal_plan">目標条件</label>
               <textarea id="mixed-goal-plan" class="ui-textarea" maxlength="2000000" rows="8">{"mode":"paused","maxJobs":0,"items":[]}</textarea></div>
             <div class="ui-field"><label class="ui-label" for="mixed-goal-retry-id" data-i18n="gui_mixed_goal_retry_id">再試行する項目のID</label>
               <input id="mixed-goal-retry-id" class="ui-input"></div>
-            <button id="mixed-goal-retry" class="ui-button" type="button" data-i18n="gui_mixed_goal_retry">選択項目を再試行</button>
+            <button id="mixed-goal-retry" class="ui-button" type="button" data-i18n="gui_mixed_goal_retry" data-icon="refresh-models">選択項目を再試行</button>
             <p id="mixed-goal-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" data-settings-subpage="automation">
-            <legend data-i18n="gui_remote_media_title">リモート媒体生成</legend>
+            <legend data-i18n="gui_remote_media_title">リモートメディア生成</legend>
             <p data-i18n="gui_remote_media_hint">対応 API の HTTPS 接続先と送信内容、費用上限を指定します。各通信は確認後に実行します。</p>
             <div class="ui-field"><label class="ui-label" for="remote-media-origin" data-i18n="gui_remote_media_origin">HTTPS 接続先</label>
               <input id="remote-media-origin" class="ui-input" type="url" maxlength="500" placeholder="https://example.com"></div>
@@ -1408,20 +1406,20 @@
             <div class="ui-field"><label class="ui-label" for="remote-media-record" data-i18n="gui_remote_media_record">保存済み依頼</label>
               <select id="remote-media-record" class="ui-select"></select></div>
             <div class="ui-action-group">
-              <button id="remote-media-list" class="ui-button" type="button" data-i18n="gui_remote_media_list">保存済み依頼を表示</button>
-              <button id="remote-media-next" class="ui-button" type="button" data-i18n="gui_remote_media_next" disabled>次の一覧</button>
-              <button id="remote-media-submit" class="ui-button" type="button" data-i18n="gui_remote_media_submit">送信</button>
-              <button id="remote-media-lookup" class="ui-button" type="button" data-i18n="gui_remote_media_lookup">状態照合</button>
-              <button id="remote-media-cancel" class="ui-button" type="button" data-i18n="gui_remote_media_cancel">外部生成を取消</button>
-              <button id="remote-media-receive" class="ui-button" type="button" data-i18n="gui_remote_media_receive">成果を取得</button>
-              <button id="remote-media-abort" class="ui-button" type="button" data-i18n="gui_speech_cancel">取消</button>
+              <button id="remote-media-list" class="ui-button" type="button" data-i18n="gui_remote_media_list" data-icon="dialog-file">保存済み依頼を表示</button>
+              <button id="remote-media-next" class="ui-button" type="button" data-i18n="gui_remote_media_next" disabled data-icon="chevron-right">次の一覧</button>
+              <button id="remote-media-submit" class="ui-button" type="button" data-i18n="gui_remote_media_submit" data-icon="send">送信</button>
+              <button id="remote-media-lookup" class="ui-button" type="button" data-i18n="gui_remote_media_lookup" data-icon="document-check">状態照合</button>
+              <button id="remote-media-cancel" class="ui-button" type="button" data-i18n="gui_remote_media_cancel" data-icon="stop">外部生成を取消</button>
+              <button id="remote-media-receive" class="ui-button" type="button" data-i18n="gui_remote_media_receive" data-icon="download">成果を取得</button>
+              <button id="remote-media-abort" class="ui-button" type="button" data-i18n="gui_speech_cancel" data-icon="dialog-close">取消</button>
             </div>
             <p id="remote-media-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" data-settings-subpage="library">
-            <legend data-i18n="gui_composition_title">媒体の合成</legend>
+            <legend data-i18n="gui_composition_title">メディアの合成</legend>
             <p data-i18n="gui_composition_hint">保存済み画像・動画を順に並べ、音声と字幕を加えて MP4 を保存します。元の素材は保持します。</p>
-            <button id="media-composition-load" class="ui-button" type="button" data-i18n="gui_composition_load">素材一覧を読み込む</button>
+            <button id="media-composition-load" class="ui-button" type="button" data-i18n="gui_composition_load" data-icon="dialog-file">素材一覧を読み込む</button>
             <div class="ui-field"><label class="ui-label" for="media-composition-source" data-i18n="gui_composition_source">素材</label>
               <select id="media-composition-source" class="ui-select"></select></div>
             <div class="ui-field"><label class="ui-label" for="media-composition-duration" data-i18n="gui_composition_duration">場面の長さ（秒）</label>
@@ -1431,8 +1429,8 @@
             <div class="ui-field"><label class="ui-label" for="media-composition-gain" data-i18n="gui_composition_gain">音量倍率</label>
               <input id="media-composition-gain" class="ui-input" type="number" min="0" max="2" step="0.1" value="1"></div>
             <div class="ui-action-group">
-              <button id="media-composition-scene" class="ui-button" type="button" data-i18n="gui_composition_scene">場面を追加</button>
-              <button id="media-composition-audio" class="ui-button" type="button" data-i18n="gui_composition_audio">音声を追加</button>
+              <button id="media-composition-scene" class="ui-button" type="button" data-i18n="gui_composition_scene" data-icon="add">場面を追加</button>
+              <button id="media-composition-audio" class="ui-button" type="button" data-i18n="gui_composition_audio" data-icon="microphone">音声を追加</button>
             </div>
             <div class="ui-field"><label class="ui-label" for="media-composition-manuscript" data-i18n="gui_storyboard_manuscript">原稿（空行で場面を区切る）</label>
               <textarea id="media-composition-manuscript" class="ui-textarea" maxlength="12000" rows="4"></textarea></div>
@@ -1443,34 +1441,34 @@
                 <select id="media-composition-manuscript-backend" class="ui-select"><option value="voicevox">VOICEVOX</option><option value="windows">Windows SAPI</option></select></div>
               <div class="ui-field"><label class="ui-label" for="media-composition-manuscript-speaker" data-i18n="gui_storyboard_speaker">話者 ID</label>
                 <input id="media-composition-manuscript-speaker" class="ui-input" type="number" min="0" max="2147483647" step="1" value="0"></div>
-              <button id="media-composition-draft" class="ui-button" type="button" data-i18n="gui_storyboard_draft">原稿から場面を追加</button>
+              <button id="media-composition-draft" class="ui-button" type="button" data-i18n="gui_storyboard_draft" data-icon="create-task">原稿から場面を追加</button>
             </div>
             <div class="ui-field"><label class="ui-label" for="media-composition-storyboard" data-i18n="gui_storyboard_label">絵コンテ</label>
               <textarea id="media-composition-storyboard" class="ui-textarea" maxlength="64000" rows="6">{"width":1280,"height":720,"scenes":[]}</textarea></div>
-            <button id="media-composition-story-prompt" class="ui-button" type="button" data-i18n="gui_storyboard_prompt">次の未割当場面の説明を画像生成欄へ</button>
-            <button id="media-composition-generate-scene" class="ui-button" type="button" data-i18n="gui_storyboard_generate">次の未割当場面の画像を生成して割当</button>
-            <button id="media-composition-generate-remaining" class="ui-button" type="button" data-i18n="gui_storyboard_generate_remaining">未割当場面の画像を順に生成して割当</button>
+            <button id="media-composition-story-prompt" class="ui-button" type="button" data-i18n="gui_storyboard_prompt" data-icon="text-insert">次の未割当場面の説明を画像生成欄へ</button>
+            <button id="media-composition-generate-scene" class="ui-button" type="button" data-i18n="gui_storyboard_generate" data-icon="run-task">次の未割当場面の画像を生成して割当</button>
+            <button id="media-composition-generate-remaining" class="ui-button" type="button" data-i18n="gui_storyboard_generate_remaining" data-icon="run-task">未割当場面の画像を順に生成して割当</button>
             <div class="ui-actions">
-              <button id="media-composition-story-scene" class="ui-button" type="button" data-i18n="gui_storyboard_scene">選択素材を次の場面に割当・追加</button>
-              <button id="media-composition-prepare" class="ui-button" type="button" data-i18n="gui_storyboard_prepare">絵コンテから音声と字幕を準備</button>
+              <button id="media-composition-story-scene" class="ui-button" type="button" data-i18n="gui_storyboard_scene" data-icon="action-apply">選択素材を次の場面に割当・追加</button>
+              <button id="media-composition-prepare" class="ui-button" type="button" data-i18n="gui_storyboard_prepare" data-icon="parameters-review">絵コンテから音声と字幕を準備</button>
             </div>
             <div class="ui-field"><label class="ui-label" for="media-composition-plan" data-i18n="gui_composition_plan">合成条件</label>
               <textarea id="media-composition-plan" class="ui-textarea" maxlength="64000" rows="8">{"width":1280,"height":720,"scenes":[],"audio":[]}</textarea></div>
             <div class="ui-action-group">
               <div class="ui-field"><label class="ui-label" for="media-composition-scene-number" data-i18n="gui_composition_scene_number">差し替える場面番号</label>
                 <input id="media-composition-scene-number" class="ui-input" type="number" min="1" max="16" step="1" value="1"></div>
-              <button id="media-composition-replace-scene" class="ui-button" type="button" data-i18n="gui_composition_replace_scene">選択素材で場面を差し替え</button>
+              <button id="media-composition-replace-scene" class="ui-button" type="button" data-i18n="gui_composition_replace_scene" data-icon="action-apply">選択素材で場面を差し替え</button>
             </div>
             <div class="ui-action-group">
               <div class="ui-field"><label class="ui-label" for="media-composition-audio-number" data-i18n="gui_composition_audio_number">差し替える音声番号</label>
                 <input id="media-composition-audio-number" class="ui-input" type="number" min="1" max="8" step="1" value="1"></div>
-              <button id="media-composition-replace-audio" class="ui-button" type="button" data-i18n="gui_composition_replace_audio">選択素材で音声を差し替え</button>
+              <button id="media-composition-replace-audio" class="ui-button" type="button" data-i18n="gui_composition_replace_audio" data-icon="action-apply">選択素材で音声を差し替え</button>
             </div>
             <div class="ui-field"><label class="ui-label" for="media-composition-subtitles" data-i18n="gui_video_edit_subtitles">字幕（編集後の時刻を使う SRT 形式）</label>
               <textarea id="media-composition-subtitles" class="ui-textarea" maxlength="16000" rows="4"></textarea></div>
             <div class="ui-action-group">
-              <button id="media-composition-run" class="ui-button" type="button" data-i18n="gui_composition_run">合成して保存</button>
-              <button id="media-composition-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled>取消</button>
+              <button id="media-composition-run" class="ui-button" type="button" data-i18n="gui_composition_run" data-icon="save">合成して保存</button>
+              <button id="media-composition-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled data-icon="dialog-close">取消</button>
             </div>
             <p id="media-composition-status" role="status" aria-live="polite"></p>
           </fieldset>
@@ -1503,15 +1501,15 @@
                   <option value="melody" data-i18n="gui_music_melody">旋律</option></select></div>
               <label class="ui-label"><input id="music-stems" class="ui-input" type="checkbox"> <span data-i18n="gui_music_stems">管理一覧にも保存（全体選択時は各パートを含む）</span></label>
               <label class="ui-label"><input id="music-vocal" class="ui-input" type="checkbox"> <span data-i18n="gui_music_vocal">VOICEVOXの歌唱を追加</span></label>
-              <button id="music-styles" class="ui-button" type="button" data-i18n="gui_music_styles">歌唱スタイルを読み込む</button>
+              <button id="music-styles" class="ui-button" type="button" data-i18n="gui_music_styles" data-icon="dialog-file">歌唱スタイルを読み込む</button>
               <div class="ui-field"><label class="ui-label" for="music-singer" data-i18n="gui_music_singer">歌唱スタイル</label>
                 <select id="music-singer" class="ui-select"></select></div>
               <div class="ui-field"><label class="ui-label" for="music-decoder" data-i18n="gui_music_decoder">音声出力スタイル</label>
                 <select id="music-decoder" class="ui-select"></select></div>
               <div class="ui-field"><label class="ui-label" for="music-score" data-i18n="gui_music_score">歌唱楽譜</label>
                 <textarea id="music-score" class="ui-textarea" maxlength="16000" rows="3">[{"key":null,"frame_length":15,"lyric":""},{"key":60,"frame_length":45,"lyric":"&#x30C9;"},{"key":null,"frame_length":15,"lyric":""}]</textarea></div>
-              <div class="ui-action-group"><button id="music-submit" class="ui-button" type="submit" data-i18n="gui_sound_effect_save">生成して保存</button>
-                <button id="music-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled>取消</button></div>
+              <div class="ui-action-group"><button id="music-submit" class="ui-button" type="submit" data-i18n="gui_sound_effect_save" data-icon="save">生成して保存</button>
+                <button id="music-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled data-icon="dialog-close">取消</button></div>
             </form><p id="music-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" data-settings-subpage="audio">
@@ -1531,15 +1529,15 @@
               <div class="ui-field"><label class="ui-label" for="sound-effect-seed" data-i18n="gui_sound_effect_seed">シード</label>
                 <input id="sound-effect-seed" class="ui-input" type="number" min="0" max="4294967295" step="1" value="1" required></div>
               <label class="ui-label"><input id="sound-effect-loop" class="ui-input" type="checkbox"> <span data-i18n="gui_sound_effect_loop">ループ用に生成</span></label>
-              <button id="sound-effect-submit" class="ui-button" type="submit" data-i18n="gui_sound_effect_save">生成して保存</button>
+              <button id="sound-effect-submit" class="ui-button" type="submit" data-i18n="gui_sound_effect_save" data-icon="save">生成して保存</button>
             </form>
             <p id="sound-effect-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" data-settings-subpage="library">
             <legend data-i18n="gui_media_gallery_title">メディア一覧</legend>
-            <button id="media-gallery-load" class="ui-button" type="button" data-i18n="gui_media_gallery_load">メディア一覧を読み込む</button>
+            <button id="media-gallery-load" class="ui-button" type="button" data-i18n="gui_media_gallery_load" data-icon="dialog-file">メディア一覧を読み込む</button>
             <p id="media-gallery-session" role="status"></p>
-            <button id="media-gallery-clear-session" class="ui-button" type="button" data-i18n="gui_media_gallery_clear_session" hidden>会話の絞り込みを解除</button>
+            <button id="media-gallery-clear-session" class="ui-button" type="button" data-i18n="gui_media_gallery_clear_session" hidden data-icon="search-clear">会話の絞り込みを解除</button>
             <div class="ui-field"><label class="ui-label" for="media-gallery-type" data-i18n="gui_audio_gallery_kind">素材の種類</label>
               <select id="media-gallery-type" class="ui-select">
                 <option value="" data-i18n="gui_media_gallery_all">すべて</option>
@@ -1554,10 +1552,10 @@
             <div class="ui-field"><label class="ui-label" for="media-gallery-list" data-i18n="gui_media_gallery_title">メディア一覧</label>
               <select id="media-gallery-list" class="ui-select"></select></div>
             <div class="ui-action-group">
-              <button id="media-gallery-open" class="ui-button" type="button" data-i18n="gui_media_gallery_open" disabled>専用画面で開く</button>
-              <button id="media-gallery-favorite" class="ui-button" type="button" data-i18n="gui_video_favorite" disabled>お気に入りを切替</button>
-              <button id="media-gallery-play-audio" class="ui-button" type="button" data-i18n="gui_media_gallery_play_audio" disabled>音声を再生</button>
-              <button id="media-gallery-export-audio" class="ui-button" type="button" data-i18n="gui_media_gallery_export_audio" disabled>音声を保存</button>
+              <button id="media-gallery-open" class="ui-button" type="button" data-i18n="gui_media_gallery_open" disabled data-icon="external-link">専用画面で開く</button>
+              <button id="media-gallery-favorite" class="ui-button" type="button" data-i18n="gui_video_favorite" disabled data-icon="star">お気に入りを切替</button>
+              <button id="media-gallery-play-audio" class="ui-button" type="button" data-i18n="gui_media_gallery_play_audio" disabled data-icon="play">音声を再生</button>
+              <button id="media-gallery-export-audio" class="ui-button" type="button" data-i18n="gui_media_gallery_export_audio" disabled data-icon="save-as">音声を保存</button>
             </div>
             <audio id="media-gallery-audio-preview" controls preload="none" hidden></audio>
             <img id="media-gallery-thumbnail" class="media-gallery-thumbnail" alt="" hidden>
@@ -1572,8 +1570,8 @@
                 <option value="music" data-i18n="gui_audio_gallery_music">音楽</option>
               </select></div>
             <div class="ui-action-group">
-              <button id="audio-gallery-load" class="ui-button" type="button" data-i18n="gui_audio_gallery_load">一覧を読み込む</button>
-              <button id="audio-gallery-import" class="ui-button" type="button" data-i18n="gui_audio_gallery_import">WAVを登録</button>
+              <button id="audio-gallery-load" class="ui-button" type="button" data-i18n="gui_audio_gallery_load" data-icon="dialog-file">一覧を読み込む</button>
+              <button id="audio-gallery-import" class="ui-button" type="button" data-i18n="gui_audio_gallery_import" data-icon="import">WAVを登録</button>
             </div>
             <div class="ui-field"><label class="ui-label" for="audio-gallery-search" data-i18n="gui_audio_gallery_search">音素材を検索</label>
               <input id="audio-gallery-search" class="ui-input" type="search" maxlength="200"></div>
@@ -1581,12 +1579,12 @@
             <div class="ui-field"><label class="ui-label" for="audio-gallery-list" data-i18n="gui_audio_gallery_list">登録済み音素材</label>
               <select id="audio-gallery-list" class="ui-select"></select></div>
             <div class="ui-action-group">
-              <button id="audio-gallery-play" class="ui-button" type="button" data-i18n="gui_audio_gallery_preview" disabled>再生用に読み込む</button>
-              <button id="audio-gallery-favorite" class="ui-button" type="button" data-i18n="gui_video_favorite" disabled>お気に入りを切替</button>
-              <button id="audio-gallery-mix" class="ui-button" type="button" data-i18n="gui_audio_gallery_mix" disabled>混合に追加</button>
-              <button id="audio-gallery-reuse" class="ui-button" type="button" data-i18n="gui_audio_gallery_reuse" disabled>生成条件を再利用</button>
-              <button id="audio-gallery-export" class="ui-button" type="button" data-i18n="gui_audio_gallery_export" disabled>WAVを書き出す</button>
-              <button id="audio-gallery-revoke" class="ui-button" type="button" data-i18n="gui_audio_gallery_revoke" disabled>参照を取り消す</button>
+              <button id="audio-gallery-play" class="ui-button" type="button" data-i18n="gui_audio_gallery_preview" disabled data-icon="play">再生用に読み込む</button>
+              <button id="audio-gallery-favorite" class="ui-button" type="button" data-i18n="gui_video_favorite" disabled data-icon="star">お気に入りを切替</button>
+              <button id="audio-gallery-mix" class="ui-button" type="button" data-i18n="gui_audio_gallery_mix" disabled data-icon="action-apply">混合に追加</button>
+              <button id="audio-gallery-reuse" class="ui-button" type="button" data-i18n="gui_audio_gallery_reuse" disabled data-icon="history">生成条件を再利用</button>
+              <button id="audio-gallery-export" class="ui-button" type="button" data-i18n="gui_audio_gallery_export" disabled data-icon="save-as">WAVを書き出す</button>
+              <button id="audio-gallery-revoke" class="ui-button" type="button" data-i18n="gui_audio_gallery_revoke" disabled data-icon="link-disconnect">参照を取り消す</button>
             </div>
             <audio id="audio-gallery-preview" controls preload="none"></audio>
             <p id="audio-gallery-details"></p>
@@ -1597,7 +1595,7 @@
             <p data-i18n="gui_audio_mix_hint">同じ形式の16ビットPCM WAVを最大8件選択し、位置と音量を調整します。</p>
             <form id="audio-mix-form">
               <label class="ui-label"><input id="audio-mix-gallery" class="ui-input" type="checkbox"> <span data-i18n="gui_audio_gallery_also_save">管理一覧にも保存</span></label>
-              <button id="audio-mix-select" class="ui-button" type="button" data-i18n="gui_audio_mix_select">WAVを選択</button>
+              <button id="audio-mix-select" class="ui-button" type="button" data-i18n="gui_audio_mix_select" data-icon="folder-open">WAVを選択</button>
               <div class="ui-field"><label class="ui-label" for="audio-mix-reference" data-i18n="gui_audio_reference_title">分離の参照音</label>
                 <select id="audio-mix-reference" class="ui-select"></select></div>
               <div class="ui-field"><label class="ui-label" for="audio-mix-interference" data-i18n="gui_audio_interference_title">競合する音の参照（任意）</label>
@@ -1606,8 +1604,8 @@
               <div id="audio-mix-rows"></div>
               <label class="ui-label"><input id="audio-mix-normalize" class="ui-input" type="checkbox"> <span data-i18n="gui_audio_mix_normalize">ピーク音量を調整</span></label>
               <div class="ui-action-group">
-                <button id="audio-mix-submit" class="ui-button" type="submit" data-i18n="gui_audio_mix_save" disabled>混合して保存</button>
-                <button id="audio-mix-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled>取消</button>
+                <button id="audio-mix-submit" class="ui-button" type="submit" data-i18n="gui_audio_mix_save" disabled data-icon="save">混合して保存</button>
+                <button id="audio-mix-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled data-icon="dialog-close">取消</button>
               </div>
             </form>
             <p id="audio-mix-status" role="status" aria-live="polite"></p>
@@ -1651,7 +1649,7 @@
                   <input id="speech-draft-narration" class="ui-input" type="number" min="0" max="2147483647" step="1" value="0" list="speech-generation-speakers"></div>
                 <div class="ui-field"><label class="ui-label" for="speech-draft-dialogue" data-i18n="gui_speech_draft_dialogue">会話の話者 ID</label>
                   <input id="speech-draft-dialogue" class="ui-input" type="number" min="0" max="2147483647" step="1" value="0" list="speech-generation-speakers"></div>
-                <button id="speech-draft-apply" class="ui-button" type="button" data-i18n="gui_speech_draft_apply">読み上げ区間に追加</button>
+                <button id="speech-draft-apply" class="ui-button" type="button" data-i18n="gui_speech_draft_apply" data-icon="text-insert">読み上げ区間に追加</button>
               </fieldset>
               <div id="speech-generation-rows"></div>
               <datalist id="speech-generation-speakers"></datalist>
@@ -1668,11 +1666,11 @@
               <div class="ui-field"><label class="ui-label" for="speech-quality-resources" data-i18n="gui_speech_quality_resources">累積文字数上限（空欄は自動）</label>
                 <input id="speech-quality-resources" class="ui-input" type="number" min="1" max="9007199254740991" step="1"></div>
               <div class="ui-action-group">
-                <button id="speech-generation-refresh" class="ui-button" type="button" data-i18n="gui_speech_refresh">話者一覧を取得</button>
-                <button id="speech-generation-add" class="ui-button" type="button" data-i18n="gui_speech_add">区間を追加</button>
-                <button id="speech-generation-submit" class="ui-button" type="submit" data-i18n="gui_speech_generate">合成して WAV を保存</button>
-                <button id="speech-quality" class="ui-button" type="button" data-i18n="gui_speech_quality">合成して文字起こしを評価</button>
-                <button id="speech-generation-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled>取消</button>
+                <button id="speech-generation-refresh" class="ui-button" type="button" data-i18n="gui_speech_refresh" data-icon="refresh">話者一覧を取得</button>
+                <button id="speech-generation-add" class="ui-button" type="button" data-i18n="gui_speech_add" data-icon="add">区間を追加</button>
+                <button id="speech-generation-submit" class="ui-button" type="submit" data-i18n="gui_speech_generate" data-icon="save">合成して WAV を保存</button>
+                <button id="speech-quality" class="ui-button" type="button" data-i18n="gui_speech_quality" data-icon="media-review">合成して文字起こしを評価</button>
+                <button id="speech-generation-cancel" class="ui-button" type="button" data-i18n="gui_speech_cancel" disabled data-icon="dialog-close">取消</button>
               </div>
             </form>
             <p id="speech-generation-status" role="status" aria-live="polite"></p>
@@ -1738,7 +1736,7 @@
                       <input class="ui-input" id="text-model-context" type="number" min="512" max="1048576" value="4096">
                     </div>
                     <div class="ui-inline">
-                      <button class="ui-button" id="text-model-recommend" type="button" data-i18n="gui_text_model_recommend">資源を確認して推薦</button>
+                      <button class="ui-button" id="text-model-recommend" type="button" data-i18n="gui_text_model_recommend" data-icon="diagnose">資源を確認して推薦</button>
                     </div>
                     <p id="text-model-resources" role="status" aria-live="polite"></p>
                     <div class="ui-field">
@@ -1838,14 +1836,13 @@
                   <option value="llama-cpp">llama.cpp</option>
                 </select>
               </div>
-              <div data-local-runtime-backend="llama-cpp" hidden>
+              <div class="ui-stack" data-local-runtime-backend="llama-cpp" hidden>
               <fieldset class="settings-group ui-group">
               <legend>起動管理</legend>
-              <label class="ui-label"><input class="ui-input" type="checkbox" data-config-path="llama_cpp.managed"/> <span data-i18n="gui_llama_managed">Ataraxiaで起動を管理する</span></label>
-              <div class="ui-inline">
-                <button class="ui-button" id="llama-cpp-toggle" type="button" data-icon="model" data-i18n="gui_llama_toggle">起動・停止</button>
+              <div class="local-backend-process-controls" role="group" aria-label="llama.cppの起動と停止">
+                <button class="icon-button ui-button" id="llama-cpp-toggle" type="button" data-icon="kobold-start" aria-label="ローカルllama.cppを起動する"></button>
+                <p id="llama-cpp-status" data-persistent-status="true" role="status" aria-live="polite"><span id="llama-cpp-indicator" class="ui-status-indicator" data-state="disconnected" aria-hidden="true"></span><span id="llama-cpp-status-text">未接続</span></p>
               </div>
-              <p id="llama-cpp-status" role="status" aria-live="polite"></p>
               </fieldset>
               <fieldset class="settings-group ui-group">
               <legend>実行ビルド・インストール</legend>
@@ -1858,13 +1855,42 @@
               <div class="ui-inline">
                 <button class="ui-button" id="llama-cpp-install" type="button" data-icon="download" data-i18n="gui_llama_install">公式版を取得・検証して配置</button>
               </div>
+              <p id="llama-cpp-build-status" role="status" aria-live="polite"></p>
+              </fieldset>
+              <fieldset class="settings-group ui-group">
+                <legend>実行設定</legend>
+                <div class="ui-field">
+                  <label class="ui-label" for="llama-cpp-executable">実行ファイルのパス</label>
+                  <input id="llama-cpp-executable" class="ui-input" type="text" data-config-path="llama_cpp.executable" autocomplete="off" aria-describedby="llama-cpp-executable-help"/>
+                  <span id="llama-cpp-executable-help">空欄の場合は公式版の配置先を使用します。</span>
+                </div>
+                <div class="ui-field">
+                  <span class="ui-label">追加の起動引数</span>
+                  <div id="llama-startup-parameter-rows" class="startup-parameter-rows"></div>
+                  <button id="llama-startup-parameter-add" type="button" class="ui-button" data-icon="add">引数を追加</button>
+                  <div class="ui-disclosure" data-static-group><h3>詳細編集</h3>
+                    <div class="ui-field">
+                      <label class="ui-label" for="llama-startup-parameters">追加の起動引数（JSON配列）</label>
+                      <textarea id="llama-startup-parameters" data-config-path="llama_cpp.startup_parameters" data-config-format="json" rows="6" spellcheck="false" class="ui-textarea"></textarea>
+                    </div>
+                  </div>
+                  <button id="llama-startup-parameter-save" type="button" class="ui-button" data-icon="save">保存</button>
+                </div>
+              </fieldset>
+              <fieldset class="settings-group ui-group">
+                <legend>導入情報・診断</legend>
+                <div class="ui-inline">
+                  <button id="llama-cpp-inspect" type="button" class="ui-button" data-icon="search">導入情報を確認</button>
+                  <button id="llama-cpp-open-logs" type="button" class="ui-button" data-icon="folder-open">Ataraxiaログフォルダを開く</button>
+                </div>
+                <p id="llama-cpp-installation-status" role="status" aria-live="polite"></p>
               </fieldset>
               <p data-i18n="gui_llama_help">接続プロファイルでllama.cppを選択して保存し、生成モデルを指定してください。</p>
               </div>
-            <div data-local-runtime-backend="koboldcpp">
+            <div class="ui-stack" data-local-runtime-backend="koboldcpp">
               <fieldset class="settings-group ui-group">
               <legend>起動管理</legend>
-              <div class="koboldcpp-process-controls" role="group" aria-label="KoboldCppの起動と停止">
+              <div class="local-backend-process-controls" role="group" aria-label="KoboldCppの起動と停止">
                 <button id="koboldcpp-toggle" type="button" class="icon-button ui-button" data-icon="kobold-start" aria-label="ローカルKoboldCppを起動する" data-tooltip="ローカルKoboldCppを起動する"></button>
                 <p id="koboldcpp-process-status" data-persistent-status="true" role="status" aria-live="polite"><span id="koboldcpp-connection-indicator" class="ui-status-indicator" data-state="disconnected" aria-hidden="true"></span><span id="koboldcpp-process-status-text">未接続</span></p>
               </div>
@@ -1895,7 +1921,7 @@
                 <input id="koboldcpp-executable" data-config-path="koboldcpp.paths.executable" type="text" class="ui-input" autocomplete="off" /></div>
                 <div class="ui-field">
             <span class="ui-label">追加の起動引数</span>
-            <div id="startup-parameter-rows"></div>
+            <div id="startup-parameter-rows" class="startup-parameter-rows"></div>
             <button id="startup-parameter-add" type="button" class="ui-button" data-icon="add">引数を追加</button>
             <div class="ui-disclosure" data-static-group><h3>詳細編集</h3>
             <div class="ui-field">
@@ -1923,10 +1949,10 @@
           </form>
           <button data-icon="save" id="model-settings-save-connection" type="submit" form="model-settings-form" class="ui-button">モデル接続を保存</button>
           <div id="model-profile-manager" class="ui-disclosure" data-static-group data-settings-subpage="profiles">
-            <h3>接続profileを管理</h3>
+            <h3>接続プロファイルを管理</h3>
             <form id="model-profile-editor-form">
               <div class="ui-field">
-            <label for="model-profile-manage-select" class="ui-label">編集する接続profile</label>
+            <label for="model-profile-manage-select" class="ui-label">編集する接続プロファイル</label>
               <select id="model-profile-manage-select" class="ui-select"></select></div>
               <div class="ui-field">
             <label for="model-profile-name" class="ui-label">表示名</label>
@@ -1973,13 +1999,13 @@
             <label for="model-profile-embedding-path" class="ui-label">Embedding API path</label>
               <input id="model-profile-embedding-path" required maxlength="1024"  class="ui-input"/></div>
               <fieldset id="model-profile-media-types" class="ui-group">
-                <legend>入力メディア能力</legend>
+                <legend>メディアの入力能力</legend>
                 <label class="ui-label"><input type="checkbox" value="image"  class="ui-input"/> 画像</label>
                 <label class="ui-label"><input type="checkbox" value="audio"  class="ui-input"/> 音声</label>
               </fieldset>
               <div class="model-profile-actions">
                 <button data-icon="connection-check" id="model-profile-test-connection" type="button" class="ui-button">接続をテスト</button>
-                <button data-icon="add" id="model-profile-new" type="button" class="ui-button">新しいprofile</button>
+                <button data-icon="add" id="model-profile-new" type="button" class="ui-button">新しいプロファイル</button>
                 <button data-icon="model-connection" id="model-profile-new-llama" type="button" class="ui-button">llama.cpp接続を追加</button>
                 <button data-icon="save" id="model-profile-save" type="submit" class="ui-button">profileを保存</button>
                 <button data-icon="trash" id="model-profile-delete" type="button" class="ui-button">profileを削除</button>
@@ -1988,7 +2014,7 @@
             <p id="model-profile-status" role="status" aria-live="polite"></p>
           </div>
           <dialog id="model-profile-delete-dialog" class="confirmation-dialog ui-dialog" aria-labelledby="model-profile-delete-title" aria-describedby="model-profile-delete-message model-profile-delete-status">
-            <h3 id="model-profile-delete-title">接続profileを削除</h3>
+            <h3 id="model-profile-delete-title">接続プロファイルを削除</h3>
             <p id="model-profile-delete-message"></p>
             <p id="model-profile-delete-status" role="status" aria-live="polite"></p>
             <div class="model-profile-actions">
@@ -2074,7 +2100,7 @@
             <p id="model-scoped-status" role="status" data-persistent-status="true"></p>
           </div>
           <label class="global-workflow-setting ui-label" data-settings-subpage="workflow"><input id="core-workflow-enabled" type="checkbox" aria-label="作業手順を自動設計する" aria-describedby="workflow-design-help" class="ui-input"/> 作業手順を自動設計する</label>
-          <p id="workflow-design-help" data-settings-subpage="workflow">依頼に応じて役割と実行順序を決めます。無効時は直接回答します。</p>
+          <p id="workflow-design-help" data-settings-subpage="workflow">全セッション共通の設定です。依頼に応じて役割と実行順序を決めます。無効時は作業手順を自動設計せずに回答します。</p>
           <div class="ui-field" data-settings-subpage="workflow">
             <label for="core-generation-policy" class="ui-label" data-i18n="gui_core_generation_policy">Coreの生成方針</label>
             <select id="core-generation-policy" data-config-path="core_generation_policy" class="ui-select">
@@ -2264,21 +2290,21 @@
           <details class="ui-disclosure" open>
             <summary class="ui-disclosure-trigger">HTTPSと許可IPの詳細設定</summary>
             <div class="ui-stack">
-              <button id="lan-web-create-cert" type="button" class="ui-button">証明書と秘密鍵を作成</button>
+              <button id="lan-web-create-cert" type="button" class="ui-button" data-icon="document-check">証明書と秘密鍵を作成</button>
               <p>待受アダプターの設定を保存してから作成してください。自己署名証明書の信頼設定は接続端末で行います。</p>
-              <button id="lan-web-cert" type="button" class="ui-button">証明書を選択</button>
-              <button id="lan-web-key" type="button" class="ui-button">秘密鍵を選択</button>
-              <button id="lan-web-export-cert" type="button" class="ui-button">公開証明書を保存</button>
+              <button id="lan-web-cert" type="button" class="ui-button" data-icon="folder-open">証明書を選択</button>
+              <button id="lan-web-key" type="button" class="ui-button" data-icon="folder-open">秘密鍵を選択</button>
+              <button id="lan-web-export-cert" type="button" class="ui-button" data-icon="save-as">公開証明書を保存</button>
               <p id="lan-web-fingerprint" aria-live="polite"></p>
               <div id="lan-web-addresses" class="ui-stack"></div>
-              <button id="lan-web-add" type="button" class="ui-button">許可IPを追加</button>
+              <button id="lan-web-add" type="button" class="ui-button" data-icon="add">許可IPを追加</button>
             </div>
           </details>
           <p id="lan-web-readiness" aria-live="polite"></p>
           <div class="ui-inline">
             <button id="lan-web-save" type="button" class="ui-button" data-icon="save">設定を保存</button>
-            <button id="lan-web-start" type="button" class="ui-button">HTTPS公開を開始</button>
-            <button id="lan-web-stop" type="button" class="ui-button">公開を停止</button>
+            <button id="lan-web-start" type="button" class="ui-button" data-icon="server-link">HTTPS公開を開始</button>
+            <button id="lan-web-stop" type="button" class="ui-button" data-icon="stop">公開を停止</button>
           </div>
           <p id="lan-web-status" role="status" aria-live="polite"></p>
           <details class="ui-disclosure">
@@ -2287,9 +2313,9 @@
               <label class="ui-field">端末名<input id="lan-web-device-name" maxlength="100" class="ui-input"></label>
               <label class="ui-field">端末のIP<select id="lan-web-device-address" class="ui-select"></select></label>
               <label><input id="lan-web-device-requests" type="checkbox" class="ui-input"> 依頼実行を許可</label>
-              <button id="lan-web-issue" type="button" class="ui-button">端末を承認</button>
+              <button id="lan-web-issue" type="button" class="ui-button" data-icon="shield">端末を承認</button>
               <label class="ui-field">一度だけ表示する接続URL<input id="lan-web-url" readonly class="ui-input"></label>
-              <button id="lan-web-copy" type="button" class="ui-button">接続URLをコピー</button>
+              <button id="lan-web-copy" type="button" class="ui-button" data-icon="copy">接続URLをコピー</button>
               <div id="lan-web-devices" class="ui-stack"></div>
             </div>
           </details>

@@ -22,6 +22,13 @@ export async function inspectCommandPolicy(waitForDom) {
     throw new Error('Command policy group frames must use the shared rounded style.');
   }
   if (!details.open) details.querySelector(':scope > summary')?.click();
+  const header = document.querySelector('.command-policy-header');
+  const fields = [...ruleGroup.querySelectorAll('input')];
+  const fieldTops = fields.map(field => field.getBoundingClientRect().top);
+  if (!header || header.hidden || fields.length !== 4 || Math.max(...fieldTops) - Math.min(...fieldTops) > 2
+      || fields.some(field => !field.getAttribute('aria-label'))) {
+    throw new Error('Command policy fields must be labeled and aligned in one row.');
+  }
   const original = JSON.parse(input.value);
   const candidate = structuredClone(original);
   const rule = candidate.find((item) => item.id === 'git_status');

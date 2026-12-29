@@ -101,17 +101,32 @@ function createSchemaArgumentEditor({ input, translate, onChange = () => {} }) {
         } });
         current.forEach((item, index) => {
           const itemRow = document.createElement('div');
+          const complexItem = ['object', 'array'].includes(definition.items.type);
+          itemRow.className = complexItem ? 'schema-array-complex' : 'schema-array-scalar';
           list.append(itemRow); itemRow.append(order.decorate(itemRow));
-          draw(itemRow, definition.items, item, next => { current[index] = next; }, String(index + 1), true);
+          let target = itemRow;
+          if (complexItem) {
+            const details = document.createElement('details'), summary = document.createElement('summary');
+            summary.textContent = [String(index + 1), item?.name ?? item?.id].filter(Boolean).join(' · ');
+            details.append(summary); itemRow.append(details); target = details;
+          }
+          draw(target, definition.items, item, next => { current[index] = next; }, String(index + 1), true);
           const remove = document.createElement('button');
           remove.type = 'button'; remove.className = 'ui-button'; remove.textContent = translate('項目を削除');
+          remove.setAttribute('data-icon', 'trash');
           remove.addEventListener('click', () => { current.splice(index, 1); write(); render(); });
-          itemRow.append(remove);
+          target.append(remove);
         });
         const add = document.createElement('button');
         add.type = 'button'; add.className = 'ui-button'; add.textContent = translate('項目を追加');
+        add.setAttribute('data-icon', 'add');
         add.disabled = current.length >= Math.min(definition.maxItems ?? 256, 256);
-        add.addEventListener('click', () => { current.push(initial(definition.items)); write(); render(); });
+        add.addEventListener('click', () => {
+          current.push(initial(definition.items)); write(); render();
+          if (['object', 'array'].includes(definition.items.type)) {
+            orderLists.get(current)?.lastElementChild?.querySelector('details')?.setAttribute('open', '');
+          }
+        });
         row.append(add);
       } else {
         const control = document.createElement(definition.enum ? 'select' : definition.format === 'multiline' ? 'textarea' : 'input');

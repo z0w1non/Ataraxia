@@ -617,6 +617,9 @@ test('GUI cold-start smoke は実再起動の引数保持と終了確認を要�
   assert.match(main, /const restartApplication = createElectronRestart\(app,/u);
   assert.match(main, /parameters\.dispatchEvent\(new Event\('input'/u);
   assert.match(main, /querySelector\('#startup-parameter-save'\)\.click\(\)/u);
+  const coldStart = main.slice(main.indexOf('async function runGuiColdStartSmoke'), main.indexOf('async function runGuiLocaleSmoke'));
+  assert.match(coldStart, /startup-parameter-save'[\s\S]*?settings-change-review\[open\][\s\S]*?confirm\.click\(\)/u,
+    '再起動を伴う設定保存では確認画面を操作する');
   assert.ok(smokeRunner.includes('coldRelaunchExited'));
   assert.ok(smokeRunner.includes('coldStartRelaunchVerified'));
 });
@@ -779,7 +782,7 @@ test('GUI smokeは通常Workflowへ渡した選択メディアの保存・表示
   assert.match(conversationSmoke, /#conversation-attachment-pick[\s\S]{0,1200}media-smoke\.wav[\s\S]{0,600}data-remove-workspace-media-path/u,
     '通常GUI smokeでも表示中の音声選択を操作して添付を解除してください');
   assert.doesNotMatch(main, /workspaceMediaReachedRole:\s*\$\{guiSmokeWorkspaceMediaObserved\}/u,
-    'role処理前にRenderer scriptへ媒体到達状態を固定しないでください');
+    'role処理前にRenderer scriptへメディア到達状態を固定しないでください');
   assert.match(main, /const conversationResult = await mainWindow\.webContents\.executeJavaScript\([\s\S]*?\)\(\)`(?:,\s*true)?\);\s*(?:if \(!conversationResult\.saved\) throw new Error\([^\r\n]*\);\s*)?conversationResult\.workspaceMediaReachedRole = guiSmokeWorkspaceMediaObserved;/u,
     'RendererのWorkflow実行完了後にmain-processのrole到達観測を結果へ転記してください');
 });

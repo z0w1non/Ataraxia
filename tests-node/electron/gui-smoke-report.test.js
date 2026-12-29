@@ -81,7 +81,7 @@ test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を
 
 test('session preview gate accepts structured query diagnostics when every behavioral check passes', () => {
   const summary = createGuiSmokeSummary({ result: 'pass', sessionHoverPreviewPassed: true,
-    sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedToRight: true,
+    sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedWithinViewport: true,
       stateReady: true, tooltipVisible: true, requestVisible: true, responseVisible: true,
       targetHovered: true, targetTopmostAtSample: true, documentFocused: true,
       diagnostics: { previewQueryCount: 1, expectedResponseExists: true, expectedResponseInLatestTwoQueries: true },
@@ -139,7 +139,7 @@ test('GUI smoke summary exposes each conversation import readback gate', () => {
     refinementCatalogSaved: true,
     sessionSummaryPassed: true,
     sessionHoverPreviewPassed: true,
-    sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedToRight: true,
+    sessionHoverPreviewDetails: { shown: true, focusUnchanged: true, positionedWithinViewport: true,
       conversationUnchanged: true, closedOnLeave: true },
     conversationQuotePassed: true,
     conversationQuoteDetails: { insertedWithoutSending: true, conversationUnchanged: true,

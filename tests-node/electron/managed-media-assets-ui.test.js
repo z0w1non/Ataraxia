@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectManagedMediaAssets } from '../../src/electron/managed-media-assets-ui.js';
 
-test('媒体導入画面は進捗、停止、再開と破棄を反映する', async () => {
+test('メディア導入画面は進捗、停止、再開と破棄を反映する', async () => {
   const elements = new Map();
   for (const id of ['check', 'install', 'repair', 'cancel', 'status', 'asset']) {
     elements.set('#managed-media-' + id, { listeners: new Map(),

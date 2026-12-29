@@ -16,7 +16,7 @@ test('実動画と音声の統合入口は固定資産と期限付き所有領�
     /manager\.close\(\)/u, /voice\.close\(\)/u, /isolated\.cleanup\(\)/u]) assert.match(source, pattern);
 });
 
-test('媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する', async () => {
+test('メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する', async () => {
   const env = createTestUserDataEnvironment(process.cwd());
   try {
     const journal = createRemoteMediaJournal({ root: path.join(env.root, 'journal') });
@@ -47,7 +47,7 @@ test('媒体アダプターは所有領域と版を照合し、不正操作を�
   } finally { await env.cleanup(); }
 });
 
-test('媒体合成は音声の指定音量と開始時刻を適用し、出力ピークを制限する', async () => {
+test('メディアの合成は音声の指定音量と開始時刻を適用し、出力ピークを制限する', async () => {
   const env = createTestUserDataEnvironment(process.cwd());
   try {
     const executable = path.join(env.root, 'synthetic.exe');
@@ -74,7 +74,7 @@ test('媒体合成は音声の指定音量と開始時刻を適用し、出力�
   } finally { await env.cleanup(); }
 });
 
-test('媒体合成は尺を確認できない入力と出力を拒否して所有領域を清掃する', async () => {
+test('メディアの合成は尺を確認できない入力と出力を拒否して所有領域を清掃する', async () => {
   const env = createTestUserDataEnvironment(process.cwd());
   try {
     const executable = path.join(env.root, 'synthetic.exe'), videoFile = path.join(env.root, 'input.mp4');

@@ -1,4 +1,5 @@
 import { resolveConfiguredModelPath } from './koboldcpp-model-directories.js';
+import { isValidLlamaCppStartupParameters } from './llama-cpp-startup-parameters.js';
 
 export function createLlamaCppLaunchPlan({ settings, executablePath, modelDirectory, pathApi } = {}) {
   if (!pathApi || typeof pathApi.isAbsolute !== 'function' || !pathApi.isAbsolute(executablePath)) {
@@ -19,5 +20,11 @@ export function createLlamaCppLaunchPlan({ settings, executablePath, modelDirect
   if (!['cpu', 'vulkan'].includes(build)) throw new TypeError('Unsupported llama.cpp build.');
   const args = ['--model', model, '--host', '127.0.0.1', '--port', String(profile.port), '--alias', profile.model_id,
     '--ctx-size', String(context), '--n-gpu-layers', build === 'vulkan' ? '99' : '0'];
+  const parameters = settings.llama_cpp?.startup_parameters ?? [];
+  if (!isValidLlamaCppStartupParameters(parameters)) throw new TypeError('Invalid llama.cpp startup parameters.');
+  for (const parameter of parameters) {
+    args.push('--' + parameter.name);
+    if (Object.hasOwn(parameter, 'value')) args.push(String(parameter.value));
+  }
   return Object.freeze({ executablePath, args: Object.freeze(args), cwd: pathApi.dirname(executablePath), host: '127.0.0.1', port: profile.port });
 }

@@ -29,6 +29,9 @@ export async function inspectAgentPermissions(waitForDom, project, session) {
   document.querySelector('#application-agent-permissions').click();
   if (!await closeScope('application')) return { passed: false, phase: 'application-scope' };
   document.querySelector('#settings-close').click();
+  if (document.querySelector('#secondary-view')?.dataset.sidebarOpen === 'false') {
+    document.querySelector('#workspace-project-toggle')?.click();
+  }
   if (!await wait(() => document.querySelector('#settings-close')?.hidden
     && document.querySelector('#project-list')?.checkVisibility())) return { passed: false, phase: 'settings-close' };
   const projectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]

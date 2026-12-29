@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerRemoteMediaIpc } from '../../src/electron/remote-media-ipc.js';
 import { connectRemoteMedia } from '../../src/electron/remote-media-ui.js';
 
-test('外部媒体 IPC は送信元と内容の上限を検査する', async () => {
+test('外部メディア IPC は送信元と内容の上限を検査する', async () => {
   const handlers = new Map(), window = { webContents: { id: 1, getURL: () => 'app://local' } };
   const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'app://local' } };
   let calls = 0;

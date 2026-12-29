@@ -197,3 +197,11 @@ test('Project削除dialogの200%実測前にWindowを復元する', async () => 
   assert.ok(projectDelete >= 0 && restore > projectDelete && zoomLayout > restore,
     '200% Window寸法・Project削除dialog測定前にWindowを復元してください');
 });
+
+test('Project削除dialogのEscape後はフォーカス復帰まで待って判定する', () => {
+  const start = guiMainSource.indexOf('const zoomProjectDeleteCancel =');
+  const end = guiMainSource.indexOf('dialogLayoutSamples[dialogLayoutSamples.length - 1].cancelledWithEscape', start);
+  const section = guiMainSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(section, /waitForGuiDomState[\s\S]*?\(\) => !\(dialog\?\.open\) && document\.activeElement === focusTarget\(\)/u);
+});

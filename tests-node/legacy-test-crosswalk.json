@@ -593,7 +593,7 @@
         },
         {
           "path": "tests-node/electron/model-profile-endpoint-fields-gui-smoke-contract.test.js",
-          "title": "モデル接続profileのendpoint項目はGUIから保存・読戻しされsmoke gateへ届く"
+          "title": "モデル接続プロファイルのendpoint項目はGUIから保存・読戻しされsmoke gateへ届く"
         },
         {
           "path": "tests-node/electron/english-locale-smoke-contract.test.js",
@@ -3060,7 +3060,7 @@
         },
         {
           "path": "tests-node/platform/workspace-embedding-port.test.js",
-          "title": "両方の会話protocolを持つ接続profileで同じloopback Embedding endpointを利用できる"
+          "title": "両方の会話protocolを持つ接続プロファイルで同じloopback Embedding endpointを利用できる"
         }
       ]
     },
@@ -4554,7 +4554,7 @@
       "test_refs": [
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "準備確認は接続先別の時間と状態だけを返し応答本文を公開しない"
+          "title": "Readiness returns only endpoint timing and status without response bodies"
         },
         {
           "path": "tests-node/application/koboldcpp-process-application.test.js",
@@ -4562,7 +4562,7 @@
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "モデル風の応答だけを返す別サービスと保護モデルは準備完了にしない"
+          "title": "Unrelated services and protected models cannot satisfy readiness"
         },
         {
           "path": "tests-node/application/cli-session-application.test.js",
@@ -4963,7 +4963,7 @@
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "Windowsの起動終了状態はDLL欠落と不正な実行イメージを安全に分類する"
+          "title": "Windows startup status distinguishes missing DLLs and invalid executables"
         },
         {
           "path": "tests-node/electron/koboldcpp-failure-message-platform-neutral.test.js",
@@ -4971,11 +4971,11 @@
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "起動出力の障害が分割され後続出力で流れても分類だけを保持する"
+          "title": "Startup diagnostics retain classifications when later output displaces failure chunks"
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "標準出力と標準エラーの断片を結合して障害を誤分類しない"
+          "title": "Separate stdout and stderr fragments do not create false failure classifications"
         },
         {
           "path": "tests-node/application/koboldcpp-process-application.test.js",
@@ -4987,7 +4987,7 @@
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "起動出力の既知の障害を分類し未知の本文を返さない"
+          "title": "Startup output classifies known failures without returning unknown text"
         },
         {
           "path": "tests-node/electron/koboldcpp-failure-message-platform-neutral.test.js",
@@ -4995,7 +4995,7 @@
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "未知の失敗でも既知の起動段階だけを保持し出力本文を破棄する"
+          "title": "Unknown failures retain known startup stages without exposing output"
         },
         {
           "path": "tests-node/domain/koboldcpp-startup-diagnostics.test.js",
@@ -5007,11 +5007,11 @@
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "起動終了後の遅延出力をcloseまで収集してから診断する"
+          "title": "Startup diagnostics collect late output until close"
         },
         {
           "path": "tests-node/platform/koboldcpp-process-port.test.js",
-          "title": "パイプが閉じない場合も起動診断の待機を上限で終了する"
+          "title": "Startup diagnostics stop waiting when pipes do not close"
         },
         {
           "path": "tests-node/application/koboldcpp-process-application.test.js",
@@ -5796,7 +5796,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "Core workflowの有効状態は日本語・英語で機能を明示する"
+          "title": "Core workflow status identifies the feature in Japanese and English"
         }
       ]
     },
@@ -5808,7 +5808,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す"
+          "title": "Settings tabs fill the available width and show state with shared button styles"
         }
       ]
     },
@@ -5820,7 +5820,7 @@
       "test_refs": [
         {
           "path": "tests-node/electron/settings-navigation-redesign.test.js",
-          "title": "設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す"
+          "title": "Settings tabs fill the available width and show state with shared button styles"
         }
       ]
     },

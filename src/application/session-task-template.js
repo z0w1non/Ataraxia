@@ -75,6 +75,7 @@ export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
         || seenRoleIds.has(role.id)
         || typeof role.system_prompt !== 'string' || !role.system_prompt.trim()
         || typeof role.purpose !== 'string' || !role.purpose.trim()
+        || (role.generation_style !== undefined && !['precise', 'balanced', 'expressive'].includes(role.generation_style))
         || !Array.isArray(role.message_structure?.roles)
         || !role.message_structure.roles.includes('system') || !role.message_structure.roles.includes('user')) {
       throw new TypeError('Role contracts contain an invalid role definition.');
@@ -91,6 +92,7 @@ export function createSessionTaskRoleDefinitions({ roleContracts, locale }) {
       display_name: typeof localizedName === 'string' && localizedName.trim() ? localizedName : role.id,
       system_prompt: role.system_prompt,
       purpose: role.purpose,
+      ...(role.generation_style ? { generation_style: role.generation_style } : {}),
       ...(role.substitutes_for ? { substitutes_for: [...role.substitutes_for] } : {}),
       ...(role.after_if_selected ? { after_if_selected: [...role.after_if_selected] } : {}),
       input_schema: resolveSchema(roleContracts, role.input_schema_ref),

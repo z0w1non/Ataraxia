@@ -8,7 +8,7 @@ import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('会話優先による媒体待機を再試行可能な固有の失敗理由として保存する', async () => {
+test('会話優先によるメディア待機を再試行可能な固有の失敗理由として保存する', async () => {
   let state = { revision: 0, jobs: [] };
   const queue = createMediaJobQueue({ createId: () => 'job', now: () => '2026-01-01T00:00:00.000Z',
     store: { read: async () => structuredClone(state), async save(jobs, revision) {
@@ -42,7 +42,7 @@ test('実行状態の保存中に終了した場合は生成を開始せず中�
   assert.equal((await queue.wait(job.id)).status, 'interrupted');
 });
 
-test('媒体目標は権限取消と照合中の変更を成功にしない', async () => {
+test('メディア目標は権限取消と照合中の変更を成功にしない', async () => {
   const sha256 = 'a'.repeat(64), request = { prompt: 'synthetic' };
   const job = { id: 'job', request, status: 'completed', result: { id: 'artifact', sha256 } };
   const plan = { mode: 'active', maxJobs: 2, items: [{ id: 'item', kind: 'image', request, dependsOn: [], jobId: 'job' }] };
@@ -249,7 +249,7 @@ test('終了時の実行中ジョブは中断として保存し、明示再試�
   assert.equal(calls, 1);
   await reopened.close();
 });
-test('媒体ジョブは優先順と取消を保存し、中断した処理を明示的に再試行する', async () => {
+test('メディアジョブは優先順と取消を保存し、中断した処理を明示的に再試行する', async () => {
   const store = memoryStore(), started = [], releases = new Map();
   let index = 0;
   const queue = createMediaJobQueue({ store, createId: () => 'job-' + ++index, now: () => 'now',
@@ -274,7 +274,7 @@ test('媒体ジョブは優先順と取消を保存し、中断した処理を�
   await queue.close();
 });
 
-test('再起動時の媒体ジョブは中断として保持し、自動実行しない', async () => {
+test('再起動時のメディアジョブは中断として保持し、自動実行しない', async () => {
   const store = memoryStore({ revision: 2, jobs: [{ id: 'job-1', request: { name: 'sample' }, priority: 0,
     sequence: 0, attempt: 1, status: 'running', created: 'then', updated: 'then' }] });
   let calls = 0;
@@ -410,7 +410,7 @@ test('画像の再試行は一致する保存済み成果を再利用し、改�
   } finally { isolated.cleanup(); }
 });
 
-test('同時追加でも媒体ジョブの保存上限を超えない', async () => {
+test('同時追加でもメディアジョブの保存上限を超えない', async () => {
   let state = { revision: 0, jobs: Array.from({ length: 9999 }, (_, sequence) => ({
     id: 'old-' + sequence, sequence, status: 'completed'
   })) }, index = 0, releaseSave, enterSave;

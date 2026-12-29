@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-test('媒体の言語検索は選択値の反映を確認してから操作証跡を記録する', async () => {
+test('メディアの言語検索は選択値の反映を確認してから操作証跡を記録する', async () => {
   const source = await readFile(path.join(repositoryRoot, 'src/electron/gui-smoke-media.js'), 'utf8');
   assert.match(source, /const languageSelectionVerified = transcriptionLanguage\.value === 'ja'\s*&& transcriptionSearch\.value === japanese\.textContent\.trim\(\)\s*&& languageList\.hidden;/u);
   assert.match(source, /window\.__ataraxiaGuiSmokeMarkInspected\(transcriptionSearch, 'media-transcription-language-selection', languageSelectionVerified\)/u);

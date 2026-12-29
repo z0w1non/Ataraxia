@@ -24,11 +24,21 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
         return exclusive ? serial(() => raw[action](...args)) : raw[action](...args);
       };
     }
+    if (typeof raw.shutdown === 'function') facade.shutdown = () => {
+      intent++;
+      return raw.shutdown();
+    };
     return Object.freeze(facade);
   }
   async function restore(epoch, settings) {
     if (intent !== epoch || getIntent() !== settings || backend.getLifecycleStatus().state !== 'stopped') return;
     try { await backend.start(); } catch (error) { onRestoreFailure(error); }
+  }
+  function observeConversation() {
+    const status = backend?.getLifecycleStatus();
+    return !status || status.state === 'stopped' ? { state: 'absent', owned: false }
+      : { state: status.state === 'waiting' && !status.activeGenerations ? 'idle'
+        : status.state === 'generating' || status.activeGenerations ? 'busy' : 'unknown', owned: status.owned === true };
   }
   function mediaLease(offloaded) {
     media++;
@@ -49,11 +59,8 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
       return serial(async () => {
       if (intent !== requestedIntent) throw busy();
       signal?.throwIfAborted();
-      const status = backend?.getLifecycleStatus();
-      const conversation = !status || status.state === 'stopped' ? { state: 'absent', owned: false }
-        : { state: status.state === 'waiting' && !status.activeGenerations ? 'idle'
-          : status.state === 'generating' || status.activeGenerations ? 'busy' : 'unknown', owned: status.owned === true };
-      // 退避後は容量が確認できた追加媒体だけを許し、最後の解放まで会話を復帰しない。
+      const conversation = observeConversation();
+      // 退避後は容量が確認できた追加メディアだけを許し、最後の解放まで会話を復帰しない。
       if (exclusive) {
         if (restoration && capacity === 'available' && getPolicy() !== 'manual') return mediaLease(false);
         throw busy();
@@ -65,9 +72,12 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
       if (decision.action === 'confirm') {
         if (await confirm({ capacity, conversation }) !== true) throw busy();
         signal?.throwIfAborted();
-        if (intent !== requestedIntent) throw busy();
+        const current = observeConversation();
+        // 確認中に会話状態や方針が変わった場合は、古い承認で進めない。
+        if (intent !== requestedIntent || getPolicy() !== policy
+            || current.state !== conversation.state || current.owned !== conversation.owned) throw busy();
         policy = 'automatic';
-        decision = assessMediaResourcePolicy(policy, { capacity, conversation });
+        decision = assessMediaResourcePolicy(policy, { capacity, conversation: current });
       }
       if (decision.action === 'wait' && ['capacity_insufficient', 'capacity_unknown'].includes(decision.reason)
           && assessment?.status === capacity) {

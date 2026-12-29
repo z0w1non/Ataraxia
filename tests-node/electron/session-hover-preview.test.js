@@ -29,6 +29,18 @@ function fixture(loadConversation) {
   return { root, tooltip, controller };
 }
 
+test('狭い表示ではプレビューを画面内に収める', () => {
+  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
+  tooltip.offsetWidth = 320;
+  tooltip.offsetHeight = 120;
+  const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' },
+    rect: { right: 700, top: 550, bottom: 580 } });
+  root.dispatch('pointerover', { target: button });
+  assert.equal(tooltip.style.left, '472px');
+  assert.equal(tooltip.style.top, '472px');
+  controller.dispose();
+});
+
 test('ホバーとフォーカスのプレビューに省略前のセッション名を表示する', async () => {
   const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
   const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project',

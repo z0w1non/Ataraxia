@@ -346,7 +346,10 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
     });
   } };
   const elements = {
-    '#command-policy-rules fieldset': {},
+    '#command-policy-rules fieldset': { querySelectorAll: () => Array.from({ length: 4 }, () => ({
+      getBoundingClientRect: () => ({ top: 10 }), getAttribute: () => '項目',
+    })) },
+    '.command-policy-header': { hidden: false },
     'fieldset.settings-group.ui-group': {},
     '#settings-panel': { hidden: false },
     '#settings-tab-command-policy': { click() {} },

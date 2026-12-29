@@ -47,7 +47,7 @@ export async function inspectDialogScrollTextLayout(dialog, inspect) {
       for (let requested = 0; ; requested = Math.min(maximum, requested + step)) {
         element.scrollTo({ top: requested, behavior: 'instant' });
         await frame();
-        positions.push({ top: element.scrollTop, layout: inspect(dialog) });
+        positions.push({ top: element.scrollTop, layout: inspect(dialog, true) });
         if (requested === maximum) break;
       }
       containers.push({ clientHeight, scrollHeight, positions });
@@ -59,7 +59,7 @@ export async function inspectDialogScrollTextLayout(dialog, inspect) {
 }
 
 // スクロール領域の外に隠れた部分を除いて、描画される文字と操作欄を比較する。
-export function inspectDialogTextLayout(dialog) {
+export function inspectDialogTextLayout(dialog, diagnostics = false) {
   const header = dialog.querySelector?.('.ui-dialog-header');
   const stickyHeader = header && getComputedStyle(header).position === 'sticky'
     ? header.getBoundingClientRect() : null;
@@ -97,13 +97,24 @@ export function inspectDialogTextLayout(dialog) {
   };
   const intersects = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
     && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  // 閉じた details の内容にはレイアウト矩形が残る場合がある。summary だけを表示対象とする。
+  const hiddenByDisclosure = (element) => {
+    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor.tagName !== 'DETAILS' || ancestor.open) continue;
+      const summary = ancestor.querySelector(':scope > summary');
+      if (!summary?.contains(element)) return true;
+    }
+    return false;
+  };
+  // 通知はモーダル内に移動しても独立したポップオーバーとして描画される。
+  const inNotification = (element) => Boolean(element?.closest?.('#operation-toast-container:popover-open'));
   const texts = [];
   const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const value = node.textContent;
     const parent = node.parentElement;
-    if (!value.trim() || !parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    if (!value.trim() || inNotification(parent) || hiddenByDisclosure(parent) || !parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
         || parent.closest('svg, [aria-hidden="true"], [role="tooltip"], script, style, select, textarea')) continue;
     const range = document.createRange();
     range.setStart(node, value.length - value.trimStart().length);
@@ -113,6 +124,7 @@ export function inspectDialogTextLayout(dialog) {
   }
   const overlaps = [];
   const controlOverlaps = [];
+  const overlapGeometry = [];
   for (let first = 0; first < texts.length; first++) {
     for (let second = first + 1; second < texts.length; second++) {
       if (texts[first].rects.some((a) => texts[second].rects.some((b) => intersects(a, b)))) {
@@ -121,14 +133,35 @@ export function inspectDialogTextLayout(dialog) {
     }
   }
   for (const control of dialog.querySelectorAll('button, input, select, textarea, [role="button"]')) {
-    if (!control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    if (inNotification(control) || hiddenByDisclosure(control) || !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
     const rects = visibleRects(control.getBoundingClientRect(), control.parentElement);
     for (const text of texts) {
       if (control.contains(text.parent) || text.parent.closest('label')?.contains(control)) continue;
-      if (text.rects.some((textRect) => rects.some((rect) => intersects(rect, textRect)))) {
+      const textRect = text.rects.find((candidate) => rects.some((rect) => intersects(rect, candidate)));
+      if (textRect) {
         controlOverlaps.push([control.id || control.tagName.toLowerCase(), text.owner]);
+        if (diagnostics && overlapGeometry.length < 8) {
+          const rect = rects.find(candidate => intersects(candidate, textRect));
+          const box = value => Object.fromEntries(['left', 'right', 'top', 'bottom'].map(key => [key, Math.round(value[key])]));
+          const ancestry = element => {
+            const path = [];
+            for (let node = element; node && path.length < 5; node = node.parentElement) {
+              path.push([node.tagName?.toLowerCase(), node.id || undefined,
+                typeof node.className === 'string' ? node.className.split(/\s+/u).filter(Boolean).slice(0, 3).join(' ') : undefined]);
+            }
+            return path;
+          };
+          const x = (Math.max(rect.left, textRect.left) + Math.min(rect.right, textRect.right)) / 2;
+          const y = (Math.max(rect.top, textRect.top) + Math.min(rect.bottom, textRect.bottom)) / 2;
+          overlapGeometry.push({ control: control.id || control.tagName.toLowerCase(), text: text.owner,
+            controlRect: box(rect), textRect: box(textRect), ...(typeof document.elementFromPoint === 'function' ? {
+              controlContext: ancestry(control), textContext: ancestry(text.parent),
+              frontContext: ancestry(document.elementFromPoint(x, y))
+            } : {}) });
+        }
       }
     }
   }
-  return { textCount: texts.length, overlaps, controlOverlaps };
+  return { textCount: texts.length, overlaps, controlOverlaps,
+    ...(diagnostics && overlapGeometry.length ? { overlapGeometry } : {}) };
 }

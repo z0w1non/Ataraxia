@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mediaBackendAssetIds, resolveMediaBackendAsset, managedMediaAssetIds, mediaModelAssets,
   resolveManagedMediaAsset } from '../../src/domain/media-backend-assets.js';
 
-test('媒体実行物は固定版の配布元とハッシュを返し未知の資産を拒否する', () => {
+test('メディア実行物は固定版の配布元とハッシュを返し未知の資産を拒否する', () => {
   for (const id of mediaBackendAssetIds) {
     const asset = resolveMediaBackendAsset(id);
     assert.equal(new URL(asset.url).protocol, 'https:');
@@ -16,7 +16,7 @@ test('媒体実行物は固定版の配布元とハッシュを返し未知の�
   assert.throws(() => resolveMediaBackendAsset('../other'));
 });
 
-test('取得可能な媒体資産は固定カタログのモデルと実行環境に限定する', () => {
+test('取得可能なメディア資産は固定カタログのモデルと実行環境に限定する', () => {
   assert.deepEqual(managedMediaAssetIds, [...mediaBackendAssetIds, 'sdxl-base-1', 'ltxv-2b-098-fp8', 't5xxl-fp16',
     'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl',
     'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8']);
@@ -37,7 +37,7 @@ test('取得可能な媒体資産は固定カタログのモデルと実行環�
   assert.throws(() => resolveManagedMediaAsset('https://example.org/model'));
 });
 
-test('媒体の部分成果は識別子とハッシュを検証する', () => {
+test('メディアの部分成果は識別子とハッシュを検証する', () => {
   const reference = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
   assert.deepEqual(validateMediaCheckpoint('image', reference), reference);
   assert.throws(() => validateMediaCheckpoint('../image', reference));

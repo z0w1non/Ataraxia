@@ -69,8 +69,9 @@
   "user_output_language": "Japanese",
   "core_workflow_enabled": true,
   "llama_cpp": {
-    "managed": false,
-    "build": "cpu"
+    "build": "cpu",
+    "executable": "",
+    "startup_parameters": []
   },
   "koboldcpp": {
     "server": {
@@ -2555,7 +2556,7 @@
         {
           "id": "reviewer",
           "system_prompt": "agent_reviewer",
-          "purpose": "Review existing workspace documents on read-only requests, or inspect executed changes and results against completion criteria.",
+          "purpose": "Review supplied or workspace material for clarity, correctness, and consistency in the requested focus. Review the resulting artifact when review follows a change. Report findings without editing.",
           "input_schema_ref": "agent_reviewer_input",
           "output_schema_ref": "agent_reviewer_output",
           "message_structure": {
@@ -2607,7 +2608,7 @@
         {
           "id": "verifier",
           "system_prompt": "agent_verifier",
-          "purpose": "Verify requested outcomes against explicit criteria and available evidence.",
+          "purpose": "Independently check a claim or completed outcome against explicit criteria and evidence. Report passed, failed, and unverified checks.",
           "input_schema_ref": "agent_verifier_input",
           "output_schema_ref": "agent_verifier_output",
           "message_structure": {
@@ -2633,7 +2634,7 @@
         {
           "id": "impact_reviewer",
           "system_prompt": "agent_impact_reviewer",
-          "purpose": "Assess the proposed change before the executor creates any requested file or implements it, including when the file is a plan or report; evaluate the change's effects, not the created artifact.",
+          "purpose": "Assess the consequences of a proposed change or plan for affected people and systems, including each requested phase or group. Assess before implementation when a change is requested.",
           "input_schema_ref": "agent_impact_reviewer_input",
           "output_schema_ref": "agent_impact_reviewer_output",
           "message_structure": {

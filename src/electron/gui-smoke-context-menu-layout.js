@@ -90,14 +90,27 @@ export async function inspectContextMenuLayout(inspectText) {
           ...(!cornerAligned ? { horizontalGap, verticalGap } : {}), contained: opened && contained(rect),
           textLayout: opened ? inspectText(menu) : null });
         if (kind === 'session' && edge === 'bottom-right' && opened) {
-          for (const item of [...menu.querySelectorAll('[data-session-submenu-trigger]')]
-            .filter((control) => ['export', 'agent-profile', 'model-parameter-preset'].includes(control.dataset.sessionSubmenuTrigger))) {
+          for (const submenuId of ['export', 'agent-profile', 'model-parameter-preset']) {
+            // 各操作を同じ閉じた状態から開始し、前の子メニューのフォーカス復帰を分離する。
+            if (menu.matches(':popover-open')) menu.hidePopover();
+            open();
+            await waitFor(() => {
+              if (document.querySelector('#secondary-view')?.dataset.sidebarOpen === 'false') {
+                document.querySelector('#workspace-project-toggle')?.click();
+                if (menu.matches(':popover-open')) menu.hidePopover();
+                open();
+              }
+              return menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0;
+            }, submenuId + '-root');
+            const findTrigger = () => menu.querySelector(`[data-session-submenu-trigger="${submenuId}"]`);
+            let item = findTrigger();
+            if (!item) throw new Error('Missing submenu trigger: ' + submenuId);
             // 設定内の選択画面は親メニューを開いてから測定する。
             const ancestors = [];
             for (let parent = item.parentElement?.closest('[data-session-submenu]'); parent;
               parent = parent.parentElement?.closest('[data-session-submenu]')) ancestors.unshift(parent);
             for (const parent of ancestors) {
-              parent.previousElementSibling.click();
+              if (!parent.matches(':popover-open')) parent.previousElementSibling.click();
               await waitFor(() => parent.matches(':popover-open'), parent.dataset.sessionSubmenu + '-parent');
             }
             const selectionMenu = [...menu.querySelectorAll('[data-session-submenu]')]
@@ -107,12 +120,35 @@ export async function inspectContextMenuLayout(inspectText) {
             const selectionGuard = item.dataset.sessionSubmenuTrigger === 'export' || Boolean(select && save
               && (select.options.length === 0 ? save.disabled : !save.disabled && Boolean(select.value)));
             item.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-            item.dispatchEvent(new PointerEvent('pointerenter'));
-            const popup = [...document.querySelectorAll('[data-session-submenu]')]
-              .find((candidate) => candidate.dataset.sessionSubmenu === item.dataset.sessionSubmenuTrigger
-                && candidate.matches(':popover-open'));
-            await waitFor(() => popup?.matches(':popover-open') && item.getAttribute('aria-expanded') === 'true'
-              && popup.getBoundingClientRect().width > 0, item.dataset.sessionSubmenuTrigger);
+            item.focus({ preventScroll: true });
+            item.click();
+            let popup, retryAt = performance.now() + 200, retries = 0;
+            try { await waitFor(() => {
+              // 拡大率変更に伴う遅延したパネル折りたたみ後も実際の操作経路を表示する。
+              if (document.querySelector('#secondary-view')?.dataset.sidebarOpen === 'false') {
+                document.querySelector('#workspace-project-toggle')?.click();
+                return false;
+              }
+              item = findTrigger();
+              popup = [...document.querySelectorAll('[data-session-submenu]')]
+                .find((candidate) => candidate.dataset.sessionSubmenu === submenuId
+                  && candidate.matches(':popover-open'));
+              if (!popup && item?.isConnected && retries < 3 && performance.now() >= retryAt) {
+                item.click();
+                retries++; retryAt = performance.now() + 200;
+              }
+              return popup && item?.getAttribute('aria-expanded') === 'true' && popup.getBoundingClientRect().width > 0;
+            }, submenuId); } catch (error) {
+              throw new Error(error.message + ' ' + JSON.stringify({ connected: item?.isConnected,
+                expanded: item?.getAttribute('aria-expanded'), triggerWidth: item?.getBoundingClientRect().width,
+                rootOpen: menu.matches(':popover-open'), rootWidth: menu.getBoundingClientRect().width,
+                hiddenAncestors: (() => { const result = []; for (let node = menu.parentElement; node; node = node.parentElement) {
+                  if (getComputedStyle(node).display === 'none') result.push({ tag: node.tagName, id: node.id, className: node.className });
+                } return result; })(),
+                popupWidth: popup?.getBoundingClientRect().width,
+                parents: ancestors.map(parent => ({ id: parent.dataset.sessionSubmenu, open: parent.matches(':popover-open'), width: parent.getBoundingClientRect().width })),
+                open: [...document.querySelectorAll('[data-session-submenu]:popover-open')].map(node => node.dataset.sessionSubmenu), retries }));
+            }
             const ready = () => item.dataset.sessionSubmenuTrigger === 'export'
               ? Boolean(popup.querySelector('[data-export-action="copy"]:not(:disabled)')
                 && popup.querySelector('[data-export-action="save"]:not(:disabled)'))
@@ -123,7 +159,14 @@ export async function inspectContextMenuLayout(inspectText) {
               const sideFits = anchor.right + 8 + rect.width <= innerWidth - 8 || anchor.left - 8 - rect.width >= 8;
               return !sideFits || Math.abs(rect.left - anchor.right - 8) <= 2 || Math.abs(anchor.left - rect.right - 8) <= 2;
             };
-            await waitFor(isAnchored, item.dataset.sessionSubmenuTrigger + '-anchored');
+            try { await waitFor(isAnchored, item.dataset.sessionSubmenuTrigger + '-anchored'); }
+            catch (error) {
+              const anchor = item.getBoundingClientRect(), rect = popup.getBoundingClientRect();
+              throw new Error(error.message + ' ' + JSON.stringify({ viewport: [innerWidth, innerHeight],
+                anchor: [anchor.left, anchor.top, anchor.right, anchor.bottom],
+                popup: [rect.left, rect.top, rect.right, rect.bottom],
+                position: [popup.style.left, popup.style.top], open: popup.matches(':popover-open') }));
+            }
             const anchor = item.getBoundingClientRect();
             const rect = popup?.getBoundingClientRect();
             const sideFits = rect && (anchor.right + 8 + rect.width <= innerWidth - 8 || anchor.left - 8 - rect.width >= 8);

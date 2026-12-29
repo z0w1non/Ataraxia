@@ -41,7 +41,7 @@ export function buildFollowUpSuggestionsPlan(requestText, verifiedResponse, conf
   const modelId = typeof config.model_id === 'string' ? config.model_id : '';
   if (config.protocol === 'openai-chat-completions'
       && (modelId.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u.test(modelId))) {
-    throw new TypeError('選択profileに有効なmodel IDが必要です。');
+    throw new TypeError('選択プロファイルに有効なmodel IDが必要です。');
   }
   const clippedResponse = verifiedResponse.length > 2_400
     ? `${verifiedResponse.slice(0, 1_200)}…[中略]…${verifiedResponse.slice(-1_200)}` : verifiedResponse;

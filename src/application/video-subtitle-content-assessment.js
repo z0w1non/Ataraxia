@@ -31,8 +31,11 @@ export function createVideoSubtitleContentAssessment({ readText, readPcm, checkT
     if (audio.length !== 1 || subtitles.length !== 1 || !Number.isFinite(duration) || duration <= 0 || duration > 120) return unknown();
     try {
       signal?.throwIfAborted();
+      await verify();
       const cues = parseVideoSubtitles(await readText(path, { signal }));
       if (!cues.length) return unknown();
+      signal?.throwIfAborted();
+      await verify();
       const wave = waveFromPcm(await readPcm(path, { signal }));
       await verify(); await checkTranscription(); await verify();
       const transcript = await transcribe(wave, { signal, timestamps: true });

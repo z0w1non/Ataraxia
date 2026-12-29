@@ -244,13 +244,36 @@ export async function inspectPlanSettings() {
     find('#startup-parameter-add').click();
     const parameterRow = parameterRows.lastElementChild;
     const fields = [...parameterRow.querySelectorAll('input, select')];
-    const header = find('.startup-parameter-header');
+    const header = parameterRows.previousElementSibling;
     const parameterLayout = parameterRows.children.length === initialRows + 1
       && header && !header.hidden && fields.length === 2
       && Math.abs(fields[0].getBoundingClientRect().top - fields[1].getBoundingClientRect().top) < 2
       && parameterRow.querySelector('[data-icon="trash"]')?.getAttribute('aria-label');
     parameterRow.querySelector('[data-icon="trash"]').click();
     parameterJson.value = originalParameters;
+    const backend = find('#local-runtime-backend'), originalBackend = backend.value;
+    try {
+      backend.value = 'llama-cpp';
+      backend.dispatchEvent(new Event('change', { bubbles: true }));
+      const llamaRows = find('#llama-startup-parameter-rows'), llamaJson = find('#llama-startup-parameters');
+      const originalLlama = llamaJson.value, count = llamaRows.children.length;
+      find('#llama-startup-parameter-add').click();
+      const row = llamaRows.lastElementChild, inputs = [...row.querySelectorAll('input, select')];
+        const llamaStatus = find('#llama-cpp-status');
+        const llamaIndicator = find('#llama-cpp-indicator');
+        const valid = llamaRows.children.length === count + 1 && !llamaRows.previousElementSibling.hidden
+          && !document.querySelector('[data-config-path="llama_cpp.managed"]')
+          && llamaStatus.dataset.persistentStatus === 'true' && llamaStatus.getAttribute('role') === 'status'
+          && Boolean(find('#llama-cpp-status-text').textContent.trim()) && Boolean(llamaIndicator.dataset.state)
+        && inputs.length === 2 && Math.abs(inputs[0].getBoundingClientRect().top - inputs[1].getBoundingClientRect().top) < 2
+        && find('#llama-cpp-toggle').getClientRects().length > 0;
+      row.querySelector('[data-icon="trash"]').click();
+      llamaJson.value = originalLlama;
+      if (!valid) throw new Error('llama.cpp startup parameter layout is invalid.');
+    } finally {
+      backend.value = originalBackend;
+      backend.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     find('#settings-tab-roleplay').click();
     await wait(() => document.querySelectorAll('#roleplay-profiles [data-roleplay-kind]').length === 2);
     const roleplay = [...document.querySelectorAll('#roleplay-profiles [data-roleplay-kind]')];

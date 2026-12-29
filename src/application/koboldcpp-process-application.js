@@ -7,7 +7,7 @@ const startupFailureReasons = new Set(['out_of_memory', 'address_in_use', 'model
 
 function getStartupFailure(child, error, phase) {
   const diagnostics = child?.getStartupDiagnostics?.();
-  const codeReason = error?.code === 'EADDRINUSE' ? 'address_in_use' : phase === 'spawn'
+  const codeReason = error?.code === 'EADDRINUSE' ? 'address_in_use' : error?.code === 'LLAMA_EXECUTABLE_MISSING' ? 'executable_missing' : phase === 'spawn'
     ? { ENOENT: 'executable_missing', EACCES: 'permission_denied', EPERM: 'permission_denied', ENOEXEC: 'invalid_image' }[error?.code]
     : phase === 'readiness' && error?.code === 'LOCAL_SOCKET_PERMISSION_DENIED' ? 'local_socket_denied' : undefined;
   const reason = codeReason ?? (diagnostics?.reason && diagnostics.reason !== 'unknown' ? diagnostics.reason

@@ -31,6 +31,18 @@ test('GUI失敗時に依頼キューの段階別診断を保持する', () => {
 });
 import { readFile } from 'node:fs/promises';
 import { summarizePackagedGuiFailure } from '../electron-smoke-diagnostics.js';
+import { summarizeColdStartEvents } from '../electron-smoke-diagnostics.js';
+
+test('冷起動診断は対象プロセスのイベント識別子だけを返す', () => {
+  const log = [
+    JSON.stringify({ process_id: 12, event: 'renderer-ui-ready-failed', error: { code: 'EACCES', stack: 'private' } }),
+    JSON.stringify({ process_id: 13, event: 'application-start-failed' }),
+    JSON.stringify({ process_id: 12, event: 'private path', error: { code: 'private path' } }),
+    'invalid',
+  ].join('\n');
+  assert.deepEqual(summarizeColdStartEvents(log, 12), [{ event: 'renderer-ui-ready-failed', code: 'EACCES' }]);
+  assert.deepEqual(summarizeColdStartEvents(log, 0), []);
+});
 
 test('配布GUI失敗は検査名と既知段階を記録し任意の本文を除外する', () => {
   const result = summarizePackagedGuiFailure({

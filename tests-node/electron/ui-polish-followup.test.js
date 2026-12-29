@@ -137,7 +137,8 @@ test('コマンド承認は各Sessionメニューから対象SessionのDialogと
 });
 
 test('Sessionサブメニューはhover/focusで開き、クリックなしで表示する', () => {
-  has(menu, /control\.addEventListener\('pointerenter', open\)/u);
+  has(menu, /triggerButton\.addEventListener\('pointermove', open\)/u);
+  has(menu, /target\.addEventListener\('pointerenter', keepOpen\)/u);
   has(menu, /onFocus: open/u);
   assert.ok(!js.includes("trigger.setAttribute('popovertarget', submenuId)"));
   assert.ok(menu.includes('positionPopup(popup.current, button.current.getBoundingClientRect())'));

@@ -11,7 +11,7 @@ const preciseRoles = new Set(['researcher', 'planner', 'reviewer', 'security_rev
 export function resolveRoleGeneration(config, role, interpretation) {
   const profiles = config.generation_profiles;
   if (!profiles || profiles.enabled !== true || role.id === 'core') return config;
-  const style = preciseRoles.has(role.id) ? 'precise' : interpretation?.generation_style ?? 'balanced';
+  const style = role.generation_style ?? (preciseRoles.has(role.id) ? 'precise' : interpretation?.generation_style ?? 'balanced');
   if (!Object.hasOwn(styles, style)) throw new TypeError('Unknown generation style.');
   const model = typeof config.model_id === 'string' ? profiles.models?.[config.model_id] : undefined;
   const layers = [styles[style], profiles.roles?.[role.id], model?.parameters, model?.roles?.[role.id]];

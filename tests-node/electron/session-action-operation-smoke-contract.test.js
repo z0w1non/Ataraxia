@@ -298,7 +298,7 @@ test('Sessionプロフィールsmokeは親menuと横展開Popoverを開き各操
     'Sessionプロフィール操作のdetails包含・非重複を判定してください');
 });
 
-test('設定smokeはコマンド・モデル・MCP・接続profile・OpenAPIのsummaryを操作する', async () => {
+test('設定smokeはコマンド・モデル・MCP・接続プロファイル・OpenAPIのsummaryを操作する', async () => {
   const source = guiMainSource;
   assert.doesNotMatch(source, /(?:details|manager|openapi-settings-details)\.open\s*=\s*true/u,
     '設定detailsの直接展開を禁止し、summaryによる利用者の状態遷移を通してください');

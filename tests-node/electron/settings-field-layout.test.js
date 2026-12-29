@@ -43,7 +43,7 @@ test('設定の選択肢は実装値を使い、ラベルと入力を共有領�
 
 test('KoboldCppの起動操作と状態を同じ領域に配置し背景とビルド操作にアイコンを付ける', async () => {
   const html = await read('src/electron/index.html');
-  const group = html.match(/<div class="koboldcpp-process-controls"[\s\S]*?<\/div>/u)?.[0] ?? '';
+  const group = html.match(/<div class="local-backend-process-controls"[^>]*aria-label="KoboldCpp[^"]*"[\s\S]*?<\/div>/u)?.[0] ?? '';
   for (const id of ['koboldcpp-toggle', 'koboldcpp-process-status']) assert.ok(group.includes('id="' + id + '"'), id);
   assert.doesNotMatch(group, /id="koboldcpp-(start|stop)"/u);
   for (const id of ['koboldcpp-install', 'koboldcpp-toggle', 'koboldcpp-open-logs']) {

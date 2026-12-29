@@ -6,7 +6,7 @@ test('起動失敗の分類と終了コードを実画面で表示し操作を�
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
   const lifecycle = await readFile(new URL('../../src/electron/gui-smoke-koboldcpp-lifecycle.js', import.meta.url), 'utf8');
   assert.match(renderer, /status\.state === 'failed'[\s\S]{0,250}lastKoboldCppStartupFailure = status\.failure/u);
-  assert.match(renderer, /showKoboldCppStartupFailure\(failure\)[\s\S]{0,900}failure\?\.exitCode/u);
+  assert.match(renderer, /showKoboldCppStartupFailure\(failure, backend = 'KoboldCpp'\)[\s\S]{0,1000}failure\?\.exitCode/u);
   assert.match(renderer, /showKoboldCppStartupFailure[\s\S]*?projectStatus\.textContent = details\.join/u);
   assert.match(lifecycle, /#project-status/u);
   assert.match(main, /koboldcppStartupFailureVisible/u);

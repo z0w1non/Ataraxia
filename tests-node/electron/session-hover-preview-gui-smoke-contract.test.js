@@ -43,7 +43,7 @@ test('Session一覧の各表示経路が遅延会話読込のread-only GUI受入
   assert.match(adapter, /root\.addEventListener\('focusin'/u);
   assert.ok(main.includes('sessionHoverPreviewResult') && main.includes('conversationUnchanged')
     && main.includes("sendInputEvent({ type: 'mouseMove'"));
-  assert.ok(main.includes('positionedToRight') && main.includes('hiddenOnLeave') && main.includes('contentClearedOnLeave'));
+  assert.ok(main.includes('positionedWithinViewport') && main.includes('hiddenOnLeave') && main.includes('contentClearedOnLeave'));
   assert.ok(main.includes('stateReady') && main.includes('requestVisible') && main.includes('responseVisible'),
     'プレビュー本文が未表示のとき状態・依頼・回答のどこで失敗したか記録してください');
   assert.ok(main.includes('previewQueryCount') && main.includes('expectedResponseExists'),

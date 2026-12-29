@@ -247,7 +247,7 @@ test('口唇同期画面は画像と管理音声を選択して固定設定で�
   dispose();
 });
 
-test('媒体合成画面は素材を計画に追加して字幕を送る', async () => {
+test('メディアの合成画面は素材を計画に追加して字幕を送る', async () => {
   const { get, document } = syntheticControls('#media-composition-',
     ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-backend', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'generate-remaining', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'scene-number', 'replace-scene', 'audio-number', 'replace-audio', 'audio', 'subtitles', 'plan', 'run', 'cancel', 'status']);
   const image = { kind: 'image', id: 'sample', sha256: 'a'.repeat(64), label: 'Sample' };
@@ -265,7 +265,7 @@ test('媒体合成画面は素材を計画に追加して字幕を送る', async
   dispose(); assert.equal(get('run').listeners.size, 0);
 });
 
-test('媒体合成画面は選択した場面だけを差し替え、音声準備を再実行しない', async () => {
+test('メディアの合成画面は選択した場面だけを差し替え、音声準備を再実行しない', async () => {
   const { get, document } = syntheticControls('#media-composition-',
     ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-backend', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'generate-remaining', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'scene-number', 'replace-scene', 'audio-number', 'replace-audio', 'audio', 'subtitles', 'plan', 'run', 'cancel', 'status']);
   const image = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
@@ -291,7 +291,7 @@ test('媒体合成画面は選択した場面だけを差し替え、音声準�
   dispose();
 });
 
-test('媒体合成画面は選択音声だけを差し替え、配置と音量を保つ', async () => {
+test('メディアの合成画面は選択音声だけを差し替え、配置と音量を保つ', async () => {
   const { get, document } = syntheticControls('#media-composition-',
     ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-backend', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'generate-remaining', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'scene-number', 'replace-scene', 'audio-number', 'replace-audio', 'audio', 'subtitles', 'plan', 'run', 'cancel', 'status']);
   const image = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };

@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVideoQualityAssessment, inspectVideoStreamTiming, inspectVideoSubtitleTiming, inspectVideoSubtitleCues } from '../../src/application/video-quality-assessment.js';
+import { inspectSubtitleAudioActivity } from '../../src/domain/video-audio-activity.js';
+
+test('複数の映像や音声を任意に組み合わせて同期を合格にしない', async () => {
+  const video = { codec_type: 'video', width: 640, height: 480, start_time: '0', duration: '2' };
+  const audio = { codec_type: 'audio', start_time: '0', duration: '2' };
+  const subtitle = { codec_type: 'subtitle', index: 2, codec_name: 'mov_text' };
+  assert.equal(inspectVideoStreamTiming([video, audio, { ...audio }]).status, 'indeterminate');
+  assert.equal(inspectVideoStreamTiming([video, { ...video }, audio]).status, 'indeterminate');
+  assert.equal(inspectSubtitleAudioActivity([audio, { ...audio }, subtitle], [], Buffer.alloc(32000)).status, 'indeterminate');
+  const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  let called = false;
+  const assess = createVideoQualityAssessment({
+    readAuthorized: async () => ({ path: 'verified.mp4', sha256: source.sha256 }),
+    probe: async () => ({ streams: [video, { ...video }, audio] }),
+    readFrame: async () => { called = true; }, checkVision: async () => { called = true; },
+    evaluateFrame: async () => { called = true; }
+  });
+  const result = await assess({ source, description: 'scene' });
+  assert.equal(result.status, 'indeterminate');
+  assert.deepEqual(result.frames, []);
+  assert.equal(called, false);
+});
 
 test('動きの追加評価は中央の順序付き標本だけを使い、失効・欠測を合格にしない', async () => {
   const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };

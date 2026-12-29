@@ -9,6 +9,14 @@ export const poseLinks = Object.freeze([
   [0, 1], [1, 2], [2, 3], [3, 4], [1, 5], [5, 6], [6, 7], [1, 8], [8, 9], [9, 10], [1, 11], [11, 12], [12, 13]
 ].map(link => Object.freeze(link)));
 
+// 制御の有無以外を同じにして比較するための入力。
+export function createPoseComparisonRequests(imageId) {
+  if (typeof imageId !== 'string' || !imageId) throw new TypeError('Pose reference is required.');
+  const base = { modelId: 'sdxl-base-1', prompt: 'Full body illustration of a standing person, one arm raised above the head, the other arm hanging down, neutral background',
+    negative: '', width: 768, height: 768, steps: 20, cfg: 6, seed: 401 };
+  return [{ ...base, control: { id: 'controlnet-openpose-sdxl', imageId, strength: 0.8, start: 0, end: 1 } }, { ...base }];
+}
+
 export function createPoseControlPng(size) {
   if (!Number.isSafeInteger(size) || size < 64 || size > 1024) throw new RangeError('Invalid pose size.');
   const colors = [[255, 80, 40], [255, 180, 30], [200, 255, 30], [60, 255, 100],

@@ -28,6 +28,18 @@ export async function inspectStructuredStateSmoke(project, session) {
     const groups = [...catalogEditor.querySelectorAll('fieldset')].filter(group =>
       [...group.querySelectorAll('label')].some(label => label.textContent === '規則ID'));
     const group = groups.at(-1);
+    group.querySelector('details.structured-definition-details').open = true;
+    const designFields = [...group.querySelectorAll(':scope > .structured-definition-details > .structured-json-form > .structured-design-field')];
+    const inputLefts = designFields.map(field => field.querySelector('input, textarea, select').getBoundingClientRect().left);
+    const sameRow = designFields.every(field => {
+      const label = field.querySelector('.ui-label').getBoundingClientRect();
+      const control = field.querySelector('input, textarea, select').getBoundingClientRect();
+      return Math.abs(label.top - control.top) < 24 && control.left > label.left;
+    });
+    const wide = group.querySelector('.structured-definition-details').getBoundingClientRect().width > 512;
+    if (designFields.length < 3 || (wide && (!sameRow || Math.max(...inputLefts) - Math.min(...inputLefts) > 1))) {
+      throw new Error('Structured design fields are not aligned.');
+    }
     const fill = (label, value) => {
       const input = [...group.querySelectorAll('label')].find(node => node.textContent === label).querySelector('input');
       input.value = value; input.dispatchEvent(new Event('input', { bubbles: true }));

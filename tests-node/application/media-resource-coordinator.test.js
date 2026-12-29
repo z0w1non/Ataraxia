@@ -29,7 +29,7 @@ test('生成優先は所有する待機モデルを退避し、会話を遮断�
   f.coordinator.assertConversationAvailable();
 });
 
-test('並行媒体が残る間は退避した会話を復帰しない', async () => {
+test('並行メディアが残る間は退避した会話を復帰しない', async () => {
   const f = fixture('generation_first');
   const first = await f.coordinator.acquireMedia({ capacity: 'insufficient' });
   const second = await f.coordinator.acquireMedia({ capacity: 'available' });
@@ -109,7 +109,7 @@ test('会話優先で待機した理由と容量観測を保持する', async ()
   finish();
 });
 
-test('手動確認の待機中に取り消された要求は承認後も媒体枠を取得しない', async () => {
+test('手動確認の待機中に取り消された要求は承認後もメディア枠を取得しない', async () => {
   const controller = new AbortController();
   let approve, entered;
   const confirming = new Promise(resolve => { entered = resolve; });

@@ -7,7 +7,7 @@ const runner = await readFile(new URL('../run-electron-gui-smoke.js', import.met
 const report = await readFile(new URL('../electron/gui-smoke-report.js', import.meta.url), 'utf8');
 const flow = await readFile(new URL('../../src/electron/gui-smoke-model-profiles.js', import.meta.url), 'utf8');
 
-test('モデル接続profileのendpoint項目はGUIから保存・読戻しされsmoke gateへ届く', () => {
+test('モデル接続プロファイルのendpoint項目はGUIから保存・読戻しされsmoke gateへ届く', () => {
   assert.match(flow, /#model-profile-generate-path/u, '生成endpoint pathを実GUIから操作してください');
   assert.match(flow, /#model-profile-token-path/u, 'token count endpoint pathを実GUIから操作してください');
   assert.match(flow, /#model-profile-embedding-id/u, 'embedding model IDを実GUIから操作してください');

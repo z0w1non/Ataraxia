@@ -100,7 +100,7 @@ function assertLoopbackConfiguration(config) {
   const modelId = typeof config.model_id === 'string' ? config.model_id : '';
   if (protocol === 'openai-chat-completions'
       && (!modelId || modelId.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u.test(modelId))) {
-    throw invalid('SESSION_SUMMARY_MODEL_REQUIRED', '選択profileに有効なmodel IDが必要です。');
+    throw invalid('SESSION_SUMMARY_MODEL_REQUIRED', '選択プロファイルに有効なmodel IDが必要です。');
   }
   return { protocol, endpoint, modelId };
 }

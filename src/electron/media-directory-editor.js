@@ -7,8 +7,9 @@ export function connectMediaDirectoryEditor({ input, choose, translate }) {
   input.before(host); input.hidden = true;
   const rows = doc.createElement('div'), status = doc.createElement('p');
   status.setAttribute('role', 'status'); host.append(rows);
-  const button = (label, action) => {
+  const button = (label, icon, action) => {
     const el = doc.createElement('button'); el.type = 'button'; el.className = 'ui-button';
+    el.setAttribute('data-icon', icon);
     el.textContent = translate(label); el.addEventListener('click', action); return el;
   };
   let paths = [];
@@ -28,18 +29,18 @@ export function connectMediaDirectoryEditor({ input, choose, translate }) {
       const text = doc.createElement('input'); text.type = 'text'; text.className = 'ui-input';
       text.setAttribute('aria-label', translate('保存先') + ' ' + (index + 1)); text.value = path;
       text.addEventListener('input', () => { paths[index] = text.value; stage(); });
-      row.append(order.decorate(row), text, button('削除', () => { paths.splice(index, 1); stage(); draw(); })); rows.append(row);
+      row.append(order.decorate(row), text, button('削除', 'trash', () => { paths.splice(index, 1); stage(); draw(); })); rows.append(row);
     });
     add.disabled = browse.disabled = paths.length >= 7;
   }
-  const add = button('保存先を追加', () => { paths.push(''); stage(); draw(); });
-  const browse = button('フォルダを選択', async () => {
+  const add = button('保存先を追加', 'folder-add', () => { paths.push(''); stage(); draw(); });
+  const browse = button('フォルダを選択', 'folder-open', async () => {
     try {
       const path = await choose();
       if (path && !input.disabled && paths.length < 7) { paths.push(path); stage(); draw(); }
     } catch { status.textContent = translate('フォルダを選択できませんでした。'); }
   });
-  const save = button('保存先を保存', () => {
+  const save = button('保存先を保存', 'save', () => {
     if (!isValidMediaModelDirectories(paths)) { status.textContent = translate('絶対パスを入力してください。重複は指定できません。'); return; }
     status.textContent = '';
     stage(); input.dispatchEvent(new Event('change', { bubbles: true }));

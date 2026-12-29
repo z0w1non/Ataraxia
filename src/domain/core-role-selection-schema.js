@@ -13,3 +13,26 @@ export function bindCoreRoleSelectionSchema(schema, availableRoles) {
   else roles.maxItems = 0;
   return result;
 }
+
+// 表示名はカタログから復元できるため、生成時はIDだけを要求する。
+export function compactCoreRoleSelection(schema) {
+  const entry = schema?.properties?.workflow?.properties?.roles?.items;
+  if (!entry?.properties?.role || !entry.properties.display_name || !Array.isArray(entry.required)) return null;
+  const compact = structuredClone(schema);
+  const selected = compact.properties.workflow.properties.roles.items;
+  delete selected.properties.display_name;
+  selected.required = selected.required.filter(key => key !== 'display_name');
+  return compact;
+}
+
+export function expandCoreRoleSelection(output, availableRoles) {
+  if (!Array.isArray(output?.workflow?.roles) || !Array.isArray(availableRoles)) {
+    throw new TypeError('Core role selection and catalog are required.');
+  }
+  const roles = output.workflow.roles.map(entry => {
+    const role = availableRoles.find(candidate => candidate.id === entry?.role);
+    if (!role) throw new TypeError('Unknown Core role ID.');
+    return { role: role.id, display_name: role.display_name || role.id };
+  });
+  return { ...output, workflow: { ...output.workflow, roles } };
+}

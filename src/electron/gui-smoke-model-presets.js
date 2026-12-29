@@ -48,39 +48,13 @@ export async function inspectModelPresetManagement(waitForDom) {
   const presetsLoaded = presetSelect.options.length >= 7;
   const beforeApply = await window.ataraxia.models.getParameterPresets();
   const reviewDialog = document.querySelector('#settings-change-review');
-  const reviewAction = (action) => reviewDialog.querySelector('[data-settings-review="' + action + '"]');
-  const waitForReview = async () => {
-    if (!await waitForDom(() => reviewDialog.open, { timeoutMs: 5000 })) {
-      throw new Error('Preset review did not open: ' + JSON.stringify({ selected: Boolean(presetSelect.value),
-        applyDisabled: presetApply.disabled, status: status.textContent, modal: Boolean(document.querySelector('dialog:modal')) }));
-    }
-  };
   const alternativeBuiltin = beforeApply.presets.find((preset) => preset.origin === 'builtin'
     && preset.id !== beforeApply.active_preset_id);
-  let reviewShown, reviewCancelled;
-  window.__ataraxiaGuiSmokeManualSettingsReview = true;
-  try {
-    presetSelect.value = alternativeBuiltin?.id ?? '';
-    presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    presetApply.click();
-    await waitForReview();
-    reviewShown = reviewAction('current').textContent.includes(beforeApply.active_preset_id)
-      && reviewAction('next').textContent.includes(alternativeBuiltin?.id ?? 'missing') && reviewAction('reset').disabled;
-    reviewAction('cancel').click();
-    if (!await waitForDom(() => !reviewDialog.open && !presetApply.disabled, { timeoutMs: 5000 })) {
-      throw new Error('Preset review did not cancel.');
-    }
-    const afterCancel = await window.ataraxia.models.getParameterPresets();
-    reviewCancelled = afterCancel.active_preset_id === beforeApply.active_preset_id
-      && JSON.stringify(afterCancel.request_parameters) === JSON.stringify(beforeApply.request_parameters);
-    presetApply.click();
-    await waitForReview();
-    reviewAction('save').click();
-    await waitForStatus(targetLocale.gui_model_preset_applied);
-  } finally {
-    if (reviewDialog.open) reviewAction('cancel').click();
-    window.__ataraxiaGuiSmokeManualSettingsReview = false;
-  }
+  presetSelect.value = alternativeBuiltin?.id ?? '';
+  presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  presetApply.click();
+  await waitForStatus(targetLocale.gui_model_preset_applied);
+  const appliedWithoutReview = !reviewDialog.open;
   const afterApply = await window.ataraxia.models.getParameterPresets();
   const appliedPreset = afterApply.presets.find((preset) => preset.id === afterApply.active_preset_id);
   const appliedSettings = await window.ataraxia.models.getSettings();
@@ -142,30 +116,22 @@ export async function inspectModelPresetManagement(waitForDom) {
   const renamedPreset = afterPresetDelete.presets.find((preset) => preset.name === 'Synthetic parameter preset renamed');
   presetSelect.value = renamedPreset?.id ?? '';
   presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
-  window.__ataraxiaGuiSmokeManualSettingsReview = true;
-  try {
-    presetApply.click();
-    await waitForReview();
-    reviewAction('save').click();
-    await waitForStatus(targetLocale.gui_model_preset_applied);
-  } finally {
-    if (reviewDialog.open) reviewAction('cancel').click();
-    window.__ataraxiaGuiSmokeManualSettingsReview = false;
-  }
+  presetApply.click();
+  await waitForStatus(targetLocale.gui_model_preset_applied);
   const presetDeleteFallbackApplied = Boolean(renamedPreset)
     && (await window.ataraxia.models.getParameterPresets()).active_preset_id === renamedPreset.id;
 
   const presetSelectedId = presetSelect.value;
   const presetActiveId = afterApply.active_preset_id;
   const presetSettingsMatch = JSON.stringify(appliedSettings.request_parameters) === JSON.stringify(appliedPreset?.request_parameters);
-  const passed = presetsLoaded && reviewShown && reviewCancelled && presetApplied && personalPresetCreated && personalPresetSaved && personalPresetRenamed
+  const passed = presetsLoaded && appliedWithoutReview && presetApplied && personalPresetCreated && personalPresetSaved && personalPresetRenamed
     && presetDeleteDialogOpened && presetDeleteDialogLayout.valid && presetDeleteCancelFocused && presetDeleteCancelled
     && presetDeleted && presetDeleteFocusReturned && presetDeleteFallbackApplied && presetSettingsMatch;
-  if (!passed) throw new Error('Preset checks failed: ' + JSON.stringify({ presetsLoaded, reviewShown, reviewCancelled,
+  if (!passed) throw new Error('Preset checks failed: ' + JSON.stringify({ presetsLoaded, appliedWithoutReview,
     presetApplied, personalPresetCreated, personalPresetSaved, personalPresetRenamed, presetDeleteDialogOpened,
     layout: presetDeleteDialogLayout.valid, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,
     presetDeleteFocusReturned, presetDeleteFallbackApplied, presetSettingsMatch }));
-  return { passed, presetsLoaded, reviewShown, reviewCancelled, presetApplied, presetSelectedId, presetActiveId, presetSettingsMatch,
+  return { passed, presetsLoaded, appliedWithoutReview, presetApplied, presetSelectedId, presetActiveId, presetSettingsMatch,
     personalPresetCreated, personalPresetSaved, personalPresetRenamed, presetDeleteDialogOpened,
     presetDeleteDialogLayout, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,
     presetDeleteFocusReturned, presetDeleteFallbackApplied };

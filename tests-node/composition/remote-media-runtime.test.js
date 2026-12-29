@@ -31,7 +31,7 @@ test('未公開の中断記録は他のリモート依頼の一覧を妨げず�
   } finally { isolated.cleanup(); }
 });
 
-test('外部媒体は通信ごとに許可し、切断後も同じ ID だけを照合する', async () => {
+test('外部メディアは通信ごとに許可し、切断後も同じ ID だけを照合する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   let allowed = false, calls = 0, receipt;
   const runtime = createRemoteMediaRuntime({ directory: isolated.root, authorize: async () => allowed,

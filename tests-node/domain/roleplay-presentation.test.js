@@ -1,9 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertRoleplayFormat, compileRoleplayFormat, createRoleplayPresentationSchema, matchesRoleplayOrder, normalizeRoleplayPresentation } from '../../src/domain/roleplay-presentation.js';
+import { assertRoleplayFormat, assertRoleplayFormatEvidence, assertRoleplayFormatPart, compileRoleplayFormat, createRoleplayFormatPartRole, createRoleplayFormatSources, createRoleplayPresentationSchema, matchesRoleplayOrder, normalizeRoleplayPresentation } from '../../src/domain/roleplay-presentation.js';
 
 const schema = { type: 'object', additionalProperties: false, required: ['result', 'role_text', 'response_text'],
   properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } } };
+
+test('書式判断は入力の出典IDと区切りを検証する', () => {
+  const sources = createRoleplayFormatSources({ current: '案内して。', conditions: [
+    { scope: 'project', text: '台詞は「」で囲む。地の文は書かない。' }] });
+  const role = createRoleplayFormatPartRole('dialogue', sources);
+  assert.ok(role.output_schema.properties.decision.properties.source_id.enum.includes('P2'));
+  const decision = { mode: 'literal', source_id: 'P2', prefix: '「', suffix: '」' };
+  assert.equal(assertRoleplayFormatPart('dialogue', decision, { sources }), true);
+  assert.throws(() => assertRoleplayFormatPart('dialogue', { ...decision, source_id: 'P1' }, { sources }));
+  assert.throws(() => assertRoleplayFormatPart('dialogue', { ...decision, source_id: 'missing' }, { sources }));
+  assert.equal(assertRoleplayFormatPart('order', { mode: 'free', kinds: ['dialogue'], source_id: 'none' }, { sources }), true);
+  const long = createRoleplayFormatSources({ current: '文。'.repeat(100) });
+  assert.equal(long.map(source => source.text).join(''), '文。'.repeat(100));
+});
+
+test('書式の区切りは適用元の引用と一致し、指定された並びを描画時に検証する', () => {
+  const parts = { dialogue_prefix: '「', dialogue_suffix: '」', narration_prefix: '*', narration_suffix: '*',
+    separator: '\n', voice: '丁寧', dialogue_policy: 'required', narration_policy: 'required',
+    order: { mode: 'exact', kinds: ['narration', 'dialogue'] } };
+  const evidence = { dialogue: { mode: 'literal', scope: 'project', quote: '台詞を「」で囲む' },
+    narration: { mode: 'literal', scope: 'session', quote: '地の文は * で囲む' },
+    order: { scope: 'current', quote: '地の文の後に台詞' } };
+  const context = { current: '地の文の後に台詞', conditions: [{ scope: 'project', text: '台詞を「」で囲む' },
+    { scope: 'session', text: '地の文は * で囲む' }] };
+  assert.doesNotThrow(() => assertRoleplayFormatEvidence(parts, evidence, context));
+  assert.throws(() => assertRoleplayFormatEvidence({ ...parts, dialogue_prefix: '', dialogue_suffix: '' }, evidence, context));
+  assert.throws(() => assertRoleplayFormatEvidence(parts, { ...evidence, dialogue: { ...evidence.dialogue, quote: '架空の指定「」' } }, context));
+  const format = compileRoleplayFormat(parts);
+  const value = { result: 'ok', role_text: '案内', presentation: { segments: [
+    { kind: 'dialogue', text: 'こちらです。' }, { kind: 'narration', text: '示す' }] } };
+  assert.throws(() => normalizeRoleplayPresentation(value, schema, format), { code: 'ROLEPLAY_ORDER_INVALID' });
+  assert.equal(normalizeRoleplayPresentation({ ...value, presentation: { segments: [...value.presentation.segments].reverse() } }, schema, format).response_text,
+    '*示す*\n「こちらです。」');
+});
 
 test('順序制約は開始、終了、まとまり、厳密な並びを区別する', () => {
   const kinds = ['narration', 'narration', 'dialogue', 'narration'];
@@ -19,9 +53,9 @@ test('順序制約は開始、終了、まとまり、厳密な並びを区別�
 
 test('モデルが返した前後の区切りをそのまま描画用の形式に変換する', () => {
   const parts = { dialogue_prefix: '「', dialogue_suffix: '」', narration_prefix: '*', narration_suffix: '*',
-    separator: '\n', voice: '丁寧', dialogue_policy: 'required', narration_policy: 'required' };
+    separator: '\n', voice: '丁寧', dialogue_policy: 'required', narration_policy: 'required', order: { mode: 'free', kinds: [] } };
   assert.deepEqual(compileRoleplayFormat(parts), { dialogue_template: '「{text}」', narration_template: '*{text}*',
-    separator: '\n', voice: '丁寧', dialogue_policy: 'required', narration_policy: 'required' });
+    separator: '\n', voice: '丁寧', dialogue_policy: 'required', narration_policy: 'required', order: { mode: 'free', kinds: [] } });
   assert.throws(() => compileRoleplayFormat({ ...parts, dialogue_prefix: null }));
 });
 

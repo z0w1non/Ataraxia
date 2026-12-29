@@ -12,6 +12,16 @@ export function connectCommandPolicyEditor({ container, json, add, translate }) 
   const document = container.ownerDocument;
   let rules = [];
   let invalid = false;
+  const header = document.createElement('div');
+  header.className = 'command-policy-header';
+  header.hidden = true;
+  header.setAttribute('aria-hidden', 'true');
+  for (const [, label] of fields) {
+    const cell = document.createElement('span');
+    cell.className = 'ui-label'; cell.textContent = translate(label); header.append(cell);
+  }
+  header.append(document.createElement('span'));
+  container.before(header);
   const order = createSettingsListReordering({ rows: container, document, translate, move(from, to) {
     if (moveSettingsListItem(rules, from, to)) { writeJson(); render(); }
   } });
@@ -26,6 +36,7 @@ export function connectCommandPolicyEditor({ container, json, add, translate }) 
     } catch {
       invalid = true;
       container.hidden = true;
+      header.hidden = true;
       add.disabled = true;
     }
   }
@@ -36,21 +47,17 @@ export function connectCommandPolicyEditor({ container, json, add, translate }) 
   function render() {
     container.replaceChildren();
     container.hidden = false;
+    header.hidden = rules.length === 0;
     add.disabled = rules.length >= 256;
     rules.forEach((rule, index) => {
       const group = document.createElement('fieldset');
-      group.className = 'settings-group ui-group';
-      const legend = document.createElement('legend');
-      legend.textContent = String(index + 1);
-      group.append(legend, order.decorate(group));
+      group.className = 'settings-group ui-group command-policy-row';
+      group.setAttribute('aria-label', translate('規則ID') + ' ' + (index + 1));
+      group.append(order.decorate(group));
       for (const [name, label, type] of fields) {
-        const field = document.createElement('label');
-        field.className = 'ui-field';
-        const title = document.createElement('span');
-        title.className = 'ui-label';
-        title.textContent = translate(label);
         const input = document.createElement('input');
         input.className = 'ui-input';
+        input.setAttribute('aria-label', translate(label) + ' ' + (index + 1));
         input.type = type;
         input.id = 'command-policy-rule-' + index + '-' + name;
         input.value = rule[name] ?? '';
@@ -60,13 +67,14 @@ export function connectCommandPolicyEditor({ container, json, add, translate }) 
           rule[name] = type === 'number' ? (input.value === '' ? null : Number(input.value)) : input.value;
           writeJson();
         });
-        field.append(title, input);
-        group.append(field);
+        group.append(input);
       }
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'ui-button';
-      remove.textContent = translate('規則を削除');
+      remove.className = 'icon-button ui-button';
+      remove.setAttribute('data-icon', 'trash');
+      remove.setAttribute('aria-label', translate('規則を削除') + ' ' + (index + 1));
+      remove.setAttribute('data-tooltip', translate('規則を削除'));
       remove.addEventListener('click', () => { rules.splice(index, 1); writeJson(); render(); });
       group.append(remove);
       container.append(group);

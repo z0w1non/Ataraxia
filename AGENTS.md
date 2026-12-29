@@ -54,12 +54,12 @@ Goalが開発計画全体の完遂を意図していれば、表現の完全一�
 
 | 種別 | 形式 | 主な管理先 | 割当済み最大ID |
 |---|---|---|---|
-| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-062` |
+| 製品要求 | `REQ-NNN` | `docs/REQUIREMENTS.md` | `REQ-066` |
 | 設計方針 | `POL-NNN` | `docs/DESIGN_PRINCIPLES.md` | `POL-021` |
 | 開発知見 | `KNW-NNN` | `docs/ENGINEERING_KNOWLEDGE.md` | `KNW-078` |
 | アーキテクチャ移行段階 | `MIG-NN` | `docs/ARCHITECTURE_REDESIGN.md` | `MIG-20` |
 | 改善案 | `IMP-NNN` | 各改善案・履歴の管理資料 | `IMP-075` |
-| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-388` |
+| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-390` |
 
 恒久参照する項目は台帳の次番号を使い、定義と台帳を同時更新する。欠番・廃止番号は再利用しない。形式・重複・不明参照・再利用は自動検査を使い、履歴調査は不一致時に限る。詳細は[採番規則](.agents/skills/ataraxia-docs/references/document-rules.md#資料項目の安定識別子)を参照する。
 

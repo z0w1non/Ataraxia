@@ -1056,5 +1056,6 @@ test('削除は末尾の会話項目操作メニューの直前に置く', async
 test('パネルの展開操作はスクロール中も境界の同じ高さに留まる', async () => {
   const styles = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   assert.match(styles, /\.workspace-boundary\s*\{[^}]*position:\s*sticky;\s*top:\s*0;\s*height:\s*100vh/su);
+  assert.match(styles, /\.workspace-details\s*\{[^}]*box-sizing:\s*border-box/su);
   assert.match(styles, /\.drawer-toggle\s*\{[^}]*position:\s*sticky;\s*top:\s*1rem/su);
 });

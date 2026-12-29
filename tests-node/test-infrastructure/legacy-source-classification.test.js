@@ -146,7 +146,7 @@ test('画像派生比較の実測入口は明示実行と期限付き所有領�
   assert.match(source, /finally \{ isolated\.cleanup\(\); \}/u);
 });
 
-test('CPU媒体比較の入口は明示した実行物と期限付き所有領域を要求する', async () => {
+test('CPUメディア比較の入口は明示した実行物と期限付き所有領域を要求する', async () => {
   const source = await readFile(path.join(repositoryRoot, 'scripts/compare-cpu-media-processing.js'), 'utf8');
   assert.match(source, /mode !== '--compare-cpu-media'/u);
   assert.match(source, /path\.isAbsolute\(ffmpeg/u);
@@ -163,7 +163,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
   }
   const owners = [
     ['src/platform/windows-zip-inventory-extraction.js', 'tests-node/application/llama-cpp-backend.test.js', 'Windows ZIP extraction rejects unsupported platforms before accessing files'],
-    ['scripts/compare-cpu-media-processing.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', 'CPU媒体比較の入口は明示した実行物と期限付き所有領域を要求する'],
+    ['scripts/compare-cpu-media-processing.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', 'CPUメディア比較の入口は明示した実行物と期限付き所有領域を要求する'],
     ['scripts/verify-approved-image-lineage.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', '画像派生比較の実測入口は明示実行と期限付き所有領域を要求する'],
 
     ['scripts/verify-local-speech-segments.js', 'tests-node/platform/media-composition-adapters.test.js', '複数話者実測入口は明示実行と期限付き所有領域を要求する'],
@@ -176,8 +176,8 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     ['scripts/verify-approved-video-transform.js', 'tests-node/platform/media-composition-adapters.test.js', '動画変換実測入口は一件の期限付き実行と所有領域を要求する'],
     ['scripts/verify-media-memory-comparison.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '省メモリ実測入口は期限、所有台帳、資源照会と清掃を要求する'],
     ['scripts/verify-video-transform-ffmpeg.js', 'tests-node/platform/ffmpeg-media-processing.test.js', '動画ガイド実測入口は合成素材と所有領域を使用する'],
-    ['src/platform/ffmpeg-media-composition.js', 'tests-node/platform/media-composition-adapters.test.js', '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
-    ['src/platform/ffmpeg-video-frames.js', 'tests-node/platform/media-composition-adapters.test.js', '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/ffmpeg-media-composition.js', 'tests-node/platform/media-composition-adapters.test.js', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/ffmpeg-video-frames.js', 'tests-node/platform/media-composition-adapters.test.js', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
     ['scripts/verify-approved-ltx-generation.js', 'tests-node/platform/media-composition-adapters.test.js', '動画実測入口は明示実行と固定資産、期限、所有領域を要求する'],
     ['src/platform/confirmed-nvidia-capacity-query.js', 'tests-node/platform/media-runtime-adapters.test.js', 'GPU照会は固定の実行物と読み取り引数だけを明示呼出しで使用する'],
     ['src/platform/ffmpeg-media-processing.js', 'tests-node/platform/ffmpeg-media-processing.test.js', 'FFmpeg変換は固定引数と所有出力を使い、失敗時に清掃する'],
@@ -186,6 +186,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     ['scripts/verify-renewed-sdxl-edits.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '追加実測入口は承認上限と所有資産を照合する'],
     ['scripts/verify-approved-sdxl-edits.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '画像編集実測入口は固定資産、所有接続、台帳と承認上限を要求する'],
     ['scripts/verify-local-backend-comparison.js', 'tests-node/platform/local-backend-comparison-verification.test.js', '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する'],
+    ['scripts/verify-local-lip-sync-schema.js', 'tests-node/platform/media-runtime-adapters.test.js', '口唇同期の静的照合入口は取得済み定義だけを明示実行で読む'],
     ['scripts/verify-windows-archive-extraction.js', 'tests-node/platform/windows-7z-extraction.test.js', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
     ['src/platform/voicevox-process-port.js', 'tests-node/application/voicevox-runtime.test.js', '所有 VOICEVOX だけを起動し、待受先を検証して停止する'],
     ['scripts/verify-approved-core-settings.js', 'tests-node/platform/core-settings-verification.test.js', 'Core実測入口は固定モデルと期限、所有接続を要求する'],
@@ -234,7 +235,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
     ['src/platform/windows-zip-inventory-extraction.js', 'application/llama-cpp-backend', 'Windows ZIP extraction rejects unsupported platforms before accessing files'],
-    ['scripts/compare-cpu-media-processing.js', 'test-infrastructure/legacy-source-classification', 'CPU媒体比較の入口は明示した実行物と期限付き所有領域を要求する'],
+    ['scripts/compare-cpu-media-processing.js', 'test-infrastructure/legacy-source-classification', 'CPUメディア比較の入口は明示した実行物と期限付き所有領域を要求する'],
     ['src/platform/lan-web-tls-material.js', 'platform/lan-web-tls-material', '生成した証明書と鍵は新規の専用領域にだけ保存する'],
     ['scripts/score-roleplay-format.js', 'domain/core-roleplay-format-cases', '書式採点は台詞と地の文の区切りを検査する'],
     ['scripts/compare-core-answer-quality.js', 'domain/core-general-cases', '回答比較は完全な対応試行と同一条件を要求する'],
@@ -247,10 +248,10 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/verify-managed-gpu-service.js', 'application/media-gpu-leases', 'GPU管理実測入口は明示許可、期限、所有領域と接続解放を要求する'],
     ['scripts/verify-media-memory-comparison.js', 'platform/local-backend-comparison-verification', '省メモリ実測入口は期限、所有台帳、資源照会と清掃を要求する'],
     ['scripts/verify-approved-video-transform.js', 'platform/media-composition-adapters', '動画変換実測入口は一件の期限付き実行と所有領域を要求する'],
-    ['src/platform/ffmpeg-media-composition.js', 'platform/media-composition-adapters', '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
-    ['src/platform/ffmpeg-video-frames.js', 'platform/media-composition-adapters', '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
-    ['src/platform/media-goal-storage.js', 'platform/media-composition-adapters', '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
-    ['src/platform/remote-media-journal.js', 'platform/media-composition-adapters', '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/ffmpeg-media-composition.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/ffmpeg-video-frames.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/media-goal-storage.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/remote-media-journal.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
     ['src/platform/remote-media-artifact-storage.js', 'platform/remote-media-artifact-storage', '外部音声は指紋と WAV を検査してから管理領域に保存する'],
     ['scripts/verify-approved-voicevox.js', 'platform/media-composition-adapters', 'VOICEVOX実測入口は明示実行と所有バックエンドを要求する'],
     ['scripts/verify-approved-voicevox-morph.js', 'platform/media-composition-adapters', '声質変換実測入口は既存資産と一件の期限付き合成を要求する'],
@@ -262,6 +263,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/audio-gallery-storage.js', 'platform/audio-gallery-storage', '音素材一覧は指紋・権限・お気に入り・派生元の取消を照合する'],
     ['scripts/verify-comfyui-managed-install.js', 'platform/ffmpeg-media-processing', 'FFmpeg変換は固定引数と所有出力を使い、失敗時に清掃する'],
     ['scripts/verify-local-goal-and-settings.js', 'platform/local-backend-comparison-verification', '目標実測入口は残り回数と構造化応答の検証を要求する'],
+    ['scripts/verify-local-lip-sync-schema.js', 'platform/media-runtime-adapters', '口唇同期の静的照合入口は取得済み定義だけを明示実行で読む'],
     ['scripts/verify-approved-sdxl-generation.js', 'platform/local-backend-comparison-verification', '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する'],
     ['scripts/verify-approved-sdxl-edits.js', 'platform/local-backend-comparison-verification', '画像編集実測入口は固定資産、所有接続、台帳と承認上限を要求する'],
     ['scripts/verify-approved-text-evaluation.js', 'platform/local-backend-comparison-verification', '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する'],
@@ -278,7 +280,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/verify-approved-core-settings.js', 'platform/core-settings-verification', 'Core実測入口は固定モデルと期限、所有接続を要求する'],
     ['src/platform/comfyui-process-port.js', 'application/comfyui-runtime', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
     ['src/platform/confirmed-nvidia-capacity-query.js', 'platform/media-runtime-adapters', 'GPU照会は固定の実行物と読み取り引数だけを明示呼出しで使用する'],
-    ['src/platform/media-job-storage.js', 'platform/media-job-storage', '媒体ジョブ台帳は版競合と不正状態を拒否する'],
+    ['src/platform/media-job-storage.js', 'platform/media-job-storage', 'メディアジョブ台帳は版競合と不正状態を拒否する'],
     ['src/platform/generated-image-storage.js', 'platform/generated-image-storage', '生成画像は検証して保存し、再読込と書出しで内容を照合する'],
     ['src/platform/generated-video-storage.js', 'platform/generated-video-storage', '派生動画は指紋と参照権限を照合し、拒否と改変を検出する'],
     ['src/platform/text-model-storage-capacity.js', 'platform/text-model-storage-capacity', '保存容量の確認は相対パスと不正な必要量を拒否する'],
@@ -400,7 +402,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['lan-web-access-policy', ['net'], '許可IPと端末認証、期限、失効を独立に確認する'],
     ['lan-web-server', ['https'], 'LAN HTTPS待受は不正設定を起動前に拒否する', 'lan-web-access-policy'],
     ['bounded-range-fetch', ['fetch'], '範囲取得は並列数を制限し、再開位置から順序通りに返す'],
-    ['remote-media-http-port', ['fetch'], '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する', 'media-composition-adapters'],
+    ['remote-media-http-port', ['fetch'], 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する', 'media-composition-adapters'],
     ['evaluate-core-multiseed', ['net', 'fetch'], 'Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する', 'local-backend-comparison-verification'],
     ['evaluate-common-prompt-contract', ['net', 'fetch'], '共通指示実測は固定資産と承認期限、依頼上限、所有接続を照合する', 'local-backend-comparison-verification'],
     ['verify-local-goal-and-settings', ['net', 'fetch'], '目標実測入口は残り回数と構造化応答の検証を要求する', 'local-backend-comparison-verification'],

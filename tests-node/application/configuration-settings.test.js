@@ -220,7 +220,7 @@ test('管理モデル保存先は絶対パスと件数を検証して保存す�
   }
 });
 
-test('媒体モデル探索先は管理保存先と独立して検証する', async () => {
+test('メディアモデル探索先は管理保存先と独立して検証する', async () => {
   const defaults = { media_model_directories: [], media_model_search_directories: [] };
   const settings = createConfigurationSettings({ initial: defaults, defaults, save: async () => {} });
   await settings.set('media_model_search_directories', ['C:\\models']);

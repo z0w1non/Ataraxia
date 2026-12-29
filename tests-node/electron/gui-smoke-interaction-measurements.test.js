@@ -57,6 +57,7 @@ test('renderer probe counts visible and enabled controls without retaining text'
 test('navigation timings wait for rendered frames after each DOM change', async () => {
   let frames = 0;
   const panel = { hidden: true }, menus = {}, buttons = {};
+  const workspace = { dataset: { sidebarOpen: 'false' } };
   const visible = { checkVisibility: () => true, getClientRects: () => [{}] };
   const button = (click, attributes = {}) => ({ ...visible, click,
     getAttribute: name => attributes[name] ?? null });
@@ -65,6 +66,9 @@ test('navigation timings wait for rendered frames after each DOM change', async 
   background.getAttribute = () => background.selected;
   display.getAttribute = () => display.selected;
   buttons['#settings-panel'] = panel;
+  buttons['#secondary-view'] = workspace;
+  buttons['#workspace-project-toggle'] = button(() => { workspace.dataset.sidebarOpen = 'true'; });
+  buttons['#workspace-project-close'] = button(() => { workspace.dataset.sidebarOpen = 'false'; });
   buttons['#settings-view-toggle'] = button(() => { panel.hidden = false; });
   buttons['#settings-close'] = button(() => { panel.hidden = true; });
   buttons['#settings-tab-background'] = background;
@@ -82,12 +86,15 @@ test('navigation timings wait for rendered frames after each DOM change', async 
   runInNewContext(`(${installInteractionMeasurements.toString()})()`, context);
   const probe = context.window.__ataraxiaInteractionMeasurements;
   await probe.measureNavigation();
-  assert.equal(frames, 12);
+  assert.equal(frames, 14);
   assert.equal(probe.finish().timings.length, 6);
   assert.ok(probe.finish().timings.every(entry => entry.elapsed_ms >= 32));
   assert.equal(panel.hidden, true);
   assert.equal(menus.project.open, false);
   assert.equal(menus.session.open, false);
+  assert.equal(workspace.dataset.sidebarOpen, 'true');
+  probe.dispose();
+  assert.equal(workspace.dataset.sidebarOpen, 'false');
 });
 
 test('conversation and draft measurements use reversible DOM actions and record their steps', async () => {

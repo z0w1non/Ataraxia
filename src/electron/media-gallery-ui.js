@@ -8,7 +8,7 @@ const withFields = (entry, pairs) => {
   return { ...entry, fields, details: fields.map(field => field.value) };
 };
 
-// 各媒体の参照権限は既存の IPC で再確認する。
+// 各メディアの参照権限は既存の IPC で再確認する。
 export function collectMediaGalleryEntries({ images = [], videos = [], audio = [] }) {
   const entries = [];
   for (const item of images) {
@@ -29,7 +29,9 @@ export function collectMediaGalleryEntries({ images = [], videos = [], audio = [
       ['model', item.generation?.modelId], ['version', item.generation?.modelVersion],
       ['fingerprint', item.generation?.modelSha256], ['encoder', item.generation?.encoderSha256],
       ['prompt', item.generation?.settings?.prompt], ['negative', item.generation?.settings?.negative],
-      ['seed', item.generation?.settings?.seed], ['settings', item.generation?.settings], ['transform', item.generation?.transform], ['edit', item.edit],
+      ['seed', item.generation?.settings?.seed], ['settings', item.generation?.lipSync
+        ? { ...item.generation.settings, lipSync: true } : item.generation?.settings],
+      ['transform', item.generation?.transform], ['edit', item.edit],
       ['session', item.originSession], ['parent', item.parent?.id], ['streams', item.streams?.map(stream =>
         [stream.codec_type, stream.codec_name, stream.width, stream.height, stream.duration].filter(Boolean).join(' ')).join(', ')],
       ['artifact', item.sha256] ]));

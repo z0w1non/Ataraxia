@@ -12,7 +12,7 @@ class Element extends EventTarget {
   replaceChildren(...children) { this.children = children; }
 }
 
-test('詳細パネルは専用画面の入力と双方向に同期し媒体切替で購読を解放する', () => {
+test('詳細パネルは専用画面の入力と双方向に同期しメディア切替で購読を解放する', () => {
   const elements = new Map([
     ['workspace-media-settings', new Element()], ['workspace-media-kind', new Element('SELECT', 'image')],
     ['workspace-media-fields', new Element()], ['workspace-media-open', new Element()],

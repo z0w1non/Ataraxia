@@ -66,7 +66,6 @@ export function createStoryboardPreparation({ verifySource, speech, music, saveA
     for (const [index, scene] of script.scenes.entries()) {
       if (!scene.narration) continue;
       await verifySources();
-      const { text } = scene.narration;
       const key = JSON.stringify(['speech', originSession ?? null, scene.narration]);
       const result = await prepareAudio(key, async () => {
         const waves = [], cues = [];
@@ -89,7 +88,12 @@ export function createStoryboardPreparation({ verifySource, speech, music, saveA
       }, {
         kind: 'audio', source: 'speech', label: 'Storyboard narration ' + (index + 1),
         modelId: scene.narration.backend === 'windows' ? 'Windows SAPI' : 'VOICEVOX',
-        prompt: text, ...(originSession ? { originSession } : {}), settings: { speaker: scene.narration.speaker }
+        prompt: linesByScene[index].join(''), ...(originSession ? { originSession } : {}), settings: {
+          segments: JSON.stringify(linesByScene[index].map(line => ({ length: line.length, speaker: scene.narration.speaker,
+            pauseMs: 0, settings: scene.narration.settings,
+            ...(scene.narration.backend ? { backend: scene.narration.backend } : {}) }))),
+          processing: JSON.stringify({})
+        }
       }, signal, verifySources);
       const view = new DataView(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
       const seconds = view.getUint32(40, true) / (view.getUint32(24, true) * view.getUint16(22, true) * 2);
@@ -104,7 +108,8 @@ export function createStoryboardPreparation({ verifySource, speech, music, saveA
       const key = JSON.stringify(['music', originSession ?? null, script.music]);
       const result = await prepareAudio(key, () => music({ music: script.music }, { signal }), {
         kind: 'music', source: 'music', label: 'Storyboard music', modelId: 'Ataraxia', version: '1',
-        prompt: script.music.prompt, ...(originSession ? { originSession } : {})
+        prompt: script.music.prompt, ...(originSession ? { originSession } : {}),
+        settings: Object.fromEntries(Object.entries(script.music).filter(([key]) => key !== 'prompt'))
       }, signal, verifySources);
       audio.push({ source: result.ref, start: 0, gain: 0.35 });
     }

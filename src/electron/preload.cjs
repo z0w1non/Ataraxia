@@ -412,6 +412,7 @@ contextBridge.exposeInMainWorld(
       setScopedParameters: input => ipcRenderer.invoke('ataraxia:models:scoped-write', input),
       selectKoboldCppBuild: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-build', requestedBuild),
         getLlamaCppStatus: () => ipcRenderer.invoke('ataraxia:models:llama-cpp-status'),
+        inspectLlamaCppInstallation: () => ipcRenderer.invoke('ataraxia:models:llama-cpp-installation'),
         installLlamaCpp: () => ipcRenderer.invoke('ataraxia:models:install-llama-cpp'),
         startLlamaCpp: () => ipcRenderer.invoke('ataraxia:models:start-llama-cpp'),
         stopLlamaCpp: () => ipcRenderer.invoke('ataraxia:models:stop-llama-cpp'),

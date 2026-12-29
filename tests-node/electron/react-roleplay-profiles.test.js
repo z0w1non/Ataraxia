@@ -5,6 +5,24 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { readFile } from 'node:fs/promises';
 import { RoleplayProfilePanel, RoleplaySelectionOptions, RoleplayEditorFields, RoleplayDialogHeader, RoleplayDialogActions } from '../../src/electron/react-roleplay-profiles.js';
 
+test('設定の名前はアイコンの有無にかかわらず同じ幅の領域の後に置く', async () => {
+  const html = renderToStaticMarkup(createElement(RoleplayProfilePanel, {
+    profiles: [
+      { id: 'with', kind: 'persona', name: '画像あり', has_icon: true },
+      { id: 'without', kind: 'persona', name: '画像なし', has_icon: false },
+    ],
+    translate: String, loadIcon() {}, onAdd() {}, onEdit() {}, onRemove() {},
+  }));
+  for (const [id, name] of [['with', '画像あり'], ['without', '画像なし']]) {
+    const row = html.split(`data-roleplay-id="${id}"`)[1].split('data-roleplay-id=')[0];
+    assert.match(row, /<span class="roleplay-profile-icon-slot" aria-hidden="true"><img class="roleplay-profile-icon"/u);
+    assert.ok(row.includes(`<span class="roleplay-profile-name">${name}</span>`));
+  }
+  const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.roleplay-profile-icon-slot\s*\{[^}]*flex:\s*0 0 2\.5rem/u);
+  assert.match(css, /\.roleplay-profile-name\s*\{[^}]*flex:\s*1/u);
+});
+
 test('ロールプレイ一覧は種別ごとの追加・編集・削除を表示する', () => {
   const calls = [];
   const props = { profiles: [{ id: 'p1', kind: 'persona', name: '名前' }], translate: String,

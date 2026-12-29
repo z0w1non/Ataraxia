@@ -58,12 +58,15 @@ export function MenuSubmenu({ item, sessionId, suffix = '', trigger }) {
   useLayoutEffect(() => {
     const target = popup.current;
     const triggerButton = button.current;
-    const reposition = () => { if (target.matches(':popover-open')) positionPopup(target, button.current.getBoundingClientRect()); };
+    const reposition = () => { if (target.matches(':popover-open') && button.current) positionPopup(target, button.current.getBoundingClientRect()); };
+    // 非同期で項目が増減した後も、現在の起点に合わせて再配置する。
+    const sizeObserver = new ResizeObserver(reposition);
     const toggle = async (event) => {
       const open = event.newState === 'open';
       setExpanded(open);
       if (open) {
         reposition();
+        sizeObserver.observe(target);
         window.addEventListener('resize', reposition);
         window.addEventListener('scroll', reposition, true);
         if (item.load && !loaded.current && !loading.current) {
@@ -76,35 +79,41 @@ export function MenuSubmenu({ item, sessionId, suffix = '', trigger }) {
           finally { loading.current = false; if (alive.current) setBusy(false); }
         }
       } else {
+        sizeObserver.disconnect();
         window.removeEventListener('resize', reposition);
         window.removeEventListener('scroll', reposition, true);
       }
     };
     target.addEventListener('toggle', toggle);
-    for (const control of [triggerButton, target]) {
-      control.addEventListener('pointerenter', open);
-      control.addEventListener('pointerleave', close);
-    }
+    // レイアウト変更で静止ポインターの下に現れた項目が、開いている子を閉じないようにする。
+    triggerButton.addEventListener('pointermove', open);
+    target.addEventListener('pointerenter', keepOpen);
+    for (const control of [triggerButton, target]) control.addEventListener('pointerleave', close);
     return () => {
       alive.current = false;
+      sizeObserver.disconnect();
       clearTimeout(timer.current);
       target.removeEventListener('toggle', toggle);
-      for (const control of [triggerButton, target]) {
-        control.removeEventListener('pointerenter', open);
-        control.removeEventListener('pointerleave', close);
-      }
+      triggerButton.removeEventListener('pointermove', open);
+      target.removeEventListener('pointerenter', keepOpen);
+      for (const control of [triggerButton, target]) control.removeEventListener('pointerleave', close);
       window.removeEventListener('resize', reposition);
       window.removeEventListener('scroll', reposition, true);
     };
   }, []);
   const open = () => {
     clearTimeout(timer.current);
-    if (!popup.current.matches(':popover-open')) popup.current.showPopover({ source: button.current });
-    positionPopup(popup.current, button.current.getBoundingClientRect());
+    if (!popup.current.matches(':popover-open')) {
+      popup.current.showPopover({ source: button.current });
+      positionPopup(popup.current, button.current.getBoundingClientRect());
+    }
   };
+  const keepOpen = () => clearTimeout(timer.current);
   const close = () => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
+      // 子ポップオーバーへ移動中は、親を閉じて子の起点を隠さない。
+      if (popup.current?.querySelector('[data-session-submenu]:popover-open')) return;
       if (!button.current?.matches(':hover, :focus-within') && !popup.current?.matches(':hover, :focus-within')
           && popup.current?.matches(':popover-open')) popup.current.hidePopover();
     }, 120);

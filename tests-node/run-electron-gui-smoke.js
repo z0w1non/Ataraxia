@@ -13,7 +13,7 @@ import path from 'node:path';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildWindowsSmokeSupport } from './support/windows-smoke-support.js';
-import { appendElectronSmokeOutput, buildElectronSmokeArguments, formatElectronSmokeFailure } from './electron-smoke-diagnostics.js';
+import { appendElectronSmokeOutput, buildElectronSmokeArguments, formatElectronSmokeFailure, summarizeColdStartEvents } from './electron-smoke-diagnostics.js';
 import { readCompleteSmokeJson } from './support/read-complete-smoke-json.js';
 import { createChatGptSmokeZip } from './fixtures/stored-zip.js';
 import { assessDialogLayoutSamples, assessLayoutSamples, assessMinimumSmokeWindows, assessOpenedDialogSamples, assessSearchInputLayouts, assessZoomSessionRow } from './electron/layout-audit.js';
@@ -168,7 +168,15 @@ try {
     coldStartChild.once('error', (error) => { clearTimeout(timeout); reject(error); });
     coldStartChild.once('exit', (code, signal) => { clearTimeout(timeout); resolve({ code, signal }); });
   });
-  if (coldExit.code !== 0) throw new Error(`Cold-start GUI smoke failed (${coldExit.code}): ${coldError} ${coldOutput}`);
+  if (coldExit.code !== 0) {
+    let events = [];
+    try {
+      const log = await readFile(path.join(userDataDirectory, 'logs', 'ataraxia-startup.jsonl'), 'utf8');
+      events = summarizeColdStartEvents(log, coldStartChild.pid);
+    } catch {}
+    console.error('GUI cold-start diagnostic: ' + JSON.stringify({ exitCode: coldExit.code, events }));
+    throw new Error(`Cold-start GUI smoke failed (${coldExit.code}): ${coldError} ${coldOutput}`);
+  }
   const coldResultPath = path.join(targetDirectory, 'cold-start-relaunch-result.json');
   const relaunchDeadline = Date.now() + 45000;
   coldStartResult = await readCompleteSmokeJson(coldResultPath, { timeoutMs: relaunchDeadline - Date.now() });

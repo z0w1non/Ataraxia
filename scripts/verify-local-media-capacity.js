@@ -8,7 +8,7 @@ import { createMediaCapacityExecutionApplication } from '../src/application/medi
 import { createNodeMediaCapacityAdapter } from '../src/platform/node-media-capacity-adapter.js';
 import { createApprovedNvidiaCapacityQuery, parseNvidiaCapacityQuery } from '../src/platform/electron-media-gpu-inventory.js';
 
-// 明示実行時だけ Windows の NVIDIA 読取り照会を行う。媒体ファイルは作成しない。
+// 明示実行時だけ Windows の NVIDIA 読取り照会を行う。メディアファイルは作成しない。
 if (process.platform !== 'win32' || process.argv.slice(2).join(' ') !== '--nvidia-query' || !process.env.SystemRoot) {
   throw new Error('Windows で --nvidia-query を明示してください。');
 }

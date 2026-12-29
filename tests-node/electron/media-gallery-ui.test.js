@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { collectMediaGalleryEntries, connectMediaGallery } from '../../src/electron/media-gallery-ui.js';
 import { loadMediaPages } from '../../src/electron/media-page-loading.js';
 
-test('媒体一覧は欠損で短いページの後も読み、不正な位置と重複を拒否する', async () => {
+test('メディア一覧は欠損で短いページの後も読み、不正な位置と重複を拒否する', async () => {
   const calls = [];
   const result = await loadMediaPages(async offset => {
     calls.push(offset);
@@ -14,7 +14,7 @@ test('媒体一覧は欠損で短いページの後も読み、不正な位置�
   await assert.rejects(loadMediaPages(async offset => ({ records: [{ id: 'same' }], nextOffset: offset ? null : 50 })), /changed/u);
 });
 
-test('一覧は媒体の生成条件と派生工程を検索できる形で保持する', () => {
+test('一覧はメディアの生成条件と派生工程を検索できる形で保持する', () => {
   const entries = collectMediaGalleryEntries({ images: [{ id: 'image', sha256: 'image-hash',
     upscale: { modelId: 'realesrgan', scale: 4 }, backgroundRemoval: { method: 'birefnet' } }],
     videos: [{ id: 'video', sha256: 'video-hash', generation: { modelId: 'ltx', modelVersion: '0.9.8', settings: { prompt: 'Rain' } } }],
@@ -33,7 +33,15 @@ test('生成条件はゼロ値と否定指示を保持し、セッションを�
   });
 });
 
-test('統合一覧は媒体を検索・絞り込み・お気に入り・専用画面への移動に対応する', async () => {
+test('動画一覧は口唇同期の生成条件を詳細と検索に含める', () => {
+  const settings = { prompt: 'Synthetic video', seed: 0 };
+  const [entry] = collectMediaGalleryEntries({ videos: [{ id: 'video', generation: { settings, lipSync: true } }] });
+  assert.deepEqual(JSON.parse(entry.fields.find(field => field.key === 'settings').value), { ...settings, lipSync: true });
+  assert.ok(entry.details.some(value => value.includes('lipSync')));
+  assert.equal(settings.lipSync, undefined);
+});
+
+test('統合一覧はメディアを検索・絞り込み・お気に入り・専用画面への移動に対応する', async () => {
   const names = ['load', 'open', 'favorite', 'search', 'type', 'favorites', 'list', 'details', 'status'];
   const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(), attributes: new Map(),
     addEventListener(event, fn) { this.listeners.set(event, fn); }, removeEventListener(event) { this.listeners.delete(event); },

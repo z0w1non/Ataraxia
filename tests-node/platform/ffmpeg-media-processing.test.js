@@ -78,6 +78,7 @@ test('動画編集は映像と音声の時間を揃え、出力照合に失敗�
     const command = calls.find(call => call.exe === ffmpeg).args;
     assert.equal(command[command.indexOf('-vf') + 1], 'trim=start=2:end=8,setpts=(PTS-STARTPTS)/2,crop=1280:720:20:40');
     assert.equal(command[command.indexOf('-af') + 1], 'atrim=start=2:end=8,asetpts=PTS-STARTPTS,atempo=2');
+    assert.deepEqual(command.flatMap((arg, index) => arg === '-map' ? [command[index + 1]] : []), ['0:v:0', '0:a:0?']);
     await processing.release(operation);
     invalid = true;
     await assert.rejects(processing.editVideo(input, edit), /metadata/u);

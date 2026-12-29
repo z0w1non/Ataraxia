@@ -13,7 +13,7 @@ const audited = Object.freeze({
     count: 2, files: {
       'tests-node/electron/gui-smoke-contrast-waits.test.js': '89486219eb37d70bd039be1dd7074fd1a8912f768cbb92a67167087265c7a41c',
       'src/electron/gui-smoke-color-contrast.js': '5acea4ca4ac44c83390389d2f60a04471f1174eb53caa021bc1e01a6259ee23a',
-      'src/electron/main.js': '12dc56d2f844a378883c48f6b551f12c5bbc3703f8b988b0d2c10e8103a20628',
+      'src/electron/main.js': 'b5cc90a67a84a605e4922378d010c9a13a57dfd536bd70278b490f7a1d08df08',
     },
   },
   'domain/conversation-quote.test.js': {
@@ -111,7 +111,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
     // 固定ブリッジ試験の監査指紋を更新した。依存探索関数の動作は変更していない。
     for (const [source, expected] of [
       ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', '43e30c8b2788a767768f2bacc602240ead094e9041a3317c8605c65e19336e95'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'f752aa076ef7e9fffb8db2b41773f6f74f6a20789346b2b32f0ee0d5e09cef5b'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'be0f28f5b5fd99b8ded040bb6cd9a4622b2702c8979064cff379300f4572a057'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

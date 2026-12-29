@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mediaJobStages, validateMediaJobStage } from '../../src/domain/media-job-stage.js';
 import { reconcileMediaGoal } from '../../src/domain/media-goal.js';
 
-test('媒体工程は既知の状態だけを受け入れる', () => {
+test('メディア工程は既知の状態だけを受け入れる', () => {
   for (const stage of mediaJobStages) assert.equal(validateMediaJobStage(stage), stage);
   for (const invalid of [null, '', '__proto__', 'unknown', 1]) assert.throws(() => validateMediaJobStage(invalid), TypeError);
 });
 
-test('媒体目標は依頼と実成果、依存、停止と再試行を照合する', () => {
+test('メディア目標は依頼と実成果、依存、停止と再試行を照合する', () => {
   const items = [], jobs = [], artifacts = [], sha256 = 'a'.repeat(64);
   for (const [type, count, kind] of [['背景', 20, 'image'], ['立ち絵', 10, 'image'], ['BGM', 5, 'audio'], ['効果音', 30, 'audio']]) {
     for (let i = 0; i < count; i++) {

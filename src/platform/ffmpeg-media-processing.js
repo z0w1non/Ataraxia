@@ -208,8 +208,10 @@ export function createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot, run =
     while (speed > 2) { tempoFilters.push('atempo=2'); speed /= 2; }
     if (speed !== 1) tempoFilters.push(`atempo=${speed}`);
     const audioFilters = [`atrim=start=${plan.start}:end=${plan.end}`, 'asetpts=PTS-STARTPTS', ...tempoFilters];
-    const subtitleOutput = plan.subtitles?.length ? ['-map', '0:v:0', '-map', '0:a:0?', '-map', '1:0', '-c:s', 'mov_text'] : [];
-    let processing = ['-vf', filters.join(','), '-af', audioFilters.join(','), ...subtitleOutput];
+    // 時刻と寸法を検査した先頭ストリームを、単一区間でも明示的に使用する。
+    const subtitleOutput = plan.subtitles?.length ? ['-map', '1:0', '-c:s', 'mov_text'] : [];
+    const streamSelection = ['-map', '0:v:0', '-map', '0:a:0?'];
+    let processing = ['-vf', filters.join(','), '-af', audioFilters.join(','), ...streamSelection, ...subtitleOutput];
     if (plan.ranges) {
       const audio = metadata.streams.some(stream => stream.codec_type === 'audio');
       const chains = [];

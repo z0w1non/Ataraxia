@@ -4,8 +4,12 @@ import { inspectSubtitleAudioActivity } from '../domain/video-audio-activity.js'
 
 // ストリームの開始・終了時刻だけを比較し、口唇同期の判定には使わない。
 export function inspectVideoStreamTiming(streams) {
-  const video = streams.find(stream => stream.codec_type === 'video');
-  const audio = streams.find(stream => stream.codec_type === 'audio');
+  const videos = streams.filter(stream => stream.codec_type === 'video');
+  const audios = streams.filter(stream => stream.codec_type === 'audio');
+  if (videos.length > 1 || audios.length > 1) {
+    return { status: 'indeterminate', evidence: '複数の映像または音声ストリームがあり、対応する時刻を特定できません。' };
+  }
+  const [video] = videos, [audio] = audios;
   if (!audio) return { status: 'not_present', evidence: '音声ストリームはありません。' };
   const number = value => value === undefined || value === null || value === '' ? NaN : Number(value);
   const vs = number(video?.start_time), as = number(audio.start_time);
@@ -91,7 +95,11 @@ export function createVideoQualityAssessment({ readAuthorized, probe, readFrame,
     };
     const metadata = await probe(input.path, { signal });
     await recheck();
-    const video = metadata?.streams?.find(stream => stream.codec_type === 'video');
+    const videos = metadata?.streams?.filter(stream => stream.codec_type === 'video') ?? [];
+    if (videos.length > 1) {
+      return { status: 'indeterminate', frames: [], evidence: '複数の映像ストリームがあり、評価対象を特定できません。' };
+    }
+    const [video] = videos;
     const duration = Number(video?.duration ?? metadata?.format?.duration);
     if (!Number.isFinite(duration) || duration <= 0 || duration > 86400 || !Number.isSafeInteger(video?.width)
         || !Number.isSafeInteger(video?.height) || video.width < 2 || video.height < 2) {

@@ -1,5 +1,40 @@
 import { assertUserVisibleLanguage } from './user-visible-language.js';
 
+// 会話と役柄だけの依頼では作業ロールを実行しない。話者は回答ロールが扱う。
+export function normalizeCoreWorkflowSelection(output) {
+  const modes = output?.interpretation?.modes;
+  if (!Array.isArray(modes) || !modes.length || modes.includes('work')
+      || !modes.every(mode => ['conversation', 'roleplay'].includes(mode))
+      || !Array.isArray(output.workflow?.roles) || !output.workflow.roles.length) return output;
+  return { ...output, workflow: { ...output.workflow, roles: [] } };
+}
+
+// 宣言された依存順だけを修正する。重複や循環は既存の契約検証へ渡す。
+export function normalizeCoreRoleOrder(output, availableRoles) {
+  const roles = output?.workflow?.roles;
+  if (!Array.isArray(roles) || !Array.isArray(availableRoles) || roles.length < 2) return output;
+  const ids = roles.map(entry => entry?.role);
+  if (ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) return output;
+  const catalog = new Map(availableRoles.filter(role => role && typeof role.id === 'string').map(role => [role.id, role]));
+  if (ids.some(id => !catalog.has(id))) return output;
+  const dependencies = new Map();
+  for (const id of ids) {
+    const after = catalog.get(id).after_if_selected ?? [];
+    if (!Array.isArray(after) || after.some(value => typeof value !== 'string' || value === id)) return output;
+    dependencies.set(id, after.filter(value => ids.includes(value)));
+  }
+  const remaining = [...roles], ordered = [], completed = new Set();
+  while (remaining.length) {
+    const index = remaining.findIndex(entry => dependencies.get(entry.role).every(id => completed.has(id)));
+    if (index < 0) return output;
+    const [entry] = remaining.splice(index, 1);
+    ordered.push(entry);
+    completed.add(entry.role);
+  }
+  return ordered.every((entry, index) => entry === roles[index]) ? output
+    : { ...output, workflow: { ...output.workflow, roles: ordered } };
+}
+
 // Coreが選んだ工程や質問の意味を変えず、空または表示言語が異なる要約だけを補う。
 export function normalizeCoreWorkflowSummary(output, language) {
   if (!output || typeof output.result !== 'string' || typeof output.role_text !== 'string') return output;

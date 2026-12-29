@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const projectUi = await readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8');
+const action = await readFile(new URL('../../src/electron/local-backend-action.js', import.meta.url), 'utf8');
 const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 const lifecycle = await readFile(new URL('../../src/electron/gui-smoke-koboldcpp-lifecycle.js', import.meta.url), 'utf8');
 
@@ -10,13 +11,13 @@ test('Electron KoboldCpp start and stop controls expose cancellation while start
   const startAction = projectUi.slice(projectUi.indexOf('async function startKoboldCppFromUi()'),
     projectUi.indexOf("koboldcppToggle.addEventListener('click'"));
   assert.match(startAction, /setKoboldCppProcessStatus\('starting'[\s\S]{0,150}await window\.ataraxia\.models\.startKoboldCpp/u);
-  assert.match(projectUi, /\['connected', 'starting', 'stop_unconfirmed'\]\.includes\(state\)/u,
+  assert.match(action, /\['connected', 'starting', 'stop_unconfirmed'\]\.includes\(state\)/u,
     '起動中は同じボタンで停止できるようにしてください');
   assert.match(projectUi, /\+\+koboldcppActionRevision;[\s\S]{0,300}await window\.ataraxia\.models\.stopKoboldCpp/u,
     '停止は保留中の起動結果を無効にしてください');
   assert.match(startAction, /applyKoboldCppProcessStatus\(await window\.ataraxia\.models\.getKoboldCppStatus\(\)\)/u,
     '起動失敗時にはMainの実状態を照会してstop buttonを誤って残さないでください');
-  assert.match(projectUi, /koboldcppToggle\.disabled = state === 'stopping'/u);
+  assert.match(action, /toggle\.disabled = stopping/u);
 });
 
 test('the visible Windows Electron smoke cancels a pending startup through the stop button', () => {

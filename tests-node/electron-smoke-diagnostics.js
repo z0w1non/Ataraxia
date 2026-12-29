@@ -1,5 +1,18 @@
 const maximumCapturedSmokeOutput = 16 * 1024 * 1024;
 
+// 合成スモークの起動失敗から本文やパスを除いたイベント識別子だけを返す。
+export function summarizeColdStartEvents(log, processId) {
+  if (typeof log !== 'string' || !Number.isSafeInteger(processId) || processId < 1) return [];
+  return log.split(/\r?\n/u).flatMap((line) => {
+    try {
+      const record = JSON.parse(line);
+      if (record.process_id !== processId || !/^[a-z][a-z0-9-]{0,95}$/u.test(record.event ?? '')) return [];
+      const code = record.error?.code;
+      return [{ event: record.event, ...(typeof code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(code) ? { code } : {}) }];
+    } catch { return []; }
+  }).slice(-16);
+}
+
 export function appendElectronSmokeOutput(current, chunk) {
   if (typeof current !== 'string' || typeof chunk !== 'string') {
     throw new TypeError('Electron smoke output must be text.');

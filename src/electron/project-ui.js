@@ -1,5 +1,6 @@
 import { connectWorkspacePanels } from './workspace-panels.js';
 import { connectLocalRuntimeSettings } from './local-runtime-settings.js';
+import { renderLocalBackendAction } from './local-backend-action.js';
 import { connectStructuredJsonForm } from './structured-json-form.js';
 import { mediaInputSchemas } from './media-input-schemas.js';
 import { connectMediaDirectoryEditor } from './media-directory-editor.js';
@@ -55,6 +56,7 @@ import { initializeLanWebUi } from './lan-web-ui.js';
 import { formatWebPageContext, formatWebSearchContext } from '../domain/web-research-context.js';
 import { createChromiumMicrophoneAdapter } from './chromium-microphone-adapter.js';
 import { connectSettingsSearch, connectSettingsSearchInset, renderConfigurationSettingReferences, resolveSettingsSearchTarget, scheduleSettingsFrame } from './settings-search.js';
+import { collectSettingsSearchEntries, searchSettingsEntries } from './settings-search-index.js';
 import { connectSessionSearchInput } from './session-search-input.js';
 import { connectExpandedComposer } from './expanded-composer.js';
 import { createConversationQuoteInsertion, resolveConversationQuoteSelection } from '../domain/conversation-quote.js';
@@ -582,7 +584,24 @@ const settingsSearchInset = connectSettingsSearchInset({
   content: document.querySelector('#settings-content'),
 });
 connectSettingsSearch({
+  findEntries: query => searchSettingsEntries(collectSettingsSearchEntries(document, localizedUi.translate), query),
+  selectEntry: entry => {
+    localRuntimeSettings.reveal(entry.target);
+    selectSettingsPage(entry.page, false, entry.subpage);
+  },
+  showEntries: (entries, choose) => {
+    const list = document.querySelector('#settings-search-matches');
+    list.replaceChildren();
+    list.hidden = entries.length < 2;
+    if (list.hidden) return;
+    for (const entry of entries) {
+      const button = createUiButton(document, entry.pageLabel + ' / ' + entry.label);
+      button.addEventListener('click', () => choose(entry));
+      list.append(button);
+    }
+  },
   refreshScrollInset: settingsSearchInset.refresh,
+  getScrollInset: () => document.querySelector('#settings-search-area')?.getBoundingClientRect().bottom ?? 0,
   input: document.querySelector('#settings-search'),
   status: document.querySelector('#settings-search-status'),
   searchReferences: (query) => window.ataraxia.configuration.searchReferences(query),
@@ -607,7 +626,7 @@ connectSettingsSearch({
     'gui-background-add-folder', 'gui-theme-select', 'gui-font-family', 'gui-font-scale', 'gui-conversation-width', 'koboldcpp-build-request', 'model-profile-select',
     'model-profile-host', 'model-profile-port', 'model-profile-protocol', 'model-profile-name', 'model-profile-model-id',
     'model-profile-generate-path', 'model-profile-token-path', 'model-profile-embedding-id', 'model-profile-embedding-path',
-    'model-profile-test-connection', 'mcp-prompts-open', 'mcp-resources-open', 'command-policy-json',
+    'model-profile-test-connection', 'core-workflow-enabled', 'mcp-prompts-open', 'mcp-resources-open', 'command-policy-json',
     'openapi-server-select', 'openapi-credential-scheme', 'openapi-credential-secret', 'openapi-operation-arguments']
     .map((id) => [id, document.getElementById(id)]),
     ...[...document.querySelectorAll('[data-config-path], #model-parameter-editor input, #model-parameter-editor select, #model-parameter-editor textarea')]
@@ -1834,32 +1853,27 @@ projectCreateCancel.addEventListener('click', () => projectCreateDialog.close('c
 keyboardShortcutsClose.addEventListener('click', () => keyboardShortcutsDialog.close());
 window.ataraxia.ui.onMenuKeyboardShortcuts(() => keyboardShortcutsDialog.showModal());
 const coreWorkflowEnabled = document.querySelector('#core-workflow-enabled');
-const roleplayCoreWorkflowEnabled = document.querySelector('#roleplay-core-workflow-enabled');
 const coreWorkflowStatus = document.querySelector('#core-workflow-status');
-const roleplayCoreWorkflowStatus = document.querySelector('#roleplay-core-workflow-status');
-const coreWorkflowStatuses = [coreWorkflowStatus, roleplayCoreWorkflowStatus];
-const coreWorkflowControls = [coreWorkflowEnabled, roleplayCoreWorkflowEnabled];
 try {
   const enabled = await window.ataraxia.ui.getCoreWorkflowEnabled();
-  for (const control of coreWorkflowControls) control.checked = enabled;
+  coreWorkflowEnabled.checked = enabled;
 } catch {
-  for (const control of coreWorkflowControls) control.disabled = true;
-  for (const status of coreWorkflowStatuses) status.textContent = translate('設定を読み込めませんでした。');
+  coreWorkflowEnabled.disabled = true;
+  coreWorkflowStatus.textContent = translate('設定を読み込めませんでした。');
 }
 async function updateCoreWorkflow(event) {
   const requested = event.currentTarget.checked;
-  for (const item of coreWorkflowControls) item.disabled = true;
+  coreWorkflowEnabled.disabled = true;
   try {
     const enabled = await window.ataraxia.ui.setCoreWorkflowEnabled(requested);
-    for (const item of coreWorkflowControls) item.checked = enabled;
-    for (const status of coreWorkflowStatuses) status.textContent = '';
+    coreWorkflowEnabled.checked = enabled;
+    coreWorkflowStatus.textContent = '';
   } catch {
-    for (const item of coreWorkflowControls) item.checked = !requested;
-    for (const status of coreWorkflowStatuses) status.textContent = translate('設定を保存できませんでした。');
-  } finally { for (const item of coreWorkflowControls) item.disabled = false; }
+    coreWorkflowEnabled.checked = !requested;
+    coreWorkflowStatus.textContent = translate('設定を保存できませんでした。');
+  } finally { coreWorkflowEnabled.disabled = false; }
 }
 coreWorkflowEnabled.addEventListener('change', updateCoreWorkflow);
-roleplayCoreWorkflowEnabled.addEventListener('change', updateCoreWorkflow);
 
 const applicationConfigControls = [...document.querySelectorAll('[data-config-path]')];
 for (const [id, schema] of Object.entries(mediaInputSchemas)) {
@@ -1882,6 +1896,14 @@ const startupParametersEditor = connectStartupParametersEditor({
 });
 document.querySelector('#startup-parameter-add').addEventListener('click', startupParametersEditor.addParameter);
 document.querySelector('#startup-parameter-save').addEventListener('click', startupParametersEditor.saveParameters);
+const llamaStartupParametersEditor = connectStartupParametersEditor({
+  container: document.querySelector('#llama-startup-parameter-rows'),
+  json: document.querySelector('#llama-startup-parameters'),
+  add: document.querySelector('#llama-startup-parameter-add'),
+  save: document.querySelector('#llama-startup-parameter-save'), translate,
+});
+document.querySelector('#llama-startup-parameter-add').addEventListener('click', llamaStartupParametersEditor.addParameter);
+document.querySelector('#llama-startup-parameter-save').addEventListener('click', llamaStartupParametersEditor.saveParameters);
 const reviewApplicationConfigChange = connectSettingsChangeReview({
   dialog: document.querySelector('#settings-change-review'),
   getDefault: (path) => window.ataraxia.configuration.getDefault(path),
@@ -1967,12 +1989,14 @@ function setApplicationConfigControlValue(control, value) {
   else if (control.dataset.configFormat === 'json') control.value = JSON.stringify(value ?? [], null, 2);
   else control.value = value == null ? '' : String(value);
   if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.load();
+  if (control.id === 'llama-startup-parameters') llamaStartupParametersEditor.load();
   if (control.id === 'media-model-directories') mediaDirectoryEditor.sync();
   if (control.id === 'media-model-search-directories') mediaSearchDirectories.sync();
   languageSelectControllers.get(control)?.sync();
 }
 function getApplicationConfigControlValue(control) {
   if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.assertSupported();
+  if (control.id === 'llama-startup-parameters') llamaStartupParametersEditor.assertSupported();
   if (control.type === 'checkbox') return control.checked;
   if (control.type === 'number') return control.value === '' ? null : Number(control.value);
   if (control.dataset.configFormat === 'json') return JSON.parse(control.value);
@@ -1993,10 +2017,13 @@ for (const control of applicationConfigControls) control.addEventListener('chang
   const path = control.dataset.configPath;
   control.disabled = true;
   if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.setDisabled(true);
+  if (control.id === 'llama-startup-parameters') llamaStartupParametersEditor.setDisabled(true);
   try {
     const current = path.split('.').reduce((value, key) => value?.[key], applicationConfig);
+    const value = getApplicationConfigControlValue(control);
+    if (JSON.stringify(current) === JSON.stringify(value)) return;
     const label = control.labels?.[0]?.textContent.trim();
-    const review = await reviewApplicationConfigChange(path, current, getApplicationConfigControlValue(control), label);
+    const review = await reviewApplicationConfigChange(path, current, value, label);
     if (!review.accepted) {
       setApplicationConfigControlValue(control, current);
       return;
@@ -2018,6 +2045,7 @@ for (const control of applicationConfigControls) control.addEventListener('chang
   } finally {
     control.disabled = false;
     if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.setDisabled(false);
+    if (control.id === 'llama-startup-parameters') llamaStartupParametersEditor.setDisabled(false);
   }
 });
 const configResetDialog = document.querySelector('#config-reset-dialog');
@@ -3457,7 +3485,7 @@ async function openModelComparison(button) {
     modelComparisonDialog.showModal();
     modelComparisonCancel.focus();
   } catch {
-    if (isCurrent()) setPersistentOperationFeedback(modelComparisonStatus, translate('接続profileを読み込めませんでした。'));
+    if (isCurrent()) setPersistentOperationFeedback(modelComparisonStatus, translate('接続プロファイルを読み込めませんでした。'));
   }
 }
 
@@ -3495,14 +3523,14 @@ modelComparisonRun.addEventListener('click', async () => {
   const selectedProfileIds = [...modelComparisonProfiles.querySelectorAll('input[type="checkbox"]:checked')]
     .map((checkbox) => checkbox.value);
   if (selectedProfileIds.length < 2 || selectedProfileIds.length > 4) {
-    modelComparisonStatus.textContent = translate('比較profileを2〜4件選択してください。');
+    modelComparisonStatus.textContent = translate('比較プロファイルを2〜4件選択してください。');
     return;
   }
   pending.running = true;
   pending.operationId = crypto.randomUUID();
   modelComparisonCancel.textContent = translate('比較を中止');
   modelComparisonRun.textContent = translate('比較中…');
-  modelComparisonStatus.textContent = translate('選択したprofileへ同じ依頼と検証済み回答を送信しています。');
+  modelComparisonStatus.textContent = translate('選択したプロファイルへ同じ依頼と検証済み回答を送信しています。');
   updateModelComparisonSelection();
   try {
     const result = await window.ataraxia.conversation.compareModels(pending.operationId, {
@@ -3523,7 +3551,7 @@ modelComparisonRun.addEventListener('click', async () => {
       pending.running = false;
       pending.operationId = undefined;
       modelComparisonCancel.textContent = translate('キャンセル');
-      modelComparisonRun.textContent = translate('選択したprofileで比較を実行');
+      modelComparisonRun.textContent = translate('選択したプロファイルで比較を実行');
       updateModelComparisonSelection();
     }
   }
@@ -3777,8 +3805,10 @@ conversationList.addEventListener('click', async (event) => {
       const conversation = await window.ataraxia.conversation.setEntryVisibility(session.projectName, session.id,
         entryIndex, expectedKind, expectedBody, includedInContext);
       if (selectedSession?.projectName === session.projectName && selectedSession?.id === session.id) {
+        // 再描画で同じボタンが再利用される場合も、フォーカス前に有効化する。
+        visibilityButton.disabled = false;
         renderConversation(conversation);
-        conversationList.querySelector(`button[data-set-context-visibility-index="${entryIndex}"]`)?.focus();
+        conversationList.querySelector(`button[data-set-context-visibility-index="${entryIndex}"]:not([role="menuitem"])`)?.focus();
         projectStatus.textContent = translate(includedInContext
           ? '会話項目をエージェント文脈に含めました。' : '会話項目をエージェント文脈から除外しました。');
       }
@@ -3999,6 +4029,8 @@ conversationList.addEventListener('click', async (event) => {
       button.dataset.favoriteCandidateId, button.getAttribute('aria-pressed') !== 'true',
     );
     if (selectedSession?.projectName === session.projectName && selectedSession.id === session.id) {
+      // 同じボタンが再利用されてもフォーカスを戻せるようにする。
+      button.disabled = false;
       renderConversation(conversation);
       const replacement = [...conversationList.querySelectorAll('button[data-favorite-request-id]')]
         .find((candidate) => candidate.dataset.favoriteRequestId === button.dataset.favoriteRequestId
@@ -4016,6 +4048,7 @@ conversationList.addEventListener('click', async (event) => {
 
 function removeConversationMenu(menu) {
   if (!menu) return;
+  if (menu.matches(':popover-open')) menu.hidePopover();
   disposeReactLists((root) => root === menu);
   menu.remove();
 }
@@ -4036,6 +4069,7 @@ function openConversationEntryContextMenu(event, item, returnFocus = item) {
   conversationMenuFocusReturn.set(menu, returnFocus);
   menu.dataset.conversationEntryContextMenu = 'true';
   menu.className = 'conversation-entry-context-menu';
+  menu.setAttribute('popover', 'manual');
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', translate('会話項目の操作'));
   const actions = [];
@@ -4188,10 +4222,15 @@ function openConversationEntryContextMenu(event, item, returnFocus = item) {
     }, () => { if (menu.isConnected) renderMenu(translate('復旧条件を確認できませんでした。')); });
   }
   const itemRect = item.getBoundingClientRect();
-  const x = Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX - itemRect.left : 12;
-  const y = Number.isFinite(event.clientY) && event.clientY > 0 ? event.clientY - itemRect.top : 12;
-  menu.style.left = Math.max(0, Math.min(x, Math.max(0, item.clientWidth - menu.offsetWidth))) + 'px';
-  menu.style.top = Math.max(0, Math.min(y, Math.max(0, item.clientHeight - menu.offsetHeight))) + 'px';
+  menu.style.visibility = 'hidden';
+  menu.showPopover();
+  const position = resolveContextMenuPosition({
+    x: Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX : itemRect.left + 12,
+    y: Number.isFinite(event.clientY) && event.clientY > 0 ? event.clientY : itemRect.top + 12,
+  }, menu.getBoundingClientRect(), { width: innerWidth, height: innerHeight });
+  menu.style.left = `${Math.round(position.left)}px`;
+  menu.style.top = `${Math.round(position.top)}px`;
+  menu.style.visibility = '';
   menu.querySelector('[data-set-context-visibility-index]')?.focus();
   return true;
 }
@@ -4823,7 +4862,7 @@ let attachmentSelectionBusy = false;
 async function pickConversationAttachments(imageId) {
   if (!selectedSession || attachmentSelectionBusy) return;
   if (imageId && selectedWorkspaceMediaAttachments.length >= 16) {
-    conversationAttachmentStatus.textContent = translate('添付または媒体の処理に失敗しました。形式、サイズ、モデルの入力能力を確認してください。');
+    conversationAttachmentStatus.textContent = translate('添付またはメディアの処理に失敗しました。形式、サイズ、モデルの入力能力を確認してください。');
     return false;
   }
   const selectionRevision = sessionSelectionRevision;
@@ -4854,13 +4893,13 @@ async function pickConversationAttachments(imageId) {
         if (imageId && !activeModelInputMediaTypes.includes(file.kind)) {
           needsCompatibleModel = true;
         } else if (!activeModelInputMediaTypes.includes(file.kind)) {
-          // 直接入力できない媒体は説明または文字起こしへ変換する。失敗時は添付を保持する。
+          // 直接入力できないメディアは説明または文字起こしへ変換する。失敗時は添付を保持する。
           conversationAttachmentStatus.textContent = translate('メディアを処理しています。');
           try {
             const result = await window.ataraxia.media.processAttachment(file.kind, file.media);
             if (!stillSelected()) return;
             const text = result.text;
-            if (typeof text !== 'string' || !text.trim()) throw new Error('媒体の処理結果が空です。');
+            if (typeof text !== 'string' || !text.trim()) throw new Error('メディアの処理結果が空です。');
             const addition = (conversationRequest.value ? '\n\n' : '') + file.path + '\n' + text.trim();
             if (conversationRequest.value.length + addition.length > 32768) throw new RangeError('依頼文の上限を超えています。');
             conversationRequest.value += addition;
@@ -4875,12 +4914,12 @@ async function pickConversationAttachments(imageId) {
       } else throw new TypeError('不明な添付形式です。');
     }
     conversationAttachmentStatus.textContent = needsCompatibleModel
-      ? translate('媒体を処理できませんでした。対応するモデルを選択するか、添付を削除してください。')
+      ? translate('メディアを処理できませんでした。対応するモデルを選択するか、添付を削除してください。')
       : files.length ? translate('選択したファイルを依頼へ反映しました。') : '';
     return files.length > 0 && stillSelected();
   } catch {
     if (stillSelected()) conversationAttachmentStatus.textContent =
-      translate('添付または媒体の処理に失敗しました。形式、サイズ、モデルの入力能力を確認してください。');
+      translate('添付またはメディアの処理に失敗しました。形式、サイズ、モデルの入力能力を確認してください。');
   } finally {
     attachmentSelectionBusy = false;
     updateWorkspaceMediaAttachmentControls();
@@ -5052,7 +5091,7 @@ koboldcppInstall.addEventListener('click', async () => {
 
 let lastKoboldCppStartupFailure;
 
-function showKoboldCppStartupFailure(failure) {
+function showKoboldCppStartupFailure(failure, backend = 'KoboldCpp') {
   const reasons = {
     out_of_memory: 'モデルの読み込みに必要なメモリが不足しています。',
     address_in_use: '指定ポートは既に使用されています。',
@@ -5068,7 +5107,7 @@ function showKoboldCppStartupFailure(failure) {
     unknown: '起動失敗の原因を特定できませんでした。実行ファイル、モデル、起動設定を確認してください。',
   };
   const details = [translate('起動できませんでした。Ataraxiaログを確認してください。')];
-  if (reasons[failure?.reason]) details.push(translate(reasons[failure.reason]));
+  if (reasons[failure?.reason]) details.push(translate(reasons[failure.reason]).replaceAll('KoboldCpp', backend));
   if (Number.isSafeInteger(failure?.exitCode)) details.push([translate('終了コード'), failure.exitCode].join(': '));
   if (Number.isSafeInteger(failure?.windowsStatus) && failure.windowsStatus >= 0xc0000000 && failure.windowsStatus <= 0xffffffff) {
     details.push([translate('Windows終了状態'), '0x' + failure.windowsStatus.toString(16).toUpperCase()].join(': '));
@@ -5083,7 +5122,7 @@ function showKoboldCppStartupFailure(failure) {
   if (Object.hasOwn(stageLabels, failure?.lastStage)) {
     details.push([translate('最後に検出した起動段階'), translate(stageLabels[failure.lastStage])].join(': '));
   }
-  setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
+  if (backend === 'KoboldCpp') setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
   projectStatus.textContent = details.join(' ');
 }
 
@@ -5104,14 +5143,9 @@ function applyKoboldCppProcessStatus(status) {
 }
 
 function setKoboldCppProcessStatus(state, message) {
-  koboldcppConnectionIndicator.dataset.state = state;
-  koboldcppProcessStatusText.textContent = message;
-  koboldcppAction = ['connected', 'starting', 'stop_unconfirmed'].includes(state) ? 'stop' : 'start';
-  const label = translate(koboldcppAction === 'stop' ? 'ローカルKoboldCppを停止する' : 'ローカルKoboldCppを起動する');
-  koboldcppToggle.dataset.icon = koboldcppAction === 'stop' ? 'kobold-stop' : 'kobold-start';
-  koboldcppToggle.setAttribute('aria-label', label);
-  koboldcppToggle.dataset.tooltip = label;
-  koboldcppToggle.disabled = state === 'stopping';
+  koboldcppAction = renderLocalBackendAction({ toggle: koboldcppToggle, indicator: koboldcppConnectionIndicator,
+    statusText: koboldcppProcessStatusText }, { state, message, startLabel: translate('ローカルKoboldCppを起動する'),
+    stopLabel: translate('ローカルKoboldCppを停止する') });
 }
 
 window.ataraxia.models.onKoboldCppStatusChanged((status) => applyKoboldCppProcessStatus(status));
@@ -5179,20 +5213,28 @@ void (async () => {
   if (active?.protocol === 'koboldcpp') {
     void startKoboldCppFromUi();
   } else if (active?.token_count_request_format === 'llama-cpp') {
-    const status = await window.ataraxia.models.getLlamaCppStatus();
-    if (status.managed) void startLlamaCppFromUi();
+    void startLlamaCppFromUi();
   }
 })().catch(() => { /* 設定読込失敗時は外部プロセスを起動しない。 */ });
 
-const llamaStatus = document.querySelector('#llama-cpp-status');
 const llamaInstall = document.querySelector('#llama-cpp-install');
 const llamaToggle = document.querySelector('#llama-cpp-toggle');
+const llamaIndicator = document.querySelector('#llama-cpp-indicator');
+const llamaStatusText = document.querySelector('#llama-cpp-status-text');
+const llamaBuildStatus = document.querySelector('#llama-cpp-build-status');
 let llamaState = 'stopped';
 let llamaActionRevision = 0;
 function displayLlamaStatus(status) {
   llamaState = status.state;
-  llamaStatus.textContent = uiMessage(status.state === 'starting' ? 'gui_llama_working'
-    : status.state === 'running' ? 'gui_llama_running' : 'gui_llama_stopped');
+  const state = status.state === 'running' ? 'connected' : status.state === 'starting' ? 'starting'
+    : status.state === 'stopping' ? 'stopping' : status.state === 'stop_unconfirmed' ? 'stop_unconfirmed' : 'disconnected';
+  const message = status.state === 'running' && Number.isSafeInteger(status.pid)
+    ? formatUi`${uiMessage('gui_kobold_connected')}（PID ${status.pid}）`
+    : uiMessage(status.state === 'starting' ? 'gui_kobold_starting' : status.state === 'stopping' ? 'gui_kobold_stopping'
+      : status.state === 'running' ? 'gui_kobold_connected' : 'gui_kobold_disconnected');
+  renderLocalBackendAction({ toggle: llamaToggle, indicator: llamaIndicator, statusText: llamaStatusText }, {
+    state, message, startLabel: translate('ローカルllama.cppを起動する'), stopLabel: translate('ローカルllama.cppを停止する'),
+  });
 }
 async function startLlamaCppFromUi() {
   const revision = ++llamaActionRevision;
@@ -5200,11 +5242,16 @@ async function startLlamaCppFromUi() {
   llamaInstall.disabled = true;
   try {
     const status = await window.ataraxia.models.startLlamaCpp();
-    if (revision === llamaActionRevision) displayLlamaStatus(status);
+    if (revision !== llamaActionRevision) return;
+    if (status.state === 'failed') {
+      displayLlamaStatus({ state: 'stopped' });
+      showKoboldCppStartupFailure(status.failure, 'llama.cpp');
+    } else displayLlamaStatus(status);
   } catch {
     if (revision === llamaActionRevision) {
-      displayLlamaStatus({ state: 'stopped' });
-      setPersistentOperationFeedback(llamaStatus, uiMessage('gui_llama_failed'));
+      try { displayLlamaStatus(await window.ataraxia.models.getLlamaCppStatus()); }
+      catch { displayLlamaStatus({ state: 'stopped' }); }
+      reportProjectOperationFailure(uiMessage('gui_llama_failed'));
     }
   } finally { if (revision === llamaActionRevision) llamaInstall.disabled = false; }
 }
@@ -5212,21 +5259,46 @@ window.ataraxia.models.onLlamaCppStatusChanged(displayLlamaStatus);
 void window.ataraxia.models.getLlamaCppStatus().then(displayLlamaStatus).catch(() => {});
 llamaInstall.addEventListener('click', async () => {
   llamaInstall.disabled = llamaToggle.disabled = true;
-  llamaStatus.textContent = uiMessage('gui_llama_working');
+  llamaBuildStatus.textContent = uiMessage('gui_llama_working');
   try {
     await window.ataraxia.models.installLlamaCpp();
-    llamaStatus.textContent = uiMessage('gui_llama_installed');
-  } catch { setPersistentOperationFeedback(llamaStatus, uiMessage('gui_llama_failed')); }
+    llamaBuildStatus.textContent = uiMessage('gui_llama_installed');
+  } catch { reportProjectOperationFailure(uiMessage('gui_llama_failed')); }
   finally { llamaInstall.disabled = llamaToggle.disabled = false; }
 });
 llamaToggle.addEventListener('click', async () => {
-  if (!['running', 'starting'].includes(llamaState)) { await startLlamaCppFromUi(); return; }
+  if (!['running', 'starting', 'stop_unconfirmed'].includes(llamaState)) { await startLlamaCppFromUi(); return; }
   ++llamaActionRevision;
-  llamaToggle.disabled = true;
-  llamaStatus.textContent = uiMessage('gui_llama_working');
+  displayLlamaStatus({ state: 'stopping' });
   try { displayLlamaStatus(await window.ataraxia.models.stopLlamaCpp()); }
-  catch { setPersistentOperationFeedback(llamaStatus, uiMessage('gui_llama_failed')); }
+  catch {
+    llamaState = 'stop_unconfirmed';
+    renderLocalBackendAction({ toggle: llamaToggle, indicator: llamaIndicator, statusText: llamaStatusText }, {
+      state: 'stop_unconfirmed', message: translate('停止できませんでした。Ataraxiaログを確認してください。'),
+      startLabel: translate('ローカルllama.cppを起動する'), stopLabel: translate('ローカルllama.cppを停止する'),
+    });
+  }
   finally { llamaToggle.disabled = llamaInstall.disabled = false; }
+});
+
+document.querySelector('#llama-cpp-inspect').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const status = document.querySelector('#llama-cpp-installation-status');
+  button.disabled = true;
+  try {
+    const installation = await window.ataraxia.models.inspectLlamaCppInstallation();
+    status.textContent = installation ? [installation.executablePath, installation.releaseTag, installation.sha256].filter(Boolean).join(' · ')
+      : translate('公式版は未配置です。');
+  } catch { setPersistentOperationFeedback(status, uiMessage('gui_llama_failed')); }
+  finally { button.disabled = false; }
+});
+document.querySelector('#llama-cpp-open-logs').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (await window.ataraxia.diagnostics.openLogDirectory()) throw new Error('LOG_DIRECTORY_OPEN_FAILED');
+  } catch { reportProjectOperationFailure(translate('Ataraxiaログフォルダを開けませんでした。')); }
+  finally { button.disabled = false; }
 });
 
 function profileOption(profile) {
@@ -5387,11 +5459,6 @@ modelParameterPresetApply.addEventListener('click', async () => {
     const current = await window.ataraxia.models.getSettings();
     const expected = { activePresetId, selectedId, requestParameters: current.request_parameters,
       selectedParameters: selected.request_parameters };
-    const review = await reviewApplicationConfigChange('model.request_parameters',
-      { preset_id: activePresetId, request_parameters: current.request_parameters },
-      { preset_id: selectedId, request_parameters: selected.request_parameters }, modelParameterPresetApply.textContent.trim(),
-      { allowReset: false, skipDefault: true, appliesAt: 'next_request' });
-    if (!review.accepted) return;
     const [latest, latestCatalog] = await Promise.all([
       window.ataraxia.models.getSettings(), window.ataraxia.models.getParameterPresets(),
     ]);
@@ -5635,7 +5702,7 @@ document.querySelector('#model-profile-new-llama').addEventListener('click', () 
 modelProfileTestConnection.addEventListener('click', async () => {
   const profileId = modelProfileManageSelect.value;
   if (!profileId) return;
-  const profileName = modelSettingsSnapshot.connection_profiles.find((profile) => profile.id === profileId)?.name ?? '選択profile';
+  const profileName = modelSettingsSnapshot.connection_profiles.find((profile) => profile.id === profileId)?.name ?? '選択プロファイル';
   modelProfileTestConnection.disabled = true;
   modelProfileStatus.textContent = formatUi`「${profileName}」のローカルモデルとTokenizerを確認しています。`;
   try {
@@ -5666,7 +5733,7 @@ modelProfileEditorForm.addEventListener('submit', async (event) => {
       ? formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_added_you_can_enable_it_from_the_selection_list')
       : formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_saved');
   } catch {
-    setPersistentOperationFeedback(modelProfileStatus, translate('接続profileを保存できませんでした。Loopback host、API path、Tokenizer契約、メディア能力を確認してください。'));
+    setPersistentOperationFeedback(modelProfileStatus, translate('接続プロファイルを保存できませんでした。ループバックホスト、APIパス、トークナイザー契約、メディアの入力能力を確認してください。'));
   } finally {
     modelProfileSave.disabled = false;
   }
@@ -5689,15 +5756,15 @@ modelProfileDeleteConfirm.addEventListener('click', async () => {
   const profileId = modelProfileManageSelect.value;
   modelProfileDeleteConfirm.disabled = true;
   modelProfileDeleteCancel.disabled = true;
-  modelProfileDeleteStatus.textContent = translate('接続profileを削除しています。');
+  modelProfileDeleteStatus.textContent = translate('接続プロファイルを削除しています。');
   try {
     const settings = await window.ataraxia.models.deleteProfile(profileId);
     renderModelSettings(settings);
-    modelProfileStatus.textContent = translate('接続profileを削除しました。最後のprofileは削除できません。');
+    modelProfileStatus.textContent = translate('接続プロファイルを削除しました。最後のプロファイルは削除できません。');
     modelProfileDeleteDialog.close('deleted');
     modelProfileDelete.focus();
   } catch {
-    setPersistentOperationFeedback(modelProfileDeleteStatus, translate('接続profileを削除できませんでした。最後のprofileは削除できません。'));
+    setPersistentOperationFeedback(modelProfileDeleteStatus, translate('接続プロファイルを削除できませんでした。最後のプロファイルは削除できません。'));
   } finally {
     modelProfileDeleteConfirm.disabled = false;
     modelProfileDeleteCancel.disabled = false;
@@ -6999,7 +7066,7 @@ conversationForm.addEventListener('submit', async (event) => {
   if (!regeneration && selectedWorkspaceMediaAttachments.some((item) =>
     !activeModelInputMediaTypes.includes(item.mime_type.startsWith('image/') ? 'image' : 'audio'))) {
     conversationAttachmentStatus.textContent =
-      translate('媒体を処理できませんでした。対応するモデルを選択するか、添付を削除してください。');
+      translate('メディアを処理できませんでした。対応するモデルを選択するか、添付を削除してください。');
     return;
   }
   pendingConversationRegeneration = undefined;

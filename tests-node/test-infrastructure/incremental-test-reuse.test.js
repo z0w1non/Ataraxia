@@ -14,7 +14,7 @@ test('GUIの純粋な構造検査は対象と依存の内容が一致する場�
   const candidates = await prepareIncrementalTests(options);
   const main = (await readFile(path.join(root, 'src/electron/main.js'), 'utf8')).replace(/\r\n/gu, '\n');
   const mainHash = createHash('sha256').update(main).digest('hex');
-  if (mainHash !== '12dc56d2f844a378883c48f6b551f12c5bbc3703f8b988b0d2c10e8103a20628') {
+  if (mainHash !== 'b5cc90a67a84a605e4922378d010c9a13a57dfd536bd70278b490f7a1d08df08') {
     assert.deepEqual(candidates, []); // Main の変更後は再監査まで再利用しない。
     return;
   }

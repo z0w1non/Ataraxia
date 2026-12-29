@@ -41,7 +41,17 @@ export async function inspectSettingsSearchStickyNavigation(waitForDom) {
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     input.dispatchEvent(enter);
     const targetFocused = enter.defaultPrevented && document.activeElement === target;
-    return { ...layout, targetFocused, passed: stable >= 3 && targetFocused };
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#settings-tab-display').click();
+    const definition = document.querySelector('#structured-state-settings-details h3');
+    input.focus({ preventScroll: true });
+    input.value = definition.textContent.trim().slice(0, -1);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitForDom(() => definition.checkVisibility(), { timeoutMs: 5000 });
+    const crossTabSearch = definition.checkVisibility()
+      && document.querySelector('#settings-tab-structured-state').getAttribute('aria-selected') === 'true';
+    return { ...layout, targetFocused, crossTabSearch, passed: stable >= 3 && targetFocused && crossTabSearch };
   } finally {
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -179,7 +189,9 @@ export const settingsSearchSmokeScript = `(async () => {
             const searchBottom = document.querySelector('#settings-search-area')?.getBoundingClientRect().bottom ?? 0;
             return scrollObserved && rect && rect.top >= searchBottom - 1 && rect.bottom <= innerHeight + 1;
           }, !preserveScrollMotion).catch((error) => { throw new Error('設定検索の移動先が表示されませんでした: ' + query
-            + ' ' + JSON.stringify({ target: scrollTarget?.id, rect: scrollTarget?.getBoundingClientRect().toJSON(),
+            + ' ' + JSON.stringify({ target: scrollTarget?.id, tag: scrollTarget?.tagName, text: scrollTarget?.textContent?.trim().slice(0, 80),
+              selected: document.querySelector('#settings-navigation [aria-selected="true"]')?.id,
+              rect: scrollTarget?.getBoundingClientRect().toJSON(),
               viewport: innerHeight,
               scrollTop: scrollContainer?.scrollTop, scrollHeight: scrollContainer?.scrollHeight,
               searchBottom: document.querySelector('#settings-search-area')?.getBoundingClientRect().bottom }), { cause: error }); });
@@ -236,13 +248,16 @@ export const settingsSearchSmokeScript = `(async () => {
       const ambiguousEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
       input.dispatchEvent(ambiguousEnter);
       const ambiguousSearchKeepsFocus = !ambiguousEnter.defaultPrevented && document.activeElement === focusBeforeAmbiguousEnter;
+      if (!genericTokenDisambiguated || !ambiguousSearchKeepsFocus) throw new Error('曖昧な検索の状態: '
+        + JSON.stringify({ genericTokenState, status: status.textContent, prevented: ambiguousEnter.defaultPrevented,
+          focus: document.activeElement?.id }));
       const openApiState = await search('OpenAPI連携', 'openapi');
       const openApiOpened = openApiState['openapi'];
       const webSearchState = await search('Web検索設定', 'web-search');
       const webSearchOpened = webSearchState['web-search'];
       const commandState = await search('コマンド許可規則', 'command');
       const commandOpened = commandState['command'];
-      const profileState = await search('接続profile', 'model-profile');
+      const profileState = await search('接続プロファイル', 'model-profile');
       const profileOpened = profileState.model && profileState['model-profile'] && !profileState.general;
       const connectionProfileState = await search('connection profile', 'model-profile');
       const connectionProfileOpened = connectionProfileState.model && connectionProfileState['model-profile'] && !connectionProfileState.general;

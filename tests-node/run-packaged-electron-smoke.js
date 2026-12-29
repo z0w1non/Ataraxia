@@ -248,13 +248,18 @@ try {
   if (guiResult.signal || guiResult.code !== 0) {
     process.stderr.write('PACKAGED_GUI_FAILURE:' + JSON.stringify(summarizePackagedGuiFailure(guiResult)) + '\n');
     const switchDiagnostics = (guiResult.stdout + '\n' + guiResult.stderr).split(/\r?\n/u)
-      .filter((line) => line.includes('GUI smoke session switch diagnostics:')
+      .filter((line) => line.startsWith('GUI cold-start diagnostic:') || line.includes('GUI smoke session switch diagnostics:')
         || line.includes('GUI smoke profile layout diagnostics:')
         || line.includes('GUI smoke profile reachability diagnostics:')
         || line.includes('GUI smoke personal memory diagnostics:')
         || line.includes('GUI dialog scroll diagnostic:')
         || line.includes('GUI smoke unnamed controls:')
         || line.includes('GUI smoke export copy audit:')
+        || line.startsWith('GUI smoke session preset audit:')
+        || line.startsWith('GUI smoke settings detail layout:')
+        || line.startsWith('GUI smoke view transition focus:')
+        || line.startsWith('GUI smoke settings drawer states:')
+        || line.startsWith('GUI smoke answer state:')
         || line.includes('GUI smoke settings search:') || line.includes('GUI smoke model settings:')
         || line.includes('GUI locale stage:') || line.includes('English locale stages:')
         || line.includes('Electron English locale smoke exceeded'));

@@ -95,7 +95,7 @@ test('a requested GPU cannot be replaced by capacity on a different device', () 
   assert.throws(() => assessMediaCapacity(data, { ...requirements, gpu_id: '' }), TypeError);
 });
 
-test('媒体資源方針は所有外や実行中の会話を退避対象にしない', () => {
+test('メディア資源方針は所有外や実行中の会話を退避対象にしない', () => {
   const observation = { capacity: 'insufficient', conversation: { state: 'idle', owned: true }, afterOffload: 'available' };
   const comparison = compareMediaResourcePolicies(observation);
   assert.equal(comparison.find(item => item.policy === 'generation_first').action, 'offload');

@@ -488,10 +488,18 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   if (llamaCppApplication) {
     for (const [channel, operation] of Object.entries({
       'ataraxia:models:llama-cpp-status': () => llamaCppApplication.getStatus(),
+      'ataraxia:models:llama-cpp-installation': () => llamaCppApplication.inspectInstallation(),
       'ataraxia:models:install-llama-cpp': () => llamaCppApplication.installLatest(),
       'ataraxia:models:start-llama-cpp': () => llamaCppApplication.start(),
       'ataraxia:models:stop-llama-cpp': () => llamaCppApplication.stop(),
-    })) ipcMain.handle(channel, async event => { assertTrustedSender(event); return operation(); });
+    })) ipcMain.handle(channel, async event => {
+      assertTrustedSender(event);
+      try { return await operation(); }
+      catch (error) {
+        if (channel === 'ataraxia:models:start-llama-cpp' && error?.startupFailure) return { state: 'failed', failure: error.startupFailure };
+        throw error;
+      }
+    });
   }
   if (mcpServerApplication) {
     if (typeof mcpServerApplication.listServers !== 'function'

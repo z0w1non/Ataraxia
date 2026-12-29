@@ -3,10 +3,32 @@ import assert from 'node:assert/strict';
 import { createStoryboardPreparation } from '../../src/application/storyboard-preparation.js';
 import { validateStoryboard } from '../../src/domain/media-storyboard.js';
 import { renderMusicStems } from '../../src/domain/music-plan.js';
+import { readAudioGalleryRecipe } from '../../src/domain/audio-gallery-recipe.js';
 
 const source = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
 const music = { prompt: 'synthetic', duration: 4, bpm: 100, key: 60, mode: 'major', style: 'ambient', seed: 1, volume: 0.4, loop: true };
 const script = { width: 640, height: 360, scenes: [{ source, duration: 5, narration: { text: '合成字幕', speaker: 1 } }], music };
+
+test('絵コンテの保存記録は音声の行別条件と楽曲の生成条件を保持する', async () => {
+  const bytes = renderMusicStems(music).mix, metadata = [];
+  const prepare = createStoryboardPreparation({ verifySource: async () => true,
+    speech: async () => ({ bytes }), music: async () => ({ bytes }),
+    saveAudio: async (_, value) => { metadata.push(value); return source; },
+    readAudio: async () => { throw new Error('Unexpected read.'); } });
+  await prepare({ ...script, scenes: [{ source, duration: 9, narration: {
+    text: '一行目\n二行目', speaker: 2, backend: 'windows', settings: { speed: 1.2 }
+  } }] });
+  assert.deepEqual(JSON.parse(metadata[0].settings.segments), [1, 2].map(() => ({
+    length: 3, speaker: 2, pauseMs: 0, settings: { speed: 1.2 }, backend: 'windows'
+  })));
+  const speechRecipe = readAudioGalleryRecipe(metadata[0]);
+  assert.deepEqual(speechRecipe?.segments.map(segment => segment.text), ['一行目', '二行目']);
+  assert.deepEqual(speechRecipe.processing, {});
+  const { prompt, ...settings } = music;
+  assert.equal(metadata[1].prompt, prompt);
+  assert.deepEqual(metadata[1].settings, settings);
+  assert.deepEqual(readAudioGalleryRecipe(metadata[1])?.settings, { ...music, vocal: null });
+});
 
 test('絵コンテ生成中の生成元失効で音声を保存しない', async () => {
   let allowed = true, saves = 0;

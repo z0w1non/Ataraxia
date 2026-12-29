@@ -81,8 +81,8 @@
 
 ## 2026-12-07 設定検索のsection対応監査
 
-- 設定画面の実details見出しと検索辞書を照合したところ、既存検索は`display-settings-details`・`model-settings-details`・`mcp-settings-details`の3つだけを対象にし、コマンド許可、OpenAPI、Web検索、nested接続profileを開けなかった。項目名の`コマンド`はdisplay欄へ誤誘導され、`OpenAPI`と`Web検索`は「見つからない」と返る。実見出しの検索に失敗するtestを先に追加し、5 test中2件の失敗で再現した。
-- 検索辞書を実DOMの各detailsへ対応させ、最長の一致語を優先し、genericな「設定/settings/config」はspecific hitが無い場合だけdisplay sectionへ送る。`接続profile`はnested sectionを開き、その親のmodel sectionも展開してから対象へscrollする。各sectionの空欄時閉鎖は維持する。可視Electron smokeもMCPに加えOpenAPI・Web検索・コマンド・接続profileを実DOMで検索する受入れへ拡張した。
+- 設定画面の実details見出しと検索辞書を照合したところ、既存検索は`display-settings-details`・`model-settings-details`・`mcp-settings-details`の3つだけを対象にし、コマンド許可、OpenAPI、Web検索、nested接続プロファイルを開けなかった。項目名の`コマンド`はdisplay欄へ誤誘導され、`OpenAPI`と`Web検索`は「見つからない」と返る。実見出しの検索に失敗するtestを先に追加し、5 test中2件の失敗で再現した。
+- 検索辞書を実DOMの各detailsへ対応させ、最長の一致語を優先し、genericな「設定/settings/config」はspecific hitが無い場合だけdisplay sectionへ送る。`接続プロファイル`はnested sectionを開き、その親のmodel sectionも展開してから対象へscrollする。各sectionの空欄時閉鎖は維持する。可視Electron smokeもMCPに加えOpenAPI・Web検索・コマンド・接続プロファイルを実DOMで検索する受入れへ拡張した。
 - 修正後、Node検索testは5件成功し、Main/Renderer/search moduleの構文検査も成功。smokeの実DOM受入れは後続のruntime起動可否で判定し、結果を別途記録する。
 
 - 設定検索語彙・section拡張後の`npm test`は779件中778成功・0失敗・1 skip。`npm run smoke:electron`はWindow生成前に2147483651で終了し、拡張した各設定sectionの実DOM操作は未実施。runnerは所有証跡をpruneし、`tests-node/evidence/`は存在しない。
@@ -124,7 +124,7 @@
 | IMP-005 | 複数Session行の「その他の操作」summaryが同じaccessible nameとなり、対象を識別できなかった。アーカイブ一覧のsummaryは閉状態を前提に「開く」と命名され、展開状態と操作名が食い違う。 | Session名を含む「More actions for {Session}」として動的に命名する。アーカイブsummaryは状態依存の命令形をやめ、Project名付き一覧名を使う。日本語・English localeの実DOMで名前を確認する。 |
 | IMP-006 | Project既定プロフィールのsmokeが閉じた`details`内部の`select`と保存buttonを直接操作し、summary開示・実表示・scroll到達性・配置関係を確認しなかった。 | summaryを実表示位置へscrollしてからclickする。selectと保存buttonも各々sidebar内へscrollし、実rect・scrollTop・maxScrollTopを採取する。details内への包含とselect/saveの非重複、Project既定値の永続化を可視Electron smokeで確認する。 |
 | IMP-007 | Sessionプロフィールsmokeが親「その他の操作」と子プロフィールの開示経路を保証せず、select/saveの実配置・scroll到達性を検査しなかった。 | 親子summaryを実操作し、明示選択・none・inheritの各select/saveをsidebar scrollportへ順に収める。全8配置のDOM矩形、scrollTop/maxScrollTop、details包含、select/save非重複、永続化を可視Electron smokeで検証する。 |
-| IMP-008 | コマンド・モデル・MCP・接続profile・OpenAPIの可視smokeが`details.open = true`で設定領域を直接展開し、利用者のsummary操作を迂回していた。 | 各領域のsummary clickへ変更し、状態変化後に保存・取得・接続profile操作まで実Electron smokeで再確認する。直接展開を拒否する回帰testを追加する。 |
+| IMP-008 | コマンド・モデル・MCP・接続プロファイル・OpenAPIの可視smokeが`details.open = true`で設定領域を直接展開し、利用者のsummary操作を迂回していた。 | 各領域のsummary clickへ変更し、状態変化後に保存・取得・接続プロファイル操作まで実Electron smokeで再確認する。直接展開を拒否する回帰testを追加する。 |
 | IMP-009 | 設定検索smokeはsection開閉だけを確認し、検索後の移動先がviewport内で読めて操作できるか測っていなかった。 | 5つの検索遷移先summaryのDOM矩形・viewport・scrollTop/maxScrollTopを回収する。実測配置を1 CSS px境界許容で評価し、5件全到達をsmoke gateにする。 |
 
 画面遷移レビューでは、Settings切替のボタン名と`aria-expanded`が状態に一致し、ショートカットでSettings検索へ移動、会話へ戻る時は有効なComposerまたはSession検索へfocusを移すことをsmokeで確認した。Session作成/選択、検索、dialog取消・確定、未送信draft保護も操作系列で確認した。表示状態と計測矩形を、機能結果と別の評価対象にした。
@@ -277,11 +277,11 @@ Session管理smokeの開閉を`details.open`直書きからsummaryのclickへ変
 
 ## 2026-12-08 設定detailsの利用者開示経路
 
-コマンド許可、モデル、MCP、接続profile管理、OpenAPI設定のsmokeは`details.open = true`で領域を直接展開していた。回帰testを先に追加して修正前に失敗させ、5経路をそれぞれsummary clickへ変更した。Node suiteは870件中869成功・失敗0・skip 1。変更後の可視Electron smokeは260検査すべて成功し、コマンド規則保存、モデル設定・合成inventory操作、MCP設定保存/検索、接続profile CRUD、OpenAPI設定保存とcredential操作を再確認した。既存のlayout auditはvalidで横overflowなし。設定detailsごとの独立scroll到達位置はまだ個別収集していないため、操作棚卸しを継続する。
+コマンド許可、モデル、MCP、接続プロファイル管理、OpenAPI設定のsmokeは`details.open = true`で領域を直接展開していた。回帰testを先に追加して修正前に失敗させ、5経路をそれぞれsummary clickへ変更した。Node suiteは870件中869成功・失敗0・skip 1。変更後の可視Electron smokeは260検査すべて成功し、コマンド規則保存、モデル設定・合成inventory操作、MCP設定保存/検索、接続プロファイル CRUD、OpenAPI設定保存とcredential操作を再確認した。既存のlayout auditはvalidで横overflowなし。設定detailsごとの独立scroll到達位置はまだ個別収集していないため、操作棚卸しを継続する。
 
 ## 2026-12-08 設定検索の遷移先実配置
 
-設定検索smokeは展開状態を確認していたが、検索語に対応するsummaryが実際のviewport内へ移動したかは検査していなかった。MCP、OpenAPI、Web検索、コマンド許可、接続profile管理の各検索後に2 frame待ち、summaryの矩形、viewport、document scrollTop/maxScrollTopを回収する。初回実測ではMCP/OpenAPIの上端が-0.26 CSS pxとなり、他3件はviewport内だった。これは既存layout auditの1 CSS px境界許容より小さい小数座標差だったため、同じ許容規則を適用し、1 pxを超える画面外配置は失敗のままとした。5遷移の実Electron smoke gateが成功し、layout全体もvalid、横overflowなし。Node suiteは872件中871成功・失敗0・skip 1。設定表示の通常/最小Window geometryはlayout auditに含むが、各検索遷移先は通常Window 1266×788 CSS pxで測定した。実利用者評価と支援技術実機は未確認。
+設定検索smokeは展開状態を確認していたが、検索語に対応するsummaryが実際のviewport内へ移動したかは検査していなかった。MCP、OpenAPI、Web検索、コマンド許可、接続プロファイル管理の各検索後に2 frame待ち、summaryの矩形、viewport、document scrollTop/maxScrollTopを回収する。初回実測ではMCP/OpenAPIの上端が-0.26 CSS pxとなり、他3件はviewport内だった。これは既存layout auditの1 CSS px境界許容より小さい小数座標差だったため、同じ許容規則を適用し、1 pxを超える画面外配置は失敗のままとした。5遷移の実Electron smoke gateが成功し、layout全体もvalid、横overflowなし。Node suiteは872件中871成功・失敗0・skip 1。設定表示の通常/最小Window geometryはlayout auditに含むが、各検索遷移先は通常Window 1266×788 CSS pxで測定した。実利用者評価と支援技術実機は未確認。
 ## 2026-12-08 再検証と実行環境の応答
 
 作業中にNode.jsの即時応答を確認し、`v22.15.0`が1秒以内に返った。`npm test`は872件中871成功、失敗0、skip 1で約7秒で終了した。Windows Electron GUI smokeは261検査すべて成功し、通常/最小Window・画面遷移・200%表示を含む配置auditがvalid、横overflow 0、control名欠落0、ライト/ダークのcontrast failure 0だった。表示画像ではなく、実WindowのDOM矩形、scrollport、実操作遷移から判定した。コマンド終了後のelectron/nodeプロセスは残っていない。`git diff --check`も成功し、既存の行末変換警告のみだった。
@@ -312,11 +312,11 @@ DOM属性から算出する名前監査だけではChromiumが支援技術へ公
 
 ## 2026-12-08 設定details内の全操作到達性
 
-設定検索で見つけたsummaryの位置だけでなく、開いたsection内のsummary・button・input・select・textareaを全件順に`scrollIntoView`し、実viewportとsettings panelの境界内に収まることを検査する。対象は7つのdetails（model settings内の接続profile managerを含む）。各操作対象の矩形とscrollTopを証跡に保存し、レポートにはsectionごとの件数、先頭/末尾要素、到達失敗IDだけを残して入力値やラベル文言を出さない。監査前のdetails開閉状態、document scroll位置、Window寸法を検査後に復元する。
+設定検索で見つけたsummaryの位置だけでなく、開いたsection内のsummary・button・input・select・textareaを全件順に`scrollIntoView`し、実viewportとsettings panelの境界内に収まることを検査する。対象は7つのdetails（model settings内の接続プロファイル managerを含む）。各操作対象の矩形とscrollTopを証跡に保存し、レポートにはsectionごとの件数、先頭/末尾要素、到達失敗IDだけを残して入力値やラベル文言を出さない。監査前のdetails開閉状態、document scroll位置、Window寸法を検査後に復元する。
 
 設定操作契約・レポートtestを先に追加し、不足状態で失敗することを確認した。1回目の実smokeでは監査結果は通過したものの、既存画像caption smokeが結果の値だけを待ち、挿入button有効化・完了statusを待たない競合を検出した。画像・音声の表示結果と挿入可能状態が揃うまで待つよう修正し、失敗診断にも安全なmedia状態を加えた。通常/最小Window計測を追加した初回には、後続コードが初期化前の`originalWindowBounds`を参照する誤りを実行ログから特定。監査ローカルでboundsを保存・finally復元する契約testを追加して直した。
 
-変更後は開発版・実配布版それぞれでGUI smoke 286検査成功。通常viewport 1266×788 CSS px、最小viewport 886×538 CSS pxの双方で88/88操作対象が到達可能。内訳は表示5、モデル25、接続profile manager 19、MCP 18、コマンド許可3、OpenAPI 13、Web検索5。両測定で全7 disclosureの開閉状態とdocument scrollを復元し、layout監査とProject削除経路も成功。実スクリーンリーダー、他OS、利用者参加評価、全GUI操作棚卸しは未完了。
+変更後は開発版・実配布版それぞれでGUI smoke 286検査成功。通常viewport 1266×788 CSS px、最小viewport 886×538 CSS pxの双方で88/88操作対象が到達可能。内訳は表示5、モデル25、接続プロファイル manager 19、MCP 18、コマンド許可3、OpenAPI 13、Web検索5。両測定で全7 disclosureの開閉状態とdocument scrollを復元し、layout監査とProject削除経路も成功。実スクリーンリーダー、他OS、利用者参加評価、全GUI操作棚卸しは未完了。
 
 最終Node suiteは884件中883成功・失敗0・skip 1。`git diff --check`成功（既存ファイルのCRLF変換警告のみ）。今回起動したElectron/Nodeプロセスと配布smoke一時bundleは残っていない。当時は過去証跡を保持していたが、2026-12-09にユーザー指示で`tests-node/evidence/`を削除し、現在は存在しない。
 
@@ -389,13 +389,13 @@ Ctrl+Nの画面遷移を確認し、設定画面から未送信下書きを持�
 
 ダイアログ操作の棚卸しで、個人パラメータプリセット削除は失敗statusをdialogの背後に書き、OpenAPI資格情報削除も同じ状態に加えて取消不能な処理中にEscapeで閉じられる問題を確認した。失敗契約testを先に追加し、修正前にdialog内statusとEscape抑止の不足で失敗することを確認。両dialogへ読み上げ可能なstatus領域を追加し、削除処理中表示、失敗通知、取消／Escape抑止を実装した。成功時は既存の結果遷移を保つ。可視GUI smokeはElectron Window起動障害のため未確認であり、DOM矩形・フォーカス遷移の実測は残る。
 
-2026-12-09追記：接続profile削除でも、処理中に取消buttonを無効化し、dialogのcancelイベント（Escapeを含む）を抑止する。実操作smokeでは削除buttonを押した直後のdialog open、cancel無効状態、cancelイベントのpreventDefaultを確認するgateを追加。Electron実Windowが起動できない場合は未確認として扱う。
+2026-12-09追記：接続プロファイル削除でも、処理中に取消buttonを無効化し、dialogのcancelイベント（Escapeを含む）を抑止する。実操作smokeでは削除buttonを押した直後のdialog open、cancel無効状態、cancelイベントのpreventDefaultを確認するgateを追加。Electron実Windowが起動できない場合は未確認として扱う。
 
 2026-12-09追記：削除dialog横断棚卸しでMCP OAuth解除に残っていた失敗通知の背面化とEscapeによる処理中dismissを修正。共有statusをdialog内に追加し、失敗を読み上げ対象にし、処理中cancelイベントを抑止する。Renderer smokeは既存OAuth解除操作の直後にcancelイベントの既定動作阻止・cancel無効化を実測し、ARIA説明参照も照合する。関連契約test 4件成功。実矩形・実OAuth遷移はElectron起動不能のため未確認。
 
 2026-12-09追記：モデルprofile／個人Parameter preset削除dialogの個別CSSを廃し、`.confirmation-dialog`の共通寸法・backdrop規則と対象説明を使うよう統一。可視smokeで両dialogのviewport内矩形、共有幅上限、cancel/confirmのdialog内包含および最低高を測り、結果geometryを機密なしレポートへ追加。レポート契約test 17件成功。実Electronの矩形値はruntime起動障害で未取得。
 
-2026-12-09追記：接続profile削除も処理開始後のstatusをdialog内に表示し、失敗時はdialogを閉じず読み上げ可能な失敗通知と取消操作を保つ。smokeのEscape抑止判定はcancel無効に加え、進行中statusの表示も確かめる。
+2026-12-09追記：接続プロファイル削除も処理開始後のstatusをdialog内に表示し、失敗時はdialogを閉じず読み上げ可能な失敗通知と取消操作を保つ。smokeのEscape抑止判定はcancel無効に加え、進行中statusの表示も確かめる。
 
 2026-12-09追記：共有 `.confirmation-dialog` の共通寸法規則に `padding: 1.25rem` を明示し、Chromiumのdialog既定余白への依存を除いた。回帰testは共有CSSブロック内にpadding宣言があることを検証し、実矩形は引き続き可視smokeで測定する。
 
@@ -482,11 +482,11 @@ Ctrl+Nの画面遷移を確認し、設定画面から未送信下書きを持�
 
 
 2026-12-09追記：Sessionタグ保存の実行中拒否・入力検証失敗statusが英語localeを通らず、日本語になる不具合を修正。2文言を翻訳経路へ統一し、英語辞書へ追加した。English GUI smokeで17件タグの拒否、dialogと入力の維持、修正入力の保存成功statusを実操作で確認する。保存後のSession一覧再描画でsmokeが古いSession DOM参照を使い続け、Workflowのアクセシブル名を取得できず受入れに失敗したため、同じSession IDで現行DOMを取り直す。保存状態のGUI smokeは、保存中の繰返し一覧pollをやめ、完了status・select再有効化の後に一度だけ永続値を読む。smoke helperのスコープ漏れも修正した。関連38 test成功。実Electron GUI smokeは301検査成功、Englishの状態・優先度・タグ拒否・タグ保存が合格。通常/最小/200%配置、操作標的、Accessibility Tree、contrast、dialog auditも有効。全Node suiteは1,006件中1,005成功・失敗0・skip 1（診断bundle symlink fixtureの環境EPERM）。実配布版smokeは別途未確認。
-2026-12-09追記：Rendererの動的状態・エラー表示を再走査し、JSON修復、prompt履歴、回答改訂、コピー／読み上げ、command approval、model選択・preset、接続profile、prompt/Msty/memory/profile取込、SillyTavern/Open WebUI、画像・音声処理の日本語固定status 39件と書式付き表示7件をlocale対応した。英語辞書の「確認中にカタログが変更されました」キーが実Rendererの「取込をやり直してください」と不一致だった既存検査の失敗も修正し、新しいRenderer status辞書テストで翻訳経路と書式引数を検証する。通常Node suiteは1,007件中1,006成功・失敗0・skip 1（診断fixture用symlink作成の環境EPERM）。Windows Electron smokeは301検査成功、Main/Settingsの操作標的、アクセシビリティ名、light/dark contrast、狭幅・200%表示、英語Session分類・タグ操作を確認。実測viewport 443×269pxでは主要領域の横overflow 0。GUI起動は完了しNode/Electron残留プロセスなし。未確認：今回の英語化対象それぞれを英語localeで個別操作する画面経路、Windows配布版での今回差分、macOS/Linux、実スクリーンリーダーと参加者評価。
+2026-12-09追記：Rendererの動的状態・エラー表示を再走査し、JSON修復、prompt履歴、回答改訂、コピー／読み上げ、command approval、model選択・preset、接続プロファイル、prompt/Msty/memory/profile取込、SillyTavern/Open WebUI、画像・音声処理の日本語固定status 39件と書式付き表示7件をlocale対応した。英語辞書の「確認中にカタログが変更されました」キーが実Rendererの「取込をやり直してください」と不一致だった既存検査の失敗も修正し、新しいRenderer status辞書テストで翻訳経路と書式引数を検証する。通常Node suiteは1,007件中1,006成功・失敗0・skip 1（診断fixture用symlink作成の環境EPERM）。Windows Electron smokeは301検査成功、Main/Settingsの操作標的、アクセシビリティ名、light/dark contrast、狭幅・200%表示、英語Session分類・タグ操作を確認。実測viewport 443×269pxでは主要領域の横overflow 0。GUI起動は完了しNode/Electron残留プロセスなし。未確認：今回の英語化対象それぞれを英語localeで個別操作する画面経路、Windows配布版での今回差分、macOS/Linux、実スクリーンリーダーと参加者評価。
 
-2026-12-09追記：English locale smokeに設定画面の接続profile追加・編集を追加し、画面上の英語statusとprofile選択一覧への反映を同一操作経路で確認する。表示・保存の辞書契約、smoke結果とWindows配布smoke gateを回帰testで接続する。Windows Electron GUI smokeは301項目成功、英語localeのSession状態・優先度・タグ検証／保存に加えてprofile追加・保存statusも成功。通常Node suiteは1,008件中1,007成功・失敗0・skip 1（診断fixture symlink作成の環境EPERM）。配置・dialog・高倍率監査も有効。個々の全39表示経路のEnglish操作、配布版の今回差分、macOS/Linux、スクリーンリーダー・参加者評価は未確認。
+2026-12-09追記：English locale smokeに設定画面の接続プロファイル追加・編集を追加し、画面上の英語statusとprofile選択一覧への反映を同一操作経路で確認する。表示・保存の辞書契約、smoke結果とWindows配布smoke gateを回帰testで接続する。Windows Electron GUI smokeは301項目成功、英語localeのSession状態・優先度・タグ検証／保存に加えてprofile追加・保存statusも成功。通常Node suiteは1,008件中1,007成功・失敗0・skip 1（診断fixture symlink作成の環境EPERM）。配置・dialog・高倍率監査も有効。個々の全39表示経路のEnglish操作、配布版の今回差分、macOS/Linux、スクリーンリーダー・参加者評価は未確認。
 
-2026-12-09追記：上記profile英語操作をWindows x64配布版で再実行。Electron 45.6.1 zip cacheを指定して作った`Ataraxia.exe`が起動し、GUI 301検査、Session状態／優先度／タグ編集、接続profile追加／編集の英語最終status、通常／高倍率配置とdialog auditが成功。ASARは1,058項目で、third-party notices同梱・開発ツール除外もpass。所有marker付き一時packageはrunnerが削除し、終了時にNode／Electronプロセスとsmoke一時directoryの残留なし。全39表示経路の個別英語操作、macOS/Linux、実スクリーンリーダー、参加者評価は未確認。
+2026-12-09追記：上記profile英語操作をWindows x64配布版で再実行。Electron 45.6.1 zip cacheを指定して作った`Ataraxia.exe`が起動し、GUI 301検査、Session状態／優先度／タグ編集、接続プロファイル追加／編集の英語最終status、通常／高倍率配置とdialog auditが成功。ASARは1,058項目で、third-party notices同梱・開発ツール除外もpass。所有marker付き一時packageはrunnerが削除し、終了時にNode／Electronプロセスとsmoke一時directoryの残留なし。全39表示経路の個別英語操作、macOS/Linux、実スクリーンリーダー、参加者評価は未確認。
 
 2026-12-09追記：English localeのprofile編集でloopback外hostを入力して保存すると、拒否理由を表示しながら入力欄の値を保つ。保存済みprofileのhostが変化しないことを読み戻し、loopback hostへ訂正して再保存できることを実操作gateへ追加。初回smokeでは辞書の実際の英訳と期待文字列が食い違う検査誤りを検出し、実辞書表示に合わせた後に開発版・Windows x64配布版双方の301項目GUI smokeが成功。双方でvalidation拒否・保存値不変がpass、配置・dialog・高倍率監査もvalid。全Node suiteは1,008件中1,007成功・失敗0・skip 1（symlink fixture作成の環境`EPERM`）。配布ASAR 1,058項目、third-party notices同梱、開発tools除外、smoke所有一時package削除、Node／Electron残留なし。
 
@@ -513,7 +513,7 @@ Ctrl+Nの画面遷移を確認し、設定画面から未送信下書きを持�
 
 2026-12-09追記：操作棚卸しで見つけた個人メモリ管理dialogの取消button未操作をsmokeへ追加。前後のカタログfingerprint／内容不変、取消status、dialog閉鎖、trigger focus復帰を確認する。実Electronでは追加後にfocusだけがfalseとなり、取消handler共通終了処理が無効化中の起点buttonへfocusを戻していた。smokeで古いProject row参照を使っていた問題も現行DOMからbuttonを取り直す形へ直し、製品側は再有効化してからfocusを復帰する。失敗するsmoke契約を先に追加した後、修正後のWindows Electron smokeは317検査成功・失敗0。空カタログへの取消fixture追加と、取消後に通常の保存経路が続くことも確認した。
 
-2026-12-09追記：操作棚卸しで未操作だった接続profileのCompletion path、Tokenizer path、Embedding Model ID、Embedding pathを実GUI smokeへ追加。合成profileへ非既定値を入力し、作成後にApplication経由で再読込した4値と画面表示値が一致することをCRUD gateへ接続した。profile editorはフォーム全体を単一Grid領域に置き、各label/inputをDOM順に一列配置、入力欄は親幅100%とするCSSを確認。実Electronでの追加・保存・再読込を確認し、通常・最小・高倍率の配置監査も通過。Windows GUI smokeは318検査成功、失敗0。最初の実行ではcaption結果待ちだけが失敗し、次の同条件実行は成功したため、caption経路には間欠的失敗の調査を残す。全Node suiteは1,021件中1,020成功、失敗0、skip 1（symlink fixture作成が環境EPERM）。このskipと間欠的caption失敗は合格扱いしない。
+2026-12-09追記：操作棚卸しで未操作だった接続プロファイルのCompletion path、Tokenizer path、Embedding Model ID、Embedding pathを実GUI smokeへ追加。合成profileへ非既定値を入力し、作成後にApplication経由で再読込した4値と画面表示値が一致することをCRUD gateへ接続した。profile editorはフォーム全体を単一Grid領域に置き、各label/inputをDOM順に一列配置、入力欄は親幅100%とするCSSを確認。実Electronでの追加・保存・再読込を確認し、通常・最小・高倍率の配置監査も通過。Windows GUI smokeは318検査成功、失敗0。最初の実行ではcaption結果待ちだけが失敗し、次の同条件実行は成功したため、caption経路には間欠的失敗の調査を残す。全Node suiteは1,021件中1,020成功、失敗0、skip 1（symlink fixture作成が環境EPERM）。このskipと間欠的caption失敗は合格扱いしない。
 
 2026-12-09追記：profile endpoint4欄の値round-tripと実矩形を追加監査。Windows Electron smokeでフォームx=425～1213.7（幅788.7）、viewport 1266×788 CSS px、4 inputは同じ左右端に揃い各高さ44px、各labelは対応inputの直上、次rowとの縦間隔は正で重なり0。4欄は設定の縦スクロール領域で到達できる。測定値をGUI smoke summaryに保持し、319検査成功で終了した。caption操作の間欠失敗を調査し、対象Session名・aria-pressed・Composer／media有効状態を25ms間隔で4回連続確認してから実行する安定待ちを追加。修正後smokeでcaption・明示挿入・送信なしを含む全検査が成功。最終Node suiteは1,022件中1,021成功、失敗0、skip 1（診断bundle testのsymlink fixtureが環境EPERMで作成不可）。
 

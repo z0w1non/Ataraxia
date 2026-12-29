@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectAttachmentMediaProfile, createAttachmentMediaProcessingApplication } from '../../src/application/attachment-media-profile.js';
 
-test('直接入力できない媒体には対応するローカル処理プロファイルを選ぶ', () => {
+test('直接入力できないメディアには対応するローカル処理プロファイルを選ぶ', () => {
   const settings = { active_connection_profile_id: 'text', connection_profiles: [
     { id: 'text', protocol: 'openai-chat-completions', input_media_types: [] },
     { id: 'vision', protocol: 'openai-chat-completions', input_media_types: ['image'] },

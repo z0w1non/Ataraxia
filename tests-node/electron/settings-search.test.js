@@ -6,7 +6,32 @@ import { runInNewContext } from 'node:vm';
 import { resolveSettingsSearchGroup, resolveSettingsSearchGroups, resolveSettingsSearchTarget, connectSettingsSearch, renderConfigurationSettingReferences,
   scheduleSettingsFrame, connectSettingsSearchInset } from '../../src/electron/settings-search.js';
 import { createLocaleTextTranslator } from '../../src/electron/ui-localization.js';
+import { collectSettingsSearchEntries, searchSettingsEntries } from '../../src/electron/settings-search-index.js';
 import { assessSettingsSearchSmoke, settingsSearchSmokeScript, inspectSettingsSearchStickyNavigation, inspectFocusedSettingsSearch } from '../../src/electron/gui-smoke-settings-search.js';
+
+test('設定検索は非表示タブも索引に含め、部分入力で対象を返す', () => {
+  const control = label => ({ tagName: 'H3', textContent: label, getAttribute: () => null,
+    closest: selector => selector === '[data-settings-subpage]' ? { dataset: { settingsSubpage: 'workflow' } } : null });
+  const first = control('表示設定'), second = control('構造化状態の定義');
+  const root = {
+    querySelectorAll: () => [
+      { hidden: false, dataset: { settingsContent: 'display' }, querySelectorAll: () => [first] },
+      { hidden: true, dataset: { settingsContent: 'structured-state' }, querySelectorAll: () => [second] },
+    ],
+    querySelector: selector => ({ textContent: selector }),
+  };
+  const entries = collectSettingsSearchEntries(root);
+  assert.deepEqual(searchSettingsEntries(entries, '構造化状').map(entry => entry.target), [second]);
+  assert.equal(searchSettingsEntries(entries, '構造化状')[0].page, 'structured-state');
+  assert.deepEqual(searchSettingsEntries(entries, '存在しない'), []);
+});
+
+test('作業手順の自動設計は生成設定の実際の操作へ移動する', () => {
+  for (const query of ['作業手順を自動設計する', 'Design work steps automatically']) {
+    assert.equal(resolveSettingsSearchGroup(query), 'generation');
+    assert.equal(resolveSettingsSearchTarget(query), 'core-workflow-enabled');
+  }
+});
 
 test('局所設定検索は実入力の表示と解除後の復元を確認する', async () => {
   const group = { open: false, checkVisibility: () => true };
@@ -136,7 +161,7 @@ test('固定検索欄の実寸を設定内容のスクロール余白へ反映�
   inset.disconnect();
   assert.equal(disconnected, true);
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
-  assert.ok(css.includes('#settings-content [id] { scroll-margin-block-start: calc(var(--settings-search-inset'));
+  assert.ok(css.includes('#settings-content :is([id], input, select, textarea, button, h3, h4, legend) { scroll-margin-block-start: calc(var(--settings-search-inset'));
   assert.ok(projectUi.includes('connectSettingsSearchInset({'));
   assert.ok(settingsSearchSmokeScript.includes('occludedBySearch'));
   assert.ok(settingsSearchSmokeScript.includes('!occludedBySearch'));
@@ -333,12 +358,12 @@ test('設定検索のEnterは曖昧でない検索先へキーボードフォー
   assert.equal(focusCalls.length, 1, '曖昧な複数sectionから一方を黙ってfocusしない');
 });
 
-test('設定見出しにあるOpenAPI・Web検索・コマンド・接続profile名を個別sectionへ対応付ける', () => {
+test('設定見出しにあるOpenAPI・Web検索・コマンド・接続プロファイル名を個別sectionへ対応付ける', () => {
   assert.equal(resolveSettingsSearchGroup('OpenAPI連携'), 'openapi');
   assert.equal(resolveSettingsSearchGroup('Web検索設定'), 'web-search');
   assert.equal(resolveSettingsSearchGroup('SearXNG互換API endpoint'), 'web-search');
   assert.equal(resolveSettingsSearchGroup('グローバルなコマンド許可規則'), 'command');
-  assert.equal(resolveSettingsSearchGroup('接続profileを管理'), 'model-profile');
+  assert.equal(resolveSettingsSearchGroup('接続プロファイルを管理'), 'model-profile');
   assert.equal(resolveSettingsSearchGroup('OpenAPI settings'), 'openapi');
   assert.equal(resolveSettingsSearchGroup('settings'), 'general');
 });
@@ -360,7 +385,8 @@ test('token単独は一致するモデル・MCP設定を併記し、文脈語が
     open: false, scrollCount: 0, scrollIntoView() { this.scrollCount += 1; },
   }]));
   const translate = createLocaleTextTranslator({}, {}, staticEnglish);
-  connectSettingsSearch({ input, status, groups, translate });
+  connectSettingsSearch({ input, status, groups, translate,
+    findEntries: () => [{ target: groups.model }, { target: groups.tools }] });
   input.value = 'token'; handler();
   assert.equal(groups.model.open, true);
   assert.equal(groups.tools.open, true);
@@ -385,7 +411,7 @@ test('モデル設定の実ラベルである画像・音声・Embedding・GGUF�
   }
 });
 
-test('Tokenizer API pathの検索はnestedな接続profile管理を開く', () => {
+test('Tokenizer API pathの検索はnestedな接続プロファイル管理を開く', () => {
   for (const query of ['tokenizer', 'Tokenizer API path', 'TOKENIZER API']) {
     assert.equal(resolveSettingsSearchGroup(query), 'model-profile', query);
   }
@@ -667,7 +693,7 @@ test('検索sectionがネストしている場合は親も展開し、他の設�
     open: false, scrollIntoView() {},
   }]));
   connectSettingsSearch({ input, status, groups });
-  input.value = '接続profile'; handler();
+  input.value = '接続プロファイル'; handler();
   assert.equal(groups.model.open, true);
   assert.equal(groups['model-profile'].open, true);
   assert.equal(groups.general.open, false);
@@ -700,4 +726,42 @@ test('検索描画の安定判定はスクロール・寸法・表示領域の�
     assert.equal(isStableSearchLayout(sample, { ...sample, ...change }), false);
   }
   assert.equal(isStableSearchLayout(null, sample), false);
+});
+
+test('非表示画面でネイティブスクロールが動かない場合も検索先を表示する', () => {
+  const handlers = {};
+  const input = { value: '', addEventListener: (name, callback) => { handlers[name] = callback; } };
+  const scrollContainer = { clientHeight: 600, scrollTop: 40 };
+  const group = { open: false, scrollIntoView() {}, getBoundingClientRect: () => ({ top: 700, height: 30 }) };
+  connectSettingsSearch({ input, status: {}, groups: { 'web-search': group }, scrollContainer });
+  input.value = 'Web検索設定';
+  handlers.input();
+  assert.equal(scrollContainer.scrollTop, 620);
+});
+
+test('狭い画面では長い検索先の先頭を固定検索欄の下へ移動する', () => {
+  const handlers = {};
+  const input = { value: 'Synthetic group', addEventListener: (name, callback) => { handlers[name] = callback; } };
+  const scrollContainer = { clientHeight: 367, scrollTop: 1139 };
+  const target = { scrollIntoView() {}, getBoundingClientRect: () => ({ top: 0, bottom: 299, height: 299 }) };
+  connectSettingsSearch({ input, status: {}, groups: {}, scrollContainer, getScrollInset: () => 110,
+    findEntries: () => [{ target }] });
+  handlers.input();
+  assert.equal(scrollContainer.scrollTop, 1019);
+});
+
+test('参照情報の描画後も選択した検索先を再表示する', async () => {
+  const handlers = {};
+  const input = { value: '', addEventListener: (name, callback) => { handlers[name] = callback; } };
+  let scrolls = 0, resolveReferences;
+  const target = { scrollIntoView() { scrolls++; } };
+  connectSettingsSearch({ input, status: {}, groups: {}, findEntries: () => [{ target }],
+    searchReferences: () => new Promise(resolve => { resolveReferences = resolve; }) });
+  input.value = 'Synthetic unique';
+  handlers.input();
+  assert.equal(scrolls, 1);
+  await Promise.resolve();
+  resolveReferences([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scrolls, 2);
 });

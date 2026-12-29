@@ -34,6 +34,13 @@ test('右クリックとその他の操作ボタンは同じセッションPopov
   assert.match(styles, /button-with-icon\[data-icon="trash"\]::before\s*\{[^}]*trash\.svg/u);
 });
 
+test('サブメニューの寸法が変化したとき起点に合わせて再配置する', async () => {
+  const menu = await readFile(new URL('../../src/electron/react-session-menu.js', import.meta.url), 'utf8');
+  assert.match(menu, /new ResizeObserver\(reposition\)/u);
+  assert.match(menu, /sizeObserver\.observe\(target\)/u);
+  assert.match(menu, /sizeObserver\.disconnect\(\)/u);
+});
+
 test('展開後のプロジェクト名とセッション名の間に罫線を描画しない', () => {
   const section = styles.match(/\.project-sessions\s*\{([^}]*)\}/u)?.[1] ?? '';
   assert.doesNotMatch(section, /border-top\s*:/u);

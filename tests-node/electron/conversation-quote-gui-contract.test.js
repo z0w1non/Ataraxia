@@ -1,5 +1,16 @@
 import test from 'node:test';
 
+test('会話項目メニューは画面内に配置し閉じるとトップレイヤーから取り除く', async () => {
+  const [ui, css] = await Promise.all([
+    readFile(new URL('../../src/electron/project-ui.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(ui, /menu\.setAttribute\('popover', 'manual'\)/u);
+  assert.match(ui, /menu\.showPopover\(\);[\s\S]*?resolveContextMenuPosition\(/u);
+  assert.match(ui, /menu\.matches\(':popover-open'\)\) menu\.hidePopover\(\)/u);
+  assert.match(css, /\.conversation-entry-context-menu\[popover\]:popover-open\s*\{[^}]*position: fixed/u);
+});
+
 test('引用の選択と挿入は非表示でも検証し、実ポインターは表示側に残す', async () => {
   const [main, shared, runner] = await Promise.all([
     readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8'),

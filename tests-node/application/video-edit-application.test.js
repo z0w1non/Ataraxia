@@ -5,6 +5,26 @@ import { createVideoEditApplication } from '../../src/application/video-edit-app
 const source = { kind: 'video', id: '12345678-1234-4123-8123-123456789abc', sha256: 'a'.repeat(64) };
 const output = { kind: 'video', id: '12345678-1234-4123-8123-123456789abd', sha256: 'b'.repeat(64) };
 
+test('非同期編集でも実際に指定した条件を保存記録に保持する', async () => {
+  const settings = { speed: 2, crop: { x: 2, y: 4, width: 100, height: 80 } };
+  let rendered, recorded;
+  const edit = createVideoEditApplication({
+    readAuthorized: async () => {
+      settings.speed = 3; settings.crop.x = 8;
+      return { path: 'source.mp4', sha256: source.sha256 };
+    },
+    editVideo: async (_path, options) => {
+      rendered = structuredClone(options);
+      options.crop.x = 10;
+      return { operation: { file: 'output.mp4' }, metadata: {} };
+    },
+    save: async data => { recorded = data.edit; return output; }, release: async () => {}
+  });
+  await edit({ source, edit: settings });
+  assert.deepEqual(rendered, { speed: 2, crop: { x: 2, y: 4, width: 100, height: 80 } });
+  assert.deepEqual(recorded, rendered);
+});
+
 test('動画編集は権限と指紋を照合して派生元を保存し、一時出力を解放する', async () => {
   const calls = [], operation = { file: 'synthetic.mp4' };
   const edit = createVideoEditApplication({

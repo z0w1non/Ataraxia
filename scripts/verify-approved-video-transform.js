@@ -49,7 +49,12 @@ if (renewed) {
   }
 }
 if (process.exitCode) throw new Error('Video capacity unavailable before request.');
-const ledger = path.resolve(renewed ? 'runtime/approved-video-transform-renewed-evaluation.jsonl' : 'runtime/approved-video-transform-evaluation.jsonl');
+const runId = process.env.ATARAXIA_EVAL_RUN_ID;
+if (runId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(runId)) {
+  throw new Error('評価実行 ID が無効です。');
+}
+const ledgerName = renewed ? 'approved-video-transform-renewed-evaluation' : 'approved-video-transform-evaluation';
+const ledger = path.resolve(`runtime/${ledgerName}${runId ? '-' + runId : ''}.jsonl`);
 const handle = await open(ledger, 'wx');
 await handle.writeFile(JSON.stringify({ phase: 'start', deadline, maxRequests: 1 }) + '\n'); await handle.close();
 const isolated = createTestUserDataEnvironment(process.cwd());

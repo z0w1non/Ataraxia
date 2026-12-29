@@ -8,7 +8,7 @@ export function validateMediaCheckpoint(name, reference) {
   return { kind: reference.kind, id: reference.id, sha256: reference.sha256 };
 }
 
-// セッションの識別子だけを媒体の生成元として保存する。
+// セッションの識別子だけをメディアの生成元として保存する。
 export function validateMediaOriginSession(value) {
   if (value == null) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)

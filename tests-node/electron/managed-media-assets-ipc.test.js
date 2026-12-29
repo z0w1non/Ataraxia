@@ -2,6 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from '../../src/electron/managed-media-assets-ipc.js';
 
+test('進捗通知先が閉じても取得処理の結果を失わない', async () => {
+  const handlers = new Map();
+  const window = { isDestroyed: () => false, webContents: { id: 4, getURL: () => 'file:///app',
+    send: () => { throw new Error('WebContents destroyed'); } } };
+  const event = { sender: { id: 4 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const dispose = registerManagedMediaAssetsIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window, confirm: async () => true,
+    createInstaller: () => async (_id, { onProgress }) => {
+      onProgress({ phase: 'complete' });
+      return { version: '1' };
+    }
+  });
+  try {
+    assert.deepEqual(await handlers.get('ataraxia:media-assets:install')(event), { ok: true, version: '1' });
+  } finally { dispose(); }
+});
+
 test('取得済み音声認識と埋め込みだけを信頼済みの保存先で登録する', async () => {
   const handlers = new Map(), registrations = [];
   const window = { webContents: { id: 1, getURL: () => 'file:///app' } };

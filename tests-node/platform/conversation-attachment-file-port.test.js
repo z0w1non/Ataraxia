@@ -32,7 +32,7 @@ function fixture(selected, overrides = {}) {
   return { port, writes, options: () => options };
 }
 
-test('共通選択は文書と画像・音声を判別し、外部媒体を安全な保存先へ取り込む', async () => {
+test('共通選択は文書と画像・音声を判別し、外部メディアを安全な保存先へ取り込む', async () => {
   const { port, writes, options } = fixture([path.join(root, 'notes.md'), path.resolve('C:/synthetic/input.png')]);
   const result = await port.pick({ workspaceRoot: root });
   assert.deepEqual(options().properties, ['openFile', 'multiSelections']);
@@ -43,7 +43,7 @@ test('共通選択は文書と画像・音声を判別し、外部媒体を安�
   assert.equal(writes.length, 2);
 });
 
-test('音声を判別し、不正な媒体やリンクは書込み前に拒否する', async () => {
+test('音声を判別し、不正なメディアやリンクは書込み前に拒否する', async () => {
   const { port } = fixture([path.resolve('C:/synthetic/input.wav')]);
   assert.equal((await port.pick({ workspaceRoot: root }))[0].kind, 'audio');
   const unsafe = fixture([path.resolve('C:/synthetic/input.png')], {

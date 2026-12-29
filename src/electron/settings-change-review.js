@@ -3,7 +3,7 @@ export function createSettingsChangeReview(path, current, next, defaultValue) {
     current, next, defaultValue,
     changed: JSON.stringify(current) !== JSON.stringify(next),
     hasDefault: defaultValue !== undefined,
-    sensitive: path === 'koboldcpp.startup_parameters',
+    sensitive: ['koboldcpp.startup_parameters', 'llama_cpp.startup_parameters'].includes(path),
     scope: path === 'interface_language' || path.startsWith('koboldcpp.') ? 'restart' : 'immediate',
   };
 }

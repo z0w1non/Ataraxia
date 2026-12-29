@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { createPoseControlPng } from './pose-control-fixture.js';
+import { createPoseControlPng, createPoseComparisonRequests } from './pose-control-fixture.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
@@ -15,9 +15,11 @@ import { createMediaCapacityApplication } from '../src/application/media-capacit
 import { createNodeMediaCapacityAdapter } from '../src/platform/node-media-capacity-adapter.js';
 import { nvidiaCapacityQueryArguments, parseNvidiaCapacityQuery } from '../src/platform/electron-media-gpu-inventory.js';
 
-const visual = process.argv[2] === '--approved-openpose-visual';
+const paired = process.argv[2] === '--approved-openpose-paired';
+const visual = process.argv[2] === '--approved-openpose-visual' || paired;
 if (process.platform !== 'win32' || (!visual && process.argv[2] !== '--evaluate-openpose')) throw Error('Explicit execution required');
-const maxDuration = visual ? 840000 : 480000;
+if (paired && !process.stdin.isTTY) throw Error('姿勢比較の目視確認には対話端末が必要です。');
+const maxDuration = paired ? 900000 : visual ? 840000 : 480000;
 const deadline = process.env.ATARAXIA_EVAL_DEADLINE_MS === undefined ? Date.now() + maxDuration
   : Number(process.env.ATARAXIA_EVAL_DEADLINE_MS);
 if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) throw new Error('評価期限が無効です。');
@@ -58,17 +60,21 @@ try {
   const source = await storage.importReference(createPoseControlPng(768));
   const runtime = createManagedImageGeneration({ directory: isolated.root, catalog, installer, backendManager: manager,
     checkCapacity, authorizeBackend: async () => true, storage });
-  const begin = Date.now();
-  const result = await runtime.generate({ modelId:'sdxl-base-1', prompt:'Full body illustration of a standing person, one arm raised above the head, the other arm hanging down, neutral background',
-    negative:'', width:768,height:768,steps:20,cfg:6,seed:401,
-    control:{id:'controlnet-openpose-sdxl',imageId:source.id,strength:0.8,start:0,end:1} },{signal});
-  const saved = await storage.read(result.id);
-  if (saved.metadata.control?.imageId !== source.id || saved.metadata.control?.sha256 !== resolveMediaModelAsset('controlnet-openpose-sdxl').sha256
-      || saved.metadata.width !== 768 || saved.metadata.height !== 768) throw Error('Invalid output');
-  console.log(JSON.stringify({result:'pass',images:1,elapsedMs:Date.now()-begin,sha256:saved.metadata.sha256,width:768,height:768}));
+  const begin = Date.now(), results = [];
+  for (const request of createPoseComparisonRequests(source.id).slice(0, paired ? 2 : 1)) {
+    const result = await runtime.generate(request, { signal });
+    const saved = await storage.read(result.id);
+    if ((request.control ? saved.metadata.control?.imageId !== source.id
+        || saved.metadata.control?.sha256 !== resolveMediaModelAsset('controlnet-openpose-sdxl').sha256 : Boolean(saved.metadata.control))
+        || saved.metadata.width !== 768 || saved.metadata.height !== 768) throw Error('Invalid output');
+    results.push({ controlled: Boolean(request.control), id: result.id, sha256: saved.metadata.sha256 });
+  }
+  console.log(JSON.stringify({ result: 'pass', images: results.length, elapsedMs: Date.now() - begin,
+    ...(paired ? { results } : { sha256: results[0].sha256 }), width: 768, height: 768 }));
   if (visual) {
     await manager.close(); closed = true;
-    console.log(JSON.stringify({visualFile:path.join(isolated.root, 'generated-images', result.id + '.png')}));
+    for (const result of results) console.log(JSON.stringify({ controlled: result.controlled,
+      visualFile: path.join(isolated.root, 'generated-images', result.id + '.png') }));
     if (process.stdin.isTTY) {
       input = createInterface({input:process.stdin, output:process.stdout});
       await input.question('目視確認後に Enter を押すと所有領域を清掃します。', {signal});

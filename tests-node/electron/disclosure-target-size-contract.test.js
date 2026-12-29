@@ -35,7 +35,7 @@ test('details summaryと可視buttonの44 CSS px最低高をGUI smokeが実矩�
   assert.ok(/#settings-panel label\.ui-label:has\(> input\.ui-input\[type="checkbox"\]\)\s*\{[^}]*min-height:\s*44px;/u.test(styles),
     '設定のチェックボックスは文字高でなく共通44 CSS px領域を確保してください');
   assert.ok(/#model-profile-media-types label\.ui-label\s*\{[^}]*min-width:\s*44px;/u.test(styles),
-    'メディア能力checkboxのlabelにも44 CSS px以上の横方向操作領域を確保してください');
+    'メディアの入力能力checkboxのlabelにも44 CSS px以上の横方向操作領域を確保してください');
   const report = await readFile(new URL('./gui-smoke-report.js', import.meta.url), 'utf8');
   assert.ok(/disclosureTargets/u.test(report), 'レポートへ要約済みの標的寸法を保存してください');
   assert.ok(/buttonTargets/u.test(report), 'レポートへ可視button寸法を保存してください');

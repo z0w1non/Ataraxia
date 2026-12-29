@@ -47,6 +47,19 @@ test('形式の偽装と異なるファイルの応答を拒否する', async ()
   }
 });
 
+test('読み込み中に添付または作業領域が変わった場合は返さない', async () => {
+  for (const change of ['attachment', 'workspace']) {
+    const { ports } = fixture();
+    let changed = false;
+    const read = ports.readSelected;
+    ports.readSelected = async value => { const result = await read(value); changed = true; return result; };
+    ports.getConversation = async () => ({ entries: [{ entry_id: 'entry-a', kind: 'user_query',
+      attachments: [changed && change === 'attachment' ? 'images/b.png' : 'images/a.png'] }] });
+    ports.resolveWorkspace = async () => changed && change === 'workspace' ? '/other' : '/workspace';
+    await assert.rejects(readConversationMediaPreview(request, ports), /unavailable/u);
+  }
+});
+
 test('動画プレビューは保存済み添付だけを読み、モデル入力形式を拡張しない', async () => {
   const bytes = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
   const media = { kind: 'video', path: 'clips/a.mp4', mime_type: 'video/mp4',

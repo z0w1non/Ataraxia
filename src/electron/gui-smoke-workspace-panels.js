@@ -94,6 +94,21 @@ export async function inspectWorkspacePanels() {
     const imageWidth = find('generated-image-width'), initialWidth = imageWidth.value;
     const series = find('generated-image-series'), initialSeries = series.checked;
     try {
+      // 動画・音声・効果音も実際の詳細欄と専用画面の双方向同期を確認する。
+      for (const [mediaKind, sourceId, candidate] of [['video', 'video-generation-frames', '25'],
+        ['speech', 'speech-quality-attempts', '3'], ['effect', 'sound-effect-seed', '1234']]) {
+        kind.value = mediaKind; kind.dispatchEvent(new Event('change', { bubbles: true }));
+        const source = find(sourceId), mirror = find('workspace-media-' + sourceId);
+        if (!source || !mirror || mirror.labels?.length !== 1) throw new Error('Media control is missing: ' + sourceId);
+        const originalValue = source.value, changedValue = originalValue === candidate ? source.min : candidate;
+        try {
+          if (changedValue === originalValue) throw new Error('Media control has no alternate value: ' + sourceId);
+          mirror.value = changedValue; mirror.dispatchEvent(new Event('input', { bubbles: true }));
+          if (source.value !== changedValue) throw new Error('Media control did not update: ' + sourceId);
+          source.value = originalValue; source.dispatchEvent(new Event('input', { bubbles: true }));
+          if (mirror.value !== originalValue) throw new Error('Media control did not refresh: ' + sourceId);
+        } finally { source.value = originalValue; source.dispatchEvent(new Event('input', { bubbles: true })); }
+      }
       kind.value = 'image'; kind.dispatchEvent(new Event('change', { bubbles: true }));
       const width = find('workspace-media-generated-image-width');
       if (!width || !find('workspace-media-generated-image-model') || !find('workspace-media-generated-image-workflow')) {

@@ -10,8 +10,9 @@ function ProfileImage({ profile, loadIcon }) {
       .then((url) => { if (current) setSource(url); }).catch(() => {});
     return () => { current = false; };
   }, [profile?.kind, profile?.id, profile?.has_icon, loadIcon]);
-  return element('img', { className: 'roleplay-profile-icon', alt: '', hidden: !profile?.has_icon,
-    ...(source ? { src: source } : {}) });
+  return element('span', { className: 'roleplay-profile-icon-slot', 'aria-hidden': true },
+    element('img', { className: 'roleplay-profile-icon', alt: '', hidden: !source,
+      ...(source ? { src: source } : {}) }));
 }
 
 export function RoleplayProfilePanel({ profiles, translate, loadIcon, onAdd, onEdit, onRemove, onDuplicate }) {
@@ -23,7 +24,7 @@ export function RoleplayProfilePanel({ profiles, translate, loadIcon, onAdd, onE
   }, element('legend', null, translate(kind === 'persona' ? 'ペルソナ' : 'キャラクター')),
   profiles.filter((profile) => profile.kind === kind).map((profile) => element('div', {
     key: profile.id, className: 'roleplay-profile-row', 'data-roleplay-id': profile.id,
-  }, element(ProfileImage, { profile, loadIcon }), element('span', null, profile.name),
+  }, element(ProfileImage, { profile, loadIcon }), element('span', { className: 'roleplay-profile-name' }, profile.name),
   button('編集', 'edit-last', () => onEdit(profile)), button('削除', 'trash', () => onRemove(profile)),
   onDuplicate ? button('複製', 'copy', () => onDuplicate(profile), { 'data-roleplay-duplicate': '' }) : null)),
   button('追加', 'add', () => onAdd(kind), { 'data-roleplay-add': '' })));

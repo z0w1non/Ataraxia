@@ -105,6 +105,7 @@ test('日本語・英語の参照定義は同じ安全な設定パスだけを�
     'koboldcpp.paths.transcription_model_file', 'koboldcpp.paths.embedding_model_file', 'koboldcpp.paths.executable',
     'koboldcpp.startup_parameters', 'koboldcpp.release_tag', 'koboldcpp.sha256', 'koboldcpp.connection_profiles',
     'koboldcpp.active_connection_profile_id', 'koboldcpp.request_parameters.stop',
+    'llama_cpp.executable', 'llama_cpp.startup_parameters',
   ];
   const applicationPaths = collectLeafPaths(Object.fromEntries(applicationConfigKeys.map((key) => [key, defaults[key]]))).sort();
   const classifiedPaths = [...paths.Japanese, ...excludedConfigPaths].sort();

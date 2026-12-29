@@ -33,6 +33,14 @@ import { outcomeCorePrompt, createOutcomeSchema, removeOutcomeNotes } from './co
 import { roleIdCorePrompt, createRoleIdSchema, expandRoleIds } from './core-role-id-experiment.js';
 import { resolveEvaluationCatalogModel } from './core-evaluation-catalog.js';
 import { coreWorkDesignCases } from './core-work-design-cases.js';
+import { coreCoverageCases } from './core-coverage-cases.js';
+import { coverageReviewInstruction, needsCoverageReview, withCoverageDraft } from './core-coverage-review-experiment.js';
+import { minimalPlanningPrompt } from './core-minimal-planning-prompt.js';
+import { applyWorkGate, createWorkGateSchema, workGateInstruction } from './core-work-gate-experiment.js';
+import { createDecisionFirstSchema } from './core-output-order-experiment.js';
+import { boundaryExamples } from './core-boundary-examples-experiment.js';
+import { createPositionPlanSchema, expandPositionPlan } from './core-position-plan-experiment.js';
+import { withPreviousCorePurposes } from './core-legacy-catalog-experiment.js';
 import { decompositionInstruction, responsibilityInstruction } from './core-decomposition-prompt.js';
 import { coreAnswerQualityCases, checkCoreAnswerFacts } from './core-answer-quality-cases.js';
 import { directAnswerPurpose, directAnswerQualityInstruction as reporterQualityInstruction } from '../src/domain/direct-answer-instructions.js';
@@ -68,10 +76,10 @@ if (!['product', 'catalog'].includes(coreSchemaVariant)) throw new Error('Invali
 if (!['baseline', 'quality', 'scoped', 'persona', 'character', 'named'].includes(reporterVariant)) throw new Error('Invalid reporter evaluation variant.');
 const executeAnswers = suite.startsWith('answer_') || suite.startsWith('scenario_') || suite.startsWith('history_') || ['adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria'].includes(suite);
 if (!['product', 'configured', 'candidate', 'greedy'].includes(generationPolicy)) throw new Error('Invalid Core generation policy.');
-if (!['baseline', 'compact', 'guided', 'decision', 'reviewed', 'japanese', 'per_role', 'outcome', 'last_goal', 'catalog_only', 'independent', 'answer_boundary', 'demonstrated', 'expanded', 'bilingual', 'role_id', 'decomposition', 'responsibilities', 'scenario_scope'].includes(promptVariant)) throw new Error('Invalid prompt variant.');
+if (!['baseline', 'compact', 'guided', 'decision', 'reviewed', 'japanese', 'per_role', 'outcome', 'last_goal', 'catalog_only', 'independent', 'answer_boundary', 'demonstrated', 'expanded', 'bilingual', 'role_id', 'decomposition', 'responsibilities', 'scenario_scope', 'coverage_review', 'compact_ids', 'role_strings', 'minimal_product', 'work_gate', 'decision_first', 'boundary_examples', 'position_plan', 'legacy_catalog', 'legacy_verifier'].includes(promptVariant)) throw new Error('Invalid prompt variant.');
 const deadline = process.env.CORE_EVALUATION_DEADLINE_MS ? Number(process.env.CORE_EVALUATION_DEADLINE_MS) : null;
 const maxCalls = process.env.CORE_EVALUATION_MAX_CALLS ? Number(process.env.CORE_EVALUATION_MAX_CALLS) : null;
-if (!root || !path.isAbsolute(root) || !['probe', 'smoke', 'pilot', 'development', 'held_out', 'all', 'general_probe', 'general_dev', 'general_reserved', 'general_boundary', 'adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria', 'planning_dev', 'planning_holdout', 'planning_confirmation', 'answer_dev', 'answer_confirm', 'scenario_dev', 'scenario_confirm', 'history_dev', 'history_confirm', 'history_verification', 'history_style', 'history_order'].includes(suite)
+if (!root || !path.isAbsolute(root) || !['probe', 'smoke', 'pilot', 'development', 'held_out', 'all', 'general_probe', 'general_dev', 'general_reserved', 'general_boundary', 'adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria', 'planning_dev', 'planning_holdout', 'planning_confirmation', 'coverage_dev', 'coverage_confirm', 'answer_dev', 'answer_confirm', 'scenario_dev', 'scenario_confirm', 'history_dev', 'history_confirm', 'history_verification', 'history_style', 'history_order'].includes(suite)
     || !names.length || new Set(names).size !== names.length || names.some(name => !resolveModel(name))
     || (deadline !== null && (!Number.isSafeInteger(deadline) || deadline <= Date.now()))
     || (maxCalls !== null && (!Number.isSafeInteger(maxCalls) || maxCalls < 1))) {
@@ -88,6 +96,7 @@ let cases = suite === 'history_order' ? coreRoleplayOrderCases() : suite === 'hi
   : suite.startsWith('history_') ? coreHistoryCases(suite === 'history_dev' ? 'dev' : suite === 'history_verification' ? 'verification' : 'confirm')
   : suite.startsWith('scenario_') ? coreScenarioCases(suite === 'scenario_dev' ? 'dev' : 'confirm')
   : suite.startsWith('answer_') ? coreAnswerQualityCases(suite === 'answer_dev' ? 'dev' : 'confirm')
+  : suite.startsWith('coverage_') ? coreCoverageCases(suite === 'coverage_dev' ? 'dev' : 'confirm')
   : suite.startsWith('planning_') ? coreWorkDesignCases(suite === 'planning_dev' ? 'dev' : suite === 'planning_holdout' ? 'holdout' : 'confirmation')
   : suite === 'adaptive_criteria' ? adaptiveCriteriaHoldout : suite === 'adaptive_chat' ? adaptiveChatHoldout : suite === 'adaptive_validation' ? adaptiveValidationHoldout : suite === 'adaptive_final' ? adaptiveHoldout : suite.startsWith('general_') ? coreGeneralCases(suite === 'general_reserved' ? 'reserved' : 'development')
   : corpus.flatMap(({ name, benchmark }) => selectCoreCases(benchmark, suite)
@@ -97,6 +106,13 @@ if (process.env.CORE_HISTORY_STYLE_INDICES) {
   const indices = process.env.CORE_HISTORY_STYLE_INDICES.split(',').map(Number);
   if (!indices.length || indices.some(index => !Number.isInteger(index) || index < 0 || index >= cases.length)
       || new Set(indices).size !== indices.length) throw new Error('Invalid style case indices.');
+  cases = cases.filter((_, index) => indices.includes(index));
+}
+if (process.env.CORE_HISTORY_CASE_INDICES) {
+  if (!['history_dev', 'history_confirm', 'history_verification'].includes(suite)) throw new Error('History selection requires a history case suite.');
+  const indices = process.env.CORE_HISTORY_CASE_INDICES.split(',').map(Number);
+  if (!indices.length || indices.some(index => !Number.isInteger(index) || index < 0 || index >= cases.length)
+      || new Set(indices).size !== indices.length) throw new Error('Invalid history case indices.');
   cases = cases.filter((_, index) => indices.includes(index));
 }
 if (process.env.CORE_SCENARIO_SELECTION) {
@@ -124,7 +140,7 @@ const productRoots = ['src/application/role-execution-application.js', 'src/appl
 const evaluatorFiles = ['scripts/evaluate-core-multiseed.js', 'scripts/core-multiseed-cases.js',
     'src/platform/koboldcpp-chat-template.js', 'src/domain/koboldcpp-chat-messages.js',
   'src/platform/completion-http-adapter.js',
-  'scripts/core-evaluation-catalog.js', 'scripts/core-work-design-cases.js', 'scripts/core-decomposition-prompt.js', 'scripts/core-answer-quality-cases.js', 'scripts/core-scenario-cases.js', 'scripts/core-catalog-schema-experiment.js', 'scripts/core-history-cases.js', 'scripts/core-roleplay-format-cases.js', 'scripts/core-roleplay-order-cases.js',
+  'scripts/core-evaluation-catalog.js', 'scripts/core-work-design-cases.js', 'scripts/core-coverage-cases.js', 'scripts/core-coverage-review-experiment.js', 'scripts/core-minimal-planning-prompt.js', 'scripts/core-work-gate-experiment.js', 'scripts/core-output-order-experiment.js', 'scripts/core-boundary-examples-experiment.js', 'scripts/core-decomposition-prompt.js', 'scripts/core-answer-quality-cases.js', 'scripts/core-scenario-cases.js', 'scripts/core-catalog-schema-experiment.js', 'scripts/core-history-cases.js', 'scripts/core-roleplay-format-cases.js', 'scripts/core-roleplay-order-cases.js',
   'src/domain/curated-text-models.js', 'src/domain/curated-text-model-additions.js',
   'src/domain/curated-text-model-variants.js', 'src/domain/curated-text-model-quantizations.js',
   'scripts/core-multiseed-prompt-candidate.js', 'scripts/core-role-decision-experiment.js',
@@ -133,6 +149,7 @@ const evaluatorFiles = ['scripts/evaluate-core-multiseed.js', 'scripts/core-mult
   'scripts/core-per-role-experiment.js',
   'scripts/core-outcome-prompt-experiment.js', 'scripts/core-role-id-experiment.js',
   'tests-node/test-infrastructure/source-dependency-audit.js'];
+evaluatorFiles.push('scripts/core-position-plan-experiment.js', 'scripts/core-legacy-catalog-experiment.js');
 async function sourceFingerprints() {
   const fingerprintFiles = async files => sha256(JSON.stringify(await Promise.all(files.map(async name => [name, sha256(await readFile(name))]))));
   const product = await fingerprintCoreSources({ roots: productRoots, readSource: readFile, collectSpecifiers: collectRelativeModuleSpecifiers });
@@ -236,8 +253,8 @@ try {
         await record({ phase: 'trial_start', model: name, case_id: item.key, seed });
         let rawRoles = null, proposed = null, installed = null, calls = 0, code = null, rawShape = null, schemaError = null, answer = null;
         const usage = { prompt_tokens: 0, completion_tokens: 0, missing: 0 };
-        let decisionCatalog = null, reviewPass = false, assessmentPhase = 'assess';
-        const rejections = [], policyDiagnostics = [], verificationTrace = [], styleTrace = [];
+        let decisionCatalog = null, positionCatalog = null, reviewPass = false, assessmentPhase = 'assess';
+        const rejections = [], policyDiagnostics = [], verificationTrace = [], styleTrace = [], qualityTrace = [];
         const execute = createRoleExecutionApplication({
           countTokens: async (_config, messages) => {
             await owned();
@@ -262,6 +279,7 @@ try {
               + (reporterVariant === 'scoped' ? scenarioScopeInstruction : '')
               + (reporterVariant === 'persona' && item.config?.roleplay?.character ? scenarioPersonaInstruction : '');
             if (role.id === 'core' && promptVariant === 'compact') return compactCorePrompt;
+            if (role.id === 'core' && promptVariant === 'minimal_product') return minimalPlanningPrompt;
             if (role.id === 'core' && promptVariant === 'guided') return guidedCorePrompt;
             if (role.id === 'core' && promptVariant === 'last_goal') return guidedCorePrompt;
             if (role.id === 'core' && promptVariant === 'independent') return independentCorePrompt;
@@ -278,6 +296,12 @@ try {
             try { const doc = JSON.parse((await readFile(path.resolve('data/default-user/sysprompt', role.id + '.json'), 'utf8')).replace(/^\uFEFF/u, ''));
               const prompt = doc.content ?? doc.description ?? doc.prompt ?? doc.text ?? role.purpose;
               return role.id !== 'core' ? prompt : promptVariant === 'scenario_scope' ? prompt + scenarioCoreInstruction
+                : promptVariant === 'work_gate' ? prompt + workGateInstruction
+                : promptVariant === 'role_strings' ? prompt + '\nFor workflow.roles return an ordered array of exact role ID strings. The application supplies display names.'
+                : promptVariant === 'boundary_examples' ? prompt + boundaryExamples
+                : promptVariant === 'position_plan' ? prompt + '\nFor workflow.roles return one position per available role ID. Use 0 for unused roles and distinct positive execution positions for selected roles.'
+                : promptVariant === 'compact_ids' ? prompt + '\nFor workflow.roles return only the exact role ID in each entry. The application supplies display names. Do not generate display_name.'
+                : promptVariant === 'coverage_review' && reviewPass ? prompt + coverageReviewInstruction
                 : promptVariant === 'responsibilities' ? prompt + decompositionInstruction + responsibilityInstruction
                 : promptVariant === 'decomposition' ? prompt + decompositionInstruction : prompt;
             } catch (error) { if (error.code !== 'ENOENT') throw error; return role.purpose; }
@@ -308,11 +332,32 @@ try {
             if (request.response_format?.json_schema?.name === 'core_response') { rawRoles = null; rawShape = null; }
             try {
               const parsed = JSON.parse(result.choices[0].message.content);
+              const schemaName = request.response_format?.json_schema?.name;
+              if (process.env.CORE_HISTORY_CASE_INDICES || suite === 'history_style') {
+                if (schemaName === 'core_response') qualityTrace.push({ role: 'core', interpretation: parsed.interpretation });
+                if (schemaName === 'answer_quality_requirements_response') qualityTrace.push({ role: 'requirements', requirements: parsed.requirements });
+                if (schemaName === 'answer_quality_review_response') qualityTrace.push({ role: 'review',
+                  checks: Object.entries(parsed.checks ?? {}).map(([id, { status, segment_ids, feedback }]) => ({ id, status, segment_ids, feedback })) });
+                if (schemaName === 'answer_quality_repair_response') qualityTrace.push({ role: 'repair',
+                  ids: Object.keys(parsed.patches ?? {}) });
+              }
               if (['history_style', 'history_order'].includes(suite)) {
                 const schemaName = request.response_format?.json_schema?.name;
                 if (schemaName === 'core_response') styleTrace.push({ role: 'core', interpretation: parsed.interpretation, workflow: parsed.workflow });
-                if (schemaName === 'answer_response') styleTrace.push({ role: 'answer', presentation: parsed.presentation });
-                if (schemaName === 'roleplay_format_response') styleTrace.push({ role: 'format', format: parsed.format });
+                if (schemaName === 'answer_response') {
+                  const format = request.messages.filter(message => typeof message.content === 'string').map(message => {
+                    try { return JSON.parse(message.content).roleplay_format; } catch { return undefined; }
+                  }).find(Boolean);
+                  if (format) styleTrace.push({ role: 'format', format });
+                  styleTrace.push({ role: 'answer', presentation: parsed.presentation });
+                }
+                if (schemaName === 'roleplay_format_response') styleTrace.push({ role: 'format_settings', settings: parsed.settings });
+                if (['dialogue', 'narration', 'order'].some(kind => schemaName === 'roleplay_format_source_' + kind + '_response')) {
+                  styleTrace.push({ role: 'format_source', kind: schemaName.slice('roleplay_format_source_'.length, -'_response'.length), source_id: parsed.source_id });
+                }
+                if (['dialogue', 'narration', 'order'].some(kind => schemaName === 'roleplay_format_' + kind + '_response')) {
+                  styleTrace.push({ role: 'format_part', kind: schemaName.slice('roleplay_format_'.length, -'_response'.length), decision: parsed.decision });
+                }
               }
               if (suite === 'history_verification') {
                 const schemaName = request.response_format?.json_schema?.name;
@@ -320,9 +365,9 @@ try {
                 if (schemaName === 'verifier_response') verificationTrace.push({ role: 'verifier', verified: parsed.verified,
                   evidence: parsed.evidence, findings: parsed.findings });
               }
-              const workflow = promptVariant === 'decision'
+              const workflow = promptVariant === 'position_plan' ? expandPositionPlan(parsed, positionCatalog).workflow : promptVariant === 'decision'
                 ? convertCoreDecision(parsed, decisionCatalog, config.workflow_settings.max_workflow_roles).workflow : parsed.workflow;
-              rawRoles = workflow.roles.map(r => r.role);
+              rawRoles = workflow.roles.map(r => typeof r === 'string' ? r : r.role);
               rawShape = { result: typeof parsed.result, role_text: typeof parsed.role_text,
                 clarification_count: Array.isArray(parsed.clarification_questions) ? parsed.clarification_questions.length : null,
                 role_count: rawRoles.length };
@@ -342,6 +387,7 @@ try {
           if (promptVariant === 'decision') {
             decisionCatalog = args.availableRoles.filter(role => args.input.available_roles.some(entry => entry.id === role.id));
           }
+          if (promptVariant === 'position_plan') positionCatalog = args.availableRoles.filter(role => args.input.available_roles.some(entry => entry.id === role.id));
           const decisionOptions = promptVariant === 'decision' ? {
             outputSchema: createDecisionSchema(decisionCatalog, config.workflow_settings.max_workflow_roles),
             validateResult: async value => args.validateResult?.(convertCoreDecision(value, decisionCatalog, config.workflow_settings.max_workflow_roles)),
@@ -350,19 +396,37 @@ try {
             rejections.push({ category: event.category, stage: event.validationStage, code: event.validationCode });
             args.onValidationRejection?.(event);
           };
-          let input = args.input;
+          let input = promptVariant === 'legacy_catalog' || promptVariant === 'legacy_verifier'
+            ? withPreviousCorePurposes(args.input, promptVariant === 'legacy_verifier' ? ['verifier'] : undefined) : args.input;
           let options = {};
           let roleIdCatalog;
           if (coreSchemaVariant === 'catalog') {
             const catalog = args.input.available_roles;
             options = { outputSchema: bindCoreRoleSelectionSchema(args.outputSchema ?? args.role.output_schema, catalog) };
           }
-          if (promptVariant === 'role_id') {
+          if (promptVariant === 'role_id' || promptVariant === 'compact_ids') {
             roleIdCatalog = args.availableRoles.filter(role => args.input.available_roles.some(entry => entry.id === role.id));
             options = { outputSchema: createRoleIdSchema(args.outputSchema, roleIdCatalog), validateResult: async value => {
               await args.validateResult?.(expandRoleIds(value, roleIdCatalog));
             } };
           }
+          if (promptVariant === 'role_strings') {
+            roleIdCatalog = args.availableRoles.filter(role => args.input.available_roles.some(entry => entry.id === role.id));
+            const schema = structuredClone(args.outputSchema);
+            schema.properties.workflow.properties.roles.items = { type: 'string', enum: roleIdCatalog.map(role => role.id) };
+            const expand = value => expandRoleIds({ ...value, workflow: { ...value.workflow,
+              roles: value.workflow.roles.map(role => ({ role })) } }, roleIdCatalog);
+            options = { outputSchema: schema, validateResult: async value => args.validateResult?.(expand(value)) };
+          }
+          if (promptVariant === 'work_gate') {
+            options = { outputSchema: createWorkGateSchema(args.outputSchema),
+              validateResult: async value => args.validateResult?.(applyWorkGate(value)) };
+          }
+          if (promptVariant === 'decision_first') options = { outputSchema: createDecisionFirstSchema(args.outputSchema) };
+          if (promptVariant === 'position_plan') options = {
+            outputSchema: createPositionPlanSchema(args.outputSchema, positionCatalog, config.workflow_settings.max_workflow_roles),
+            validateResult: async value => args.validateResult?.(expandPositionPlan(value, positionCatalog)),
+          };
           if (promptVariant === 'last_goal') {
             const role = structuredClone(args.role);
             const { goal, ...properties } = role.input_schema.properties;
@@ -401,6 +465,16 @@ try {
             input = addCoreDraft(input, draft);
             reviewPass = true;
           }
+          if (promptVariant === 'coverage_review') {
+            const draft = await execute({ ...args, validateResult: undefined, onValidationRejection });
+            if (!needsCoverageReview(draft)) {
+              await args.validateResult?.(draft);
+              proposed = draft.workflow?.roles?.map(role => role.role) ?? null;
+              return draft;
+            }
+            input = withCoverageDraft(input, draft);
+            reviewPass = true;
+          }
           const validateCore = options.validateResult ?? decisionOptions.validateResult ?? args.validateResult;
           const diagnosticOptions = suite.startsWith('history_') && typeof validateCore === 'function' ? {
             validateResult: async value => {
@@ -414,7 +488,11 @@ try {
           let result = await execute({ ...args, input, ...decisionOptions, ...options, ...diagnosticOptions, onValidationRejection });
           if (promptVariant === 'outcome') result = removeOutcomeNotes(result);
           if (promptVariant === 'decision') result = convertCoreDecision(result, decisionCatalog, config.workflow_settings.max_workflow_roles);
-          if (promptVariant === 'role_id') result = expandRoleIds(result, roleIdCatalog);
+          if (promptVariant === 'role_id' || promptVariant === 'compact_ids') result = expandRoleIds(result, roleIdCatalog);
+          if (promptVariant === 'role_strings') result = expandRoleIds({ ...result, workflow: { ...result.workflow,
+            roles: result.workflow.roles.map(role => ({ role })) } }, roleIdCatalog);
+          if (promptVariant === 'work_gate') result = applyWorkGate(result);
+          if (promptVariant === 'position_plan') result = expandPositionPlan(result, positionCatalog);
           proposed = result.workflow?.roles?.map(r => r.role) ?? null;
           return result;
         }, validateStageResult: async () => { throw new Error('Workspace effects forbidden during design evaluation.'); },
@@ -429,7 +507,7 @@ try {
           const execution = await app({ sessionId: 'session-evaluation', task, request: item.goal, signal: trialSignal,
             conversationMessages: suite.startsWith('history_') ? item.conversationMessages
               : suite.startsWith('scenario_') ? (item.config.conversationMessages ?? []) : [],
-            config: { protocol: 'koboldcpp', model_id: 'local', streaming_enabled: false, json_retry_limit: 1,
+            config: { protocol: 'koboldcpp', model_id: 'local', streaming_enabled: false, json_retry_limit: config.json_retry_limit ?? 0,
               ...((suite.startsWith('scenario_') || suite.startsWith('history_')) ? structuredClone(item.config) : {}),
               core_generation_policy: generationPolicy === 'product' ? (config.core_generation_policy ?? 'configured')
                 : generationPolicy === 'candidate' || generationPolicy === 'greedy' ? 'structured' : 'configured',
@@ -452,6 +530,7 @@ try {
           ...(executeAnswers ? { answer, usage } : {}),
           ...(suite.startsWith('scenario_') ? { rubric: item.rubric } : {}),
           ...(suite.startsWith('history_') ? { rubric: item.rubric, policy_diagnostics: policyDiagnostics } : {}),
+          ...(process.env.CORE_HISTORY_CASE_INDICES || suite === 'history_style' ? { quality_trace: qualityTrace } : {}),
           ...(suite === 'history_verification' ? { verification_trace: verificationTrace } : {}),
           ...(['history_style', 'history_order'].includes(suite) ? { style_trace: styleTrace } : {}),
           ...(suite.startsWith('answer_') ? { fact_check: checkCoreAnswerFacts(answer, item.checks) } : {}) };

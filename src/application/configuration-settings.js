@@ -2,6 +2,7 @@ import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '.
 import { isManagedKoboldCppFlag } from '../domain/koboldcpp-launch.js';
 import { WORKSPACE_COMMAND_SHORTCUTS } from '../domain/workspace-command-search.js';
 import { isValidMediaModelDirectories } from '../domain/media-model-directories.js';
+import { isValidLlamaCppStartupParameters } from '../domain/llama-cpp-startup-parameters.js';
 
 function clone(value) { return structuredClone(value); }
 
@@ -103,10 +104,11 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
         ? path.slice('koboldcpp.request_parameters.'.length) : null;
       const hasModelRule = modelParameter !== null && Object.hasOwn(MODEL_REQUEST_PARAMETER_RULES, modelParameter);
       if (hasModelRule) validateModelRequestParameters({ [modelParameter]: value });
-      if (Array.isArray(expected) && !['koboldcpp.startup_parameters', 'media_model_directories', 'media_model_search_directories'].includes(path)) {
+      if (Array.isArray(expected) && !['koboldcpp.startup_parameters', 'llama_cpp.startup_parameters', 'media_model_directories', 'media_model_search_directories'].includes(path)) {
         throw new TypeError(`Configuration path requires its dedicated settings editor: ${path}`);
       }
       const valid = ['media_model_directories', 'media_model_search_directories'].includes(path) ? isValidMediaModelDirectories(value)
+        : path === 'llama_cpp.startup_parameters' ? isValidLlamaCppStartupParameters(value)
         : Array.isArray(expected) ? isValidKoboldCppStartupParameters(value)
         : expected === null ? value === null
         : typeof expected === 'number' ? Number.isFinite(value) && (hasModelRule || !Number.isInteger(expected) || Number.isSafeInteger(value))

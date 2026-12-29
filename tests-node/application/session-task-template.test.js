@@ -164,7 +164,7 @@ test('読取専用の代替契約は明示選択したロールだけへ渡し�
   assert.throws(create, /substitutions/u);
 });
 
-test('媒体ロールは汎用候補と独立して選択でき実行権限を付与しない', async () => {
+test('メディアロールは汎用候補と独立して選択でき実行権限を付与しない', async () => {
   const contracts = JSON.parse(await readConfigurationSection('role_contracts'));
   const ids = ['media_planner', 'prompt_designer', 'media_generator', 'media_editor',
     'media_reviewer', 'storyboard_designer', 'audio_director'];

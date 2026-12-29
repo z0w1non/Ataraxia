@@ -11,6 +11,7 @@ export const requestInterpretationSchema = {
     pre_implementation: { type: 'boolean' },
     purposes: strings,
     generation_style: { type: 'string', enum: ['precise', 'balanced', 'expressive'] },
+    answer_review: { type: 'string', enum: ['direct', 'individual'] },
     criteria: strings, evaluation_items: strings, failure_handling_items: strings, quote_evidence: { type: 'boolean' },
     answer_numbers: { type: 'array', maxItems: 5, items: { type: 'string', minLength: 1, maxLength: 64 } },
     disclose_unexecuted_tests: { type: 'boolean' }, allow_verbatim_response: { type: 'boolean' },

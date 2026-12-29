@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { connectTextModelAcquisition } from '../../src/electron/text-model-acquisition-ui.js';
 import { connectMediaModelAcquisition } from '../../src/electron/media-model-acquisition-ui.js';
 
-test('媒体モデルは確認後に取得し音声認識と埋め込みだけを明示登録する', async () => {
+test('メディアモデルは確認後に取得し音声認識と埋め込みだけを明示登録する', async () => {
   const controls = new Map(['select', 'preview', 'details', 'install', 'cancel', 'status', 'register'].map(id => [id, {
     value: '', listeners: new Map(), addEventListener(event, fn) { this.listeners.set(event, fn); },
     removeEventListener(event) { this.listeners.delete(event); },

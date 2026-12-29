@@ -42,7 +42,7 @@ test('sends bounded embedding batches only to the selected loopback profile and 
   assert.deepEqual(result[32], [1, 1]);
 });
 
-test('両方の会話protocolを持つ接続profileで同じloopback Embedding endpointを利用できる', async () => {
+test('両方の会話protocolを持つ接続プロファイルで同じloopback Embedding endpointを利用できる', async () => {
   const calls = [];
   const embed = createWorkspaceEmbeddingPort({ fetchImpl: async (url, options) => {
     calls.push({ url: String(url), payload: JSON.parse(options.body) });

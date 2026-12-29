@@ -1,5 +1,7 @@
 import { projectMenuGroups } from '../../src/electron/react-project-menu.js';
 import { settingsSubpages, resolveSettingsSubpage } from '../../src/electron/settings-subpages.js';
+import { connectLocalRuntimeSettings } from '../../src/electron/local-runtime-settings.js';
+import { renderLocalBackendAction } from '../../src/electron/local-backend-action.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -16,7 +18,51 @@ const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
   readFile(new URL('../../src/electron/project-ipc.js', import.meta.url), 'utf8'),
 ]);
 
-test('設定の親ごとに子を選択し、最後の選択を復元する', () => {
+test('起動管理は開始中の取消と停止失敗後の再操作を共通表示する', () => {
+  const toggle = { dataset: {}, setAttribute(key, value) { this[key] = value; } };
+  const indicator = { dataset: {} }, statusText = {};
+  const render = state => renderLocalBackendAction({ toggle, indicator, statusText },
+    { state, message: state, startLabel: '起動', stopLabel: '停止' });
+  assert.equal(render('disconnected'), 'start');
+  assert.equal(toggle['aria-label'], '起動');
+  for (const state of ['starting', 'connected', 'stop_unconfirmed']) {
+    assert.equal(render(state), 'stop');
+    assert.equal(toggle['aria-label'], '停止');
+    assert.equal(indicator.dataset.state, state);
+    assert.equal(statusText.textContent, state);
+  }
+  render('stopping');
+  assert.equal(toggle.disabled, true);
+  render('disconnected');
+  assert.equal(toggle.disabled, false);
+  assert.match(ui, /\['running', 'starting', 'stop_unconfirmed'\]\.includes\(llamaState\)/u);
+  assert.ok(html.includes('data-config-path="llama_cpp.startup_parameters"'));
+  assert.ok(html.includes('id="llama-cpp-inspect"'));
+});
+
+test('Local runtime settings switch targets and reveal search matches', () => {
+  const handlers = new Map();
+  const selector = { id: 'local-runtime-backend', value: 'koboldcpp' };
+  const panels = ['koboldcpp', 'llama-cpp'].map(localRuntimeBackend => ({ dataset: { localRuntimeBackend } }));
+  const settings = connectLocalRuntimeSettings({ querySelector: () => selector, querySelectorAll: () => panels,
+    addEventListener: (type, handler) => handlers.set(type, handler), removeEventListener: type => handlers.delete(type) });
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
+  selector.value = 'llama-cpp';
+  handlers.get('change')({ target: selector });
+  assert.deepEqual(panels.map(panel => panel.hidden), [true, false]);
+  settings.reveal({ closest: () => panels[0] });
+  assert.equal(selector.value, 'koboldcpp');
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
+  settings.dispose();
+  assert.equal(handlers.size, 0);
+  assert.equal(settingsSubpages['model-connection'].find(([id]) => id === 'runtime')[1], 'ローカル実行環境');
+  for (const id of ['koboldcpp-toggle', 'koboldcpp-build-request', 'koboldcpp-executable',
+    'llama-cpp-toggle', 'llama-cpp-build', 'llama-cpp-install']) {
+    assert.equal(html.split('id="' + id + '"').length - 1, 1, id);
+  }
+});
+
+test('Settings remember the last selected subpage for each parent', () => {
   assert.equal(resolveSettingsSubpage('model-connection'), 'connection');
   assert.equal(resolveSettingsSubpage('media-generation', 'video', 'audio'), 'video');
   assert.equal(resolveSettingsSubpage('media-generation', 'models', 'audio'), 'audio');
@@ -46,13 +92,30 @@ function subpageFixtures(pages, getActive) {
   }));
 }
 
+function localRuntimeFixtures() {
+  const selector = { value: 'koboldcpp', dispatchEvent() {} };
+  const panels = ['koboldcpp', 'llama-cpp'].map(backend => ({ dataset: { localRuntimeBackend: backend },
+    getClientRects: () => ({ length: selector.value === backend ? 1 : 0 }),
+    querySelectorAll: () => Array.from({ length: 4 }, (_, index) => ({
+      getBoundingClientRect: () => ({ top: index * 24, bottom: index * 24 + 12 }),
+    })) }));
+  return { selector, panels };
+}
+
 const navigationGeometry = {
   createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ left: 30 }) }),
 };
-const navigationComputedStyle = () => ({ borderLeftWidth: '0px', paddingLeft: '30px', justifyContent: 'flex-start',
+const navigationComputedStyle = () => ({ rowGap: '12px', borderLeftWidth: '0px', paddingLeft: '30px', justifyContent: 'flex-start',
   transitionDuration: '0.22s', backgroundColor: 'selected' });
 
-test('設定タブの監査は複数パネル表示と誤った関連付けを拒否する', () => {
+test('狭幅の設定副項目は右列の親タブに揃う', () => {
+  const narrow = styles.match(/@media \(max-width: 54\.99rem\)\s*\{([\s\S]*?)\n\}/u)?.[1];
+  assert.ok(narrow);
+  assert.match(narrow, /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/u);
+  assert.match(narrow, /\.settings-subpages:nth-child\(odd\)\s*\{[^}]*margin-inline-start:\s*calc\(\(100% \+ 0\.25rem\) \/ 2\)/u);
+});
+
+test('Settings tab audit rejects multiple panels and incorrect associations', () => {
   const states = Array.from({ length: 8 }, (_, index) => ({ pageId: String(index), selected: true, pageVisible: true,
     searchAlwaysVisible: true, generationVisible: true, visiblePageCount: 1, selectedTabCount: 1, controlsMatch: true }));
   assert.equal(assessSettingsDrawerStates(states, 8), true);
@@ -61,7 +124,7 @@ test('設定タブの監査は複数パネル表示と誤った関連付けを�
   }
 });
 
-test('設定タブの描画反映を待ってから排他表示を検査する', async () => {
+test('Settings tab audit waits for rendering before checking visibility', async () => {
   const ids = ['display', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
   let active = 'display', frame = 0, clickedFrame = 0;
   const tabs = ids.map((id) => ({ id: 'tab-' + id, dataset: { settingsPage: id },
@@ -70,11 +133,15 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
   const pages = ids.map((id) => ({ id: 'page-' + id, getAttribute: () => 'tab-' + id,
     getClientRects: () => ({ length: active === id && frame >= clickedFrame + 2 ? 1 : 0 }) }));
   const subpages = subpageFixtures(pages, () => active);
+  const runtime = localRuntimeFixtures();
   const document = {
     ...navigationGeometry,
     querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages
-      : selector === '[data-settings-subpage-button]' ? subpages() : tabs,
+      : selector === '[data-settings-subpage-button]' ? subpages()
+      : selector === '[data-local-runtime-backend]' ? runtime.panels : tabs,
     querySelector: (selector) => {
+      if (selector === '#local-runtime-backend') return runtime.selector;
+      if (selector === '[data-settings-subpage-button="runtime"]') return subpages().find(item => item.dataset.settingsSubpageButton === 'runtime');
       if (selector === '#settings-tab-display') return tabs[0];
       if (selector === '#settings-search') return { getClientRects: () => ({ length: 1 }) };
       if (selector === '#model-parameter-editor') return { getClientRects: () => ({ length: active === 'generation' ? 1 : 0 }) };
@@ -83,7 +150,7 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
     },
   };
   const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
-    document, assessSettingsDrawerStates, getComputedStyle: navigationComputedStyle,
+    document, Event, assessSettingsDrawerStates, getComputedStyle: navigationComputedStyle,
     waitForDom: async (predicate) => {
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (predicate()) return true;
@@ -95,7 +162,7 @@ test('設定タブの描画反映を待ってから排他表示を検査する',
   assert.equal(result.settingsDrawersOperated, true);
 });
 
-test('画面遷移検査は設定の排他表示とフォーカス復帰を確認し、検査失敗時も閉じる', async () => {
+test('Navigation checks settings exclusivity and focus and closes on failure', async () => {
   for (const scenario of ['normal', 'visible-sidebar', 'inspection-error', 'disabled-request']) {
     const panel = { id: 'settings-panel', hidden: true };
     const sidebar = { hidden: false, getClientRects: () => ({ length: sidebar.hidden ? 0 : 1 }) };
@@ -130,7 +197,7 @@ test('画面遷移検査は設定の排他表示とフォーカス復帰を確�
   }
 });
 
-test('設定タブ検査は各ページの選択と検索欄を確認して表示設定へ戻す', async () => {
+test('Settings audit checks each tab and search field and returns to display settings', async () => {
   for (const { hideSearch, brokenGeneration, brokenModel, leakedModel, brokenAlignment } of [
     {}, { hideSearch: true }, { brokenGeneration: true }, { brokenModel: true }, { leakedModel: true }, { brokenAlignment: true },
   ]) {
@@ -146,11 +213,15 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
     const pages = ids.map((id) => ({ id: 'settings-page-' + id,
       getAttribute: () => 'settings-tab-' + id, getClientRects: () => rects(active === id) }));
     const subpages = subpageFixtures(pages, () => active);
+    const runtime = localRuntimeFixtures();
     const document = {
       ...navigationGeometry,
       querySelectorAll: (selector) => selector === '[data-settings-content]' ? pages
-        : selector === '[data-settings-subpage-button]' ? subpages() : tabs,
+        : selector === '[data-settings-subpage-button]' ? subpages()
+        : selector === '[data-local-runtime-backend]' ? runtime.panels : tabs,
       querySelector: (selector) => {
+        if (selector === '#local-runtime-backend') return runtime.selector;
+        if (selector === '[data-settings-subpage-button="runtime"]') return subpages().find(item => item.dataset.settingsSubpageButton === 'runtime');
         if (selector === '#settings-tab-display') return tabs[0];
         if (selector === '#settings-search') return { getClientRects: () => rects(!hideSearch || active !== 'mcp') };
         if (selector === '#model-parameter-editor') return { getClientRects: () => rects(active === 'generation' && !brokenGeneration) };
@@ -161,7 +232,7 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
       },
     };
     const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
-      document, assessSettingsDrawerStates, getComputedStyle: () => ({ ...navigationComputedStyle(),
+      document, Event, assessSettingsDrawerStates, getComputedStyle: () => ({ ...navigationComputedStyle(),
         paddingLeft: brokenAlignment ? '45px' : '30px' }), waitForDom: async (predicate) => predicate(),
     });
     assert.equal(result.settingsDrawerStates.length, ids.length);
@@ -170,7 +241,7 @@ test('設定タブ検査は各ページの選択と検索欄を確認して表�
   }
 });
 
-test('設定タブの待機期限超過と例外でも表示設定へ戻す', async () => {
+test('Settings audit returns to display settings after timeout or exception', async () => {
   for (const failure of ['timeout', 'error']) {
     let restored = false;
     const tab = { id: 'tab', dataset: { settingsPage: 'display' }, click() {}, getAttribute: () => 'true' };
@@ -192,7 +263,7 @@ test('設定タブの待機期限超過と例外でも表示設定へ戻す', as
   }
 });
 
-test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナビを持つ', () => {
+test('Settings hide the project pane and show sibling navigation', () => {
   assert.match(ui, /projectPanel\.hidden\s*=\s*settingsVisible/u);
   assert.match(html, /<nav id="settings-navigation" aria-label="設定項目">(?:(?!<\/nav>)[\s\S])*?<div id="settings-tab-list" role="tablist"[^>]*aria-orientation="vertical">/u,
     '設定drawerはnavigation landmarkの中にtablistを置き、二つの意味を保ってください');
@@ -218,7 +289,7 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
   for (const icon of tabIcons) assert.ok(styles.includes("ui-icons/" + icon + ".svg"), icon);
 });
 
-test('GUI smokeはアプリケーションを含むすべての設定タブを操作確認する', () => {
+test('GUI smoke checks every settings tab including applications', () => {
   const probe = inspectSettingsDrawers.toString();
   assert.ok(probe.includes("const settingsTabs = [...document.querySelectorAll('#settings-navigation [role=\"tab\"]')];"),
     '実際の設定タブ一覧を使って切替確認してください');
@@ -232,7 +303,7 @@ test('GUI smokeはアプリケーションを含むすべての設定タブを�
     'global Core workflow preference must be checked in persisted application configuration');
 });
 
-test('設定検索は固定表示を保ち、検索と履歴のグループを透過する', () => {
+test('Settings search stays fixed and spans search and history groups', () => {
   assert.equal(/#settings-search-area\s*\{[^}]*background:\s*transparent/su.test(styles), true,
     '固定検索領域の背景を透過する');
   assert.equal(/#settings-search-area\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*\d+/su.test(styles), true,
@@ -243,14 +314,14 @@ test('設定検索は固定表示を保ち、検索と履歴のグループを�
     '設定の検索・モデル・全設定状態表示を透過する');
 });
 
-test('ショートカットはローカライズされたHelpメニューからモーダル表示する', () => {
+test('Shortcuts open a modal from the localized Help menu', () => {
   assert.match(html, /id="keyboard-shortcuts-dialog"/u);
   assert.match(preload, /onMenuKeyboardShortcuts/u);
   assert.match(main, /setApplicationMenu/u);
   assert.match(main, /Help|ヘルプ/u);
 });
 
-test('新規プロジェクトはアイコン起点の名前入力ダイアログで作成する', () => {
+test('New projects use an icon-triggered name dialog', () => {
   assert.match(html, /<button[^>]*id="project-create-open"[^>]*>[\s\S]*?新しいプロジェクト[\s\S]*?<\/button>/u);
   assert.match(html, /id="project-create-open"[^>]*data-icon="new-project"/u);
   assert.match(html, /id="project-create-dialog"/u);
@@ -258,7 +329,7 @@ test('新規プロジェクトはアイコン起点の名前入力ダイアロ�
   assert.doesNotMatch(ui, /projectStatus\.textContent\s*=\s*translate\('プロジェクトを作成しました。'\)/u);
 });
 
-test('Core workflow設定は全体設定に保存し、プロジェクト右クリックメニューに操作を置く', () => {
+test('Core workflow settings are global and actions live in the project context menu', () => {
   assert.match(main, /coreWorkflowPreference:\s*\{/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:get/u);
   assert.match(projectIpc, /ataraxia:ui:core-workflow:set/u);
@@ -267,7 +338,7 @@ test('Core workflow設定は全体設定に保存し、プロジェクト右ク�
   assert.doesNotMatch(ui, /setCoreWorkflowEnabled\(name,/u);
 });
 
-test('Core workflowの有効状態は日本語・英語で機能を明示する', async () => {
+test('Core workflow status identifies the feature in Japanese and English', async () => {
   const repositoryRoot = new URL('../..', import.meta.url);
   const [jaText, enText] = await Promise.all([
     readFile(new URL('locales/ja.json', repositoryRoot), 'utf8'),
@@ -278,9 +349,13 @@ test('Core workflowの有効状態は日本語・英語で機能を明示する'
   assert.equal(ja.gui_core_workflow, '作業手順を自動設計する');
   assert.equal(en.gui_core_workflow, 'Design work steps automatically');
   assert.match(html, /id="core-workflow-enabled"[^>]*aria-label="作業手順を自動設計する"/u);
+  const roleplay = html.match(/<section id="settings-page-roleplay"[\s\S]*?<\/section>/u)?.[0];
+  assert.ok(roleplay);
+  assert.doesNotMatch(roleplay, /core-workflow|作業手順を自動設計する/u);
+  assert.match(html, /data-settings-subpage="workflow"[^>]*><input id="core-workflow-enabled"/u);
 });
 
-test('設定タブは利用可能幅に伸長し、共通ボタンと背景色で状態を示す', () => {
+test('Settings tabs fill the available width and show state with shared button styles', () => {
   assert.match(html, /<button id="settings-tab-[^"]+"[^>]*class="ui-button"/u,
     '各設定タブを共通buttonテンプレートへ接続してください');
   assert.match(styles, /#settings-navigation :is\(\[role="tab"\], \.settings-subpage\)\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su);
@@ -292,7 +367,7 @@ test('設定タブは利用可能幅に伸長し、共通ボタンと背景色�
   assert.match(styles, /:is\(\[role="tab"\]\[aria-selected="true"\], \.settings-subpage\[aria-current="page"\]\):hover\s*\{[^}]*background:\s*color-mix\([^;]*18%/su);
 });
 
-test('設定の子項目はラベル長に依存せず親アイコン幅と間隔だけ字下げする', () => {
+test('Settings subpages indent by icon width and gap regardless of label length', () => {
   const rule = (selector) => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const match = styles.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}', 'u'));
@@ -313,7 +388,7 @@ test('設定の子項目はラベル長に依存せず親アイコン幅と間�
     '一般の設定ボタンの中央揃えを子項目へ適用しない');
 });
 
-test('検索構文の説明は検索入力欄の自前tooltipになる', () => {
+test('Search syntax help uses the search field tooltip', () => {
   assert.match(html, /id="project-session-search"[^>]*data-tooltip='複数の語はすべて一致します/u);
   assert.doesNotMatch(html, /session-search-syntax-trigger|session-search-syntax-help|session-search-syntax-details/u);
 });

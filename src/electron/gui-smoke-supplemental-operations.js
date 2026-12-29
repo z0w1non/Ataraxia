@@ -159,6 +159,12 @@ export async function inspectRoleplayProfiles() {
     modal.querySelector('[data-roleplay-save]').click();
     stage = 'profile-save';
     owned = await wait(async () => (await api.list()).find((profile) => profile.kind === 'character' && profile.name === name));
+    const nameOffset = (row) => {
+      const label = row.querySelector('.roleplay-profile-name');
+      return label && label.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    };
+    const withoutIcon = await wait(() => document.querySelector('[data-roleplay-id="' + owned.id + '"]'));
+    const initialOffset = nameOffset(withoutIcon);
     const canvas = document.createElement('canvas'); canvas.width = 80; canvas.height = 40;
     canvas.getContext('2d').fillRect(0, 0, 80, 40);
     const source = canvas.toDataURL('image/png');
@@ -174,6 +180,9 @@ export async function inspectRoleplayProfiles() {
       const image = document.querySelector('[data-roleplay-id="' + owned.id + '"] img');
       return image && !image.hidden && image.getAttribute('src') && image.closest('[data-roleplay-id]');
     });
+    if (typeof initialOffset !== 'number' || Math.abs(nameOffset(refreshed) - initialOffset) > 0.5) {
+      throw new Error('Profile name alignment changed after adding an icon.');
+    }
     refreshed.querySelector('button').click();
     modal = document.querySelector('dialog.roleplay-dialog[open]');
     modal.querySelector('[data-icon="image-crop"]').click();

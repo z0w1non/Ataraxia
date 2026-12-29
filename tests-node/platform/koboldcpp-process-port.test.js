@@ -6,7 +6,7 @@ import { createKoboldCppProcessPort as createProcessPort } from '../../src/platf
 // HTTP 応答を試す既存テストでは OS の所有確認を合成する。
 const createKoboldCppProcessPort = (options = {}) => createProcessPort({ inspectPortOwnership: async () => 'owned', ...options });
 
-test('起動終了後の遅延出力をcloseまで収集してから診断する', async () => {
+test('Startup diagnostics collect late output until close', async () => {
   const child = new EventEmitter();
   Object.assign(child, { pid: 90, exitCode: null, signalCode: null, stderr: new EventEmitter() });
   const port = createKoboldCppProcessPort({ platform: 'linux', spawnImpl: () => {
@@ -22,7 +22,7 @@ test('起動終了後の遅延出力をcloseまで収集してから診断する
   assert.deepEqual(started.getStartupDiagnostics(), { reason: 'out_of_memory', exitCode: 2 });
 });
 
-test('パイプが閉じない場合も起動診断の待機を上限で終了する', async (context) => {
+test('Startup diagnostics stop waiting when pipes do not close', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const child = new EventEmitter();
   Object.assign(child, { pid: 91, exitCode: 2, signalCode: null });
@@ -36,7 +36,7 @@ test('パイプが閉じない場合も起動診断の待機を上限で終了�
   assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 2 });
 });
 
-test('未知の失敗でも既知の起動段階だけを保持し出力本文を破棄する', async () => {
+test('Unknown failures retain known startup stages without exposing output', async () => {
   const child = new EventEmitter();
   Object.assign(child, { pid: 83, exitCode: 7, signalCode: null, stdout: new EventEmitter(), stderr: new EventEmitter() });
   const port = createKoboldCppProcessPort({ platform: 'win32', spawnImpl: () => {
@@ -54,7 +54,7 @@ test('未知の失敗でも既知の起動段階だけを保持し出力本文�
   assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 7 });
 });
 
-test('未知のWindows終了状態は符号に依存しない値を診断に残し、終了後の収集停止で破棄する', async () => {
+test('Unknown Windows exit status is normalized and collection stops after exit', async () => {
   for (const code of [0xc0000142, 0xc0000142 | 0]) {
     const child = new EventEmitter();
     Object.assign(child, { pid: 82, exitCode: code, signalCode: null });
@@ -68,7 +68,7 @@ test('未知のWindows終了状態は符号に依存しない値を診断に残�
   }
 });
 
-test('未知の起動失敗は出力本文を含めず終了シグナルと出力元を伝える', async () => {
+test('Unknown startup failures report the signal and output source without output text', async () => {
   const child = new EventEmitter();
   Object.assign(child, { pid: 81, exitCode: null, signalCode: 'SIGSEGV',
     stdout: new EventEmitter(), stderr: new EventEmitter() });
@@ -85,7 +85,7 @@ test('未知の起動失敗は出力本文を含めず終了シグナルと出�
   assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: null });
 });
 
-test('Windowsの起動終了状態はDLL欠落と不正な実行イメージを安全に分類する', async () => {
+test('Windows startup status distinguishes missing DLLs and invalid executables', async () => {
   for (const [platform, exitCode, reason] of [
     ['win32', 0xc0000135, 'dependency_missing'],
     ['win32', 0xc0000135 | 0, 'dependency_missing'],
@@ -122,7 +122,7 @@ test('KoboldCpp process adapter uses executable plus argument array with no shel
   assert.deepEqual(calls[1], ['kill', 'SIGTERM']);
 });
 
-test('起動出力から安全な診断分類と終了コードだけを取得する', async () => {
+test('Startup output exposes only safe diagnostic categories and exit codes', async () => {
   const child = new EventEmitter();
   child.pid = 29; child.exitCode = null; child.signalCode = null;
   child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
@@ -139,7 +139,7 @@ test('起動出力から安全な診断分類と終了コードだけを取得�
   assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 17 });
 });
 
-test('起動出力の既知の障害を分類し未知の本文を返さない', async () => {
+test('Startup output classifies known failures without returning unknown text', async () => {
   for (const [output, reason] of [
     ['bind failed: address already in use', 'address_in_use'],
     ['failed to load model C:/private/model.gguf', 'model_unavailable'],
@@ -158,7 +158,7 @@ test('起動出力の既知の障害を分類し未知の本文を返さない',
   }
 });
 
-test('Windows非表示ランチャーの起動失敗コードを分割出力から分類する', async () => {
+test('Hidden Windows launcher classifies failure codes across output chunks', async () => {
   for (const [code, reason] of [[2, 'executable_missing'], [3, 'executable_missing'],
     [5, 'permission_denied'], [126, 'dependency_missing'], [193, 'invalid_image'], [999, 'unknown']]) {
     const child = new EventEmitter();
@@ -175,7 +175,7 @@ test('Windows非表示ランチャーの起動失敗コードを分割出力か�
   }
 });
 
-test('起動出力の障害が分割され後続出力で流れても分類だけを保持する', async () => {
+test('Startup diagnostics retain classifications when later output displaces failure chunks', async () => {
   const child = new EventEmitter();
   child.pid = 31; child.exitCode = 9; child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
   const port = createKoboldCppProcessPort({ spawnImpl: () => {
@@ -191,7 +191,7 @@ test('起動出力の障害が分割され後続出力で流れても分類だ�
   assert.deepEqual(started.getStartupDiagnostics(), { reason: 'unknown', exitCode: 9 });
 });
 
-test('標準出力と標準エラーの断片を結合して障害を誤分類しない', async () => {
+test('Separate stdout and stderr fragments do not create false failure classifications', async () => {
   const child = new EventEmitter();
   child.pid = 32; child.exitCode = 3; child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
   const port = createKoboldCppProcessPort({ spawnImpl: () => {
@@ -247,7 +247,36 @@ test('KoboldCpp readiness requires a loaded-model API response on the configured
   assert.equal(requests[0][1].redirect, 'error');
 });
 
-test('起動補助と待受のPIDを区別し通知が不明なら接続しない', async () => {
+test('llama.cpp readiness verifies health and model listing only while the listener is owned', async () => {
+  const raw = { exitCode: null, signalCode: null }, requests = [], checks = [];
+  const port = createProcessPort({ backend: 'llama-cpp', inspectPortOwnership: async ({ pid }) => {
+    checks.push(pid); return 'owned';
+  }, fetchImpl: async (url, options) => {
+    requests.push([url, options.method, options.redirect]);
+    return { ok: true, status: 200, json: async () => url.endsWith('/health')
+      ? { status: 'ok' } : { data: [{ id: 'local-model' }] } };
+  } });
+  const result = await port.waitUntilReady({ host: '127.0.0.1', port: 8080,
+    child: { pid: 42, raw }, timeoutMs: 100 });
+  assert.deepEqual(requests, [['http://127.0.0.1:8080/health', 'GET', 'error'],
+    ['http://127.0.0.1:8080/v1/models', 'GET', 'error']]);
+  assert.deepEqual(checks, [42, 42, 42]);
+  assert.deepEqual(result, { probes: [] });
+});
+
+test('llama.cpp readiness does not query models after listener ownership changes', async () => {
+  let tick = 0, checks = 0;
+  const requests = [];
+  const port = createProcessPort({ backend: 'llama-cpp', now: () => ++tick,
+    delay: async () => { tick += 100; }, inspectPortOwnership: async () => ++checks === 1 ? 'owned' : 'unknown',
+    fetchImpl: async url => { requests.push(url); return { ok: true, json: async () => ({ status: 'ok' }) }; } });
+  await assert.rejects(port.waitUntilReady({ host: '127.0.0.1', port: 8080,
+    child: { pid: 42, raw: { exitCode: null, signalCode: null } }, timeoutMs: 20 }),
+  { code: 'KOBOLDCPP_PORT_OWNERSHIP_UNKNOWN' });
+  assert.deepEqual(requests, ['http://127.0.0.1:8080/health']);
+});
+
+test('Readiness distinguishes launcher and listener PIDs and rejects unknown ownership', async () => {
   const checked = [], requests = [];
   const port = createProcessPort({ inspectPortOwnership: async ({ pid }) => { checked.push(pid); return 'owned'; },
     fetchImpl: async (url) => { requests.push(url); return { ok: true, json: async () =>
@@ -261,7 +290,7 @@ test('起動補助と待受のPIDを区別し通知が不明なら接続しな�
   assert.deepEqual(requests, []);
 });
 
-test('準備確認は接続先別の時間と状態だけを返し応答本文を公開しない', async () => {
+test('Readiness returns only endpoint timing and status without response bodies', async () => {
   let time = 0;
   const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async (url) => {
     time += 7;
@@ -277,7 +306,7 @@ test('準備確認は接続先別の時間と状態だけを返し応答本文�
   assert.doesNotMatch(JSON.stringify(result), /private/u);
 });
 
-test('準備確認の期限切れには最後の失敗状態だけを添付する', async () => {
+test('Readiness timeout includes only the last failure status', async () => {
   let time = 0;
   const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async () => {
     time += 5; return { ok: false, status: 503 };
@@ -289,7 +318,7 @@ test('準備確認の期限切れには最後の失敗状態だけを添付す�
   });
 });
 
-test('準備確認の再試行間隔は残り期限で切り詰め、期限後は再照会しない', async () => {
+test('Readiness retry delays are capped by the deadline', async () => {
   let time = 0;
   let probes = 0;
   const delays = [];
@@ -303,7 +332,7 @@ test('準備確認の再試行間隔は残り期限で切り詰め、期限後�
   assert.equal(time, 600);
 });
 
-test('再試行待機中の取消後は追加の準備確認を行わない', async () => {
+test('Cancellation during retry delay prevents further readiness probes', async () => {
   const controller = new AbortController();
   let time = 0;
   let probes = 0;
@@ -316,7 +345,7 @@ test('再試行待機中の取消後は追加の準備確認を行わない', as
   assert.equal(probes, 1);
 });
 
-test('準備確認中に子プロセスが終了しても直前の接続先診断を保持する', async () => {
+test('Readiness preserves the last endpoint diagnostic when the child exits', async () => {
   const raw = { exitCode: null, signalCode: null };
   let time = 0;
   const port = createKoboldCppProcessPort({ now: () => time, fetchImpl: async () => {
@@ -329,7 +358,7 @@ test('準備確認中に子プロセスが終了しても直前の接続先診�
   });
 });
 
-test('モデル風の応答だけを返す別サービスと保護モデルは準備完了にしない', async () => {
+test('Unrelated services and protected models cannot satisfy readiness', async () => {
   for (const version of ['', null, {}]) {
     const port = createKoboldCppProcessPort({ fetchImpl: async (url) => ({ ok: true, async json() {
       return url.endsWith('/api/extra/version') ? { version } : { result: 'synthetic-model' };

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCpuMediaProcessRunner } from '../../src/composition/cpu-media-process-runner.js';
 
-test('媒体 CPU 枠は実行中の処理を数え、失敗と取消の後に解放する', async () => {
+test('メディア CPU 枠は実行中の処理を数え、失敗と取消の後に解放する', async () => {
   let finish, entered;
   const started = new Promise(resolve => { entered = resolve; });
   const hold = new Promise(resolve => { finish = resolve; });

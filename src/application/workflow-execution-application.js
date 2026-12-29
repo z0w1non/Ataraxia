@@ -622,6 +622,8 @@ export function createWorkflowExecutionApplication(dependencies) {
             } };
           }
           let result = await timedExecuteRole({ role: executionRole, availableRoles: structuredClone(currentTask.roles), input,
+            ...(isFinalAnswerRole(stage.role) ? { qualityReview: true,
+              onAnswerQuality: value => { entry.answer_quality = structuredClone(value); } } : {}),
             conversationMessages: structuredClone(conversationMessages),
             config: structuredClone(reporterLanguage ? { ...config, user_output_language: reporterLanguage } : config),
             ...(signal ? { signal } : {}),
@@ -865,6 +867,7 @@ function coreOutputSchema(source, maximum, includeHistoryCriteria = false) {
   } };
   // 制約付き生成では要約を先に生成し、その判断に続いて工程を出力できるようにする。
   schema.properties.interpretation = structuredClone(requestInterpretationSchema);
+  schema.properties.interpretation.required = [...new Set([...schema.properties.interpretation.required, 'answer_review'])];
   if (includeHistoryCriteria) {
     const interpretation = schema.properties.interpretation;
     interpretation.required = [...new Set([...interpretation.required, 'criteria'])];

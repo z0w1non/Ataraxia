@@ -44,11 +44,13 @@ export function connectAudioMixing({ document, api, format, getOriginSession = (
       }
       for (const stem of ['center', 'side', 'harmonic', 'percussive']) {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'ui-button';
+        button.setAttribute('data-icon', 'audio-transcribe');
         button.textContent = format('gui_audio_stem_' + stem); button.dataset.stem = stem;
         button.addEventListener('click', () => { void separate(track.id, stem); }); group.append(button);
       }
       if (reference) for (const stem of ['reference', 'residual']) {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'ui-button';
+        button.setAttribute('data-icon', 'action-apply');
         button.textContent = format('gui_audio_stem_' + stem); button.dataset.referenceTarget = track.id;
         button.addEventListener('click', () => { void separate(track.id, stem, reference.value); }); group.append(button);
       }

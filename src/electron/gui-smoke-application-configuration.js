@@ -231,8 +231,7 @@ export async function inspectApplicationConfiguration(waitForState) {
     document.querySelector('#settings-tab-display')?.click();
   }
   const reviewSaved = results.some((result) => result.id === 'config-project-name' && result.saved && result.restored);
-  return { fields: results, resetCancelledUnchanged, apiTypeRejected, reviewValues, reviewDefaultSelected,
-    reviewCancelPreserved, reviewScopeShown, reviewSaved,
+  return { fields: results, resetCancelledUnchanged, apiTypeRejected, reviewValues, reviewDefaultSelected, reviewCancelPreserved, reviewScopeShown, reviewSaved,
     passed: reviewValues && reviewDefaultSelected && reviewCancelPreserved && reviewScopeShown && reviewSaved
     && resetCancelledUnchanged && apiTypeRejected && results.length === fields.length + 1
     && results.every((result) => (result.saved || result.rejectionOnly) && result.restored && result.rejected !== false) };

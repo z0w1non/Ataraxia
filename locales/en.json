@@ -1,5 +1,4 @@
 ﻿{
-  "gui_llama_managed": "Manage startup with Ataraxia",
   "gui_llama_build": "Runtime build",
   "gui_llama_install": "Download and verify official release",
   "gui_llama_toggle": "Start or stop",

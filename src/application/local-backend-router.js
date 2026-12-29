@@ -1,16 +1,16 @@
-// 会話用に所有するプロセスは一つに限定し、媒体処理の退避も同じ所有者へ委譲する。
+// 会話用に所有するプロセスは一つに限定し、メディア処理の退避も同じ所有者へ委譲する。
 export function createLocalBackendRouter({ backends, getPreferred } = {}) {
   if (!backends || typeof getPreferred !== 'function' || !Object.keys(backends).length) throw new TypeError('Backend ports required.');
-  let owner = null, starting = null, stopping = null;
+  let owner = null, starting = null, stopping = null, shutdownPromise = null, closing = false;
   const get = id => {
     if (!Object.hasOwn(backends, id)) throw new TypeError('Unknown local backend.');
     return backends[id];
   };
   const current = () => owner ?? getPreferred();
   const pending = () => Object.assign(new Error('Another local backend is running.'), { code: 'BACKEND_OPERATION_PENDING' });
-  const start = async id => {
+  const start = async (id, method = 'start') => {
     const backend = get(id);
-    if (stopping || (starting && starting.id !== id)) throw pending();
+    if (closing || stopping || (starting && starting.id !== id)) throw pending();
     if (starting) return starting.promise;
     if (owner && owner !== id && get(owner).getStatus().state !== 'stopped') {
       throw pending();
@@ -18,7 +18,7 @@ export function createLocalBackendRouter({ backends, getPreferred } = {}) {
     owner = id;
     let operation;
     try {
-      operation = Promise.resolve(backend.start());
+      operation = Promise.resolve(backend[method]());
       starting = { id, promise: operation };
       return await operation;
     }
@@ -34,6 +34,8 @@ export function createLocalBackendRouter({ backends, getPreferred } = {}) {
       return stopping.promise;
     }
     if (starting && starting.id !== id) throw pending();
+    // 所有していないバックエンドの停止で、実行中の所有者を妨げない。
+    if (owner !== id && !starting) return;
     const previousStart = starting?.promise;
     let stopOperation;
     try { stopOperation = Promise.resolve(backend.stop()); }
@@ -52,13 +54,33 @@ export function createLocalBackendRouter({ backends, getPreferred } = {}) {
     try { return await operation; }
     finally { if (stopping?.promise === operation) stopping = null; }
   };
+  const shutdown = () => {
+    if (shutdownPromise) return shutdownPromise;
+    closing = true;
+    shutdownPromise = (async () => {
+      // 既存の停止を共有し、起動中なら取消を先に伝える。
+      let failure;
+      if (stopping) {
+        try { await stop(stopping.id); } catch (error) { failure = error; }
+      }
+      try {
+        if (starting) await stop(starting.id);
+        else if (owner) await stop(owner);
+      } catch (error) {
+        if (failure) throw new AggregateError([failure, error], 'Local backend shutdown failed.');
+        throw error;
+      }
+      if (failure) throw failure;
+    })();
+    return shutdownPromise;
+  };
   const raw = Object.freeze({
     getLifecycleStatus: () => get(current()).getLifecycleStatus(),
     getOwnedEndpoint: () => get(current()).getOwnedEndpoint(),
     beginGeneration: () => get(current()).beginGeneration(),
     start: (id = current()) => start(id), stop: (id = current()) => stop(id),
     restart: async () => { const id = current(); await stop(id); return start(id); },
-    recover: () => get(current()).recover(),
+    recover: () => start(current(), 'recover'), shutdown,
   });
   return Object.freeze({ raw, forBackend: (guarded, id) => Object.freeze({ ...guarded,
     getStatus: () => get(id).getStatus(),

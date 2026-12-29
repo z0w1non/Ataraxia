@@ -38,6 +38,24 @@ test('launch uses the active profile, loopback, model roots and selected build',
   assert.throws(() => createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 }));
 });
 
+test('llama.cpp additional arguments preserve managed launch settings and reject overrides', () => {
+  const valid = [{ name: 'threads', value: 4 }, { name: 'no-webui' }];
+  assert.equal(isValidLlamaCppStartupParameters(valid), true);
+  for (const name of ['host', 'port', 'model', 'ctx_size', 'n-gpu-layers', 'hf-repo', 'rpc']) {
+    assert.equal(isValidLlamaCppStartupParameters([{ name }]), false, name);
+  }
+  assert.equal(isValidLlamaCppStartupParameters([{ name: 'threads' }, { name: 'THREADS' }]), false);
+  assert.equal(isValidLlamaCppStartupParameters([{ name: 'threads', value: null }]), false);
+  const settings = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', host: '127.0.0.1',
+    port: 8080, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', model_id: 'local' }],
+    paths: { model_file: 'test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 },
+    llama_cpp: { build: 'cpu', startup_parameters: valid } };
+  const plan = createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 });
+  assert.deepEqual(plan.args.slice(-3), ['--threads', '4', '--no-webui']);
+  settings.llama_cpp.startup_parameters = [{ name: 'host', value: '0.0.0.0' }];
+  assert.throws(() => createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 }));
+});
+
 test('installation persists only after verified activation and can inspect without network', async () => {
   const events = [];
   let saved;
@@ -110,3 +128,58 @@ test('router stops a backend that finishes starting after an early stop', async 
   finishStart(); await Promise.all([starting, stopping]);
   assert.equal(state, 'stopped'); assert.equal(stops, 2);
 });
+
+test('shutdown joins an in-flight stop and prevents another backend from starting', async () => {
+  let state = 'stopped', finishStop, stops = 0;
+  const first = { getStatus: () => ({ state }), start: async () => { state = 'running'; },
+    stop: () => { stops++; return new Promise(resolve => { finishStop = () => { state = 'stopped'; resolve(); }; }); } };
+  const second = { getStatus: () => ({ state: 'stopped' }), start: async () => {} };
+  const router = createLocalBackendRouter({ backends: { first, second }, getPreferred: () => 'second' });
+  await router.raw.start('first');
+  const stopping = router.raw.stop('first');
+  const shutdown = router.raw.shutdown();
+  await assert.rejects(router.raw.start('second'), { code: 'BACKEND_OPERATION_PENDING' });
+  finishStop();
+  await Promise.all([stopping, shutdown]);
+  assert.equal(stops, 1);
+  await router.raw.shutdown();
+});
+
+test('stopping an inactive backend cannot interfere with shutdown of the owner', async () => {
+  let state = 'stopped', otherStops = 0, ownerStops = 0;
+  const first = { getStatus: () => ({ state }), start: async () => { state = 'running'; },
+    stop: async () => { ownerStops++; state = 'stopped'; } };
+  const second = { getStatus: () => ({ state: 'stopped' }), stop: async () => { otherStops++; } };
+  const router = createLocalBackendRouter({ backends: { first, second }, getPreferred: () => 'second' });
+  await router.raw.start('first');
+  await router.raw.stop('second');
+  await router.raw.shutdown();
+  assert.equal(otherStops, 0);
+  assert.equal(ownerStops, 1);
+});
+
+test('shutdown cancels a pending start and does not restart after it settles', async () => {
+  let state = 'starting', finishStart, stops = 0;
+  const backend = { getStatus: () => ({ state }),
+    start: () => new Promise(resolve => { finishStart = resolve; }),
+    stop: async () => { stops++; state = 'stopped'; } };
+  const router = createLocalBackendRouter({ backends: { backend }, getPreferred: () => 'backend' });
+  const starting = router.raw.start();
+  const shutdown = router.raw.shutdown();
+  await assert.rejects(router.raw.start(), { code: 'BACKEND_OPERATION_PENDING' });
+  finishStart();
+  await Promise.all([starting, shutdown]);
+  assert.equal(state, 'stopped');
+  assert.equal(stops, 1);
+});
+
+test('shutdown reports a stop failure without permitting a new start', async () => {
+  let state = 'stopped';
+  const backend = { getStatus: () => ({ state }), start: async () => { state = 'running'; },
+    stop: async () => { throw Error('stop failed'); } };
+  const router = createLocalBackendRouter({ backends: { backend }, getPreferred: () => 'backend' });
+  await router.raw.start();
+  await assert.rejects(router.raw.shutdown(), /stop failed/u);
+  await assert.rejects(router.raw.start(), { code: 'BACKEND_OPERATION_PENDING' });
+});
+import { isValidLlamaCppStartupParameters } from '../../src/domain/llama-cpp-startup-parameters.js';

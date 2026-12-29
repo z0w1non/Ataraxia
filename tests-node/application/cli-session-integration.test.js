@@ -115,8 +115,14 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
         if (roleId === 'researcher') researcherInputs.push(completion.messages.at(-1).content);
         const value = roleId === 'session_namer'
           ? { result: 'named', role_text: 'セッション名', title: '依頼の調査結果' }
+          : roleId === 'answer_quality_requirements'
+          ? { result: '確認', requirements: ['依頼に回答する'] }
+          : roleId === 'answer_quality_review'
+          ? { result: '確認', checks: Object.fromEntries(
+            Object.keys(completion.response_format.json_schema.schema.properties.checks.properties)
+              .map(id => [id, { status: 'pass', segment_ids: ['S1'], feedback: '回答を確認' }])) }
           : roleId === 'core'
-          ? { result: 'plan', role_text: '調査を選択', interpretation: { modes: ['work'], generation_style: 'precise' },
+          ? { result: 'plan', role_text: '調査を選択', interpretation: { modes: ['work'], generation_style: 'precise', answer_review: 'direct' },
             clarification_questions: [], workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
           : roleId === 'answer'
             ? { result: 'summary', role_text: '調査を報告', response_text: '実行結果' }
@@ -145,7 +151,8 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
     const result = await runAtaraxiaCli({ ...common, stdout: { write: (text) => output.push(text) }, runtimeOptions,
       args: ['resume', created.session_id, '--project', created.project,
         '--config', path.join(repositoryRoot, 'config.json')] });
-    assert.deepEqual(roleCalls, ['session_namer', 'core', 'researcher', 'answer']);
+    assert.deepEqual(roleCalls.filter(id => !['answer_quality_requirements', 'answer_quality_review'].includes(id)),
+      ['session_namer', 'core', 'researcher', 'answer']);
     assert.equal(result.complete, true);
     assert.equal(result.response_text, '実行結果');
     assert.match(researcherInputs[0], /Knowledge note evidence for the requested task\./u);
@@ -283,7 +290,8 @@ test('Node CLI runs a persisted Session through the shared Role, Workflow and Wo
       args: ['run', continuationSession.session_id, 'Please add a concise explanation.', '--continue-reporter',
         '--project', created.project, '--config', path.join(repositoryRoot, 'config.json')] });
     assert.equal(continued.complete, true);
-    assert.deepEqual(continuationCalls, ['answer']);
+    // 要求内容、原依頼との照合、形式、制約をそれぞれ独立して検査する。
+    assert.deepEqual(continuationCalls, ['answer_quality_requirements', 'answer', ...Array(4).fill('answer_quality_review')]);
     const continuationPath = path.join(projectPath, 'sessions', continuationSession.session_id);
     const continuationMetadata = JSON.parse(await readFile(path.join(continuationPath, 'session.json'), 'utf8'));
     const continuationTask = JSON.parse(await readFile(path.join(continuationPath, continuationMetadata.task_file), 'utf8'));

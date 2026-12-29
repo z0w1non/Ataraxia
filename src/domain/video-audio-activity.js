@@ -1,7 +1,9 @@
 // 音量の変化を観測する。音声が発話か音楽かは判定しない。
 export function inspectSubtitleAudioActivity(streams, packets, pcm) {
   const unavailable = () => ({ status: 'indeterminate', evidence: '字幕区間の音声活動は確認できません。' });
-  const audio = streams.find(stream => stream.codec_type === 'audio');
+  const audios = streams.filter(stream => stream.codec_type === 'audio');
+  if (audios.length > 1) return unavailable();
+  const [audio] = audios;
   const subtitles = new Map(streams.filter(stream => stream.codec_type === 'subtitle').map(stream => [stream.index, stream]));
   if (!audio || !subtitles.size) return { status: 'not_present', evidence: '音声または字幕がありません。' };
   const number = value => value == null || value === '' ? NaN : Number(value);

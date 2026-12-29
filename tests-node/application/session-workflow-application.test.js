@@ -422,7 +422,13 @@ test('Reporter continuation reaches Completion once after selected history and e
       sent.push(structuredClone(completion));
       const roleId = completion.response_format.json_schema.name.replace(/_response$/u, '');
       let value;
-      if (roleId === 'core') value = { result: 'plan', role_text: 'planned',
+      if (roleId === 'answer_quality_requirements') {
+        value = { result: '確認', requirements: ['42に関する依頼に回答する'] };
+      } else if (roleId === 'answer_quality_review') {
+        const ids = Object.keys(completion.response_format.json_schema.schema.properties.checks.properties);
+        value = { result: '確認',
+          checks: Object.fromEntries(ids.map(id => [id, { status: 'pass', segment_ids: ['S1'], feedback: '42を確認' }])) };
+      } else if (roleId === 'core') value = { result: 'plan', role_text: 'planned',
         workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
       else if (['answer', 'reporter'].includes(roleId)) {
         reporterCalls += 1;
@@ -430,7 +436,7 @@ test('Reporter continuation reaches Completion once after selected history and e
           ? { result: 'first', role_text: '回答', response_text: '先の回答は 42 です。' }
           : { result: 'continued', role_text: '継続', response_text: '続きの回答は 42 です。' };
       } else value = { result: 'research', role_text: 'researched', findings: ['The requested value is 42.'] };
-      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', criteria: [] }, ...value } : value) } }] };
+      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', answer_review: 'direct', criteria: [] }, ...value } : value) } }] };
     },
   });
   const priorAnswer = '先の回答は 42 です。';
@@ -456,7 +462,7 @@ test('Reporter continuation reaches Completion once after selected history and e
     continueReporter: true, config });
 
   assert.equal(continuation.response_text, '続きの回答は 42 です。');
-  const messages = sent.at(-1).messages;
+  const messages = sent.findLast(request => request.response_format.json_schema.name === 'answer_response').messages;
   assert.equal(messages.at(-1).role, 'user');
   assert.equal(messages.at(-1).content, 'Continue the last answer');
   assert.equal(messages.filter((message) => message.content === priorAnswer).length, 1);
@@ -497,7 +503,7 @@ test('expands workflow macro values into real Completion messages without callin
         ? { result: 'plan', role_text: 'planned', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
         : roleId === 'answer' ? { result: 'summary', role_text: '回答', response_text: '完了' }
           : { result: 'research', role_text: 'researched', findings: ['The change was reviewed.'] };
-      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, ...value } : value) } }] };
+      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', answer_review: 'direct' }, ...value } : value) } }] };
     },
   });
   const component = { id: 'research-macro', name: 'Research', content: 'Use {{date}} for {{request}}.', order: 0, enabled: true, roles: ['researcher'] };

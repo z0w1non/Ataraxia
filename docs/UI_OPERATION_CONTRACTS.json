@@ -327,7 +327,7 @@
     "smokeMode": "hidden",
     "task": "モデル接続プロフィールを管理する",
     "steps": ["作成・編集して接続を確認する","削除を取り消して再度削除する"],
-    "expected": ["選択・接続先・媒体設定の読み戻しと削除結果を確認する"],
+    "expected": ["選択・接続先・メディア設定の読み戻しと削除結果を確認する"],
     "effects": ["対象プロフィールの保存と削除を反映する"],
     "tests": ["electron/gui-smoke-model-profiles.test.js"],
     "smoke": ["modelProfileManagement"],

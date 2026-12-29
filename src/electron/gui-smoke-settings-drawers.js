@@ -43,6 +43,30 @@ export async function inspectSettingsDrawers(assessStates, waitForDom) {
         && target?.getAttribute('aria-current') === 'page'
         && groups.some(group => group.dataset.settingsSubpage === expected && group.getClientRects().length > 0)
         && groups.every(group => group.dataset.settingsSubpage === expected || group.getClientRects().length === 0);
+      if (pageId === 'model-connection') {
+        const runtime = document.querySelector('[data-settings-subpage-button="runtime"]');
+        const selector = document.querySelector('#local-runtime-backend');
+        const original = selector?.value;
+        try {
+          runtime?.click();
+          for (const backend of ['koboldcpp', 'llama-cpp']) {
+            if (!selector) { subpagesVerified = false; break; }
+            selector.value = backend;
+            selector.dispatchEvent(new Event('change', { bubbles: true }));
+            const panels = [...document.querySelectorAll('[data-local-runtime-backend]')];
+            subpagesVerified &&= panels.length === 2 && panels.every(panel =>
+              Boolean(panel.getClientRects().length) === (panel.dataset.localRuntimeBackend === backend));
+            const visiblePanel = panels.find(panel => panel.dataset.localRuntimeBackend === backend);
+            const groups = [...(visiblePanel?.querySelectorAll(':scope > fieldset') ?? [])];
+            const gap = visiblePanel ? parseFloat(getComputedStyle(visiblePanel).rowGap) : 0;
+            subpagesVerified &&= groups.length >= 4 && gap > 0 && groups.slice(1).every((group, index) =>
+              group.getBoundingClientRect().top - groups[index].getBoundingClientRect().bottom >= gap - 1);
+          }
+        } finally {
+          if (selector) { selector.value = original; selector.dispatchEvent(new Event('change', { bubbles: true })); }
+          target?.click();
+        }
+      }
       if (pageId === 'media-generation') {
         const prompt = document.querySelector('#generated-image-prompt');
         const original = prompt?.value;

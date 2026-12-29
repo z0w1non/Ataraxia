@@ -1,5 +1,5 @@
 export function selectAttachmentMediaProfile(settings, kind) {
-  if (!['image', 'audio'].includes(kind)) throw new TypeError('媒体の種類が不正です。');
+  if (!['image', 'audio'].includes(kind)) throw new TypeError('メディアの種類が不正です。');
   const profiles = Array.isArray(settings?.connection_profiles) ? settings.connection_profiles : [];
   const supports = (profile) => kind === 'image'
     ? profile?.protocol === 'openai-chat-completions' && profile.input_media_types?.includes('image')
@@ -15,7 +15,7 @@ export function createAttachmentMediaProcessingApplication({ getSettings, sendCo
   return Object.freeze({
     async process({ kind, media } = {}) {
       const profile = selectAttachmentMediaProfile(await getSettings(), kind);
-      if (!profile) throw new TypeError('対応する媒体処理プロファイルがありません。');
+      if (!profile) throw new TypeError('対応するメディア処理プロファイルがありません。');
       const getProfile = () => profile;
       if (kind === 'image') {
         const application = createImageCaptionApplication({ getProfile, sendCompletion });

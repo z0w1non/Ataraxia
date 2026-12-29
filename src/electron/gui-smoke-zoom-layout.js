@@ -158,7 +158,7 @@ export async function inspectZoomLayout(mainWindow) {
           await waitFor(() => sessionActions.matches(':popover-open'));
         }
         if (closedExportMenu && !closedExportMenu.matches(':popover-open')) {
-          exportTrigger?.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+          exportTrigger?.dispatchEvent(new PointerEvent('pointermove', { bubbles: false }));
           await waitFor(() => closedExportMenu.matches(':popover-open'));
         }
         exportMenuElement = closedExportMenu?.matches(':popover-open') ? closedExportMenu : null;

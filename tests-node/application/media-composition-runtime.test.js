@@ -27,7 +27,7 @@ test('合成中に生成元が失効した場合は保存せず変換領域を�
   assert.equal(released, true);
 });
 
-test('媒体合成の素材一覧は画像・音声・動画の既定上限を超えて取得する', async () => {
+test('メディアの合成の素材一覧は画像・音声・動画の既定上限を超えて取得する', async () => {
   const env = createTestUserDataEnvironment(process.cwd());
   try {
     const audio = createAudioGalleryStorage({ root: path.join(env.root, 'audio-gallery'), canRead: async () => true });
@@ -83,7 +83,7 @@ test('媒体合成の素材一覧は画像・音声・動画の既定上限を�
   } finally { await env.cleanup(); }
 });
 
-test('媒体実行環境は参照権限と必須ポートを要求する', async () => {
+test('メディア実行環境は参照権限と必須ポートを要求する', async () => {
   const env = createTestUserDataEnvironment(process.cwd());
   try {
     assert.throws(() => createManagedVideoGeneration({}), /ports/u);

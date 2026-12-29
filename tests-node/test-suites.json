@@ -638,6 +638,7 @@
         { "path": "src/application/llama-cpp-installation.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/application/local-backend-router.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/domain/llama-cpp-launch.js", "tests": ["application/llama-cpp-backend.test.js"] },
+        { "path": "src/domain/llama-cpp-startup-parameters.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/domain/llama-cpp-release.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/platform/windows-zip-inventory-extraction.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/composition/text-model-acquisition-runtime.js", "tests": ["application/text-model-acquisition-runtime.test.js"] },
@@ -2865,7 +2866,10 @@
             "electron/search-accessibility.test.js"
           ]
         },
+        { "path": "src/electron/settings-search-index.js", "tests": ["electron/settings-search.test.js"] },
         { "path": "src/electron/settings-subpages.js", "tests": ["electron/settings-navigation-redesign.test.js"] },
+        { "path": "src/electron/local-runtime-settings.js", "tests": ["electron/settings-navigation-redesign.test.js"] },
+        { "path": "src/electron/local-backend-action.js", "tests": ["electron/settings-navigation-redesign.test.js"] },
         {
           "path": "src/electron/gui-smoke-settings-search.js",
           "tests": [

@@ -16,6 +16,13 @@ export function installInteractionMeasurements() {
   const samples = {};
   const timings = [];
   const operations = [];
+  let restoreSidebar = false;
+  const restoreNavigation = () => {
+    if (restoreSidebar) {
+      document.querySelector('#workspace-project-close')?.click();
+      restoreSidebar = false;
+    }
+  };
   const capture = (state) => {
     if (!['normal', 'running', 'approval', 'failed'].includes(state)) throw new TypeError('Invalid interaction state.');
     if (Object.hasOwn(samples, state)) throw new Error('Interaction state was already captured: ' + state);
@@ -61,6 +68,15 @@ export function installInteractionMeasurements() {
     const toggle = document.querySelector('#settings-view-toggle');
     const panel = document.querySelector('#settings-panel');
     if (!panel?.hidden) throw new Error('Settings must initially be closed.');
+    const workspace = document.querySelector('#secondary-view');
+    if (workspace?.dataset.sidebarOpen === 'false') {
+      const openSidebar = document.querySelector('#workspace-project-toggle');
+      if (!openSidebar || openSidebar.disabled) throw new Error('Project panel cannot be opened.');
+      openSidebar.click();
+      restoreSidebar = true;
+      try { await waitForRender('project-panel-open', () => workspace.dataset.sidebarOpen === 'true'); }
+      catch (error) { restoreNavigation(); throw error; }
+    }
     try {
       await measureClick('settings-open', toggle, () => !panel.hidden);
       const background = document.querySelector('#settings-tab-background');
@@ -141,7 +157,7 @@ export function installInteractionMeasurements() {
   };
   window.__ataraxiaInteractionMeasurements = { capture, measureNavigation, measureConversationInput,
     finish: () => ({ samples, timings: [...timings], operations: [...operations] }),
-    dispose: () => { delete window.__ataraxiaInteractionMeasurements; } };
+    dispose: () => { restoreNavigation(); delete window.__ataraxiaInteractionMeasurements; } };
 }
 
 export function assessInteractionMeasurements(result) {

@@ -28,7 +28,7 @@ test('再生成は保存せず、手動変更と競合した保存を拒否す�
   assert.equal(f.calls(), 2);
 });
 
-test('外部接続・未登録媒体・不正応答を拒否し手動タグを保持する', async () => {
+test('外部接続・未登録メディア・不正応答を拒否し手動タグを保持する', async () => {
   const f = fixture();
   await f.app.saveTags({ id, expected: [], tags: ['手動'] });
   f.config({ api_server: 'http://example.com', protocol: 'openai-chat-completions', input_media_types: ['image'],
