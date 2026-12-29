@@ -98,7 +98,8 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     catch (error) { entry.state = 'failed'; throw error; }
     return snapshot(entry);
   };
-  const startOwned = async (entry) => {
+  const startOwned = async (entry, signal) => {
+    signal?.throwIfAborted();
     if (!canLaunchBackend(entry.descriptor.mode)) throw failure('BACKEND_NOT_OWNED');
     if (entry.pending) throw failure('BACKEND_OPERATION_PENDING');
     if (entry.handle) {
@@ -106,8 +107,11 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       throw failure('BACKEND_RECOVERY_REQUIRED');
     }
     await permit(entry, 'start');
-    if (!canStartBackend(await inspect(entry))) throw failure('BACKEND_NOT_AVAILABLE');
+    if (!canStartBackend(await inspect(entry, signal))) throw failure('BACKEND_NOT_AVAILABLE');
+    signal?.throwIfAborted();
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
     entry.controller = controller;
     entry.state = 'starting';
     let reservation;
@@ -161,6 +165,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
       }
       throw error;
     } finally {
+      signal?.removeEventListener('abort', cancel);
       if (entry.controller === controller) entry.controller = null;
     }
   };
@@ -169,7 +174,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     inspect: (id) => { const entry = lookup(id); return enqueue(entry, async () => {
       await inspect(entry); return snapshot(entry);
     }); },
-    start: (id) => {
+    start: (id, { signal } = {}) => {
       const entry = lookup(id);
       if (entry.service) return (async () => {
         await permit(entry, 'start');
@@ -180,7 +185,7 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
           return result;
         } catch (error) { entry.state = 'failed'; throw error; }
       })();
-      return enqueue(entry, () => startOwned(entry));
+      return enqueue(entry, () => startOwned(entry, signal));
     },
     stop: async (id) => {
       const entry = lookup(id);

@@ -20,7 +20,7 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
       if (!asset || asset.id !== id || typeof asset.version !== 'string' || !asset.version
           || !/^[a-f0-9]{64}$/u.test(asset.sha256) || !Number.isSafeInteger(asset.bytes) || asset.bytes < 1
           || !Number.isSafeInteger(asset.expandedBytes) || asset.expandedBytes < 1
-          || !['file', 'zip', '7z'].includes(asset.format) || !Array.isArray(asset.platforms)
+          || !['file', 'zip', '7z', 'zip-inventory'].includes(asset.format) || !Array.isArray(asset.platforms)
           || !asset.platforms.length || typeof asset.license !== 'string' || !asset.license) {
         throw new TypeError('Invalid trusted asset descriptor.');
       }

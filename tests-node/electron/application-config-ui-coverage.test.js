@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { connectStartupParametersEditor } from '../../src/electron/startup-parameters-editor.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const defaults = JSON.parse(readFileSync(path.join(root, 'config.json'), 'utf8'));
@@ -11,6 +12,32 @@ const preload = readFileSync(path.join(root, 'src/electron/preload.cjs'), 'utf8'
 const main = readFileSync(path.join(root, 'src/electron/main.js'), 'utf8');
 const ipc = readFileSync(path.join(root, 'src/electron/project-ipc.js'), 'utf8');
 const projectUi = readFileSync(path.join(root, 'src/electron/project-ui.js'), 'utf8');
+
+test('起動引数は共通ヘッダーと一行の入力、削除アイコンを持ち追加は末尾に行う', () => {
+  class Element extends EventTarget {
+    constructor(doc, tag) { super(); this.ownerDocument = doc; this.tag = tag; this.children = []; this.attributes = {}; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(key, value) { this.attributes[key] = value; }
+    before(node) { this.previous = node; }
+    querySelector(tag) { return this.children.find(node => node.tag === tag); }
+    focus() {}
+    get lastElementChild() { return this.children.at(-1); }
+  }
+  const doc = { createElement(tag) { return new Element(this, tag); } };
+  const container = doc.createElement('div'), json = doc.createElement('textarea');
+  const add = doc.createElement('button'), save = doc.createElement('button');
+  json.value = JSON.stringify([{ name: '--first', value: 2 }, { name: '--flag' }]);
+  const editor = connectStartupParametersEditor({ container, json, add, save, translate: String });
+  editor.load();
+  assert.deepEqual(container.previous.children.map(node => node.textContent), ['引数名', '値の型', '値', '']);
+  assert.deepEqual(container.children[0].children.map(node => node.tag), ['button', 'input', 'select', 'input', 'button']);
+  const remove = container.children[0].children.at(-1);
+  assert.equal(remove.attributes['data-icon'], 'trash');
+  assert.equal(remove.attributes['aria-label'], '引数を削除');
+  editor.addParameter();
+  assert.deepEqual(JSON.parse(json.value).map(item => item.name), ['--first', '--flag', '']);
+});
 
 test('最近のセッションの既定表示数は10件', () => {
   assert.equal(defaults.gui.recent_sessions_max, 10);

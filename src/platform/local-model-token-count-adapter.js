@@ -1,4 +1,6 @@
 import { createTokenizerHttpBody } from '../domain/tokenizer-request.js';
+import { createKoboldCppChatTemplatePreparation } from './koboldcpp-chat-template.js';
+import { setTimeout as wait } from 'node:timers/promises';
 
 const tokenFields = new Set(['value', 'count', 'tokens']);
 const tokenFormats = new Set(['messages', 'lmstudio-sdk', 'llama-cpp']);
@@ -99,8 +101,8 @@ async function readResponse(response, maximumBytes, field) {
   return count;
 }
 
-function sleep(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+function sleep(milliseconds, { signal } = {}) {
+  return wait(milliseconds, undefined, { signal });
 }
 
 export function createLocalModelTokenCountAdapter({
@@ -114,7 +116,12 @@ export function createLocalModelTokenCountAdapter({
   if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > 1_048_576) {
     throw new RangeError('Token count response size limit is invalid.');
   }
-  return async function countTokens(config, value) {
+  const prepareChat = createKoboldCppChatTemplatePreparation({ fetchImpl });
+  return async function countTokens(config, value, { signal, rawText = false } = {}) {
+    signal?.throwIfAborted();
+    if (typeof rawText !== 'boolean' || (rawText && typeof value !== 'string')) {
+      throw new TypeError('Raw text counting requires a string.');
+    }
     const profile = resolveProfile(config);
     if (typeof value !== 'string' && (!Array.isArray(value) || value.length < 1 || value.length > 128
         || value.some((message) => !message || typeof message.role !== 'string' || !message.role.trim()
@@ -124,7 +131,7 @@ export function createLocalModelTokenCountAdapter({
     if (typeof value === 'string' && value.length > 8_388_608) throw new RangeError('Token count input exceeds 8 MiB.');
     if (profile.token_count_request_format === 'lmstudio-sdk') {
       if (typeof tokenizeWithSdk !== 'function') throw new TypeError('LM Studio SDK token counter is unavailable.');
-      return tokenizeWithSdk(profile, value, 60_000);
+      return tokenizeWithSdk(profile, value, 60_000, { signal });
     }
     const post = async (path, body, field) => {
       const endpoint = new URL(path, config.api_server).href;
@@ -132,25 +139,33 @@ export function createLocalModelTokenCountAdapter({
       if (Buffer.byteLength(serializedBody, 'utf8') > 8_388_608) throw new RangeError('Token count request exceeds 8 MiB.');
       let failure;
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        signal?.throwIfAborted();
         try {
+          const timeout = AbortSignal.timeout(timeoutMs);
           const response = await fetchImpl(endpoint, {
             method: 'POST',
             headers: { accept: 'application/json', 'content-type': 'application/json; charset=utf-8' },
-            body: serializedBody, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+            body: serializedBody, redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           });
           return await readResponse(response, maxResponseBytes, field);
         } catch (error) {
+          signal?.throwIfAborted();
           failure = error;
           if (error instanceof TypeError || error instanceof RangeError) throw error;
-          if (attempt < 2) await sleepImpl(attempt === 0 ? 200 : 500);
+          if (attempt < 2) await sleepImpl(attempt === 0 ? 200 : 500, { signal });
         }
       }
       throw new Error('Local token count request failed after three attempts.', { cause: failure });
     };
     if (profile.token_count_request_format === 'llama-cpp') {
       const prompt = typeof value === 'string' ? value : await post('/apply-template', { messages: value }, 'prompt');
-      return post('/tokenize', { content: prompt, add_special: true, parse_special: true }, 'tokens');
+      return post('/tokenize', { content: prompt, add_special: !rawText, parse_special: !rawText }, 'tokens');
     }
-    return post(profile.token_count_path, createTokenizerHttpBody(value), profile.token_count_response_field);
+    const prepared = profile.protocol === 'koboldcpp' && Array.isArray(value)
+      && value.some(message => message.role === 'system')
+      ? (await prepareChat({ ...config, generate_path: config.generate_path ?? '/v1/chat/completions' }, { messages: value }, { signal })).messages
+      : value;
+    signal?.throwIfAborted();
+    return post(profile.token_count_path, createTokenizerHttpBody(prepared), profile.token_count_response_field);
   };
 }

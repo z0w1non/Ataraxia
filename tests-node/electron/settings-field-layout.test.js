@@ -4,6 +4,27 @@ import { readFile } from 'node:fs/promises';
 
 const read = (name) => readFile(new URL('../../' + name, import.meta.url), 'utf8');
 
+test('設定の親領域と操作群は共有間隔を使い、入力群は間隔を分ける', async () => {
+  const css = await read('src/electron/styles.css');
+  assert.match(css, /#settings-content > section,[\s\S]*?fieldset\.settings-group\)\s*\{[^}]*display: grid;[^}]*gap: var\(--group-gap\)/u);
+  assert.match(css, /#settings-content :is\(\.ui-action-group, \.ui-actions\)\s*\{[^}]*flex-wrap: wrap;[^}]*gap: var\(--group-gap\)/u);
+  assert.match(css, /:has\(> \.ui-field\)\s*\{[^}]*display: grid/u);
+  assert.match(await read('src/electron/index.html'), /id="command-policy-rules" class="ui-stack"/u);
+});
+
+test('テキストモデル取得の入力は共有の余白を持つ親と項目にまとめる', async () => {
+  const html = await read('src/electron/index.html');
+  const group = html.match(/<legend data-i18n="gui_text_model_acquisition">[\s\S]*?<\/fieldset>/u)?.[0] ?? '';
+  assert.match(group, /<div class="ui-stack">/u);
+  for (const id of ['purpose', 'context', 'gpu', 'distribution', 'family', 'capacity', 'catalog', 'repository', 'file']) {
+    const field = group.match(new RegExp('<div class="ui-field">\\s*<label[^>]*for="text-model-' + id + '"[\\s\\S]*?<\\/div>', 'u'))?.[0];
+    assert.ok(field, id);
+    assert.match(field, new RegExp('id="text-model-' + id + '"', 'u'));
+  }
+  const css = await read('src/electron/styles.css');
+  assert.match(css, /\.ui-stack[^{}]*\{[^}]*gap:\s*var\(--group-gap\)/u);
+});
+
 test('設定の選択肢は実装値を使い、ラベルと入力を共有領域にまとめる', async () => {
   const html = await read('src/electron/index.html');
   for (const [id, value] of [['config-api-type', 'koboldcpp'], ['config-user-output-language', 'Japanese']]) {

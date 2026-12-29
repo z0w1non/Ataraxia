@@ -36,7 +36,6 @@ export function projectMenuGroups(translate, projectName) {
     [action('permissions', 'settings', 'エージェント権限', { 'data-project-agent-permissions': '' }),
       action('profile', 'settings', 'プロジェクト既定の作業プロフィール', { 'data-project-agent-profile': '' }),
       action('rag', 'search', 'RAG設定', { 'data-project-rag-settings': '' }),
-      action('msty', 'import', 'Msty Prompt Libraryを取り込む', { 'data-import-msty-prompts': '' }),
       action('knowledge', 'dialog-text', '知識メモを編集', { 'data-edit-knowledge-notes': '' }),
       action('import-knowledge', 'import', '知識メモを取り込む', { 'data-import-knowledge-notes': '' }),
       action('quick', 'session-prompt-button', 'クイックリクエストを管理', { 'data-quick-request-manage': '' }),
@@ -49,18 +48,18 @@ export function organizeProjectMenu(groups, labels) {
   const byId = new Map(groups.flat().map(action => [action.id, action]));
   const take = ids => ids.map(id => { const action = byId.get(id); byId.delete(id); return action; }).filter(Boolean);
   const group = (id, icon, actions) => ({ type: 'submenu', id, icon, label: labels[id], accessible: labels[id], actions });
-  const primary = take(['create', 'rename', 'open-directory']);
-  const sessions = take(['archived']);
-  const imports = take(['import']);
-  const library = take(['common', 'edit-prompt', 'import-prompt', 'versions', 'msty', 'knowledge', 'import-knowledge', 'quick', 'refinement']);
+  const primary = take(['create', 'import', 'archived', 'rename', 'open-directory']);
+  const prompts = take(['common', 'edit-prompt', 'import-prompt', 'versions']);
+  const knowledge = take(['knowledge', 'import-knowledge']);
+  const direct = take(['quick', 'refinement']);
   const settings = take(['permissions', 'profile', 'rag']);
   const danger = take(['delete']);
-  return [...primary, ...(sessions.length ? [group('sessions', 'folder-open', sessions)] : []), ...imports,
-    ...(library.length ? [group('library', 'dialog-text', library)] : []),
+  return [...primary, ...(prompts.length ? [group('prompts', 'dialog-text', prompts)] : []),
+    ...(knowledge.length ? [group('knowledge', 'dialog-text', knowledge)] : []), ...direct,
     ...(settings.length ? [group('settings', 'settings', settings)] : []), ...byId.values(), ...danger];
 }
 
-export function ProjectMenuItems({ groups, labels = { sessions: 'セッション管理', library: 'ライブラリ', settings: '設定' } }) {
+export function ProjectMenuItems({ groups, labels = { prompts: 'プロンプト', knowledge: '知識メモ', settings: 'プロジェクト設定' } }) {
   const trigger = useRef(null);
   const items = organizeProjectMenu(groups, labels);
   const prepare = action => ({ ...action, attributes: { ...action.attributes, 'data-project-menu-action': action.id } });
@@ -69,10 +68,15 @@ export function ProjectMenuItems({ groups, labels = { sessions: 'セッション
       item: { ...action, actions: action.actions.map(prepare) } })
     : element(UiButton, { key: action.id, icon: action.icon, ...action.attributes,
       'data-project-menu-action': action.id }, action.label);
-  return [element('div', { key: 'main', className: 'session-menu-group', role: 'group' },
-    items.filter(action => action.id !== 'delete').map(render)),
-  ...items.filter(action => action.id === 'delete').map(action => element('div', {
-    key: 'danger', className: 'session-menu-group', role: 'group' }, render(action)))];
+  const sections = [
+    items.filter(action => ['create', 'import', 'archived'].includes(action.id)),
+    items.filter(action => ['rename', 'open-directory'].includes(action.id)),
+    items.filter(action => !['create', 'import', 'archived', 'rename', 'open-directory', 'delete'].includes(action.id)),
+    items.filter(action => action.id === 'delete'),
+  ];
+  return sections.filter(section => section.length).map((section, index) => element('div', {
+    key: index, className: 'session-menu-group', role: 'group',
+  }, section.map(render)));
 }
 
 export function ProjectRenameFields({ titleId, errorId, title, label, submit, cancel }) {

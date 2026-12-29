@@ -1,10 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createComfyVideoGeneration } from '../../src/application/comfy-video-generation.js';
+import { createManagedVideoGeneration } from '../../src/composition/managed-video-generation.js';
+import { createMediaResourceCoordinator } from '../../src/application/media-resource-coordinator.js';
+import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 
 const settings = { prompt: 'Synthetic', width: 512, height: 320, frames: 9, steps: 8, seed: 1, cfg: 3 };
 const image = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
 const video = { ...image, kind: 'video' };
+
+test('動画の容量待ちは観測結果を返し、モデル配置と起動を行わない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const assessment = { status: 'insufficient', gpu_state: 'contended', checks: [
+      { kind: 'ram', status: 'available' }, { kind: 'vram', status: 'insufficient' },
+      { kind: 'destination', status: 'available' }
+    ] };
+    const coordinator = createMediaResourceCoordinator({ getPolicy: () => 'automatic', getIntent: () => '', confirm: async () => false });
+    const runtime = createManagedVideoGeneration({ directory: isolated.root,
+      installer: { inspect: async () => ({}) }, backendManager: { acquire: async () => assert.fail('unexpected backend') },
+      resourceCoordinator: coordinator, checkCapacity: async () => assessment,
+      stageCheckpoint: async () => assert.fail('unexpected staging'), ffmpeg: process.execPath, ffprobe: process.execPath,
+      canReadImage: () => false });
+    await assert.rejects(runtime.generate(settings), error => error.code === 'MEDIA_CAPACITY_UNAVAILABLE' && error.assessment === assessment);
+  } finally { isolated.cleanup(); }
+});
 
 test('口唇同期は選択音声を保存まで再照合し、取消時に成果を保存しない', async () => {
   const bytes = new Uint8Array(44 + 8000 * 2), view = new DataView(bytes.buffer);
@@ -54,7 +74,7 @@ test('動画生成は参照と全フレームを検証して保存し、所有�
     stageReference: async () => ({ name: 'ataraxia-input-' + image.id + '.png', release: async () => events.push('reference-release') }),
     async withBackend(_settings, action) {
       return action({ connection: {}, checkpoint: 'model', textEncoder: 'encoder',
-        model: { id: 'ltxv-2b-098-fp8', sha256: image.sha256, encoderSha256: image.sha256 }, backend: {
+        model: { id: 'ltxv-2b-098-fp8', version: '0.9.8', sha256: image.sha256, encoderSha256: image.sha256 }, backend: {
           async submitVideo() { events.push('submit'); return 'prompt'; },
           async waitVideo() { return ['first', 'last']; },
           async read(_connection, ref) { return Buffer.from(ref); },
@@ -63,7 +83,7 @@ test('動画生成は参照と全フレームを検証して保存し、所有�
     },
     frames: { async begin() { return { file: 'owned' }; }, async add() { events.push('frame'); },
       async finish() { return {}; }, async release() { events.push('frames-release'); } },
-    async save(input) { assert.equal(input.generation.image.id, image.id); events.push('save'); return video; }
+    async save(input) { assert.equal(input.generation.image.id, image.id); assert.equal(input.generation.modelVersion, '0.9.8'); events.push('save'); return video; }
   });
   assert.deepEqual(await generate({ ...settings, image }), video);
   assert.deepEqual(events, ['submit', 'frame', 'frame', 'save', 'frames-release', 'reference-release']);

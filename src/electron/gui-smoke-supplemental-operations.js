@@ -110,7 +110,16 @@ export async function inspectGuiSupplementalOperations(referenceName = 'referenc
     await waitFor(() => find('#personal-memory-insert-dialog').open, 'memory dialog');
     click('#personal-memory-insert-cancel');
     results.memoryCancelled = !find('#personal-memory-insert-dialog').open;
+    click('#media-tools-open');
+    click('#media-session-gallery-open');
+    await waitFor(() => !find('#settings-panel').hidden && Boolean(find('#media-gallery-session').textContent), 'conversation media');
+    results.conversationMediaFiltered = !find('#media-gallery-clear-session').hidden;
+    click('#media-gallery-clear-session');
+    results.conversationMediaCleared = !find('#media-gallery-session').textContent && find('#media-gallery-clear-session').hidden;
+    click('#settings-close');
   } finally {
+    if (find('#media-tools-dialog').open) click('#media-tools-close');
+    if (!find('#settings-panel').hidden) click('#settings-close');
     if (find('#emoji-picker-dialog').open) click('#emoji-picker-close');
     if (find('#personal-memory-insert-dialog').open) click('#personal-memory-insert-cancel');
     for (const selector of ['#workspace-reference-list [data-remove-reference-path]',
@@ -233,6 +242,45 @@ export async function inspectRoleplayProfiles() {
   }
 }
 
+export async function inspectSettingsSpacing() {
+  const tabs = [...document.querySelectorAll('#settings-tab-list [data-settings-page]')];
+  const original = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
+  const originalSubpage = document.querySelector('[data-settings-subpage-button][aria-current="page"]');
+  const issues = [];
+  const visible = element => Boolean(element?.checkVisibility({ checkVisibilityCSS: true }) && element.getClientRects().length);
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  try {
+    for (const tab of tabs) {
+      tab.click();
+      const page = document.querySelector('[data-settings-content="' + tab.dataset.settingsPage + '"]');
+      if (!page) { issues.push(tab.dataset.settingsPage); continue; }
+      const subpages = [...new Set([...page.querySelectorAll('[data-settings-subpage]')].map(item => item.dataset.settingsSubpage))];
+      for (const subpage of subpages.length ? subpages : [null]) {
+        if (subpage) document.querySelector('[data-settings-subpage-button="' + subpage + '"]')?.click();
+        await frame();
+        for (const field of page.querySelectorAll('.ui-field, .display-setting-control, .model-parameter-field, .model-parameter-stop')) {
+          if (!visible(field)) continue;
+          const label = field.querySelector(':scope > label, :scope > .ui-label');
+          const control = field.querySelector(':scope > input:not([type="checkbox"]):not([type="radio"]), :scope > select, :scope > textarea');
+          if (visible(label) && visible(control)) {
+            const a = label.getBoundingClientRect(), b = control.getBoundingClientRect();
+            if (a.right > b.left && b.right > a.left && b.top <= a.bottom) issues.push('label:' + (control.id || label.htmlFor));
+          }
+          const next = field.nextElementSibling;
+          if (!visible(next) || !next.matches('.ui-field, .display-setting-control, .model-parameter-field, .model-parameter-stop')) continue;
+          const a = field.getBoundingClientRect(), b = next.getBoundingClientRect();
+          if (a.right > b.left && b.right > a.left && b.top - a.bottom < 1) issues.push('gap:' + (field.querySelector('input, select, textarea')?.id || tab.dataset.settingsPage));
+        }
+      }
+    }
+  } finally {
+    original?.click();
+    originalSubpage?.click();
+  }
+  if (issues.length) throw new Error('設定の余白を確認してください: ' + [...new Set(issues)].join(', '));
+  return tabs.length >= 8;
+}
+
 export async function inspectGuiSettingsNavigation(roleplayProbe) {
   const panel = document.querySelector('#settings-panel');
   const toggle = document.querySelector('#settings-view-toggle');
@@ -272,7 +320,17 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       const page = tab.dataset.settingsPage;
       tab.click();
       const content = document.querySelector('#settings-page-' + page);
-      const disclosure = Boolean(content?.querySelector('[data-static-group] > h3'));
+      let disclosure = Boolean(content?.querySelector('[data-static-group] > h3'));
+      if (page === 'lan-web') {
+        const groups = [...content.querySelectorAll('details.ui-disclosure')];
+        disclosure = groups.length === 2 && groups.every(group => {
+          const wasOpen = group.open;
+          group.querySelector('summary')?.click();
+          const changed = group.open !== wasOpen;
+          group.querySelector('summary')?.click();
+          return changed && group.open === wasOpen;
+        });
+      }
       pages.push({ page, selected: tab.getAttribute('aria-selected') === 'true',
         exclusive: document.querySelectorAll('#settings-tab-list [aria-selected="true"]').length === 1,
         visible: Boolean(content && !content.hidden && content.checkVisibility({ checkVisibilityCSS: true })),
@@ -304,6 +362,26 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
         generationDisclosureOperated = Boolean(details?.querySelector(':scope > h3') && details.checkVisibility());
       }
       if (page === 'model-connection') {
+        document.querySelector('[data-settings-subpage-button="models"]')?.click();
+        const candidates = document.querySelector('#text-model-catalog');
+        const preview = document.querySelector('#text-model-catalog-preview');
+        const details = document.querySelector('#text-model-details');
+        const install = document.querySelector('#text-model-install');
+        const repository = document.querySelector('#text-model-repository');
+        const distribution = document.querySelector('#text-model-distribution');
+        let textModelCatalogOperated = false;
+        if (candidates && preview && details && install && repository && distribution) {
+          await waitFor(() => candidates.options.length > 0 && !preview.disabled, 'text model candidates');
+          const allCount = candidates.options.length;
+          distribution.value = 'official'; distribution.dispatchEvent(new Event('change', { bubbles: true }));
+          const filtered = candidates.options.length > 0 && candidates.options.length < allCount;
+          distribution.value = ''; distribution.dispatchEvent(new Event('change', { bubbles: true }));
+          preview.click();
+          await waitFor(() => !install.disabled && details.textContent.includes('SHA-256'), 'text model preview');
+          textModelCatalogOperated = filtered && candidates.checkVisibility() && details.textContent.includes('GiB');
+          repository.dispatchEvent(new Event('input', { bubbles: true }));
+          textModelCatalogOperated &&= install.disabled && !details.textContent;
+        }
         document.querySelector('[data-settings-subpage-button="runtime"]')?.click();
         const fields = ['koboldcpp-install-directory', 'koboldcpp-executable', 'koboldcpp-release-tag', 'koboldcpp-sha256'];
         const edited = fields.map((id) => {
@@ -344,7 +422,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
               && JSON.stringify(before) === JSON.stringify(after);
           } finally { save.form.removeEventListener('submit', recordSubmit); }
         }
-        modelConnectionFields = { editedAndRestored: edited.every(Boolean),
+        modelConnectionFields = { editedAndRestored: edited.every(Boolean), textModelCatalogOperated,
           saveFormAssociated: associated, savedUnchanged };
       }
     }
@@ -359,10 +437,11 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
 }
 
 export function assessGuiSettingsNavigation(result) {
-  const expected = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+  const expected = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
   return result?.restored === true && result.closed === true && result.searchGroupTransparent === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true
+    && result.modelConnectionFields.textModelCatalogOperated === true
     && result.modelConnectionFields.savedUnchanged === true
     && Array.isArray(result.pages)
     && result.pages.length === expected.length && result.pages.every((entry, index) =>

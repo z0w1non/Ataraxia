@@ -1,11 +1,11 @@
 import { validateMediaModel } from '../domain/media-model-catalog.js';
 
-const channels = ['list', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation'];
+const channels = ['list', 'files', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation'];
 const text = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 160
   && !/[\x00-\x1f\x7f]/u.test(value);
 
 export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, chooseFile, inspectFile, confirmRemove, createId,
-  confirmFileAction, createDestination }) {
+  confirmFileAction, createDestination, searchFiles }) {
   if (![getMainWindow, chooseFile, inspectFile, confirmRemove, createId, catalog?.list, catalog?.register,
     catalog?.unregister, catalog?.select, catalog?.copyLocation, catalog?.moveLocation, catalog?.removeLocation, confirmFileAction,
     createDestination].every(port => typeof port === 'function')) throw new TypeError('Media catalog IPC ports are required.');
@@ -24,6 +24,11 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
   ipcMain.handle('ataraxia:media-models:list', async event => {
     trusted(event);
     return (await catalog.list()).map(summary);
+  });
+  ipcMain.handle('ataraxia:media-models:files', async event => {
+    trusted(event);
+    if (!searchFiles) return [];
+    return searchFiles.list();
   });
   ipcMain.handle('ataraxia:media-models:select', async (event, input) => {
     trusted(event);
@@ -74,7 +79,7 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
       platforms: ['win32'], sha256: '0'.repeat(64), bytes: 1, locations: [] });
     busy = true;
     try {
-      const file = await chooseFile(window);
+      const file = input.fileId === undefined ? await chooseFile(window) : await searchFiles?.resolve(input.fileId);
       if (!file) return { cancelled: true };
       await inspectFile(file, kind !== 'image' ? { kind } : undefined);
       const result = await catalog.register(metadata, file);

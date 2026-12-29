@@ -29,7 +29,7 @@ function getStartupFailure(child, error, phase) {
     ...(windowsStatus !== null ? { windowsStatus } : {}) };
 }
 
-export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, ensurePortAvailable, writeLog, pathApi, onStatusChanged } = {}) {
+export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, ensurePortAvailable, writeLog, pathApi, onStatusChanged, createLaunchPlan = createKoboldCppLaunchPlan } = {}) {
   for (const [name, port] of Object.entries({ getInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog })) {
     if (typeof port !== 'function') throw new TypeError(`KoboldCpp process application requires ${name}.`);
   }
@@ -116,7 +116,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           if (request.controller.signal.aborted) return await cancelStartup();
           const modelDirectory = await getModelDirectory();
           if (request.controller.signal.aborted) return await cancelStartup();
-          const plan = createKoboldCppLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory, pathApi });
+          const plan = createLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory, pathApi });
           await ensurePortAvailable?.({ host: plan.host, port: plan.port, signal: request.controller.signal });
           if (request.controller.signal.aborted) return await cancelStartup();
           phase = 'spawn';

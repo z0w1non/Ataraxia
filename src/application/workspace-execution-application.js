@@ -64,6 +64,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return { ...context, operation, target };
   }
   async function withPermissions(context, operations, execute, signal) {
+    if (!agentPermissions && context?.requireExplicitConfirmation && operations.length) throw Object.assign(new Error('Explicit permission adapter required.'), { code: 'AGENT_PERMISSION_DENIED' });
     if (!agentPermissions || operations.length === 0) return execute(signal);
     return agentPermissions.runAll(operations.map(operation =>
       permissionRequest(context, operation.operation, operation.target)), execute, { signal });
@@ -267,7 +268,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     return roleInput;
   }
 
-  async function validateStageResult({ projectName, sessionId, workflowRunId, permissionRequestId, task, result } = {}) {
+  async function validateStageResult({ projectName, sessionId, workflowRunId, permissionRequestId, task, result, requireExplicitConfirmation = false } = {}) {
     const normalizedResult = normalizeRequiredArtifactChanges(task, result);
     if (!Array.isArray(normalizedResult?.file_changes) || !Array.isArray(normalizedResult?.commands)) {
       throw Object.assign(new TypeError('Executor output must contain file_changes and commands arrays.'), { code: 'EXECUTOR_OUTPUT_INVALID' });
@@ -323,7 +324,7 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       throw approvalRequired;
     }
     return Object.freeze({ workspaceRoot, plan, commands: structuredClone(result.commands), normalizedResult, changeReview,
-      ...(agentPermissions ? { permissionContext: context } : {}) });
+      ...(agentPermissions || requireExplicitConfirmation ? { permissionContext: { ...context, ...(requireExplicitConfirmation ? { requireExplicitConfirmation: true } : {}) } } : {}) });
   }
 
   async function validateVerifierResult({ projectName, sessionId, workflowRunId, permissionRequestId, task, state, result, language = 'Japanese' } = {}) {

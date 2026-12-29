@@ -22,3 +22,4 @@ test('混合目標 IPC は送信元と明示確認を検査し、取消後に実
   assert.equal(calls, 1);
   dispose(); assert.equal(handlers.size, 0);
 });
+

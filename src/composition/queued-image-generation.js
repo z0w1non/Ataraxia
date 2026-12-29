@@ -6,6 +6,7 @@ import { createMediaGoalReconciliation } from '../application/media-goal-reconci
 import { validateImageUpscale } from '../domain/image-upscale.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
+import { matchesImageGenerationRequest } from '../domain/comfy-image-workflow.js';
 
 export function createQueuedImageGeneration({ directory, images, concurrency = 1 } = {}) {
   if (['generate', 'list', 'read', 'exportTo'].some(key => typeof images?.[key] !== 'function')) {
@@ -67,16 +68,7 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
         if (saved) {
           if (saved.kind !== 'image') throw new Error('Invalid image checkpoint.');
           const { metadata } = await images.read(saved.id);
-          if (metadata.sha256 !== saved.sha256 || metadata.modelId !== current.modelId
-              || (metadata.negative ?? '') !== (current.negative ?? '')
-              || ['prompt', 'width', 'height', 'steps', 'cfg', 'seed'].some(key => metadata[key] !== current[key])
-              || (metadata.parentId ?? null) !== (current.parentId ?? null)
-              || JSON.stringify(metadata.edit ?? null) !== JSON.stringify(current.edit ?? null)
-              || (metadata.lora?.id ?? null) !== (current.lora?.id ?? null)
-              || (metadata.lora?.strength ?? null) !== (current.lora?.strength ?? null)
-              || ['id', 'imageId', 'strength', 'start', 'end'].some(key => (metadata.control?.[key] ?? null) !== (current.control?.[key] ?? null))
-              || (current.workflowId && current.workflowId !== 'standard' && metadata.workflow?.id !== current.workflowId)
-              || (current.workflowVersion !== undefined && metadata.workflow?.version !== current.workflowVersion)) {
+          if (metadata.sha256 !== saved.sha256 || !matchesImageGenerationRequest(metadata, current)) {
             throw new Error('Image checkpoint does not match the request.');
           }
           result = metadata;
@@ -211,6 +203,6 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
     importReference: bytes => images.importReference(bytes),
     setFavorite: (id, favorite) => images.setFavorite(id, favorite),
     revoke: id => images.revoke(id),
-    list: () => images.list(), read: id => images.read(id), exportTo: (id, destination) => images.exportTo(id, destination)
+    list: options => images.list(options), read: id => images.read(id), exportTo: (id, destination) => images.exportTo(id, destination)
   });
 }

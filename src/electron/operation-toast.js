@@ -21,7 +21,7 @@ export function setPersistentOperationFeedback(status, message) {
 
 export function initializeOperationToast(element, window, { durationMs = 3000, setTimer = window.setTimeout,
   clearTimer = window.clearTimeout, document = element?.ownerDocument, container, copyButton,
-  writeClipboard, undoButton = null, onCopyError = () => {}, onUndoError = () => {} } = {}) {
+  writeClipboard, undoButton = null, actionButton = null, onCopyError = () => {}, onUndoError = () => {} } = {}) {
   if (!element || typeof element.textContent !== 'string' || !Number.isFinite(durationMs) || durationMs <= 0
       || typeof setTimer !== 'function' || typeof clearTimer !== 'function'
       || typeof window?.MutationObserver !== 'function' || !document?.body) {
@@ -31,6 +31,8 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   let timer;
   let displayedMessage = '';
   let undoAction;
+  let notificationAction;
+  let persistent = false;
   let hovered = false;
   let focused = false;
   const originalParent = container?.parentElement;
@@ -46,6 +48,9 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   };
   const showToast = (message) => {
     undoAction = undefined;
+    notificationAction = undefined;
+    persistent = false;
+    if (actionButton) actionButton.hidden = true;
     if (undoButton) undoButton.hidden = true;
     const dialog = document.querySelector?.('dialog:modal');
     if (container && dialog && originalParent && container.showPopover && modalHost !== dialog) {
@@ -73,6 +78,9 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     timer = undefined;
     displayedMessage = '';
     undoAction = undefined;
+    notificationAction = undefined;
+    persistent = false;
+    if (actionButton) actionButton.hidden = true;
     if (undoButton) undoButton.hidden = true;
     hovered = false;
     focused = false;
@@ -82,7 +90,7 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     restoreHost();
   };
   const pause = () => { if (timer !== undefined) clearTimer(timer); timer = undefined; };
-  const resume = () => { if (displayedMessage && !hovered && !focused) { pause(); timer = setTimer(dismiss, durationMs); } };
+  const resume = () => { if (displayedMessage && !persistent && !hovered && !focused) { pause(); timer = setTimer(dismiss, durationMs); } };
   const enter = () => { hovered = true; pause(); };
   const leave = () => { hovered = false; resume(); };
   const focusIn = () => { focused = true; pause(); };
@@ -102,6 +110,13 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
     try { await action(); } catch { onUndoError(); }
   };
   undoButton?.addEventListener('click', undo);
+  const runAction = async () => {
+    const action = notificationAction;
+    if (!action) return;
+    dismiss();
+    try { await action(); } catch { onUndoError(); }
+  };
+  actionButton?.addEventListener('click', runAction);
   if (copyButton) {
     container.addEventListener('pointerenter', enter);
     container.addEventListener('pointerleave', leave);
@@ -177,12 +192,16 @@ export function initializeOperationToast(element, window, { durationMs = 3000, s
   const onDialogClose = (event) => { if (event.target === modalHost) dismiss(); };
   document.addEventListener?.('close', onDialogClose, true);
   dismiss();
-  return Object.freeze({ dismiss, notify(message) { if (String(message).trim()) showToast(String(message).trim()); }, offerUndo(message, action) {
+  return Object.freeze({ dismiss, notify(message) { if (String(message).trim()) showToast(String(message).trim()); }, offerAction(message, action) {
+    if (!actionButton || typeof action !== 'function' || !message) return;
+    showToast(message); persistent = true; pause(); notificationAction = action; actionButton.hidden = false;
+  }, offerUndo(message, action) {
     if (!undoButton || typeof action !== 'function' || !message) return;
     showToast(message); undoAction = action; undoButton.hidden = false;
   }, dispose() {
     document.removeEventListener?.('operation-notification', onNotification);
     undoButton?.removeEventListener('click', undo);
+    actionButton?.removeEventListener('click', runAction);
     pause();
     restoreHost();
     for (const sourceTimer of sourceTimers.values()) clearTimer(sourceTimer);

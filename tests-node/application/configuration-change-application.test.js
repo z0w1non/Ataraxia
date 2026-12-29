@@ -31,6 +31,17 @@ function fixture() {
 const change = (path, current, value) => ({ path, current, value, reason: 'Requested by user' });
 const font = () => change('gui.font_scale', 100, 110);
 
+test('変更と復元の履歴に変更元を保持し、旧履歴には推測で付与しない', async () => {
+  const f = fixture();
+  const source = { project: 'p', session: 's', answerId: 'a' };
+  const entry = await f.app.apply([font()], source);
+  assert.deepEqual(entry.source, source);
+  const restored = await f.app.restore(entry.id, source);
+  assert.deepEqual(restored.source, source);
+  const legacy = await f.app.apply([font()]);
+  assert.equal(Object.hasOwn(legacy, 'source'), false);
+});
+
 test('専用画面の設定は参照カタログが編集可能でも会話から変更しない', async () => {
   const f = fixture();
   for (const path of ['integrations.web_search.enabled', 'agent_harness.enabled', 'koboldcpp.startup_parameters',

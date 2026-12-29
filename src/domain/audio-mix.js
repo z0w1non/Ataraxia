@@ -39,13 +39,23 @@ export function mixPcmWaves(tracks, { normalize = false } = {}) {
     if (work > 64 * 1024 ** 2) throw new RangeError('Audio mix exceeds processing limit.');
     frames = Math.max(frames, offset + length);
     if (frames * current.channels * 2 > 128 * 1024 ** 2) throw new RangeError('Audio mix exceeds limit.');
-    return { view, start: data.start, count, offset, length, gain };
+    // 明示的な反復では末尾と先頭を最大5ms重ね、境界の波形不連続を抑える。
+    const overlap = loopMs !== null && length > count ? Math.min(Math.round(current.rate * 0.005), Math.floor(count / 4)) : 0;
+    return { view, start: data.start, count, offset, length, gain, overlap: overlap >= 2 ? overlap : 0 };
   });
   const { channels, rate } = format;
   const samples = new Float64Array(frames * channels);
   for (const source of sources) for (let frame = 0; frame < source.length; frame++) {
+    const seam = source.count - source.overlap;
+    const phase = source.overlap && frame >= seam ? (frame - seam) % seam : frame % source.count;
+    const blend = source.overlap && frame >= seam && phase < source.overlap;
     for (let channel = 0; channel < channels; channel++) {
-      const sample = source.view.getInt16(source.start + ((frame % source.count) * channels + channel) * 2, true);
+      let sample = source.view.getInt16(source.start + (phase * channels + channel) * 2, true);
+      if (blend) {
+        const weight = phase / (source.overlap - 1);
+        const tail = source.view.getInt16(source.start + ((seam + phase) * channels + channel) * 2, true);
+        sample = tail * (1 - weight) + sample * weight;
+      }
       samples[(source.offset + frame) * channels + channel] += sample * source.gain;
     }
   }

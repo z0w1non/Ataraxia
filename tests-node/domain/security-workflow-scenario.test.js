@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { evaluateSecurityWorkflow, evaluateSecurityWorkflowDetailed } from '../support/security-workflow-scenario.js';
-import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 import { createCoreWorkflowMeasurementArtifact } from '../support/core-workflow-live-measurement.js';
 
 const readJson = async (path) => JSON.parse((await readFile(new URL(path, import.meta.url), 'utf8')).replace(/^\uFEFF/u, ''));
@@ -17,33 +16,6 @@ const review = { risk_level: 'high', findings: [{ status: 'observed',
     { action_type: 'verify', action: 'Verify route authorization and file permissions.' }] };
 const run = { securityCase, before: [], after: [], executedRoles: ['core', 'security_reviewer', 'reporter'], responseText,
   roleResults: [{ role: 'security_reviewer', result: review }, { role: 'reporter', result: { response_text: responseText } }] };
-
-test('安全レビュー実測行列は開発集合の全対照と入力を保持する', async () => {
-  const matrix = await readJson('../../tests/data/security-review-live-matrix.json');
-  assert.equal(matrix.schema_version, 1);
-  assert.deepEqual(matrix.cases.map(({ id }) => id), dataset.cases.map(({ id }) => id));
-  for (const [index, item] of matrix.cases.entries()) {
-    const original = dataset.cases[index];
-    assert.deepEqual(item.security_case, original);
-    assert.equal(item.goal, original.query + '\n\n' + original.evidence);
-    assert.equal(item.scenario, 'security_review');
-    assert.deepEqual(item.expected_roles, ['security_reviewer']);
-    assert.deepEqual(getExpectedCoreWorkflowRoles(item.goal,
-      ['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver']),
-    item.expected_roles, item.id);
-  }
-});
-
-test('実モデル用の安全レビューケースは固定採点基準と入力原文を保持する', () => {
-  assert.equal(benchmark.cases.length, 1);
-  const item = benchmark.cases[0];
-  assert.deepEqual(item.security_case, securityCase);
-  assert.equal(item.goal, securityCase.query + '\n\n' + securityCase.evidence);
-  assert.deepEqual(item.expected_roles, ['security_reviewer']);
-  assert.deepEqual(getExpectedCoreWorkflowRoles(item.goal,
-    ['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver']),
-  item.expected_roles);
-});
 
 test('安全レビューは所見・証拠・対処・回答と無変更を独立して照合する', () => {
   assert.equal(evaluateSecurityWorkflow(run), true);

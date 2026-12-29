@@ -21,3 +21,11 @@ test('音素材の条件は検査できる場合だけ再構成する', () => {
   assert.equal(readAudioGalleryRecipe(mix).kind, 'mix');
   assert.equal(readAudioGalleryRecipe({ ...mix, parents: [] }), null);
 });
+
+test('楽曲パートの再利用は既知のパートだけを保持する', () => {
+  const music = { prompt: 'sample', duration: 4, bpm: 100, key: 60, mode: 'major', style: 'ambient', seed: 1, volume: 0.5, loop: false };
+  const { prompt, ...settings } = music;
+  const metadata = { kind: 'music', label: 'sample', source: 'music', prompt, settings: { ...settings, stem: 'bass' } };
+  assert.deepEqual(readAudioGalleryRecipe(metadata), { kind: 'music', settings: { ...music, vocal: null }, stem: 'bass' });
+  assert.equal(readAudioGalleryRecipe({ ...metadata, settings: { ...settings, stem: 'unknown' } }), null);
+});

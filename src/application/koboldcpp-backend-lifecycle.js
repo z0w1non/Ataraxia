@@ -2,7 +2,8 @@ import { createBackendLifecycleApplication } from './backend-lifecycle-applicati
 
 // 既存サービスが起動取消、準備確認、子プロセス所有権を管理する。
 // 互換入口は既存の信頼済み呼出元だけに接続し、新しい起動経路を公開しない。
-export function createKoboldCppBackendLifecycle({ processApplication, inspectInstallation, inspectInstallationState, authorize, mode = 'managed' } = {}) {
+export function createKoboldCppBackendLifecycle({ processApplication, inspectInstallation, inspectInstallationState, authorize, mode = 'managed', id = 'koboldcpp' } = {}) {
+  const storageRef = `${id}${mode === 'configured' ? '-configured' : ''}-installation`;
   if (!['managed', 'configured'].includes(mode) || typeof inspectInstallation !== 'function'
       || (inspectInstallationState !== undefined && typeof inspectInstallationState !== 'function')
       || ['getStatus', 'start', 'stop'].some((name) => typeof processApplication?.[name] !== 'function')) {
@@ -21,15 +22,14 @@ export function createKoboldCppBackendLifecycle({ processApplication, inspectIns
       signal?.throwIfAborted();
       return { condition: state?.condition ?? (installation ? 'available' : 'uninstalled'),
         version: typeof installation?.releaseTag === 'string' ? installation.releaseTag : null,
-        storageRef: mode === 'configured' ? 'koboldcpp-configured-installation' : 'koboldcpp-installation' };
+        storageRef };
     },
     start: () => processApplication.start(),
     stop: () => processApplication.stop(),
   };
-  const id = 'koboldcpp';
   const lifecycle = createBackendLifecycleApplication({ authorize, entries: [{
     descriptor: { id, mode, capabilities: ['text'], version: null,
-      storageRef: mode === 'configured' ? 'koboldcpp-configured-installation' : 'koboldcpp-installation' },
+      storageRef },
     service,
   }] });
   return Object.freeze({

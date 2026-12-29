@@ -175,7 +175,7 @@ export function createSessionTurnSnapshotManifest(input) {
   return manifest;
 }
 
-export function validateSessionTurnSnapshotManifest(manifest, queryBody, { hashText } = {}) {
+export function validateSessionTurnSnapshotManifest(manifest, queryBody, { hashText, allowHistoricalQuery = false } = {}) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw invalid('Snapshot manifest is invalid.');
   let expected;
   try {
@@ -223,6 +223,7 @@ export function validateSessionTurnSnapshotManifest(manifest, queryBody, { hashT
   } catch (error) {
     throw invalid(`Snapshot manifest failed contract validation: ${error.message}`, 'SNAPSHOT_MANIFEST_INVALID');
   }
+  if (allowHistoricalQuery) expected.query_sha256 = requiredHash(manifest.query_sha256, 'Snapshot request hash');
   if (stableJson(manifest) !== stableJson(expected)) throw invalid('Snapshot manifest contains inconsistent fields.', 'SNAPSHOT_MANIFEST_INVALID');
   return expected;
 }

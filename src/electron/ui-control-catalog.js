@@ -21,3 +21,10 @@ export function createUiButton(documentRef, label) {
   button.textContent = label;
   return button;
 }
+
+export function createUiInput(documentRef, type = 'text') {
+  const input = documentRef.createElement('input');
+  input.type = type;
+  input.className = 'ui-input';
+  return input;
+}

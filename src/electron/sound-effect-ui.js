@@ -1,3 +1,5 @@
+import { formatAudioOutputObservation } from './audio-output-observation.js';
+
 export function connectSoundEffect({ document, api, format, getOriginSession = () => null }) {
   const form = document.querySelector('#sound-effect-form');
   const submit = document.querySelector('#sound-effect-submit');
@@ -16,6 +18,7 @@ export function connectSoundEffect({ document, api, format, getOriginSession = (
         ...(value('gallery')?.checked ? { saveToGallery: true, ...(originSession ? { originSession } : {}) } : {}) });
       status.dataset.result = result.cancelled ? 'cancelled' : 'saved';
       status.textContent = format(result.cancelled ? 'gui_audio_mix_cancelled' : 'gui_audio_mix_saved');
+      if (result.observation) status.textContent += ' / ' + formatAudioOutputObservation(result.observation, format);
       if (result.gallerySaved !== undefined) status.textContent += ' / ' + format(result.gallerySaved ? 'gui_audio_gallery_saved' : 'gui_audio_gallery_failed');
     } catch { status.dataset.result = 'failed'; status.textContent = format('gui_audio_mix_failed'); }
     finally { busy = false; submit.disabled = false; }

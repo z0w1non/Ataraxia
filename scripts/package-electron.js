@@ -7,10 +7,12 @@ import { assertDesktopPackageTarget } from '../src/application/desktop-package-t
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { grantWindowsAppContainerAccess } from '../src/platform/electron-windows-sandbox-access.js';
 import { assertWindowsGuiExecutable } from '../src/platform/windows-gui-executable.js';
+import { clearWindowsCompanyName } from './windows-version-metadata.js';
 import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 import { buildWindowsSpeechHelper } from '../src/platform/windows-speech-build.js';
 import { formatPackageTimestamp, packageWithLockedOutputFallback } from '../src/platform/electron-package-fallback.js';
 import { buildReactRuntime } from './build-react-runtime.js';
+import { buildLocalWeb } from './build-local-web.js';
 
 const nodePaths = createNodePathAdapter().pathApi;
 const repositoryRoot = nodePaths.resolve(nodePaths.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,6 +34,7 @@ if (ownerId !== undefined && !/^[a-f0-9]{32}$/u.test(ownerId)) throw new TypeErr
 assertDesktopPackageTarget({ platform: process.platform, architecture: process.arch,
   temporarySmoke: process.env.ATARAXIA_PACKAGED_SMOKE === '1' && ownerId !== undefined });
 await buildReactRuntime();
+await buildLocalWeb();
 const ownerMarkerPath = nodePaths.join(outputDirectory, '.ataraxia-package-smoke-owner');
 const explicitPersistentOverwrite = options.overwrite && process.env.ATARAXIA_PACKAGED_SMOKE !== '1'
   && !process.env.ATARAXIA_PACKAGE_OUTPUT_DIRECTORY;
@@ -98,7 +101,10 @@ const packagedDirectories = await packageWithLockedOutputFallback({
 });
 if (process.platform === 'win32') {
   for (const directory of packagedDirectories) {
-    assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'Ataraxia.exe')));
+    const executablePath = nodePaths.join(directory, 'Ataraxia.exe');
+    const executable = clearWindowsCompanyName(await readFile(executablePath));
+    assertWindowsGuiExecutable(executable);
+    await writeFile(executablePath, executable);
     buildWindowsHiddenConsoleLauncher({ outputPath: nodePaths.join(directory, 'resources', 'hidden-console-launcher.exe') });
     buildWindowsSpeechHelper({ outputPath: nodePaths.join(directory, 'resources', 'windows-speech.exe') });
     assertWindowsGuiExecutable(await readFile(nodePaths.join(directory, 'resources', 'hidden-console-launcher.exe')));

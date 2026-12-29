@@ -83,13 +83,12 @@ test('保留レビューは実行シナリオと採点条件を含むケース�
 import { readFile } from 'node:fs/promises';
 import { measureCoreWorkflowBenchmark as measureWithCatalog, validateCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
 import { measureCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
-import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 import { isWorkflowWorkRoleId } from '../../src/domain/workflow-model.js';
 
 const contracts = JSON.parse((await readConfigurationSection('role_contracts')).replace(/^\uFEFF/u, ''));
 const workflowRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
 const measureCoreWorkflowBenchmark = (benchmark, options = {}) =>
-  measureWithCatalog(benchmark, { availableRoles: workflowRoles, ...options });
+  measureWithCatalog(benchmark, { availableRoles: workflowRoles, classifyRoles: (_goal, _roles, item) => item.hint_roles ?? item.expected_roles, ...options });
 
 test('全Core評価集合はファイルをまたいでヒント対象と委譲を別集計する', () => {
   const item = { id: 'a', split: 'development', language: 'ja', intent: 'review',
@@ -106,7 +105,7 @@ test('全Core評価集合はファイルをまたいでヒント対象と委譲�
   assert.equal(report.delegated_to_core.count, 1);
   assert.deepEqual(report.mismatches.map(({ benchmark, id }) => [benchmark, id]), [['second', 'c']]);
   assert.deepEqual(report.benchmarks.map(({ name, case_count }) => [name, case_count]), [['first', 1], ['second', 2]]);
-  assert.throws(() => measureCoreWorkflowCorpus([...corpus, corpus[0]], { availableRoles: ['reviewer'] }), /duplicate/u);
+  assert.throws(() => measureCoreWorkflowCorpus([...corpus, corpus[0]], { availableRoles: ['reviewer'], classifyRoles: () => ['reviewer'] }), /duplicate/u);
 });
 
 test('全ケースをCoreへ委譲した集合には機械ヒント一致率を付けない', () => {
@@ -114,7 +113,7 @@ test('全ケースをCoreへ委譲した集合には機械ヒント一致率を�
     id: 'a', split: 'development', language: 'ja', intent: 'review',
     goal: '文書を確認', expected_roles: ['reviewer'], hint_roles: [],
   }] } }];
-  const report = measureCoreWorkflowCorpus(corpus, { availableRoles: ['reviewer'] });
+  const report = measureCoreWorkflowCorpus(corpus, { availableRoles: ['reviewer'], classifyRoles: () => ['reviewer'] });
   assert.deepEqual(report.mechanical_hint_coverage, { matched: 0, total: 0, accuracy_percent: null });
   assert.equal(report.delegated_to_core.count, 1);
 });
@@ -151,7 +150,7 @@ test('benchmark reports mechanically hinted mismatches without counting delegate
     { ...changed.cases[0], id: 'delegated', hint_roles: [] },
     { ...changed.cases[0], id: 'mismatch', hint_roles: ['executor'] },
   ];
-  const report = measureCoreWorkflowBenchmark(changed, { classifyRoles: getExpectedCoreWorkflowRoles });
+  const report = measureCoreWorkflowBenchmark(changed, { classifyRoles: () => ['researcher'] });
   assert.deepEqual(report.mechanical_hint_coverage, { matched: 0, total: 1, accuracy_percent: 0 });
   assert.deepEqual(report.delegated_to_core.cases, [{ id: 'delegated', expected_task_roles: ['researcher'] }]);
   assert.deepEqual(report.mismatches.map(({ id, expected_hint_roles, actual_hint_roles }) => ({ id, expected_hint_roles, actual_hint_roles })), [

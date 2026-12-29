@@ -54,6 +54,32 @@ test('llama.cpp counts chat using the server template and tokenizer', async () =
   await assert.rejects(count({ ...profile, protocol: 'koboldcpp' }, 'hello'), /tokenizer contract/i);
 });
 
+test('本文の計数はllama.cppのテンプレートと特殊トークンを加えない', async () => {
+  const requests = [];
+  const count = createLocalModelTokenCountAdapter({ fetchImpl: async (url, init) => {
+    requests.push([url, JSON.parse(init.body)]); return response({ tokens: [1, 2] });
+  } });
+  const profile = { ...config, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp',
+    token_count_path: '/tokenize', token_count_response_field: 'tokens' };
+  assert.equal(await count(profile, 'hello', { rawText: true }), 2);
+  assert.deepEqual(requests, [['http://127.0.0.1:5001/tokenize', { content: 'hello', add_special: false, parse_special: false }]]);
+  await assert.rejects(count(profile, [{ role: 'user', content: 'hello' }], { rawText: true }), /raw text/iu);
+});
+
+test('取消時は進行中のテンプレート取得を止め、後続の計数と再試行を行わない', async () => {
+  const controller = new AbortController();
+  const requests = [];
+  const count = createLocalModelTokenCountAdapter({ fetchImpl: async (url, { signal }) => {
+    requests.push(url);
+    controller.abort(new Error('cancelled'));
+    signal.throwIfAborted();
+  }, sleepImpl: async () => { throw new Error('unexpected retry'); } });
+  const profile = { ...config, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp',
+    token_count_path: '/tokenize', token_count_response_field: 'tokens' };
+  await assert.rejects(count(profile, [{ role: 'user', content: 'synthetic' }], { signal: controller.signal }), /cancelled/u);
+  assert.deepEqual(requests, ['http://127.0.0.1:5001/apply-template']);
+});
+
 test('コンテキストを超える入力でも有界な大きいtokenizer応答から実際の数を取得する', async () => {
   const tokens = Array.from({ length: 14_000 }, () => 123456);
   const count = createLocalModelTokenCountAdapter({ fetchImpl: async () => response({ tokens }) });
@@ -81,7 +107,7 @@ test('retries transient tokenizer failure with bounded delays', async () => {
     },
     sleepImpl: async (ms) => delays.push(ms),
   });
-  try { assert.equal(await count(config, messages), 8); }
+  try { assert.equal(await count({ ...config, protocol: 'openai-chat-completions' }, messages), 8); }
   finally { AbortSignal.timeout = originalTimeout; }
   assert.equal(requests.length, 3);
   assert.deepEqual(requests.map(({ body }) => body), Array(3).fill(JSON.stringify({ messages })),

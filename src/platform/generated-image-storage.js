@@ -107,10 +107,18 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
     const id = createId(), imageFile = location(id, '.png'), metadataFile = location(id, '.json');
     const metadata = { owner, id, created: now(), sha256: sha(bytes), ...fields };
     let imageCreated = false, metadataCreated = false;
-    try {
-      await writeFile(imageFile, bytes, { flag: 'wx', mode: 0o600 }); imageCreated = true;
+    const recheckReferences = async () => {
       signal?.throwIfAborted();
+      for (const reference of new Set([fields.parentId, fields.control?.imageId].filter(Boolean))) {
+        if (await revokedMarker(reference)) throw new Error('Image reference is revoked.');
+      }
+    };
+    try {
+      await recheckReferences();
+      await writeFile(imageFile, bytes, { flag: 'wx', mode: 0o600 }); imageCreated = true;
+      await recheckReferences();
       await writeFile(metadataFile, JSON.stringify(metadata), { flag: 'wx', mode: 0o600 }); metadataCreated = true;
+      await recheckReferences();
       return metadata;
     } catch (error) {
       if (metadataCreated) await unlink(metadataFile);
@@ -178,21 +186,44 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const { bytes } = await read(id);
       await writeFile(destination, bytes, { flag: 'wx', mode: 0o600 });
     },
-    async list() {
-      try { await regular(root, true); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    async list({ signal, offset = 0, limit = 50, withNextOffset = false } = {}) {
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100001) {
+        throw new TypeError('Invalid image list page.');
+      }
+      signal?.throwIfAborted();
+      try { await regular(root, true); } catch (error) {
+        if (error.code === 'ENOENT') return withNextOffset ? { records: [], nextOffset: null } : [];
+        throw error;
+      }
       await prepare();
       const names = await readdir(root);
-      const records = [];
+      const candidates = [];
       for (const name of names) {
+        signal?.throwIfAborted();
         const id = name.endsWith('.json') ? name.slice(0, -5) : '';
         if (idPattern.test(id)) {
-          try { if (!await revokedMarker(id)) records.push((await read(id)).metadata); }
-          catch { /* 破損または取消済みの記録は表示しない。 */ }
+          try {
+            const file = location(id, '.json'), info = await regular(file);
+            if (info.size > 128 * 1024) continue;
+            const metadata = JSON.parse(await readFile(file, 'utf8'));
+            if (metadata.owner === owner && metadata.id === id && typeof metadata.created === 'string'
+                && Number.isFinite(Date.parse(metadata.created))) candidates.push({ id, created: metadata.created });
+          } catch { /* 破損した一覧項目は表示しない。 */ }
         }
       }
+      candidates.sort((a, b) => b.created.localeCompare(a.created) || a.id.localeCompare(b.id));
+      const selected = withNextOffset ? candidates.slice(offset, offset + limit) : candidates;
+      const records = [];
+      for (const { id } of selected) {
+        signal?.throwIfAborted();
+        try { records.push((await read(id)).metadata); }
+        catch { /* 破損または取消済みの記録は表示しない。 */ }
+      }
+      signal?.throwIfAborted();
+      if (withNextOffset) return { records, nextOffset: offset + limit < candidates.length ? offset + limit : null };
       return records.sort((a, b) => b.created.localeCompare(a.created));
     },
-    async save({ bytes, width, height, modelId, modelSha256, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, lora = null, control = null, originSession = null }, { signal } = {}) {
+    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, lora = null, control = null, originSession = null }, { signal } = {}) {
       signal?.throwIfAborted();
       const image = validateGeneratedPng(bytes);
       if (image.width !== width || image.height !== height || typeof modelId !== 'string'
@@ -207,6 +238,9 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const validatedEdit = validateImageEdit(edit, width, height);
       const validatedLora = validateImageLora(lora);
       if (validatedLora && !/^[a-f0-9]{64}$/u.test(lora.sha256 ?? '')) throw new TypeError('Invalid LoRA fingerprint.');
+      if (modelVersion !== undefined && (typeof modelVersion !== 'string' || !modelVersion.trim() || modelVersion.length > 160)) {
+        throw new TypeError('Invalid image model version.');
+      }
       const validatedControl = validateImageControl(control);
       const origin = validateMediaOriginSession(originSession);
       if (validatedControl && ![control.sha256, control.imageSha256].every(value => /^[a-f0-9]{64}$/u.test(value ?? ''))) {
@@ -216,7 +250,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       if (parentId) await read(parentId);
       if (validatedControl) await read(control.imageId);
       signal?.throwIfAborted();
-      return writeRecord(bytes, { width, height, modelId, modelSha256, ...(origin ? { originSession: origin } : {}),
+      return writeRecord(bytes, { width, height, modelId, modelSha256, ...(modelVersion ? { modelVersion } : {}), ...(origin ? { originSession: origin } : {}),
         seed, prompt, negative, steps, cfg, parentId, ...(validatedEdit ? { edit: validatedEdit } : {}), ...(workflow ? { workflow } : {}),
         ...(validatedLora ? { lora: { ...validatedLora, sha256: lora.sha256 } } : {}),
         ...(validatedControl ? { control: { ...validatedControl, sha256: control.sha256, imageSha256: control.imageSha256 } } : {}) }, signal);

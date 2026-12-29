@@ -8,6 +8,21 @@ import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('会話優先による媒体待機を再試行可能な固有の失敗理由として保存する', async () => {
+  let state = { revision: 0, jobs: [] };
+  const queue = createMediaJobQueue({ createId: () => 'job', now: () => '2026-01-01T00:00:00.000Z',
+    store: { read: async () => structuredClone(state), async save(jobs, revision) {
+      state = { revision: revision + 1, jobs: structuredClone(jobs) }; return state.revision;
+    } }, execute: async () => { throw Object.assign(Error('busy'), {
+      code: 'MEDIA_RESOURCE_BUSY', reason: 'conversation_priority'
+    }); } });
+  try {
+    const job = await queue.enqueue({ name: 'synthetic' });
+    assert.equal((await queue.wait(job.id)).error, 'MEDIA_CONVERSATION_PRIORITY');
+    assert.equal(state.jobs[0].error, 'MEDIA_CONVERSATION_PRIORITY');
+  } finally { await queue.close(); }
+});
+
 test('実行状態の保存中に終了した場合は生成を開始せず中断を記録する', async () => {
   let state = { revision: 0, jobs: [] }, releaseSave, enteredSave, calls = 0;
   const entered = new Promise(resolve => { enteredSave = resolve; });
@@ -393,4 +408,27 @@ test('画像の再試行は一致する保存済み成果を再利用し、改�
       assert.equal(calls, 0);
     } finally { await reopened.close(); }
   } finally { isolated.cleanup(); }
+});
+
+test('同時追加でも媒体ジョブの保存上限を超えない', async () => {
+  let state = { revision: 0, jobs: Array.from({ length: 9999 }, (_, sequence) => ({
+    id: 'old-' + sequence, sequence, status: 'completed'
+  })) }, index = 0, releaseSave, enterSave;
+  const entered = new Promise(resolve => { enterSave = resolve; });
+  const gate = new Promise(resolve => { releaseSave = resolve; });
+  const queue = createMediaJobQueue({ createId: () => 'new-' + ++index, now: () => 'now',
+    store: { read: async () => structuredClone(state), async save(jobs, revision) {
+      if (!revision) { enterSave(); await gate; }
+      state = { revision: revision + 1, jobs: structuredClone(jobs) }; return state.revision;
+    } }, execute: async () => 'done' });
+  try {
+    const first = queue.enqueue({ name: 'first' });
+    await entered;
+    const second = queue.enqueue({ name: 'second' });
+    await tick();
+    releaseSave();
+    const results = await Promise.allSettled([first, second]);
+    assert.deepEqual(results.map(result => result.status), ['fulfilled', 'rejected']);
+    assert.equal((await queue.list()).length, 10000);
+  } finally { releaseSave(); await queue.close(); }
 });

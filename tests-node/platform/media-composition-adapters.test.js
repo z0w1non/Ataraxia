@@ -11,7 +11,7 @@ import { createFfmpegVideoFrames } from '../../src/platform/ffmpeg-video-frames.
 
 test('実動画と音声の統合入口は固定資産と期限付き所有領域を要求する', async () => {
   const source = await readFile('scripts/verify-approved-trailer-integration.js', 'utf8');
-  for (const pattern of [/--evaluate-real-trailer/u, /AbortSignal\.timeout\(480000\)/u, /authorize: async \(\) => false/u,
+  for (const pattern of [/--evaluate-real-trailer/u, /--verify-local-trailer-cpu/u, /AbortSignal\.timeout\(cpuOnly \? 240000 : 480000\)/u, /authorize: async \(\) => false/u,
     /createManagedVideoGeneration/u, /createManagedVoicevoxRuntime/u, /composition\.render/u,
     /manager\.close\(\)/u, /voice\.close\(\)/u, /isolated\.cleanup\(\)/u]) assert.match(source, pattern);
 });
@@ -74,6 +74,28 @@ test('媒体合成は音声の指定音量と開始時刻を適用し、出力�
   } finally { await env.cleanup(); }
 });
 
+test('媒体合成は尺を確認できない入力と出力を拒否して所有領域を清掃する', async () => {
+  const env = createTestUserDataEnvironment(process.cwd());
+  try {
+    const executable = path.join(env.root, 'synthetic.exe'), videoFile = path.join(env.root, 'input.mp4');
+    await writeFile(executable, 'fixture'); await writeFile(videoFile, 'fixture');
+    const ref = kind => ({ kind, id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) });
+    let renders = 0;
+    const composition = createFfmpegMediaComposition({ ffmpeg: executable, ffprobe: executable, outputRoot: env.root,
+      run: async (_command, args) => {
+        if (args.includes('-filter_complex')) { renders++; await writeFile(args.at(-1), 'output'); return {}; }
+        return { stdout: JSON.stringify({ streams: [{ codec_type: 'video', width: 640, height: 360, duration: 'N/A' }] }) };
+      } });
+    const plan = { width: 640, height: 360, scenes: [{ source: ref('video'), duration: 1 }] };
+    await assert.rejects(composition.compose(plan, [{ path: videoFile, sha256: 'a'.repeat(64) }]), /Scene exceeds/u);
+    assert.equal(renders, 0);
+    plan.scenes[0].source = ref('image');
+    await assert.rejects(composition.compose(plan, [{ bytes: new Uint8Array(12), sha256: 'a'.repeat(64) }]), /output does not match/u);
+    assert.equal(renders, 1);
+    assert.equal((await readdir(env.root)).some(name => name.startsWith('ataraxia-composition-')), false);
+  } finally { env.cleanup(); }
+});
+
 test('動画実測入口は明示実行と固定資産、期限、所有領域を要求する', async () => {
   const source = await readFile(new URL('../../scripts/verify-approved-ltx-generation.js', import.meta.url), 'utf8');
   for (const guard of ['--run-approved-ltx', 'deadline', 'installer.inspect', 'createTestUserDataEnvironment', 'isolated.cleanup']) {
@@ -89,6 +111,11 @@ test('声質変換実測入口は既存資産と一件の期限付き合成を�
 
 test('動画変換実測入口は一件の期限付き実行と所有領域を要求する', async () => {
   const source = await readFile(new URL('../../scripts/verify-approved-video-transform.js', import.meta.url), 'utf8');
+  assert.match(source, /reason: error\.reason/u);
+  assert.match(source, /gpu_state: assessment\.gpu_state/u);
+  assert.match(source, /--run-approved-video-transform-renewed/u);
+  assert.match(source, /ATARAXIA_EVAL_DEADLINE_MS/u);
+  assert.ok(source.indexOf('if (renewed)') < source.indexOf("open(ledger, 'wx')"));
   for (const guard of ['--run-approved-video-transform', "open(ledger, 'wx')", '1200000', 'authorize: async () => false',
     'installer.inspect', 'manager.close()', 'isolated.cleanup()']) assert.ok(source.includes(guard), guard);
 });
@@ -97,4 +124,10 @@ test('VOICEVOX実測入口は明示実行と所有バックエンドを要求す
   const source = await readFile('scripts/verify-approved-voicevox.js', 'utf8');
   for (const pattern of [/--run-approved-voicevox/u, /createManagedVoicevoxRuntime/u, /AbortSignal.timeout/u,
     /authorize: async \(\) => false/u, /runtime.close/u]) assert.match(source, pattern);
+});
+
+test('複数話者実測入口は明示実行と期限付き所有領域を要求する', async () => {
+  const source = await readFile('scripts/verify-local-speech-segments.js', 'utf8');
+  for (const guard of ['--verify-local-speech', 'AbortSignal.timeout(180000)', 'authorize: async () => false',
+    'runtime.close()', 'isolated.cleanup()', 'insertedPauseMs']) assert.ok(source.includes(guard), guard);
 });

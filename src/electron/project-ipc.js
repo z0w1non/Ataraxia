@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createWorkflowFailureReport } from '../application/workflow-failure-report.js';
 import { readConversationMediaPreview } from '../application/conversation-media-preview.js';
 import { extractMarkdownCodeBlocks } from '../domain/markdown-code-copy.js';
 import { createPromptInspectionCapture, formatPromptInspection } from '../domain/prompt-inspection.js';
@@ -186,7 +187,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, configurationChangeApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory, openDataDirectory, openRelatedDirectory, getMainWindow }) {
+export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, configurationChangeApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, llamaCppApplication, openLogDirectory, openDataDirectory, openRelatedDirectory, getMainWindow, onWorkflowFailure = () => {} }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -483,6 +484,14 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     });
     ipcMain.handle(koboldCppProcessStopChannel, async (event) => { assertTrustedSender(event); return koboldcppProcessApplication.stop(); });
     ipcMain.handle(koboldCppProcessStatusChannel, async (event) => { assertTrustedSender(event); return koboldcppProcessApplication.getStatus(); });
+  }
+  if (llamaCppApplication) {
+    for (const [channel, operation] of Object.entries({
+      'ataraxia:models:llama-cpp-status': () => llamaCppApplication.getStatus(),
+      'ataraxia:models:install-llama-cpp': () => llamaCppApplication.installLatest(),
+      'ataraxia:models:start-llama-cpp': () => llamaCppApplication.start(),
+      'ataraxia:models:stop-llama-cpp': () => llamaCppApplication.stop(),
+    })) ipcMain.handle(channel, async event => { assertTrustedSender(event); return operation(); });
   }
   if (mcpServerApplication) {
     if (typeof mcpServerApplication.listServers !== 'function'
@@ -1032,8 +1041,13 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
     referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse, requestParameters) => {
     assertTrustedSender(event);
+    const reportFailure = error => {
+      const report = createWorkflowFailureReport(error);
+      try { onWorkflowFailure(report); } catch { /* 診断失敗は応答を妨げない。 */ }
+      return { workflow_failure: report };
+    };
     if (!await modelSettingsApplication.isModelAvailable()) {
-      throw Object.assign(new Error('Model is unavailable.'), { code: 'MODEL_UNAVAILABLE' });
+      return reportFailure(Object.assign(new Error('Model is unavailable.'), { code: 'MODEL_UNAVAILABLE', workflowRecovery: 'not_required' }));
     }
     if (typeof capturePromptInspection !== 'boolean') {
       throw Object.assign(new TypeError('Prompt Inspection flag must be boolean.'), { code: 'PROMPT_INSPECTION_FLAG_INVALID' });
@@ -1067,7 +1081,11 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       if (!capture) return result;
       const events = capture.finish();
       return { ...result, prompt_inspection: { events, text: formatPromptInspection(events) } };
-    } finally {
+    } catch (error) {
+      if (controller?.signal.aborted) throw error;
+      return reportFailure(error);
+    }
+    finally {
       if (controller) activeConversationWorkflows.delete(operationId);
     }
   });
@@ -1513,6 +1531,11 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       ipcMain.removeHandler(koboldCppProcessStopChannel);
       ipcMain.removeHandler(koboldCppProcessStatusChannel);
       void koboldcppProcessApplication.stop();
+    }
+    if (llamaCppApplication) {
+      for (const channel of ['ataraxia:models:llama-cpp-status', 'ataraxia:models:install-llama-cpp',
+        'ataraxia:models:start-llama-cpp', 'ataraxia:models:stop-llama-cpp']) ipcMain.removeHandler(channel);
+      void llamaCppApplication.stop();
     }
     if (mcpServerApplication) {
       for (const [operationId, controller] of activeMcpToolCalls) {

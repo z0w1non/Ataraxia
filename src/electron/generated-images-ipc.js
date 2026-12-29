@@ -1,9 +1,11 @@
 import { isWorkflowId } from '../domain/image-workflow-catalog.js';
+import { resolveMediaQualityResourceLimit } from '../domain/media-quality.js';
 import { validateImageEdit, validateImageLora, validateImageControl } from '../domain/comfy-image-workflow.js';
 import { validateImageUpscale } from '../domain/image-upscale.js';
 import { validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
 import { validateMediaOriginSession } from '../domain/media-checkpoint.js';
+import { compareImageLineage } from '../application/image-lineage-comparison.js';
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const modelPattern = /^[a-z][a-z0-9-]{0,63}$/u;
@@ -91,23 +93,24 @@ export function registerGeneratedImagesIpc({ ipcMain, getMainWindow, images, qua
   });
   ipcMain.handle('ataraxia:generated-images:quality', async (event, input) => {
     const window = trusted(event), request = validateGeneratedImageRequest(input?.request);
-    const { maxAttempts, maxElapsedMs } = input?.policy ?? {};
+    const { maxAttempts, maxElapsedMs, maxResourceUnits } = input?.policy ?? {};
     if (typeof qualityGenerate !== 'function' || (request.count ?? 1) !== 1 || request.postprocess
         || request.seriesDenoise !== undefined || !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 4
         || !Number.isSafeInteger(maxElapsedMs) || maxElapsedMs < 1000 || maxElapsedMs > 1200000) {
       throw new TypeError('Invalid image quality budget.');
     }
-    const policy = { maxAttempts, maxElapsedMs, maxResourceUnits: request.width * request.height * request.steps * maxAttempts };
+    const policy = { maxAttempts, maxElapsedMs, maxResourceUnits: resolveMediaQualityResourceLimit(maxResourceUnits,
+      request.width * request.height * request.steps * maxAttempts) };
     return run(window, { ...request, operation: 'quality', policy }, options => qualityGenerate(request, policy, options));
   });
   ipcMain.handle('ataraxia:generated-images:compare', async (event, imageId) => {
     const window = trusted(event), candidateId = id(imageId);
     if (typeof compareImages !== 'function') throw new Error('Image comparison unavailable.');
     const { metadata } = await images.read(candidateId);
-    const referenceId = id(metadata.parentId);
-    if (referenceId === candidateId) throw new TypeError('Invalid image reference.');
-    return run(window, { operation: 'compare' }, options => compareImages(referenceId, candidateId, {
-      signal: AbortSignal.any([options.signal, AbortSignal.timeout(60000)]) }));
+    if (id(metadata.parentId) === candidateId) throw new TypeError('Invalid image reference.');
+    return run(window, { operation: 'compare' }, options => compareImageLineage(candidateId, {
+      readImage: (imageId, settings) => images.read(imageId, settings), compareImages, validateId: id
+    }, { signal: AbortSignal.any([options.signal, AbortSignal.timeout(120000)]) }));
   });
   ipcMain.handle('ataraxia:generated-images:enqueue', async (event, input) => {
     const window = trusted(event), request = validateGeneratedImageRequest(input);
@@ -166,7 +169,10 @@ export function registerGeneratedImagesIpc({ ipcMain, getMainWindow, images, qua
   ipcMain.handle('ataraxia:generated-images:cancel', event => {
     trusted(event); active?.abort(); return Boolean(active);
   });
-  ipcMain.handle('ataraxia:generated-images:list', event => { trusted(event); return images.list(); });
+  ipcMain.handle('ataraxia:generated-images:list', (event, offset) => {
+    trusted(event);
+    return offset === undefined ? images.list() : images.list({ offset, withNextOffset: true });
+  });
   ipcMain.handle('ataraxia:generated-images:favorite', (event, imageId, favorite) => {
     trusted(event);
     if (typeof favorite !== 'boolean' || typeof images.setFavorite !== 'function') throw new TypeError('Invalid favorite request.');

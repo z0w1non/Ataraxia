@@ -912,7 +912,7 @@
       ]
     },
     "tests-node/run-electron-gui-smoke.js": {
-      "sha256": "25d813426f3ce0ec420574e6150cd33899acfaedc7482ce6383aa9fd0b73bac9",
+      "sha256": "0f687bbf0137df5d107eae67149b86a6cb42751c2abb47afe0a8b714e71a9b1d",
       "entries": [
         [
           182,

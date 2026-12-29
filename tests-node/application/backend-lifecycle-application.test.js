@@ -98,6 +98,22 @@ test('外部接続の検査中に取り消すと応答を待たず接続を中�
   inspection.resolve({ condition: 'available' });
 });
 
+test('管理起動の準備待ちを取り消すと所有ハンドルを回収する', async () => {
+  const entered = deferred(), readiness = deferred();
+  const { app, calls } = fixture({ overrides: {
+    waitReady: async (_handle, { signal }) => { entered.resolve(signal); return readiness.promise; }
+  } });
+  const controller = new AbortController();
+  const starting = app.start('example', { signal: controller.signal });
+  const signal = await entered.promise;
+  controller.abort();
+  await assert.rejects(starting, { code: 'BACKEND_CANCELLED' });
+  assert.equal(signal.aborted, true);
+  assert.equal(app.status('example').owned, false);
+  assert.equal(calls.filter(item => Array.isArray(item) && item[0] === 'stop').length, 1);
+  readiness.resolve(true);
+});
+
 test('承認拒否は起動・停止を実行せず、準備失敗は所有プロセスだけを回収する', async () => {
   const denied = fixture({ authorize: () => false });
   await assert.rejects(denied.app.start('example'), { code: 'BACKEND_APPROVAL_REQUIRED' });

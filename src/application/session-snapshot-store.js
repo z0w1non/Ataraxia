@@ -656,7 +656,7 @@ export function createSessionSnapshotStore({
       cleanup_completed: cleanupCompleted };
   }
 
-  async function getTurnSnapshot({ sessionPath, queryEntryIndex, stage = 'completed', candidateId = '', checkpointName = '' }) {
+  async function getTurnSnapshot({ sessionPath, queryEntryIndex, stage = 'completed', candidateId = '', checkpointName = '', manifestName = '' }) {
     if (!['base', 'completed', 'checkpoint'].includes(stage)
         || !Number.isSafeInteger(queryEntryIndex) || queryEntryIndex < 0) throw new TypeError('Snapshot selection is invalid.');
     const sessionInfo = await fileSystem.inspectPath(sessionPath);
@@ -697,13 +697,21 @@ export function createSessionSnapshotStore({
     const candidates = [];
     for (const entry of entries) {
       if (!expectedName.test(entry.name)) continue;
+      if (manifestName && entry.name !== manifestName) continue;
       if (!entry.isFile || entry.isSymbolicLink) throw Object.assign(new Error('Snapshot manifest is not a regular file.'), { code: 'UNSAFE_SNAPSHOT_STORAGE' });
       const manifestPath = paths.resolveSessionFilePath(snapshotRoot, entry.name);
       if (!paths.isWithinDirectory(snapshotRoot, manifestPath)) throw Object.assign(new Error('Snapshot manifest path escaped storage.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
       const manifest = await readSafeJson(manifestPath, 4_194_304, 'Snapshot manifest');
-      const validated = validateSessionTurnSnapshotManifest(manifest, query.body, { hashText });
+      // 依頼の編集や削除後の位置再利用では、同じ位置に別の依頼の復帰点が残る。
+      const referencedHistoricalQuery = stage === 'completed' && Boolean(manifestName && candidateId);
+      if (!referencedHistoricalQuery && manifest?.session_id === sessionMetadata.id && manifest.snapshot_stage === stage
+          && manifest.query_entry_index === queryEntryIndex && typeof manifest.query_sha256 === 'string'
+          && sha256Pattern.test(manifest.query_sha256) && manifest.query_sha256 !== expectedQueryHash) continue;
+      const validated = validateSessionTurnSnapshotManifest(manifest, query.body, { hashText,
+        allowHistoricalQuery: referencedHistoricalQuery });
       if (validated.session_id !== sessionMetadata.id || validated.snapshot_stage !== stage
-          || validated.query_entry_index !== queryEntryIndex || validated.query_sha256 !== expectedQueryHash) {
+          || validated.query_entry_index !== queryEntryIndex
+          || (!referencedHistoricalQuery && validated.query_sha256 !== expectedQueryHash)) {
         throw Object.assign(new Error('Snapshot manifest does not match its session or request.'), { code: 'SNAPSHOT_QUERY_MISMATCH' });
       }
       if (candidateId && validated.response_candidate_id !== candidateId) continue;
@@ -801,7 +809,15 @@ export function createSessionSnapshotStore({
         throw Object.assign(new Error(`Cannot restore while session activity is present: ${name}`), { code: 'SESSION_ACTIVITY_ACTIVE' });
       }
     }
-    const snapshot = await getTurnSnapshot({ sessionPath, queryEntryIndex, stage, candidateId, checkpointName });
+    const currentConversation = validateConversation(await readSafeJson(conversationPath, 16_777_216, 'Current conversation'));
+    const referencedCandidate = stage === 'completed'
+      ? currentConversation.entries[queryEntryIndex]?.response_candidates?.find(item => item.id === candidateId) : null;
+    if (stage === 'completed' && (!referencedCandidate || typeof referencedCandidate.manifest !== 'string'
+        || !Number.isSafeInteger(referencedCandidate.snapshot_revision) || referencedCandidate.snapshot_revision < 1)) {
+      throw Object.assign(new Error('Response candidate does not reference a verified snapshot.'), { code: 'SNAPSHOT_CANDIDATE_MISMATCH' });
+    }
+    const snapshot = await getTurnSnapshot({ sessionPath, queryEntryIndex, stage, candidateId, checkpointName,
+      manifestName: referencedCandidate?.manifest ?? '' });
     if (!snapshot) throw Object.assign(new Error('The selected session snapshot is unavailable.'), { code: 'SNAPSHOT_NOT_FOUND' });
 
     async function assertTreeHasNoLinks(directoryPath) {
@@ -834,15 +850,16 @@ export function createSessionSnapshotStore({
       throw Object.assign(new Error('Current Session state is unsafe.'), { code: 'UNSAFE_SNAPSHOT_SOURCE' });
     }
     const oldState = oldStateInfo ? await readSafeJson(statePath, 2_097_152, 'Current state') : null;
-    const currentConversation = validateConversation(await readSafeJson(conversationPath, 16_777_216, 'Current conversation'));
     let restoredConversation = currentConversation;
     if (stage === 'checkpoint') restoredConversation = snapshot.conversation;
     if (stage === 'completed') {
       const query = currentConversation.entries[queryEntryIndex];
       const candidate = Array.isArray(query?.response_candidates)
         ? query.response_candidates.find((item) => item.id === candidateId) : null;
+      // 回答本文は編集可能。復帰点は候補 ID、manifest 名、版で照合する。
       if (!candidate || candidate.manifest !== snapshot.manifest_name
-          || candidate.response_text !== snapshot.manifest.response_text) {
+          || candidate.snapshot_revision !== snapshot.manifest.snapshot_revision
+          || typeof candidate.response_text !== 'string' || !candidate.response_text.trim()) {
         throw Object.assign(new Error('Response candidate does not match the selected snapshot.'), { code: 'SNAPSHOT_CANDIDATE_MISMATCH' });
       }
       restoredConversation = structuredClone(currentConversation);

@@ -1,6 +1,7 @@
 import { validateWorkflowRecoveryEvidence } from '../domain/workflow-recovery-evidence.js';
 import { validateGoalRequestIdentity, assertNotGoalReplay, isGoalRequest } from '../domain/goal-conversation-contract.js';
 import { validateScopedModelParameters } from './scoped-model-parameters.js';
+import { appendReporterAnswer } from './reporter-append-application.js';
 
 function classifyRecoveryReason(error, { stopped, executionFailed, terminationUnconfirmed }) {
   if (terminationUnconfirmed) return 'termination';
@@ -28,7 +29,7 @@ async function waitForGoalRun(done, signal) {
 }
 
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  canContinueReporter, applyStructuredState, authorizeGoalDispatch, takeGoalBudget, onUserRequest,
+  canContinueReporter, generateReporterContinuation, applyStructuredState, authorizeGoalDispatch, takeGoalBudget, onUserRequest,
   captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
   hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
   activeSessionRegistry = new Set(), now, wallNow = Date.now } = {}) {
@@ -206,6 +207,11 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       if (acquireSessionExecutionLock && typeof conversationApplication.recoverRequestTransaction === 'function') {
         await conversationApplication.recoverRequestTransaction(projectName, sessionId);
+      }
+      if (continueReporter && generateReporterContinuation) {
+        return await appendReporterAnswer({ conversationApplication, generate: (options) =>
+          generateReporterContinuation({ ...options, projectName, sessionId }), captureSnapshot: captureCompletedSnapshot,
+          onSnapshotWarning, projectName, sessionId, signal, onWorkflowProgress });
       }
       let started;
       let resumedRequest;
@@ -466,7 +472,12 @@ export function createConversationWorkflowApplication({ conversationApplication,
         catch (recoveryError) { recoveryErrors.push(recoveryError); }
       }
       if (recoveryErrors.length) {
-        throw new AggregateError([error, ...recoveryErrors], 'Workflow failed; base snapshot restoration failed or conversation status recovery failed.');
+        throw Object.assign(new AggregateError([error, ...recoveryErrors], 'Workflow failed; base snapshot restoration failed.'),
+          { code: 'WORKFLOW_RECOVERY_FAILED', workflowRecovery: 'failed' });
+      }
+      if (error && typeof error === 'object' && Object.isExtensible(error)) {
+        error.workflowRecovery = !regenerate && workflowExecutionError && baseSnapshotCaptured && restoreFailedExecution
+          && !terminationUnconfirmed ? 'restored' : terminationUnconfirmed ? 'failed' : 'not_required';
       }
       throw error;
     } finally {

@@ -13,7 +13,7 @@ const audited = Object.freeze({
     count: 2, files: {
       'tests-node/electron/gui-smoke-contrast-waits.test.js': '89486219eb37d70bd039be1dd7074fd1a8912f768cbb92a67167087265c7a41c',
       'src/electron/gui-smoke-color-contrast.js': '5acea4ca4ac44c83390389d2f60a04471f1174eb53caa021bc1e01a6259ee23a',
-      'src/electron/main.js': 'a8edf1871abcb59d1506801f1fcffe9ffa38cb1448ffdcf01886cf6cd8ad5f29',
+      'src/electron/main.js': '12dc56d2f844a378883c48f6b551f12c5bbc3703f8b988b0d2c10e8103a20628',
     },
   },
   'domain/conversation-quote.test.js': {
@@ -86,6 +86,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
       'GUI段階のシグナル終了と終了未確認例外では整理を行わない',
       'GUI検証と整理がともに失敗しても最初の失敗と整理の失敗を保持する',
       'GUI証跡整理の起動結果が不明なら終了未確認を返す',
+      'GUIスモーク専用変更は全GUI単体と対象スモークを一度ずつ実行する',
       'GUI機能選択は監査済み変更だけを絞り、共有・不明変更を全件へ広げる',
     ],
     'tests-node/test-infrastructure/node-test-timing-reporter.js': [
@@ -96,7 +97,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
   if (!titles || !files.includes(file)) return null;
   try {
     const testSource = normalize(await readSource(`tests-node/${file}`));
-    if (digest(testSource) !== 'e9da71cb1786027a9198a5c684f0c02eece47043b803572e04f1ae859e84053a') return null;
+    if (digest(testSource) !== 'c71b02485608600bcb2ce0e2a2baa4849fdba133f050e40f92ceb6934efb9587') return null;
     for (const [source, expected] of [
       ['tests-node/test-infrastructure/gui-test-runner.js', ['node:perf_hooks', '../owned-smoke-environment.js', './changed-module-dependencies.js']],
       ['tests-node/owned-smoke-environment.js', []],
@@ -110,7 +111,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
     // 固定ブリッジ試験の監査指紋を更新した。依存探索関数の動作は変更していない。
     for (const [source, expected] of [
       ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', '234930de2d853416aff171547b7198c037c0d6d4a66d9ba5452467d7a404c36b'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', '43e30c8b2788a767768f2bacc602240ead094e9041a3317c8605c65e19336e95'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'be0f28f5b5fd99b8ded040bb6cd9a4622b2702c8979064cff379300f4572a057'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runGuiTestCommands, selectGuiSmokeFeatures, selectGuiChangeImpact, orderGuiSuitesForFeedback, parseGuiTestArguments } from './gui-test-runner.js';
+import { runGuiTestCommands, selectGuiSmokeFeatures, selectGuiChangeImpact, orderGuiSuitesForFeedback, parseGuiTestArguments, isGuiSmokeOnlyChange } from './gui-test-runner.js';
 import { UNCONFIRMED_PROCESS_EXIT_CODE } from '../owned-smoke-environment.js';
 
 test('子プロセスの終了未確認時は後続検証と証跡削除を開始しない', () => {
@@ -81,15 +81,31 @@ test('GUIの通常テストを一括実行しても失敗時は非表示検証�
 
 test('監査済み機能の変更では逆依存テストと該当GUIだけを実行する', () => {
   const calls = [];
-  const paths = ['src/electron/gui-smoke-media.js'];
+  const paths = ['src/electron/model-parameter-fields.js'];
   const code = runGuiTestCommands(['gui-a', 'gui-b'], (args) => {
     calls.push(args);
     return { status: 0 };
-  }, { combined: true, features: ['media'], changedPaths: paths });
+  }, { combined: true, features: ['settings'], changedPaths: paths });
   assert.equal(code, 0);
   assert.deepEqual(calls, [
     ['tests-node/run-test-and-prune.js', '--changed-path', paths[0], '--defer-prune'],
-    ['tests-node/run-electron-hidden-ui-smoke.js', 'media'], ['tests-node/prune-evidence.js', '--apply'],
+    ['tests-node/run-electron-hidden-ui-smoke.js', 'settings'], ['tests-node/prune-evidence.js', '--apply'],
+  ]);
+});
+
+test('GUIスモーク専用変更は全GUI単体と対象スモークを一度ずつ実行する', () => {
+  const paths = ['src/electron/gui-smoke-settings-drawers.js', 'src/electron/gui-smoke-media.js'];
+  assert.equal(isGuiSmokeOnlyChange(paths), true);
+  for (const other of [[], ['src/electron/gui-smoke-unknown.js'], [...paths, 'src/electron/main.js'],
+    ['src/electron/model-parameter-fields.js']]) assert.equal(isGuiSmokeOnlyChange(other), false);
+  const calls = [];
+  const code = runGuiTestCommands(['gui-a', 'gui-b'], (args) => { calls.push(args); return { status: 0 }; },
+    { combined: true, features: ['settings', 'media'], changedPaths: paths });
+  assert.equal(code, 0);
+  assert.deepEqual(calls, [
+    ['tests-node/run-test-and-prune.js', '--suite', 'gui-combined', '--partition', 'regular', '--defer-prune'],
+    ['tests-node/run-electron-hidden-ui-smoke.js', 'settings'], ['tests-node/run-electron-hidden-ui-smoke.js', 'media'],
+    ['tests-node/prune-evidence.js', '--apply'],
   ]);
 });
 

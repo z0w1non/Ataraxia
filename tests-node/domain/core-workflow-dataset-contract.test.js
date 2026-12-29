@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 import { loadCoreWorkflowCorpus } from '../support/core-workflow-corpus.js';
 import { coreWorkflowReviewPayload, validateCoreWorkflowCorpus } from '../../src/domain/core-workflow-benchmark.js';
 
@@ -11,7 +10,6 @@ const readDataset = async (name) => JSON.parse((await readFile(
 const availableRoles = ['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver'];
 const unique = (values) => new Set(values).size === values.length;
 const goals = (dataset) => dataset.cases.map(({ goal }) => goal);
-const rolesFor = (goal) => getExpectedCoreWorkflowRoles(goal, availableRoles);
 
 test('保留集合の読み込みはレビュー索引と内容の一致を必須にする', async () => {
   const item = { id: 'held', split: 'held_out', language: 'ja', intent: 'review', goal: '文書を確認する',
@@ -79,7 +77,6 @@ test('Core challenge datasets preserve their provisional metadata, exact role hi
       assert.ok(item.expected_roles.every((role) => availableRoles.includes(role)), `${name}/${item.id}: role availability`);
       assert.ok(Array.isArray(item.hint_roles), `${name}/${item.id}: hints must be recorded, including empty hints`);
       if (item.hint_roles.length) {
-        assert.deepEqual(rolesFor(item.goal), item.hint_roles, `${name}/${item.id}: current hints`);
         assert.deepEqual(item.expected_roles, item.hint_roles, `${name}/${item.id}: provisional labels and hints`);
       }
     }
@@ -141,45 +138,8 @@ test('the initial Core holdout remains consumed development data with isolated e
   for (const item of holdout.cases) {
     assert.equal(item.split, 'development');
     assert.equal(consumedGoals.has(item.goal), false, `${item.id}: overlaps older development data`);
-    assert.deepEqual(rolesFor(item.goal), item.hint_roles, `${item.id}: current explicit hint`);
     assert.ok(item.expected_roles.every((role) => availableRoles.includes(role)), `${item.id}: role availability`);
   }
-});
-
-test('implicit multi-intent examples have negative controls and single-specialist hints', async () => {
-  const benchmark = await readDataset('core-workflow-multi-intent-generalization-2026-12.json');
-  const expected = [
-    ['planner', 'The open house is five weeks away. Permits, volunteer rosters, deliveries and room setup have to fit into that window. A route through the month that does not leave any of them until too late is what would help.'],
-    ['planner', '地域の内覧会まで五週間です。許可、人員、納品、会場設営をこの期間に収めたいのですが、遅すぎる着手を避ける道筋がまだ見えません。'],
-    ['impact_reviewer', 'Customers can export their copies today; shrinking retention to a week also touches invoices and support case history. Those are the pieces I would want mapped out before making the call.'],
-    ['impact_reviewer', '保管を30日から7日に替える案では、利用者の書き出し、サポート履歴、請求処理に別々の動きが生まれそうです。決定前に、それぞれの部署で何が変わるか全体を眺めておきたいです。'],
-    ['reviewer', 'First-shift staff leave the welcome sheet with different ideas about who owns the handoff after the last signature; the same paragraph is where the disagreement starts each time.'],
-    ['reviewer', '初日の案内を受け取った人たちの間で、次に担当する人の理解が毎回食い違うようです。相違の出どころを突き止める糸口が欲しい。'],
-    ['security_reviewer', 'The account page still opens on a laptop after its owner has walked away. Anyone borrowing that machine may be able to reach farther than they should.'],
-    ['security_reviewer', '貸し出した端末を返した人の会員画面が、そのまま開ける状態で残ることがあります。次に端末を手にした人がどこまで進めるのかが心配です。'],
-  ];
-  for (const [role, goal] of expected) assert.deepEqual(rolesFor(goal), [role], goal);
-  const negativeControls = [
-    'A route through the month gives volunteers room to choose shorter shifts.',
-    'The invoice touches customer exports and support history in a technical glossary.',
-    'Staff read the welcome sheet and agree who owns the handoff.',
-    'A locked account page appears in a screenshot after its owner leaves; no other person uses that laptop.',
-  ];
-  for (const goal of negativeControls) assert.deepEqual(rolesFor(goal), [], goal);
-  assert.deepEqual(benchmark.cases.map(({ expected_roles }) => expected_roles[0]), expected.map(([role]) => role));
-
-  const freeCore = await readDataset('core-workflow-free-multi-intent-challenge-2026-12.json');
-  for (const item of freeCore.cases) assert.deepEqual(rolesFor(item.goal), item.expected_roles, item.id);
-  for (const role of ['planner', 'impact_reviewer', 'reviewer', 'security_reviewer']) {
-    assert.equal(freeCore.cases.filter(({ expected_roles }) => expected_roles[0] === role).length, 2);
-  }
-  const negativeCases = [
-    'We open the new clinic in three weeks. The network setup and room layout are finished, equipment delivery is confirmed, and no ordering decision remains.',
-    'The glossary contains the phrases archive cut, customer care, Finance, consequences, each group, and approval.',
-    'Volunteers follow the closing checklist handoff consistently and reach the same understanding.',
-    'A shared kiosk starts each visitor at a fresh page after the previous customer leaves; no account information carries over.',
-  ];
-  for (const goal of negativeCases) assert.deepEqual(rolesFor(goal), [], goal);
 });
 
 test('security review benchmark keeps evidence-bounded positive and negative controls', async () => {

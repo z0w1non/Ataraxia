@@ -101,12 +101,13 @@ export const settingsSearchSmokeScript = `(async () => {
       const groups = {
         background: document.querySelector('#background-settings-details'),
         general: document.querySelector('#display-settings-details'), model: document.querySelector('#model-settings-details'),
+        media: document.querySelector('#settings-page-media-generation'),
         generation: document.querySelector('#model-generation-settings-details'),
         tools: document.querySelector('#mcp-settings-details'), command: document.querySelector('#command-policy-details'),
         openapi: document.querySelector('#openapi-settings-details'), 'web-search': document.querySelector('#web-search-settings-details'),
         'model-profile': document.querySelector('#model-profile-manager'),
       };
-      const settingsSearchGroupTabs = { background: 'background', general: 'display', application: 'application', model: 'model-connection',
+      const settingsSearchGroupTabs = { background: 'background', general: 'display', application: 'application', model: 'model-connection', media: 'media-generation',
         generation: 'generation', tools: 'mcp', command: 'command-policy', openapi: 'openapi',
         'web-search': 'web-search', 'model-profile': 'model-connection' };
       if (!input || !status || Object.values(groups).some((group) => !group)) return { available: false, settingsViewVisible };

@@ -96,6 +96,14 @@ export async function inspectDisplaySettings(expected) {
       conversationWidthPercent: original.conversationWidthPercent === 75 ? 85 : 75,
       roleplayIconSize: original.roleplayIconSize === 48 ? 32 : 48,
       reduceMotion: !original.reduceMotion, autoScroll: !original.autoScroll };
+    const preview = find('display-settings-preview'), scale = find('gui-font-scale');
+    const oldScale = scale.value;
+    scale.value = String(changed.fontScalePercent);
+    scale.dispatchEvent(new Event('input', { bubbles: true }));
+    const previewUpdated = preview.style.getPropertyValue('--preview-font-size') ===
+      Math.round(changed.fontScalePercent * 0.14 * 10) / 10 + 'px';
+    scale.value = oldScale; scale.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!previewUpdated || !preview.querySelector('.display-preview-conversation')) throw new Error('Display preview did not update.');
     let changedAndRendered;
     let restoredAndRendered;
     try { changedAndRendered = await apply(changed); }

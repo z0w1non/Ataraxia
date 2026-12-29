@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import { registerMediaCompositionIpc } from '../../src/electron/media-composition-ipc.js';
 import { registerVideoGenerationIpc } from '../../src/electron/video-generation-ipc.js';
 
+test('合成素材の生成元が失効した場合は一覧と既存参照から利用できない', async () => {
+  const handlers = new Map(), ipcMain = { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) };
+  const window = { webContents: { id: 1, getURL: () => 'file:///app' } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const source = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  const originSession = { project: 'sample', session: 'session-example' };
+  let allowed = true, rendered = 0;
+  const dispose = registerMediaCompositionIpc({ ipcMain, getMainWindow: () => window,
+    authorizeOrigin: async () => allowed,
+    async getRuntime() { return { list: async () => [{ ...source, originSession, label: 'private' }],
+      async render() { rendered++; } }; } });
+  const call = (name, request) => handlers.get('ataraxia:media-composition:' + name)(event, request);
+  assert.deepEqual(await call('list'), [{ ...source, label: 'private' }]);
+  allowed = false;
+  const plan = { width: 640, height: 360, scenes: [{ source, duration: 1 }], audio: [] };
+  await assert.rejects(call('run', { plan }), /authorized/u);
+  assert.deepEqual(await call('list'), []);
+  assert.equal(rendered, 0);
+  dispose();
+});
+
 test('動画ジョブの再試行は参照と生成元を再確認し、一覧に依頼本文を公開しない', async () => {
   const handlers = new Map(), ipcMain = { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) };
   const window = { webContents: { id: 1, getURL: () => 'file:///app' } };
@@ -129,5 +150,28 @@ test('動画の再利用条件は元素材を再列挙し、取消された参�
   allowed = false;
   const [revoked] = await list();
   assert.equal(revoked.sourcesAvailable, false); assert.equal(revoked.sources, undefined);
+  await dispose();
+});
+
+test('動画生成の参照一覧は古い素材をページで返し、別ページの派生元も照合する', async () => {
+  const handlers = new Map(), window = { webContents: { id: 1, getURL: () => 'file:///app' } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const record = (n, kind) => ({ kind, id: '12345678-1234-4234-8234-' + n.toString(16).padStart(12, '0'), sha256: 'a'.repeat(64) });
+  const images = Array.from({ length: 101 }, (_, i) => record(i + 1, 'image'));
+  const audios = Array.from({ length: 101 }, (_, i) => record(i + 201, 'audio'));
+  const videos = Array.from({ length: 51 }, (_, i) => record(i + 401, 'video'));
+  videos[0].generation = { settings: { prompt: 'synthetic' } };
+  videos[0].recipeSources = { image: images[100], audio: audios[100], video: videos[50] };
+  const dispose = registerVideoGenerationIpc({ ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) },
+    getMainWindow: () => window, listImages: async () => images,
+    listAudio: async ({ offset = 0, limit = audios.length } = {}) => audios.slice(offset, offset + limit),
+    listVideos: async () => videos,
+    confirm: async () => true, getRuntime: async () => ({}) });
+  const call = (name, offset) => handlers.get('ataraxia:video-generation:' + name)(event, offset);
+  assert.equal((await call('images', 100))[0].id, images[100].id);
+  assert.equal((await call('audios', 100))[0].id, audios[100].id);
+  assert.equal((await call('videos', 50))[0].id, videos[50].id);
+  assert.equal((await call('videos', 0))[0].sourcesAvailable, true);
+  for (const offset of [-1, 1.5, 100001, '100']) assert.throws(() => call('images', offset));
   await dispose();
 });

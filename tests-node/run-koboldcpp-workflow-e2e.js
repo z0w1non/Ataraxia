@@ -19,6 +19,8 @@ import { createDiagnosticLogger } from '../src/platform/diagnostic-logger.js';
 import { createNodeFileSystemAdapter } from '../src/platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../src/platform/node-path-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
+import { createPlatformBackgroundSpawn } from '../src/platform/background-process-spawn.js';
+import { buildWindowsHiddenConsoleLauncher } from '../src/platform/windows-hidden-console-launcher-build.js';
 import { createModelCompletionConfig } from '../src/platform/model-completion-config.js';
 import { createCoreWorkflowMeasurementArtifact, encodeWorkspaceArtifact } from './support/core-workflow-live-measurement.js';
 import { readOwnedKoboldCppVersion } from './support/koboldcpp-measurement-version.js';
@@ -316,7 +318,9 @@ async function main() {
     throw error;
   }
 
-  const processPort = createKoboldCppProcessPort();
+  const processPort = createKoboldCppProcessPort({ spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform,
+    reportChildPid: true, resolveWindowsLauncher: () => buildWindowsHiddenConsoleLauncher({
+      outputPath: path.join(repositoryRoot, 'runtime', 'windows', 'hidden-console-launcher.exe') }) }) });
   let processApplication;
   let runtime;
   let stopSucceeded = false;

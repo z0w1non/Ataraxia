@@ -2,6 +2,19 @@ const rate = 24000;
 const scales = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
 const progressions = [[0, 4, 5, 3], [0, 3, 4, 0], [5, 3, 0, 4]];
 
+// 説明から編曲の密度と拍の置き方を選ぶ。明示した調性・テンポ・音色は保持する。
+export function resolveMusicArrangement(prompt) {
+  if (typeof prompt !== 'string' || prompt.length > 2000) throw new TypeError('Invalid music description.');
+  const text = prompt.normalize('NFKC').toLowerCase();
+  if (/\b(?:not|without|avoid)\b|ではない|しない|なし|避け/u.test(text)) return { density: 'default', pulse: 'default' };
+  const calm = /静か|穏やか|落ち着|ゆったり|\b(?:calm|quiet|gentle|soft)\b/u.test(text);
+  const active = /活発|元気|躍動|にぎやか|\b(?:energetic|upbeat|lively)\b/u.test(text);
+  const syncopated = /裏拍|シンコペ|\b(?:syncopat(?:ed|ion)|offbeat)\b/u.test(text);
+  const steady = /一定の拍|規則的|\b(?:steady|straight)\b/u.test(text);
+  return { density: calm === active ? 'default' : calm ? 'sparse' : 'active',
+    pulse: syncopated === steady ? 'default' : syncopated ? 'syncopated' : 'steady' };
+}
+
 // 生成条件とシードから、再現可能な伴奏の音符列を作る。
 export function createMusicPlan(input) {
   if (!input || typeof input !== 'object' || Object.keys(input).some(k =>
@@ -16,6 +29,7 @@ export function createMusicPlan(input) {
   for (const char of prompt) state = Math.imul(state ^ char.codePointAt(0), 16777619) >>> 0;
   const random = () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 4294967296; };
   const scale = scales[mode], progression = progressions[Math.floor(random() * progressions.length)];
+  const arrangement = resolveMusicArrangement(prompt);
   const beat = 60 / bpm, notes = [];
   const pitch = degree => key + scale[degree % 7] + 12 * Math.floor(degree / 7);
   const add = (stem, midi, start, length, velocity) => {
@@ -25,14 +39,23 @@ export function createMusicPlan(input) {
     const root = progression[bar % progression.length], start = bar * 4 * beat;
     for (const offset of [0, 2, 4]) add('harmony', pitch(root + offset), start, 4 * beat * 0.97, 0.22);
     for (let step = 0; step < 4; step++) {
-      if (style !== 'ambient' || step % 2 === 0) add('bass', pitch(root) - 12, start + step * beat, beat * 0.8, 0.5);
-      if (style === 'electronic' || random() > 0.28) {
+      if ((arrangement.density !== 'sparse' || step % 2 === 0) && (style !== 'ambient' || step % 2 === 0)) {
+        add('bass', pitch(root) - 12, start + step * beat, beat * 0.8, arrangement.density === 'sparse' ? 0.35 : 0.5);
+      }
+      const melody = arrangement.density === 'sparse' ? step % 2 === 0
+        : arrangement.density === 'active' || arrangement.pulse === 'steady' || style === 'electronic' || random() > 0.28;
+      if (melody) {
         const degree = root + [0, 2, 4, 6][Math.floor(random() * 4)];
-        add('melody', pitch(degree) + 12, start + step * beat, beat * (style === 'ambient' ? 1.5 : 0.75), 0.3);
+        const offset = arrangement.pulse === 'syncopated' && step % 2 === 1 ? beat * 0.5 : 0;
+        const length = arrangement.density === 'sparse' ? beat * 1.5 : beat * (style === 'ambient' ? 1.5 : 0.75);
+        add('melody', pitch(degree) + 12, start + step * beat + offset, length, arrangement.density === 'sparse' ? 0.2 : 0.3);
+        if (arrangement.density === 'active' && !(arrangement.pulse === 'syncopated' && step % 2 === 1)) {
+          add('melody', pitch(degree) + 12, start + step * beat + beat * 0.5, beat * 0.25, 0.16);
+        }
       }
     }
   }
-  return { ...input, notes };
+  return { ...input, arrangement, notes };
 }
 
 export function renderMusicStems(settings) {

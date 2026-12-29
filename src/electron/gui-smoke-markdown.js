@@ -10,13 +10,43 @@ export const conversationMarkdownProbeText = '# **Synthetic heading**\n\n| Resul
 export async function inspectConversationMarkdown(projectName, sessionId, source) {
   const before = await window.ataraxia.conversation.get(projectName, sessionId);
   const rendered = window.__ataraxiaGuiSmokeRenderMarkdown?.(source) ?? null;
+  const body = [...document.querySelectorAll('#conversation-entries [data-entry-kind="assistant_report"] .conversation-markdown-body')]
+    .findLast((node) => node.getClientRects().length && node.getBoundingClientRect().width > 0);
+  let spacing = null;
+  if (body && window.__ataraxiaGuiSmokeRenderMarkdown) {
+    const fixture = document.createElement('div');
+    fixture.className = 'conversation-markdown-body';
+    Object.assign(fixture.style, { position: 'absolute', visibility: 'hidden', width: '180px', pointerEvents: 'none' });
+    const text = '会話パネルの行の高さを比較するための折り返し確認用の文章です。'.repeat(4);
+    try {
+      body.append(fixture);
+      window.__ataraxiaGuiSmokeRenderMarkdown(`${text}\n\n- ${text}\n\n1. ${text}\n\n- [x] ${text}`, fixture);
+      const measure = (node) => {
+        if (!node) return null;
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const textNode = walker.nextNode();
+        if (!textNode) return null;
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const tops = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0).map((rect) => rect.top);
+        const steps = tops.slice(1).map((top, index) => top - tops[index]);
+        return { lineHeight: Number.parseFloat(getComputedStyle(node).lineHeight), steps };
+      };
+      const samples = ['p', 'ul.markdown-list-unordered > li', 'ol.markdown-list-ordered > li', 'ul.markdown-list-task > li']
+        .map((selector) => measure(fixture.querySelector(selector)));
+      const baseline = samples[0]?.lineHeight;
+      spacing = { samples, passed: Number.isFinite(baseline) && samples.every((sample) => sample
+        && Math.abs(sample.lineHeight - baseline) <= 1 && sample.steps.length >= 2
+        && sample.steps.every((step) => Math.abs(step - baseline) <= 2)) };
+    } finally { fixture.remove(); }
+  }
   const after = await window.ataraxia.conversation.get(projectName, sessionId);
-  return { rendered, unchanged: JSON.stringify(after) === JSON.stringify(before) };
+  return { rendered, spacing, unchanged: JSON.stringify(after) === JSON.stringify(before) };
 }
 
 export function assessConversationMarkdown(conversationMarkdownProbe) {
   const conversationMarkdownDom = conversationMarkdownProbe?.rendered;
-    const conversationMarkdownPassed = Boolean(conversationMarkdownDom)
+    const conversationMarkdownPassed = conversationMarkdownProbe?.spacing?.passed === true && Boolean(conversationMarkdownDom)
       && conversationMarkdownDom.headingCount === 1 && conversationMarkdownDom.tableCount === 1
       && conversationMarkdownDom.taskCount === 1 && conversationMarkdownDom.svgCount === 3
       && conversationMarkdownDom.flowchartDiamondCount === 1 && conversationMarkdownDom.flowchartRoundNodeCount === 1

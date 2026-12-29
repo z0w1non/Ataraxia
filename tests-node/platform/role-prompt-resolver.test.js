@@ -132,6 +132,10 @@ test('診断と改善候補は専用プロンプトを実際に読み込み、�
     assert.match(prompt, /`role_text`/u);
     assert.match(prompt, /configured output language/u);
     assert.match(prompt, /Do not (execute|apply)/u);
+      if (role.id === 'diagnostician') {
+        assert.match(prompt, /state that failure even if its cause is unconfirmed/u);
+        assert.match(prompt, /normal operation without errors/u);
+      }
   }
 });
 
@@ -146,17 +150,8 @@ test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解
   assert.ok(Array.isArray(roles) && roles.length > 0, '選択可能なrole契約を読み込んでください');
   assert.equal(new Set(roles.map((role) => role.id)).size, roles.length, 'role IDは重複させないでください');
   const corePrompt = await resolvePrompt(roles.find((role) => role.id === 'core'));
-  const systemRoles = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor']);
-  const responsibilities = { planner: /plan/iu, executor: /implement/iu, reviewer: /review/iu,
-    improver: /correct/iu, researcher: /research|investigat/iu, verifier: /verif/iu,
-    security_reviewer: /security|privacy/iu, impact_reviewer: /impact/iu };
-  for (const role of roles.filter(({ id }) => !systemRoles.has(id))) {
-    const promptName = role.system_prompt.replace(/^agent_/u, '');
-    const fileName = /\.[A-Za-z0-9]{1,12}$/u.test(promptName) ? promptName : `${promptName}.json`;
-    const entry = corePrompt.split('\n').find((line) => line.startsWith(`- \`${role.id}\` — `));
-    assert.ok(entry?.includes(`data/default-user/sysprompt/${fileName}`), `${role.id}の実プロンプト参照をCoreに記載する`);
-    assert.match(entry, responsibilities[role.id] ?? /\S/u, `${role.id}の責務をCoreに記載する`);
-  }
+  assert.match(corePrompt, /Compare the outcome with the purposes in available_roles/u);
+  assert.match(corePrompt, /Custom roles are valid/u);
 
   for (const role of roles) {
     if (role.id !== 'session_namer') {
@@ -188,9 +183,9 @@ test('role-contractsの全ロールIDが対応する実プロンプトJSONへ解
       assert.match(expected, /Without a citation catalog, do not emit reference markers/u);
     }
     if (role.id === 'core') {
-      assert.match(expected, /System-managed roles such as `core`, `router`, `context_compressor`, and `session_namer` are not work roles/u);
-      assert.match(expected, /Do not include the reporting role; the script appends it/u);
-      assert.match(expected, /Select roles only from `available_roles`/u);
+      assert.match(expected, /Do not perform the work/u);
+      assert.match(expected, /Compare the outcome with the purposes in available_roles/u);
+      assert.match(expected, /Copy role IDs from available_roles/u);
     }
     if (role.id === 'planner') {
       assert.match(expected, /ordered set of practical actions[\s\S]*measurable success criteria/u);

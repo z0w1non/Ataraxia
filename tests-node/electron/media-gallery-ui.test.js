@@ -1,16 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectMediaGalleryEntries, connectMediaGallery } from '../../src/electron/media-gallery-ui.js';
+import { loadMediaPages } from '../../src/electron/media-page-loading.js';
+
+test('媒体一覧は欠損で短いページの後も読み、不正な位置と重複を拒否する', async () => {
+  const calls = [];
+  const result = await loadMediaPages(async offset => {
+    calls.push(offset);
+    return offset === 0 ? { records: [], nextOffset: 50 } : { records: [{ id: 'older' }], nextOffset: null };
+  });
+  assert.deepEqual(calls, [0, 50]); assert.deepEqual(result, [{ id: 'older' }]);
+  await assert.rejects(loadMediaPages(async () => ({ records: [], nextOffset: 0 })), /Invalid/u);
+  await assert.rejects(loadMediaPages(async offset => ({ records: [{ id: 'same' }], nextOffset: offset ? null : 50 })), /changed/u);
+});
 
 test('一覧は媒体の生成条件と派生工程を検索できる形で保持する', () => {
   const entries = collectMediaGalleryEntries({ images: [{ id: 'image', sha256: 'image-hash',
     upscale: { modelId: 'realesrgan', scale: 4 }, backgroundRemoval: { method: 'birefnet' } }],
-    videos: [{ id: 'video', sha256: 'video-hash', generation: { modelId: 'ltx', settings: { prompt: 'Rain' } } }],
+    videos: [{ id: 'video', sha256: 'video-hash', generation: { modelId: 'ltx', modelVersion: '0.9.8', settings: { prompt: 'Rain' } } }],
     audio: [{ id: 'audio', sha256: 'audio-hash', metadata: { kind: 'audio', parents: [{ id: 'parent' }] } }] });
   const details = Object.fromEntries(entries.map(entry => [entry.id, JSON.stringify(entry.details)]));
   for (const term of ['image-hash', 'realesrgan', 'birefnet']) assert.ok(details.image.includes(term));
-  for (const term of ['video-hash', 'Rain']) assert.ok(details.video.includes(term));
+  for (const term of ['video-hash', 'Rain', '0.9.8']) assert.ok(details.video.includes(term));
   for (const term of ['audio-hash', 'parent']) assert.ok(details.audio.includes(term));
+});
+
+test('生成条件はゼロ値と否定指示を保持し、セッションを読みやすく表示する', () => {
+  const [entry] = collectMediaGalleryEntries({ images: [{ id: 'image', seed: 0, cfg: 0, modelVersion: '1.0',
+    negative: 'blur', originSession: { project: 'project', session: 'session' } }] });
+  assert.deepEqual(Object.fromEntries(entry.fields.map(({ key, value }) => [key, value])), {
+    negative: 'blur', version: '1.0', seed: '0', cfg: '0', session: 'project / session',
+  });
 });
 
 test('統合一覧は媒体を検索・絞り込み・お気に入り・専用画面への移動に対応する', async () => {
@@ -33,6 +53,7 @@ test('統合一覧は媒体を検索・絞り込み・お気に入り・専用�
   await new Promise(resolve => setImmediate(resolve));
   e('search').value = 'forest'; e('search').listeners.get('input')();
   assert.equal(e('list').value, 'image:image1');
+  assert.match(e('details').textContent, /gui_media_gallery_detail_prompt Forest/u);
   await e('favorite').listeners.get('click')(); assert.deepEqual(favorite, ['image1', true]);
   await e('open').listeners.get('click')(); assert.equal(opened.id, 'image1');
   ui.invalidate(); assert.equal(e('list').value, ''); assert.equal(e('details').textContent, '');
@@ -54,4 +75,102 @@ test('取消後は遅れて届いた一覧を表示しない', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(elements.get('list').value, ''); assert.equal(elements.get('details').textContent, '');
   ui.dispose();
+});
+
+test('一覧取得中に会話から開いた場合は取得を共有して指定セッションに絞る', async () => {
+  const names = ['load', 'open', 'favorite', 'search', 'type', 'favorites', 'list', 'details', 'status', 'session'];
+  const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
+    addEventListener(event, fn) { this.listeners.set(event, fn); }, removeEventListener(event) { this.listeners.delete(event); },
+    setAttribute() {}, replaceChildren(...items) { this.value = items[0]?.value ?? ''; } }]));
+  let complete, calls = 0;
+  const pending = new Promise(resolve => { complete = resolve; });
+  const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
+    createElement: () => ({}) }, format: key => key, open: async () => {}, apis: {
+    images: { list: () => { calls++; return pending; } }, videos: { list: async () => [] }, audio: { list: async () => [] },
+  } });
+  elements.get('load').listeners.get('click')();
+  const opening = ui.showSession({ project: 'p', session: 's' });
+  complete([{ id: 'other', originSession: { project: 'p', session: 'other' } },
+    { id: 'wanted', originSession: { project: 'p', session: 's' } }]);
+  await opening;
+  assert.equal(calls, 1);
+  assert.equal(elements.get('list').value, 'image:wanted');
+  assert.equal(elements.get('session').textContent, 'p / s');
+  ui.dispose();
+});
+
+test('一覧取得の取消と会話からの再要求を区別し、取消後の応答は再公開しない', async () => {
+  for (const invalidateAfterOpening of [false, true]) {
+    const names = ['load', 'open', 'favorite', 'search', 'type', 'favorites', 'list', 'details', 'status'];
+    const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
+      addEventListener(event, fn) { this.listeners.set(event, fn); }, removeEventListener(event) { this.listeners.delete(event); },
+      setAttribute() {}, replaceChildren(...items) { this.value = items[0]?.value ?? ''; } }]));
+    let complete, calls = 0;
+    const pending = new Promise(resolve => { complete = resolve; });
+    const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
+      createElement: () => ({}) }, format: key => key, open: async () => {}, apis: {
+      images: { list: () => ++calls === 1 ? pending : Promise.resolve([{ id: 'fresh', originSession: { project: 'p', session: 's' } }]) },
+      videos: { list: async () => [] }, audio: { list: async () => [] },
+    } });
+    elements.get('load').listeners.get('click')();
+    if (!invalidateAfterOpening) ui.invalidate();
+    const opening = ui.showSession({ project: 'p', session: 's' });
+    if (invalidateAfterOpening) ui.invalidate();
+    complete([{ id: 'stale', originSession: { project: 'p', session: 's' } }]);
+    await opening;
+    assert.equal(calls, invalidateAfterOpening ? 1 : 2);
+    assert.equal(elements.get('list').value, invalidateAfterOpening ? '' : 'image:fresh');
+    ui.dispose();
+  }
+});
+
+test('会話から開いた一覧は同じプロジェクトとセッションの成果だけを表示する', async () => {
+  const names = ['load', 'open', 'favorite', 'search', 'type', 'favorites', 'list', 'details', 'status', 'clear-session', 'session'];
+  const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
+    addEventListener(event, fn) { this.listeners.set(event, fn); }, removeEventListener(event) { this.listeners.delete(event); },
+    setAttribute() {}, replaceChildren(...items) { this.value = items[0]?.value ?? ''; } }]));
+  let opened;
+  const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
+    createElement: () => ({}) }, format: key => key, open: async entry => { opened = entry; }, apis: {
+    images: { list: async () => [{ id: 'a', originSession: { project: 'p', session: 's' } },
+      { id: 'b', originSession: { project: 'other', session: 's' } }] },
+    videos: { list: async () => [{ id: 'v', originSession: { project: 'p', session: 's' } }] },
+    audio: { list: async () => [{ id: 'x', metadata: { kind: 'audio', originSession: { project: 'p', session: 'other' } } }] },
+  } });
+  await ui.showSession({ project: 'p', session: 's' });
+  assert.equal(elements.get('list').value, 'image:a');
+  await elements.get('open').listeners.get('click')(); assert.equal(opened.id, 'a');
+  assert.equal(elements.get('session').textContent, 'p / s');
+  elements.get('clear-session').listeners.get('click')();
+  assert.equal(elements.get('session').textContent, '');
+  ui.dispose();
+});
+
+test('統合一覧の音声を明示操作で再生・保存し、取消後の応答を表示しない', async () => {
+  const names = ['load', 'open', 'favorite', 'search', 'type', 'favorites', 'list', 'details', 'status',
+    'play-audio', 'export-audio', 'audio-preview'];
+  const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
+    addEventListener(event, fn) { this.listeners.set(event, fn); }, removeEventListener(event) { this.listeners.delete(event); },
+    setAttribute() {}, removeAttribute() {}, pause() {}, load() {},
+    replaceChildren(...items) { this.value = items[0]?.value ?? ''; } }]));
+  let finish, exported;
+  const ref = { id: 'a', metadata: { kind: 'audio', label: 'Sample' } };
+  const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
+    createElement: () => ({}) }, format: key => key, open: async () => {}, apis: {
+    images: { list: async () => [] }, videos: { list: async () => [] },
+    audio: { list: async () => [ref], preview: () => new Promise(resolve => { finish = resolve; }),
+      export: async value => { exported = value; return 'sample.wav'; } },
+  } });
+  const get = name => elements.get(name);
+  get('load').listeners.get('click')(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(get('play-audio').disabled, false);
+  const pending = get('play-audio').listeners.get('click')();
+  ui.invalidate(); finish('data:audio/wav;base64,AAAA'); await pending;
+  assert.equal(get('audio-preview').hidden, true); assert.equal(get('play-audio').disabled, true);
+  get('load').listeners.get('click')(); await new Promise(resolve => setImmediate(resolve));
+  const preview = get('play-audio').listeners.get('click')();
+  finish('data:audio/wav;base64,AAAA'); await preview;
+  assert.equal(get('audio-preview').hidden, false); assert.equal(get('audio-preview').src, 'data:audio/wav;base64,AAAA');
+  await get('export-audio').listeners.get('click')(); assert.equal(exported, ref);
+  assert.match(get('status').textContent, /sample\.wav/u); ui.dispose(); assert.equal(get('audio-preview').hidden, true);
 });

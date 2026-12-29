@@ -49,6 +49,7 @@ $controls = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c
 $matched = @()
 $observed = @()
 $actionElement = $null
+$navigationElement = $null
 $named = 0
 $buttons = 0
 $edits = 0
@@ -73,6 +74,7 @@ foreach ($control in $controls) {
       if ($current.IsEnabled -and $current.IsKeyboardFocusable -and -not $current.IsOffscreen -and $supportsOperation -and $matched -notcontains $entry.id) {
         $matched += $entry.id
         if ($entry.id -eq 'settings-search') { $actionElement = $control }
+        if ($entry.id -eq 'settings-view-toggle') { $navigationElement = $control }
       }
     }
   }
@@ -81,6 +83,21 @@ if ($matched.Count -lt @($expected).Count -and [DateTime]::UtcNow -lt $deadline)
 else { break }
 } while ([DateTime]::UtcNow -lt $deadline)
 $action = $null
+$navigation = $null
+if ($null -ne $navigationElement) {
+  $pattern = $null
+  if ($navigationElement.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Invoke()
+    $kind = 'invoke'
+  } elseif ($navigationElement.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Toggle()
+    $kind = 'toggle'
+  } elseif ($navigationElement.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Expand()
+    $kind = 'expand'
+  } else { throw '設定ボタンに操作パターンがありません。' }
+  $navigation = @{ id = 'settings-view-toggle'; pattern = $kind; invoked = $true }
+}
 if ($null -ne $actionElement) {
   $actionPattern = $null
   if ((-not $actionElement.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$actionPattern)) -or $actionPattern.Current.IsReadOnly -or $actionPattern.Current.Value -ne '') { throw '検索欄が空の編集可能状態ではありません。' }
@@ -103,7 +120,7 @@ if ($null -ne $actionElement) {
   }
   $action = @{ id = 'settings-search'; pattern = 'value'; changed = $changed; restored = $restored }
 }
-@{ count = $controls.Count; named = $named; buttons = $buttons; edits = $edits; matched = @($matched); readiness = @($observed); action = $action } | ConvertTo-Json -Compress
+@{ count = $controls.Count; named = $named; buttons = $buttons; edits = $edits; matched = @($matched); readiness = @($observed); action = $action; navigation = $navigation } | ConvertTo-Json -Compress
 `.replace('HANDLE', String(value)).replace('PID_VALUE', String(processId)).replace('EXPECTED_DATA', expectedData);
   return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
@@ -123,6 +140,8 @@ export async function probeWindowsAccessibility(handle, processId, expected, run
           || !expected.some((entry) => entry.id === item.id)
           || !['enabled', 'focusable', 'operation', 'offscreen'].every((key) => typeof item[key] === 'boolean'))
         || !Array.isArray(result.matched) || new Set(result.matched).size !== result.matched.length
+        || (result.matched.includes('settings-view-toggle') && (result.navigation?.id !== 'settings-view-toggle'
+          || !['invoke', 'toggle', 'expand'].includes(result.navigation.pattern) || result.navigation.invoked !== true))
         || result.matched.some((id) => !result.readiness.some((item) => item.id === id
           && item.enabled && item.focusable && item.operation && !item.offscreen))
         || (result.matched.includes('settings-search') && (result.action?.id !== 'settings-search'

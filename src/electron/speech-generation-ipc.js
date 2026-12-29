@@ -1,7 +1,9 @@
-import { splitSpeechPlan, validateSpeechProcessing } from '../domain/speech-plan.js';
+import { splitSpeechPlan, validateSpeechProcessing, speechResourceUnits } from '../domain/speech-plan.js';
+import { resolveMediaQualityResourceLimit } from '../domain/media-quality.js';
+import { authorizeAudioOrigin } from './media-origin-authorization.js';
 
 export function registerSpeechGenerationIpc({ ipcMain, getMainWindow, generate, chooseDestination, writeOutput, listSpeakers,
-  qualityGenerate = null, confirmQuality = async () => false, registerGenerated = null } = {}) {
+  qualityGenerate = null, confirmQuality = async () => false, registerGenerated = null, authorizeOrigin } = {}) {
   if (![getMainWindow, generate, chooseDestination, writeOutput, listSpeakers].every(port => typeof port === 'function')) {
     throw new TypeError('Speech IPC ports are required.');
   }
@@ -32,6 +34,7 @@ export function registerSpeechGenerationIpc({ ipcMain, getMainWindow, generate, 
   ipcMain.handle('ataraxia:speech:generate', async (event, input) => {
     const window = trusted(event), segments = splitSpeechPlan(input?.segments), processing = validateSpeechProcessing(input?.processing);
     const saveToGallery = galleryChoice(input);
+    const origin = saveToGallery ? await authorizeAudioOrigin(input.originSession, authorizeOrigin) : null;
     if (active) throw new Error('Speech generation is busy.');
     const controller = new AbortController(); active = controller;
     try {
@@ -41,7 +44,7 @@ export function registerSpeechGenerationIpc({ ipcMain, getMainWindow, generate, 
       const output = await generate(segments, { signal: controller.signal, processing });
       controller.signal.throwIfAborted();
       const name = await writeOutput(destination, output.bytes, { signal: controller.signal });
-      return { cancelled: false, name, ...(saveToGallery ? { gallerySaved: await recordGallery(output.bytes, segments, processing, controller.signal, input.originSession) } : {}) };
+      return { cancelled: false, name, ...(saveToGallery ? { gallerySaved: await recordGallery(output.bytes, segments, processing, controller.signal, origin) } : {}) };
     } catch (error) {
       if (controller.signal.aborted) return { cancelled: true };
       throw error;
@@ -50,26 +53,29 @@ export function registerSpeechGenerationIpc({ ipcMain, getMainWindow, generate, 
   ipcMain.handle('ataraxia:speech:quality', async (event, input) => {
     const window = trusted(event), segments = splitSpeechPlan(input?.segments), processing = validateSpeechProcessing(input?.processing);
     const saveToGallery = galleryChoice(input);
-    const { maxAttempts, maxElapsedMs } = input?.policy ?? {};
+    const origin = saveToGallery ? await authorizeAudioOrigin(input.originSession, authorizeOrigin) : null;
+    const { maxAttempts, maxElapsedMs, maxResourceUnits } = input?.policy ?? {};
     if (typeof qualityGenerate !== 'function' || !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 4
         || !Number.isSafeInteger(maxElapsedMs) || maxElapsedMs < 1000 || maxElapsedMs > 1200000) {
       throw new TypeError('Invalid speech quality budget.');
     }
+    const policy = { maxAttempts, maxElapsedMs, maxResourceUnits: resolveMediaQualityResourceLimit(maxResourceUnits,
+      speechResourceUnits(segments) * maxAttempts) };
     if (active) throw new Error('Speech generation is busy.');
     const controller = new AbortController(); active = controller;
     try {
-      if (!await confirmQuality(window, { maxAttempts, maxElapsedMs })) return { cancelled: true };
+      if (!await confirmQuality(window, policy)) return { cancelled: true };
       const destination = await chooseDestination(window);
       controller.signal.throwIfAborted();
       if (!destination) return { cancelled: true };
-      const result = await qualityGenerate({ segments, processing }, { maxAttempts, maxElapsedMs }, { signal: controller.signal });
+      const result = await qualityGenerate({ segments, processing }, policy, { signal: controller.signal });
       controller.signal.throwIfAborted();
       const name = result.best ? await writeOutput(destination, result.best.artifact.bytes, { signal: controller.signal }) : null;
       const request = result.best?.artifact?.request;
       const checks = (result.best ?? result.candidates?.at(-1))?.evaluation?.checks;
       const evidence = [checks?.technical?.evidence, checks?.semantic?.evidence].filter(Boolean).join(' ');
       return { cancelled: false, name, status: result.status, evidence,
-        ...(saveToGallery && request ? { gallerySaved: await recordGallery(result.best.artifact.bytes, request.segments, request.processing, controller.signal, input.originSession) } : {}) };
+        ...(saveToGallery && request ? { gallerySaved: await recordGallery(result.best.artifact.bytes, request.segments, request.processing, controller.signal, origin) } : {}) };
     } catch (error) {
       if (controller.signal.aborted) return { cancelled: true };
       throw error;

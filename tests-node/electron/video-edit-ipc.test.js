@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { registerVideoEditIpc } from '../../src/electron/video-edit-ipc.js';
 
+test('動画一覧のページをまたいだ参照を保持し、再読み込みで破棄する', async () => {
+  const handlers = new Map(), window = { webContents: { id: 1, getURL: () => 'file:///app' } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const refs = ['abc', 'abd'].map(suffix => ({ kind: 'video', id: '12345678-1234-4234-8234-123456789' + suffix,
+    sha256: 'a'.repeat(64), created: '2026-12-27T00:00:00.000Z' }));
+  const dispose = registerVideoEditIpc({ ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) },
+    getMainWindow: () => window, chooseFile: async () => null, revealFile: async () => {},
+    getRuntime: async () => ({ storage: { list: async ({ offset }) => ({ records: [refs[offset ? 1 : 0]], nextOffset: offset ? null : 50 }),
+      setFavorite: async () => true } }) });
+  const call = (key, ...args) => handlers.get('ataraxia:video-edit:' + key)(event, ...args);
+  const a = await call('list', 0), b = await call('list', a.nextOffset);
+  assert.equal(b.nextOffset, null); assert.equal(await call('favorite', { source: a.records[0], favorite: true }), true);
+  await call('list', 0);
+  await assert.rejects(async () => call('favorite', { source: b.records[0], favorite: true }), /authorized/u);
+  assert.throws(() => call('list', -1)); await dispose();
+});
+
 test('動画編集IPCは選択済みの識別子だけを許可し派生元を維持する', async () => {
   const handlers = new Map(), ipcMain = { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) };
   const window = { webContents: { id: 4, getURL: () => 'file:///app' } };
@@ -14,7 +31,12 @@ test('動画編集IPCは選択済みの識別子だけを許可し派生元を�
     authorizeOrigin: async origin => origin.project === 'Sample',
     confirmQuality: async () => confirmed,
     revealFile: file => { revealed = file; }, getRuntime: async canRead => ({
-      assess: async ({ source: ref, description }) => { assert.equal(canRead(ref), true); return { status: 'pass', description }; },
+      assess: async ({ source: ref, description, compareSubtitles, compareMotion }) => {
+        assert.equal(canRead(ref), true);
+        assert.equal(compareSubtitles, ['subtitles', 'both'].includes(confirmed));
+        assert.equal(compareMotion, ['motion', 'both'].includes(confirmed));
+        return { status: 'pass', description };
+      },
       importVideo: async file => { assert.equal(file, selected); return source; },
       edit: async ({ source: ref, edit }) => { assert.equal(canRead(ref), true); assert.equal(edit.speed, 2); return result; },
       storage: { setFavorite: async (ref, value) => { assert.equal(canRead(ref), true); return value; },
@@ -41,6 +63,12 @@ test('動画編集IPCは選択済みの識別子だけを許可し派生元を�
   assert.throws(() => call('quality', { source, description: '' }));
   confirmed = true;
   assert.deepEqual(await call('quality', { source, description: 'scene' }), { status: 'pass', description: 'scene' });
+  confirmed = 'subtitles';
+  assert.deepEqual(await call('quality', { source, description: 'scene' }), { status: 'pass', description: 'scene' });
+  for (const choice of ['motion', 'both']) {
+    confirmed = choice;
+    assert.deepEqual(await call('quality', { source, description: 'scene' }), { status: 'pass', description: 'scene' });
+  }
   const edited = await call('run', { source, edit: { speed: 2 } });
   assert.equal(edited.id, result.id); assert.deepEqual(edited.originSession, originSession);
   await call('reveal', result); assert.equal(revealed, 'verified.mp4');

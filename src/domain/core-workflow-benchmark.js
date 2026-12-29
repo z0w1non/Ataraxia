@@ -1,4 +1,3 @@
-import { getExpectedCoreWorkflowRoles } from './core-workflow-intent.js';
 
 const normalizeCorpusText = (value) => typeof value === 'string'
   ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase() : '';
@@ -125,8 +124,9 @@ function groupResults(cases, key) {
   }));
 }
 
-export function measureCoreWorkflowBenchmark(benchmark, { availableRoles, classifyRoles = getExpectedCoreWorkflowRoles } = {}) {
+export function measureCoreWorkflowBenchmark(benchmark, { availableRoles, classifyRoles } = {}) {
   validateBenchmark(benchmark);
+  if (typeof classifyRoles !== 'function') throw new TypeError('Recorded model decisions are required.');
   if (!Array.isArray(availableRoles) || !availableRoles.length
       || availableRoles.some((role) => typeof role !== 'string' || !role.trim())
       || new Set(availableRoles).size !== availableRoles.length
@@ -137,7 +137,7 @@ export function measureCoreWorkflowBenchmark(benchmark, { availableRoles, classi
   const results = benchmark.cases.map((item) => {
     const expected = item.hint_roles ?? item.expected_roles;
     const delegated = expected.length === 0;
-    const actual = classifyRoles(item.goal, availableRoles);
+    const actual = classifyRoles(item.goal, availableRoles, item);
     if (!Array.isArray(actual) || actual.some((role) => !availableRoles.includes(role))) {
       throw new TypeError('Core benchmark classifier returned invalid workflow roles.');
     }

@@ -486,7 +486,8 @@ test('英語locale画面で表示中の操作要素を実操作し未操作を�
     && localeFlow.includes('localeEmojiTextInserted') && localeFlow.includes('localeEmojiCaretRestored')
     && localeFlow.includes('emptyConversationAllowed')
     && localeFlow.includes('emptyConversationCompleted')
-    && localeFlow.includes("document.querySelector('#prompt-inspection-open')?.click()")
+    && localeFlow.includes("document.querySelector('#prompt-inspection-open')")
+    && localeFlow.includes('localeInspectionOpen.click()')
     && localeFlow.includes('localeComposer.checkValidity()'),
   '英語表示で絵文字選択と空の依頼を送信できる状態を確認してください');
   assert.ok(localeFlow.includes("const sideChatSessionSelect = [...document.querySelectorAll('#project-list [data-session-select]')]"),

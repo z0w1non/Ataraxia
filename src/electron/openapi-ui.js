@@ -34,22 +34,38 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
   let servers = [];
   let operations = [];
   let resultText = '';
+  let credentialRevision = 0;
+  let credentialStored = false;
+  let credentialBusy = false;
 
   function selectedServer() { return servers.find((server) => server.id === serverSelect.value); }
   function selectedOperation() { return operations.find((operation) => operation.operationId === operationSelect.value); }
 
   async function refreshCredentialStatus() {
+    const revision = ++credentialRevision;
     const server = selectedServer();
     const scheme = schemeInput.value.trim();
-    credentialDelete.disabled = true;
-    if (!server || !scheme) { credentialStatus.textContent = translate('サーバーと認証スキーム名を入力してください。'); return; }
+    credentialStored = false;
+    updateCredentialControls();
+    if (!server || !scheme) { credentialStatus.textContent = ''; return; }
     credentialStatus.textContent = translate('資格情報の保存状態を確認しています。');
     try {
       const state = await bridge.openApi.getCredentialStatus(server.id, scheme);
-      if (serverSelect.value !== server.id || schemeInput.value.trim() !== scheme) return;
-      credentialDelete.disabled = !state.stored;
+      if (revision !== credentialRevision || serverSelect.value !== server.id || schemeInput.value.trim() !== scheme) return;
+      credentialStored = state.stored === true;
+      updateCredentialControls();
       credentialStatus.textContent = translate(state.stored ? '資格情報はOS保護の暗号化形式で保存済みです。' : '資格情報は未登録です。');
-    } catch { credentialStatus.textContent = translate('資格情報の状態を確認できませんでした。'); }
+    } catch {
+      if (revision === credentialRevision && serverSelect.value === server.id && schemeInput.value.trim() === scheme) {
+        credentialStatus.textContent = translate('資格情報の状態を確認できませんでした。');
+      }
+    }
+  }
+
+  function updateCredentialControls() {
+    const ready = !!selectedServer() && !!schemeInput.value.trim();
+    credentialSave.disabled = !ready || !secretInput.value || credentialBusy;
+    credentialDelete.disabled = !ready || !credentialStored || credentialBusy;
   }
 
   function renderServers(preferred = serverSelect.value) {
@@ -65,7 +81,10 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
   }
 
   try { servers = await bridge.openApi.listServers(); renderServers(); }
-  catch { settingsStatus.textContent = translate('OpenAPI設定を読み込めませんでした。'); }
+  catch {
+    settingsStatus.textContent = translate('OpenAPI設定を読み込めませんでした。');
+    updateCredentialControls();
+  }
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -74,15 +93,19 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
   });
   serverSelect.addEventListener('change', () => renderServers(serverSelect.value));
   schemeInput.addEventListener('change', refreshCredentialStatus);
+  schemeInput.addEventListener('input', refreshCredentialStatus);
+  secretInput.addEventListener('input', updateCredentialControls);
   credentialSave.addEventListener('click', async () => {
     const server = selectedServer(); const scheme = schemeInput.value.trim(); const secret = secretInput.value;
-    credentialSave.disabled = true;
+    if (!server || !scheme || !secret || credentialBusy) return;
+    credentialBusy = true;
+    updateCredentialControls();
     try {
       await bridge.openApi.setCredential(server.id, scheme, secret);
       credentialStatus.textContent = translate('資格情報を暗号化して保存しました。');
       await refreshCredentialStatus();
     } catch { credentialStatus.textContent = translate('資格情報を保存できませんでした。scheme名、secret、OS暗号化機能を確認してください。'); }
-    finally { secretInput.value = ''; credentialSave.disabled = false; }
+    finally { secretInput.value = ''; credentialBusy = false; updateCredentialControls(); }
   });
   credentialDelete.addEventListener('click', () => {
     if (credentialDelete.disabled || deleteDialog.open) return;
@@ -98,6 +121,8 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
     const server = selectedServer(); const scheme = schemeInput.value.trim();
     let deleted = false;
     deleteStatus.textContent = translate('資格情報を削除しています。');
+    if (!server || !scheme || credentialBusy) return;
+    credentialBusy = true;
     deleteConfirm.disabled = true; deleteCancel.disabled = true;
     try {
       await bridge.openApi.deleteCredential(server.id, scheme); deleteDialog.close();
@@ -105,7 +130,7 @@ export async function initializeOpenApiUi(document, bridge, translate = (value) 
       deleted = true;
     } catch { deleteStatus.textContent = translate('資格情報を削除できませんでした。'); }
     finally {
-      deleteConfirm.disabled = false; deleteCancel.disabled = false;
+      credentialBusy = false; deleteConfirm.disabled = false; deleteCancel.disabled = false;
       await refreshCredentialStatus();
       if (deleted) schemeInput.focus();
     }

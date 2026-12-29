@@ -66,6 +66,10 @@ export async function inspectResponseRefinement(projectName, sessionId, messages
   }
   const responseRefinementSaved = document.querySelector('#conversation-entries [data-refine-candidate-id]') !== null
     && document.querySelector('#conversation-entries').textContent.includes('Synthetic refined response edited before save');
+  if (!responseRefinementSaved) throw new Error('Response refinement save failed: ' + JSON.stringify({
+    open: refinementDialog.open, status: document.querySelector('#response-refinement-status')?.textContent,
+    projectStatus: document.querySelector('#project-status')?.textContent,
+  }));
   if (refinementDialog.open || !refinementCatalogSaved || !refinementTemplateSelected || !refinementPreviewShown) {
     throw new Error('Response refinement smoke failed: ' + JSON.stringify({ refinementCatalogSaved,
       refinementTemplateSelected, refinementPreviewShown, dialogOpen: refinementDialog.open,

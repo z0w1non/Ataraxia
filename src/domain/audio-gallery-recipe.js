@@ -10,6 +10,7 @@ export function readAudioGalleryRecipe(value) {
     const metadata = validateAudioGalleryMetadata(value), settings = metadata.settings;
     if (metadata.source === 'music') {
       const { vocal, stem, ...values } = settings;
+      if (stem !== undefined && !['harmony', 'bass', 'melody'].includes(stem)) return null;
       const music = { ...values, prompt: metadata.prompt };
       createMusicPlan(music);
       const score = vocal ? JSON.parse(vocal) : null;

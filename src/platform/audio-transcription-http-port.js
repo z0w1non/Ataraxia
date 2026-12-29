@@ -41,9 +41,9 @@ export function createAudioTranscriptionHttpPort({ fetchImpl = globalThis.fetch,
   if (typeof fetchImpl !== 'function') throw new TypeError('Transcription port requires fetch.');
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new RangeError('Transcription timeout must be between 1 and 120 seconds.');
   if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1) throw new RangeError('Response size limit must be positive.');
-  return async function transcribe(config, media, { language = 'auto', signal } = {}) {
+  return async function transcribe(config, media, { language = 'auto', signal, timestamps = false } = {}) {
     const url = endpoint(config); const audio = validateWorkspaceMedia(media, 'audio');
-    if (typeof language !== 'string' || !languages.test(language)) throw new TypeError('Transcription language is invalid.');
+    if (typeof language !== 'string' || !languages.test(language) || typeof timestamps !== 'boolean') throw new TypeError('Transcription options are invalid.');
     if (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean')) throw new TypeError('Cancellation signal is invalid.');
     signal?.throwIfAborted?.();
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -52,8 +52,19 @@ export function createAudioTranscriptionHttpPort({ fetchImpl = globalThis.fetch,
     form.append('file', new Blob([Buffer.from(audio.data_base64, 'base64')], { type: audio.mime_type }), audio.path.split('/').at(-1));
     form.append('language', language);
     form.append('suppress_non_speech', 'true');
-    const response = await fetchImpl(url, { method: 'POST', headers: { accept: 'application/json' }, body: form,
+    const send = () => fetchImpl(url, { method: 'POST', headers: { accept: 'application/json' }, body: form,
       redirect: 'error', signal: requestSignal });
+    // KoboldCpp の時刻出力はネイティブ API の return_timestamps を使用する。
+    let response = timestamps ? await fetchImpl(new URL('/api/extra/transcribe', url), {
+      method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ audio_data: audio.data_base64, language, suppress_non_speech: true, return_timestamps: true }),
+      redirect: 'error', signal: requestSignal
+    }) : await send();
+    // 時刻出力に非対応のモデルでは、内容形式へ一度だけ戻す。
+    if (timestamps && [400, 422].includes(response?.status)) {
+      await response.body?.cancel?.();
+      response = await send();
+    }
     if (!response || typeof response.status !== 'number' || typeof response.headers?.get !== 'function') throw new TypeError('Transcription transport returned an invalid response.');
     if (!response.ok) throw new Error(`Transcription service returned HTTP ${response.status}.`);
     if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|\s*$)/iu.test(response.headers.get('content-type') ?? '')) {
@@ -63,6 +74,10 @@ export function createAudioTranscriptionHttpPort({ fetchImpl = globalThis.fetch,
     try { parsed = JSON.parse(await boundedText(response, maxResponseBytes)); }
     catch (error) { if (error instanceof RangeError) throw error; throw new TypeError('Transcription service returned invalid JSON.'); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('Transcription response must be an object.');
+    if (timestamps && Array.isArray(parsed.words) && !Array.isArray(parsed.segments) && parsed.words.length <= 1000) {
+      const segments = parsed.words.map(item => ({ start: item?.start, end: item?.end, text: item?.text ?? item?.word }));
+      return { ...parsed, segments };
+    }
     return parsed;
   };
 }

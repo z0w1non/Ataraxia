@@ -139,6 +139,7 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 | `integration:backend-lifecycle-process` | 合成子プロセス、IPC | 固定の合成プロセスだけを起動し、準備と停止の期限および所有プロセスの終了を確認する。通信は行わない。 |
 | `integration:whisper-local` | OS音声合成、ローカル音声認識、プロセス | 合成音声を使い、実行対象と接続先を確認する。外部送信は別途許可を要する。 |
 | `integration:local-web` | Windows Edge・Electron、IPv4ループバック、合成ファイル | 所有マーカー付き領域だけを使用し、127.0.0.1限定の待受と認証拒否を確認する。ブラウザを順に実行し、終了確認後に所有領域を清掃する。 |
+| `integration:lan-web-loopback` | Windows PowerShellのメモリ内証明書、IPv4ループバックHTTPS | 127.0.0.1のみで要求処理を実測する。証明書ストアとLAN設定は変更せず、所有listenerを終了する。 |
 
 隔離領域の共通処理は `tests-node/test-infrastructure/test-user-data-environment.js`、実行入口は `tests-node/run-test-and-prune.js`、`tests-node/run-ui-tests.js`、`tests-node/run-smoke-and-prune.js`、`tests-node/run-isolated-integration.js` にある。所有マーカー不一致やリンクがある場合は削除を拒否する。失敗時の清掃失敗も終了コードへ反映する。コマンド分類の照合は実通信や実表示の成功を証明しない。
 

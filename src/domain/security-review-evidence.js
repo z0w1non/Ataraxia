@@ -12,7 +12,6 @@ const evidenceAction = /\b(?:check|verify|inspect|confirm|provide|supply|determi
 
 const codeExtension = /\.(?:py|ps1|psm1|cs|js|jsx|ts|tsx|go|rs|java|rb|php|sh|sql|c|cc|cpp|h|hpp)$/iu;
 const codeFencePattern = /```[A-Za-z][\w#+.-]*\s*\r?\n[\s\S]+?```/u;
-const preImplementationPattern = /pre[ -]implementation|before implementation|before coding|実装前|実装に先立/iu;
 
 function suppliedImplementation(input) {
   const files = (input?.workspace_files ?? []).filter((file) => file?.content_available === true)
@@ -90,9 +89,8 @@ function assertImplementationEvidence(result, input, sources) {
   const codeFile = files.some((file) => codeExtension.test(file.path ?? '')
     && typeof file.content === 'string' && file.content.trim());
   const codeFence = codeFencePattern.test(reviewText);
-  const preImplementation = preImplementationPattern.test(input?.goal ?? '');
   const observed = result.findings.filter((finding) => finding.status === 'observed');
-  if (preImplementation && !codeFile && !codeFence && observed.length) {
+  if (input?.interpretation?.pre_implementation === true && !codeFile && !codeFence && observed.length) {
     rejectEvidence('A pre-implementation review without code cannot classify planned behavior as observed.',
       'SECURITY_REVIEW_PREIMPLEMENTATION');
   }
@@ -314,7 +312,7 @@ export function normalizeSecurityReviewEvidence(output, input, language = 'Japan
 }
 
 export function canUseSecurityReviewEvidenceLimitedFallback(input) {
-  return preImplementationPattern.test(input?.goal ?? '')
+  return input?.interpretation?.pre_implementation === true
     && !(input?.workspace_files ?? []).some((file) => codeExtension.test(file?.path ?? ''))
     && !codeFencePattern.test(evidenceSources(input).join('\n'));
 }

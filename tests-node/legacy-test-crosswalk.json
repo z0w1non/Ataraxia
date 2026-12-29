@@ -506,7 +506,7 @@
         },
         {
           "path": "tests-node/application/message-token-count-application.test.js",
-          "title": "counts the exact selected message with its conversational role and active tokenizer config"
+          "title": "counts only the exact selected body with the active tokenizer config"
         }
       ]
     },
@@ -522,7 +522,7 @@
         },
         {
           "path": "tests-node/electron/message-token-count-gui-contract.test.js",
-          "title": "message token count reports running, busy, success and failure without generation or conversation writes"
+          "title": "日時に本文計測を表示し、右クリックの重複操作を設けない"
         },
         {
           "path": "tests-node/electron/gui-smoke-report.test.js",
@@ -759,10 +759,6 @@
           "title": "supports every JSON Schema keyword used by the existing role contract catalog"
         },
         {
-          "path": "tests-node/domain/core-workflow-query-validation.test.js",
-          "title": "accepts the PowerShell reference suite ordered composite-role contracts"
-        },
-        {
           "path": "tests-node/application/session-task-template.test.js",
           "title": "creates a portable task shape with relative workspace location and resolved role schemas"
         },
@@ -863,165 +859,97 @@
       "id": "LTC-0033",
       "source_line": 451,
       "legacy_title": "Core recognizes implicit requested behavior changes without treating instructions as edits",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0034",
       "source_line": 463,
       "legacy_title": "Core classifies indirect information and progression requests without domain keywords",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0035",
       "source_line": 501,
       "legacy_title": "Core recognizes idiomatic expressions of puzzlement as one information outcome",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0036",
       "source_line": 525,
       "legacy_title": "Core constrains indirect explanation and comparison requests while preserving explicit work requests",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0037",
       "source_line": 548,
       "legacy_title": "Core recognizes implicit threat analysis and preserves combined planning intent",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0038",
       "source_line": 568,
       "legacy_title": "Core recognizes requested indirect impact assessment and ordered planning",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0039",
       "source_line": 582,
       "legacy_title": "Core recognizes a supplied memo with conflicting interpretations as a review request",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0040",
       "source_line": 590,
       "legacy_title": "Core classifies implicit shift ambiguity, stale account exposure, paired boundary checks, and attached-rule fixes",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0041",
       "source_line": 612,
       "legacy_title": "Core maps observed document-reader friction to review and explicit example comparisons to verification",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "旧PowerShell Core回帰ケースをNode分類器でも同じ順序で維持する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0042",
       "source_line": 637,
       "legacy_title": "Core rejects multiple work roles for a direct question without a requested action",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-query-validation.test.js",
-          "title": "requires one preferred role for direct questions and how-to requests"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "rejects a Core plan that conflicts with requested role order before running work roles"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0043",
       "source_line": 665,
       "legacy_title": "Core generation schema dynamically caps workflow role count by query and setting",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "reloads the configured workflow role maximum for each Core plan validation"
-        },
-        {
-          "path": "tests-node/domain/core-workflow-query-validation.test.js",
-          "title": "requires one preferred role for direct questions and how-to requests"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "Core schema fixes exact roles for clear queries without mutating the shared role contract"
-        },
-        {
-          "path": "tests-node/domain/core-workflow-query-validation.test.js",
-          "title": "requires deterministic composite roles in the intended order"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0044",
       "source_line": 692,
       "legacy_title": "Core requires the executor before verification for requested workspace file changes",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-query-validation.test.js",
-          "title": "requires deterministic composite roles in the intended order"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "rejects a Core plan that conflicts with requested role order before running work roles"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0045",
@@ -1111,45 +1039,25 @@
       "id": "LTC-0051",
       "source_line": 775,
       "legacy_title": "Core multi-intent mechanical cues select only the provisional requested role",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-dataset-contract.test.js",
-          "title": "implicit multi-intent examples have negative controls and single-specialist hints"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0052",
       "source_line": 796,
       "legacy_title": "Core detects indirect schedule impact review ambiguity and stale-session intents",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-dataset-contract.test.js",
-          "title": "implicit multi-intent examples have negative controls and single-specialist hints"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句からの機械的分類は廃止。意味の判断はモデルに委ね、未使用依頼による実モデル評価で確認する。"
     },
     {
       "id": "LTC-0053",
       "source_line": 805,
       "legacy_title": "Measured Core free multi-intent cases become explicit mechanical regression contracts",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-dataset-contract.test.js",
-          "title": "Core challenge datasets preserve their provisional metadata, exact role hints, and split boundaries"
-        },
-        {
-          "path": "tests-node/domain/core-workflow-dataset-contract.test.js",
-          "title": "Core development challenges stay disjoint from consumed benchmark text"
-        },
-        {
-          "path": "tests-node/domain/core-workflow-dataset-contract.test.js",
-          "title": "implicit multi-intent examples have negative controls and single-specialist hints"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0054",
@@ -1179,11 +1087,11 @@
         },
         {
           "path": "tests-node/domain/security-workflow-scenario.test.js",
-          "title": "安全レビュー実測行列は開発集合の全対照と入力を保持する"
+          "title": "安全レビューの計測保存は固定基準と実際の回答から再採点する"
         },
         {
-          "path": "tests-node/domain/security-workflow-scenario.test.js",
-          "title": "安全レビューの計測保存は固定基準と実際の回答から再採点する"
+          "path": "tests-node/domain/core-workflow-dataset-contract.test.js",
+          "title": "security review benchmark keeps evidence-bounded positive and negative controls"
         }
       ]
     },
@@ -1209,10 +1117,6 @@
       "legacy_title": "Live KoboldCpp E2E can select a named intent benchmark file",
       "audit_state": "covered",
       "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-benchmark-cli.test.js",
-          "title": "Node Core benchmark CLIはtests/data内の名前付きbenchmarkを選び、path traversalを拒否する"
-        },
         {
           "path": "tests-node/domain/live-workflow-options.test.js",
           "title": "live workflow options require an explicit case or complete matrix and retain bounded defaults"
@@ -1291,17 +1195,9 @@
       "id": "LTC-0063",
       "source_line": 920,
       "legacy_title": "Core workflow intent matrix covers information planning review security verification and implementation",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/legacy-core-intent-matrix-contract.test.js",
-          "title": "Node Core intent decisions preserve every legacy English and Japanese matrix case"
-        },
-        {
-          "path": "tests-node/domain/legacy-core-intent-matrix-contract.test.js",
-          "title": "Node Core workflow validation still rejects a wrong specialist role and an overbuilt simple task"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0064",
@@ -2097,7 +1993,7 @@
       "test_refs": [
         {
           "path": "tests-node/domain/reporter-evidence.test.js",
-          "title": "Reporterは確認済みの数値を要求し、依頼にある通貨単位の誤訳だけを補正する"
+          "title": "Reporterは構造化された回答要件にある確認済みの数値を要求する"
         },
         {
           "path": "tests-node/application/role-execution-application.test.js",
@@ -2113,7 +2009,7 @@
       "test_refs": [
         {
           "path": "tests-node/domain/reporter-evidence.test.js",
-          "title": "Reporterは確認済みの数値を要求し、依頼にある通貨単位の誤訳だけを補正する"
+          "title": "Reporterは構造化された回答要件にある確認済みの数値を要求する"
         }
       ]
     },
@@ -2169,17 +2065,9 @@
       "id": "LTC-0110",
       "source_line": 1792,
       "legacy_title": "Reporter rejects answer-status placeholders and retries for the concrete result",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/application/role-execution-application.test.js",
-          "title": "Reporterの回答状態だけの文を拒否して具体的回答を再試行する"
-        },
-        {
-          "path": "tests-node/domain/reporter-evidence.test.js",
-          "title": "Reporterの依頼要約と役割選択だけの回答を拒否し、役割質問への回答は許可する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0111",
@@ -2213,21 +2101,9 @@
       "id": "LTC-0113",
       "source_line": 1853,
       "legacy_title": "Researcher rejects duplicated and task-summary-only findings",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/researcher-evidence.test.js",
-          "title": "Researcherは重複と依頼分類だけの所見を拒否し、具体的な知見を許可する"
-        },
-        {
-          "path": "tests-node/application/role-execution-application.test.js",
-          "title": "Researcherは重複と依頼要約を再試行し具体的な所見を返す"
-        },
-        {
-          "path": "tests-node/domain/reporter-evidence.test.js",
-          "title": "具体的回答に付いた不要な役割選択の説明だけを除去する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0114",
@@ -2337,17 +2213,9 @@
       "id": "LTC-0119",
       "source_line": 2010,
       "legacy_title": "Read-only review reporter output keeps cited findings concise and states source preservation",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/read-only-review-report.test.js",
-          "title": "読み取り専用レビューは引用元と確認した所見を示し未確認の例示を除く"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "読み取り専用レビューのReporterは実際に渡した資料名と所見を保存する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0120",
@@ -6727,53 +6595,17 @@
       "id": "LTC-0341",
       "source_line": 5613,
       "legacy_title": "Core document-review hint runs the natural-language task end to end",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-intent.test.js",
-          "title": "日本語と英語のCore workflow hint corpusを同じ順序で分類する"
-        },
-        {
-          "path": "tests-node/domain/koboldcpp-workflow-e2e-cli.test.js",
-          "title": "real-model Workflow E2E rejects implicit runs before checking or creating model workspaces"
-        },
-        {
-          "path": "tests-node/domain/read-only-review-scenario.test.js",
-          "title": "読取専用レビューは原本保持と根拠のある回答を要求する"
-        },
-        {
-          "path": "tests-node/domain/read-only-review-scenario.test.js",
-          "title": "引継ぎレビューは二つの解釈と未確定の根拠を保持し原本を変更しない"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0342",
       "source_line": 5623,
       "legacy_title": "Reviewer findings flow to Improver and Reporter without applying the plan",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/domain/core-workflow-query-validation.test.js",
-          "title": "accepts the PowerShell reference suite ordered composite-role contracts"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "executes Core, ordered work roles, and Reporter while persisting each state transition"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "実ロール検証を通してレビュー所見と未適用の改善案を保存する"
-        },
-        {
-          "path": "tests-node/domain/review-improvement-scenario.test.js",
-          "title": "改善計画はレビュー根拠と順序を保持し、原本を変更せず回答する"
-        },
-        {
-          "path": "tests-node/domain/core-workflow-live-measurement.test.js",
-          "title": "複合レビュー計測は受け入れ不合格理由を再計算して保存する"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "旧依頼語句による固定分類または回答文の機械的書換えは廃止。現行の構造検証とモデル評価で別途確認する。"
     },
     {
       "id": "LTC-0343",

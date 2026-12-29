@@ -1,4 +1,5 @@
 import { formatVideoSubtitles, generateVideoSubtitles, parseVideoRanges, parseVideoSubtitles, validateVideoEdit } from '../domain/video-edit.js';
+import { loadMediaPages } from './media-page-loading.js';
 
 export function connectVideoEditing({ document, api, format, onRevoke, getOriginSession = () => null }) {
   const get = name => document.querySelector('#video-edit-' + name);
@@ -78,7 +79,7 @@ export function connectVideoEditing({ document, api, format, onRevoke, getOrigin
   }
   const choose = () => perform(async () => remember(await api.select(getOriginSession())));
   const reload = () => perform(async () => {
-    const results = await api.list();
+    const results = await loadMediaPages(api.list);
     if (!results) { status.textContent = format('gui_video_edit_cancelled'); return; }
     records.clear();
     for (const record of results) records.set(record.id, record);

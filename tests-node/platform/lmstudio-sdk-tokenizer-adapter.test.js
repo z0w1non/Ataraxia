@@ -19,7 +19,7 @@ function fakeSdk({ loaded = ['publisher/model'], tokens = 12, gates = {} } = {})
         model: async (modelId) => {
           events.push(['model', modelId]);
           return {
-            applyPromptTemplate: async (chat) => { events.push(['template', chat]); return `templated:${chat.messages.length}`; },
+            applyPromptTemplate: async (chat) => { events.push(['template', chat]); await gates.template; return `templated:${chat.messages.length}`; },
             countTokens: async (text) => { events.push(['count', text]); return tokens; },
           };
         },
@@ -31,6 +31,24 @@ function fakeSdk({ loaded = ['publisher/model'], tokens = 12, gates = {} } = {})
 }
 
 const profile = { host: '127.0.0.1', port: 1234, protocol: 'openai-chat-completions', model_id: 'publisher/model' };
+
+test('取消したSDK計数は後続の計数を開始せず共有クライアントを保持する', async () => {
+  let release;
+  const template = new Promise(resolve => { release = resolve; });
+  const fake = fakeSdk({ gates: { template } });
+  const count = createLmStudioSdkTokenizerAdapter({ loadSdk: async () => fake.sdk });
+  const controller = new AbortController();
+  try {
+    const pending = count(profile, [{ role: 'user', content: 'synthetic' }], 1000, { signal: controller.signal });
+    while (!fake.events.some(([event]) => event === 'template')) await new Promise(resolve => setImmediate(resolve));
+    controller.abort(new Error('cancelled'));
+    await assert.rejects(pending, /cancelled/u);
+    release();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fake.events.filter(([event]) => event === 'count' || event === 'disposed').length, 0);
+    assert.equal(await count(profile, 'other'), 12);
+  } finally { release(); await count.dispose(); }
+});
 
 test('reuses one SDK client and model for chat and text counts, then disposes the runtime explicitly', async () => {
   const fake = fakeSdk();

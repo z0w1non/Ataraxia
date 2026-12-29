@@ -8,6 +8,15 @@ import { createFfmpegMediaProcessing } from './ffmpeg-media-processing.js';
 
 const execute = promisify(execFile);
 const owner = 'ataraxia-media-composition-v1';
+function mediaDuration(stream, metadata) {
+  for (const value of [stream?.duration, metadata?.format?.duration]) {
+    if ((typeof value === 'string' && value.trim() !== '') || typeof value === 'number') {
+      const seconds = Number(value);
+      if (Number.isFinite(seconds) && seconds > 0) return seconds;
+    }
+  }
+  return null;
+}
 async function regular(file, directory = false) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || path.resolve(file) !== file) throw new TypeError('Invalid composition path.');
   const info = await lstat(file);
@@ -52,7 +61,8 @@ export function createFfmpegMediaComposition({ ffmpeg, ffprobe, outputRoot, run 
           if (path.extname(file).toLowerCase() !== '.mp4') throw new TypeError('MP4 input required.');
           const metadata = await processing.probe(file, { signal });
           const stream = metadata.streams.find(item => item.codec_type === 'video'), scene = plan.scenes[index];
-          if (!stream || Number(stream.duration ?? metadata.format?.duration) + 0.04 < scene.start + scene.duration) {
+          const duration = mediaDuration(stream, metadata);
+          if (!stream || duration === null || duration + 0.04 < scene.start + scene.duration) {
             throw new RangeError('Scene exceeds video duration.');
           }
         } else {
@@ -85,8 +95,9 @@ export function createFfmpegMediaComposition({ ffmpeg, ffprobe, outputRoot, run 
       signal?.throwIfAborted(); await regular(operation.file);
       const metadata = await processing.probe(operation.file, { signal });
       const video = metadata.streams.find(stream => stream.codec_type === 'video');
+      const duration = mediaDuration(video, metadata);
       if (video?.width !== plan.width || video?.height !== plan.height
-          || Math.abs(Number(video.duration ?? metadata.format?.duration) - plan.duration) > 0.12
+          || duration === null || Math.abs(duration - plan.duration) > 0.12
           || (plan.audio.length && !metadata.streams.some(stream => stream.codec_type === 'audio'))
           || (plan.subtitles.length && !metadata.streams.some(stream => stream.codec_type === 'subtitle'))) {
         throw new Error('Composition output does not match.');

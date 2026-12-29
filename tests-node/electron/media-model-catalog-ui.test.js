@@ -6,7 +6,7 @@ test('モデル台帳画面は登録と解除を明示操作に限定する', as
   const elements = new Map();
   for (const id of ['register-form', 'list', 'refresh', 'remove', 'status', 'register', 'label', 'version', 'license',
     'ram', 'vram', 'quality', 'speed', 'select', 'details', 'mode', 'budget-ram', 'budget-vram',
-    'location', 'copy', 'move', 'remove-location', 'acquire', 'cancel-acquire']) {
+    'location', 'copy', 'move', 'remove-location', 'acquire', 'cancel-acquire', 'file-list', 'file-refresh']) {
     elements.set('#media-model-' + id, { value: '', listeners: new Map(),
       addEventListener(name, fn) { this.listeners.set(name, fn); },
       removeEventListener(name) { this.listeners.delete(name); },
@@ -16,14 +16,20 @@ test('モデル台帳画面は登録と解除を明示操作に限定する', as
   for (const [id, value] of Object.entries({ label: 'sample', version: '1', license: 'test',
     ram: '2', vram: '1', quality: '70', speed: '60' })) item(id).value = value;
   let registered, acquired, removed = false;
-  const api = { list: async () => [{ id: 'model-1', label: 'sample', version: '1', sourceAssetId: 'sdxl-base-1' }],
+  const api = { files: async () => [{ id: 'file-1', name: 'sample.safetensors' }],
+    list: async () => [{ id: 'model-1', label: 'sample', version: '1', sourceAssetId: 'sdxl-base-1' }],
     select: async () => ({ model: { id: 'model-1' } }), copy: async () => ({}), move: async () => ({}), removeLocation: async () => ({}),
     register: async input => { registered = input; return { id: 'model-1' }; },
     unregister: async () => { removed = true; return { cancelled: false }; } };
-  const ui = connectMediaModelCatalog({ document: { querySelector: key => elements.get(key), createElement: () => ({}) },
+  const ui = connectMediaModelCatalog({ document: { querySelector: key => elements.get(key), createElement: () => ({}),
+    addEventListener() {}, removeEventListener() {} },
     api, assets: { install: async (resume, id, token) => { acquired = [resume, id, token]; return { ok: true }; }, cancel: async () => {} }, format: key => key });
   assert.equal(registered, undefined);
+  await Promise.resolve();
+  item('file-list').value = 'file-1';
+  item('file-list').listeners.get('change')();
   await item('register-form').listeners.get('submit')({ preventDefault() {} });
+  assert.equal(registered.fileId, 'file-1');
   assert.equal(registered.ram_bytes, 2 * 1024 ** 3);
   assert.equal(item('list').value, 'model-1');
   item('mode').value = 'balanced';

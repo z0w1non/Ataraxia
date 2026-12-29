@@ -1,8 +1,23 @@
+import { createSettingsListReordering, moveSettingsListItem } from './settings-list-reordering.js';
+
 export function connectStartupParametersEditor({ container, json, add, save, translate }) {
   const document = container.ownerDocument;
   let parameters = [];
   let supported = true;
   let saving = false;
+  const header = document.createElement('div');
+  header.className = 'startup-parameter-header';
+  header.hidden = true;
+  header.setAttribute('aria-hidden', 'true');
+  for (const label of ['引数名', '値の型', '値', '']) {
+    const cell = document.createElement('span');
+    cell.className = 'ui-label'; cell.textContent = label ? translate(label) : '';
+    header.append(cell);
+  }
+  container.before(header);
+  const order = createSettingsListReordering({ rows: container, document, translate, move(from, to) {
+    if (moveSettingsListItem(parameters, from, to)) { write(); render(); }
+  } });
   function parse() {
     try {
       const value = JSON.parse(json.value);
@@ -13,28 +28,22 @@ export function connectStartupParametersEditor({ container, json, add, save, tra
       parameters = value;
       supported = true;
       render();
-    } catch { supported = false; container.hidden = true; add.disabled = true; }
+    } catch { supported = false; container.hidden = true; header.hidden = true; add.disabled = true; }
   }
   function write() { json.value = JSON.stringify(parameters, null, 2); }
   function render() {
     container.replaceChildren();
     container.hidden = false;
+    header.hidden = parameters.length === 0;
     add.disabled = false;
     save.disabled = false;
     parameters.forEach((item, index) => {
-      const row = document.createElement('fieldset');
-      row.className = 'ui-disclosure';
-      const legend = document.createElement('legend');
-      legend.textContent = String(index + 1);
-      row.append(legend);
+      const row = document.createElement('div');
+      row.className = 'settings-group ui-group startup-parameter-row';
+      row.append(order.decorate(row));
       function field(label, control) {
-        const wrapper = document.createElement('label');
-        wrapper.className = 'ui-field';
-        const title = document.createElement('span');
-        title.className = 'ui-label';
-        title.textContent = translate(label);
-        wrapper.append(title, control);
-        row.append(wrapper);
+        control.setAttribute('aria-label', translate(label) + ' ' + (index + 1));
+        row.append(control);
       }
       const name = document.createElement('input');
       name.className = 'ui-input';
@@ -69,11 +78,16 @@ export function connectStartupParametersEditor({ container, json, add, save, tra
           write();
         });
         field('値', value);
+      } else {
+        const empty = document.createElement('span');
+        empty.setAttribute('aria-hidden', 'true'); row.append(empty);
       }
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'ui-button';
-      remove.textContent = translate('引数を削除');
+      remove.className = 'icon-button ui-button';
+      remove.setAttribute('data-icon', 'trash');
+      remove.setAttribute('aria-label', translate('引数を削除'));
+      remove.setAttribute('data-tooltip', translate('引数を削除'));
       remove.addEventListener('click', () => { parameters.splice(index, 1); write(); render(); });
       row.append(remove);
       container.append(row);

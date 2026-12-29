@@ -62,7 +62,10 @@ export async function inspectWebResearch(messages) {
   if (!document.querySelector('#conversation-composer-tools #web-search-open')?.checkVisibility({ checkVisibilityCSS: true })) throw new Error('Web search control is hidden.');
   const composer = document.querySelector('#conversation-request');
   const composerBefore = composer.value;
-  const conversationBefore = document.querySelector('#conversation-entries')?.textContent ?? '';
+  // 表示の再描画や時刻更新を送信と誤認しないよう、会話項目の構成を照合する。
+  const conversationSnapshot = () => JSON.stringify([...document.querySelectorAll('#conversation-entries li[data-entry-index]')]
+    .map(item => [item.dataset.entryIndex, item.dataset.entryKind]));
+  const conversationBefore = conversationSnapshot();
   const open = document.querySelector('#web-search-open'); open.click();
   const dialog = document.querySelector('#web-search-dialog');
   const waitForSearchReady = async () => {
@@ -101,7 +104,7 @@ export async function inspectWebResearch(messages) {
   document.querySelector('#web-page-insert').click();
   const pageInserted = composer.value.includes('合成ページ本文')
     && document.querySelector('#project-status').textContent === messages['未検証のWeb参考情報を依頼の下書きへ挿入しました。送信はしていません。'];
-  const pageInsertDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
+  const pageInsertDidNotSend = conversationBefore === conversationSnapshot();
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   open.click();
   await waitForSearchReady();
@@ -112,7 +115,7 @@ export async function inspectWebResearch(messages) {
   document.querySelector('#web-results-insert').click();
   const referenceInserted = composer.value.includes('合成Web記事')
     && document.querySelector('#project-status').textContent === messages['未検証のWeb参考情報を依頼の下書きへ挿入しました。送信はしていません。'];
-  const referenceInsertDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
+  const referenceInsertDidNotSend = conversationBefore === conversationSnapshot();
   const finalDraft = composer.value;
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   const resultCount = document.querySelectorAll('#web-search-results input[type=checkbox]').length;

@@ -23,6 +23,7 @@
     "web:serve": "node scripts/serve-local-web.js",
     "preintegration:local-web": "npm run build:local-web",
     "integration:local-web": "node tests-node/run-local-web-smoke.js",
+    "integration:lan-web-loopback": "node tests-node/run-lan-web-loopback-smoke.js",
     "postinstall": "install-electron && node scripts/ensure-electron-windows-sandbox-access.js && node scripts/build-react-runtime.js",
     "prestart": "node scripts/build-react-runtime.js",
     "pretest:ui": "node scripts/build-react-runtime.js",
@@ -94,6 +95,7 @@
     "@mantine/hooks": "^9.9.2",
     "@types/node": "22.20.8",
     "electron": "45.6.1",
+    "resedit": "2.0.3",
     "rolldown": "1.5.1",
     "typescript": "^7.1.2"
   },

@@ -44,6 +44,7 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
       };
       render();
       return new Promise((resolve, reject) => {
+        let outcome = { accepted: false };
         const finish = (result) => {
           dialog.removeEventListener('close', onClose);
           find('save').removeEventListener('click', onSave);
@@ -52,7 +53,7 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
           edit?.removeEventListener('input', onEdit);
           resolve(result);
         };
-        const onClose = () => finish({ accepted: false });
+        const onClose = () => finish(outcome);
         const onSave = () => {
           if (edit) {
             let value;
@@ -65,7 +66,7 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
             }
             proposed = value;
           }
-          finish({ accepted: true, value: proposed }); dialog.close('save');
+          outcome = { accepted: true, value: proposed }; dialog.close('save');
         };
         const onEdit = () => edit?.setCustomValidity('');
         const onCancel = () => dialog.close('cancel');

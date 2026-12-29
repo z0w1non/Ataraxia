@@ -1,3 +1,6 @@
+import { validateRequestInterpretation } from './request-interpretation.js';
+import { directAnswerPurpose, directAnswerQualityInstruction } from './direct-answer-instructions.js';
+
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
 export const isFinalAnswerRole = (id) => id === 'answer' || id === 'reporter' || id === 'charactor';
 
@@ -5,11 +8,15 @@ export const isFinalAnswerRole = (id) => id === 'answer' || id === 'reporter' ||
 export function withAnswerContract(task) {
   const existing = task.roles.find(role => role.id === 'answer');
   if (existing) {
-    if (existing.contract === 'final-answer-v1') return task;
+    if (existing.contract === 'final-answer-v1') {
+      if (existing.purpose !== directAnswerPurpose) return task;
+      return { ...task, roles: task.roles.map(role => role === existing
+        ? { ...role, purpose: directAnswerPurpose + directAnswerQualityInstruction } : role) };
+    }
     throw invalid('Reserved answer identifier is already in use.');
   }
   const string = { type: 'string' };
-  const role = { id: 'answer', contract: 'final-answer-v1', system_prompt: '', display_name: 'Answer', purpose: 'Answer the user directly in the requested language and style. Use available work results when relevant.',
+  const role = { id: 'answer', contract: 'final-answer-v1', system_prompt: '', display_name: 'Answer', purpose: directAnswerPurpose + directAnswerQualityInstruction,
     input_schema: { type: 'object', required: ['goal', 'constraints', 'phase', 'latest_stage', 'results', 'user_output_language', 'internal_language'],
       properties: { goal: string, context: string, constraints: { type: 'array', items: string }, phase: string,
         latest_stage: string, results: { type: 'object' }, context_summary: { anyOf: [{ type: 'object' }, { type: 'null' }] },
@@ -205,6 +212,8 @@ export function installDesignedWorkflow(task, coreResult, {
     throw invalid('Generated workflow stages collide with a retained stage identifier.');
   }
   const updatedTask = structuredClone(task);
+  updatedTask.interpretation = coreResult.interpretation === undefined ? undefined
+    : validateRequestInterpretation(coreResult.interpretation);
   updatedTask.core_request_goal = task.goal;
   updatedTask.workflow = {
     terminal_state: terminalState,

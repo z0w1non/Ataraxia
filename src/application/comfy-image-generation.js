@@ -1,7 +1,8 @@
 import { validateSampling } from '../domain/image-workflow-catalog.js';
 import { createComfyImageWorkflow, validateComfyImageOutput } from '../domain/comfy-image-workflow.js';
 
-export function createComfyImageGeneration({ resolveModel, planCapacity, executePhase, backend, artifacts, createId, validateImage } = {}) {
+export function createComfyImageGeneration({ resolveModel, planCapacity, executePhase, backend, artifacts, createId, validateImage,
+  authorizeOrigin = async () => false } = {}) {
   if (![resolveModel, planCapacity, executePhase, createId, validateImage].every(port => typeof port === 'function')
       || ['ensure', 'submit', 'wait', 'read', 'cancelOwned'].some(key => typeof backend?.[key] !== 'function')
       || typeof artifacts?.save !== 'function') throw new TypeError('Image generation ports are required.');
@@ -12,6 +13,11 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
     let promptId, finished = false;
     try {
       signal?.throwIfAborted();
+      const checkOrigin = async () => {
+        if (request?.originSession && !await authorizeOrigin(request.originSession)) throw new Error('Media origin is not authorized.');
+        signal?.throwIfAborted();
+      };
+      await checkOrigin();
       const model = await resolveModel(request?.modelId);
       if (!model || !/^[a-f0-9]{64}$/u.test(model.sha256)) throw new TypeError('A verified image model is required.');
       const prefix = 'ataraxia-' + createId();
@@ -49,8 +55,9 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
           throw new Error('Generated image dimensions or format are invalid.');
         }
         await reportStage('saving');
+        await checkOrigin();
         return artifacts.save({ bytes, format: 'png', width: request.width, height: request.height,
-          modelId: model.id, modelSha256: model.sha256, seed: request.seed,
+          modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}), seed: request.seed,
           prompt: request.prompt, negative: request.negative ?? '', steps: request.steps, cfg: request.cfg,
           parentId: request.parentId ?? null, edit: request.edit ?? null, originSession: request.originSession ?? null,
           lora: lora ? { id: lora.id, sha256: lora.sha256, strength: lora.strength } : null,

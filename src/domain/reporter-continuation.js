@@ -31,7 +31,10 @@ export function isReporterContinuationCurrent(conversation, state, { pendingRequ
   const result = Array.isArray(state?.history) ? state.history.at(-1)?.result?.response_text : null;
   return answer?.kind === 'assistant_report' && request?.turn_status === 'completed'
     && entries.findLast((entry) => entry.kind === 'user_query' && entry !== (hasPending ? pending : null)) === request
-    && typeof result === 'string' && Boolean(result.trim()) && answer.body === result;
+    && typeof result === 'string' && Boolean(result.trim())
+    && typeof answer.body === 'string' && Boolean(answer.body.trim())
+    && (answer.body === result || Boolean(request.response_candidates?.some(candidate =>
+      candidate.id === request.active_candidate_id && candidate.response_text === answer.body)));
 }
 
 

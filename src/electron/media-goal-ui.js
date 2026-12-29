@@ -30,6 +30,7 @@ export function connectMediaGoalEditor({ document, api, format }) {
     revision = state?.revision ?? 0;
     savedPlan = state?.plan ?? null;
     editor.value = JSON.stringify(state?.plan ?? { mode: 'paused', maxJobs: 0, items: [] }, null, 2);
+    refreshStructuredJsonForm(editor);
     status.textContent = format('gui_image_goal_loaded');
   });
   const onTemplate = perform(async () => {
@@ -39,11 +40,13 @@ export function connectMediaGoalEditor({ document, api, format }) {
     editor.value = JSON.stringify({ mode: 'paused', maxJobs: jobs.length, items: jobs.map(job => ({
       id: job.id, kind: 'image', request: job.request, dependsOn: [], jobId: job.id
     })) }, null, 2);
+    refreshStructuredJsonForm(editor);
     status.textContent = format('gui_image_goal_loaded');
   });
   const onSave = perform(async () => {
     const state = await api.goalSave({ revision, plan: readPlan() });
     revision = state.revision; savedPlan = state.plan; editor.value = JSON.stringify(savedPlan, null, 2);
+    refreshStructuredJsonForm(editor);
     status.textContent = format('gui_image_goal_saved');
   });
   const onCheck = perform(async () => {
@@ -59,6 +62,7 @@ export function connectMediaGoalEditor({ document, api, format }) {
     if (dispatched.cancelled) { status.textContent = format('gui_generated_image_cancelled'); return; }
     revision = dispatched.result.state.revision; savedPlan = dispatched.result.state.plan;
     editor.value = JSON.stringify(savedPlan, null, 2);
+    refreshStructuredJsonForm(editor);
     status.textContent = format('gui_generated_image_queued');
   });
   for (const [element, handler] of [[load, onLoad], [template, onTemplate], [save, onSave], [check, onCheck], [dispatch, onDispatch]]) {
@@ -72,3 +76,5 @@ export function connectMediaGoalEditor({ document, api, format }) {
     }
   };
 }
+import { refreshStructuredJsonForm } from './structured-json-form.js';
+

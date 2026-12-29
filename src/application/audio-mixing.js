@@ -12,15 +12,23 @@ export function createAudioMixing({ readAuthorized, save } = {}) {
           || (track.loopMs != null && (!Number.isSafeInteger(track.loopMs) || track.loopMs < 1 || track.loopMs > 600000)))) {
       throw new TypeError('Invalid audio mix request.');
     }
-    const sources = []; let size = 0;
+    const sources = [], snapshots = []; let size = 0;
     for (const { id, ...settings } of tracks) {
       signal?.throwIfAborted();
       const bytes = await readAuthorized(id, { signal });
       if (!(bytes instanceof Uint8Array) || (size += bytes.byteLength) > 128 * 1024 ** 2) throw new RangeError('Audio sources exceed limit.');
-      sources.push({ bytes, ...settings });
+      const snapshot = Uint8Array.from(bytes);
+      snapshots.push({ id, bytes: snapshot });
+      sources.push({ bytes: snapshot, ...settings });
     }
     signal?.throwIfAborted();
     const bytes = mixPcmWaves(sources, { normalize });
+    for (const source of snapshots) {
+      signal?.throwIfAborted();
+      const current = await readAuthorized(source.id, { signal });
+      if (!(current instanceof Uint8Array) || current.length !== source.bytes.length
+          || !current.every((value, index) => value === source.bytes[index])) throw new Error('Audio reference changed.');
+    }
     signal?.throwIfAborted();
     return save({ bytes, format: 'wav', sourceIds: tracks.map(track => track.id) }, { signal });
   };

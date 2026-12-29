@@ -3,9 +3,11 @@ import { createAudioMixing } from '../application/audio-mixing.js';
 import { createAudioReferenceSeparation, createAudioStemSeparation } from '../application/audio-stem-separation.js';
 import { AUDIO_STEMS } from '../domain/audio-stem-separation.js';
 import { createSoundEffectGeneration } from '../application/sound-effect-generation.js';
+import { inspectAudioOutput } from '../domain/audio-waveform.js';
+import { authorizeAudioOrigin } from './media-origin-authorization.js';
 
 export function registerAudioMixingIpc({ ipcMain, getMainWindow, chooseFiles, chooseDestination, readFile, writeFile, createId,
-  registerGenerated = null, readGallery = null } = {}) {
+  registerGenerated = null, readGallery = null, authorizeOrigin } = {}) {
   if (![getMainWindow, chooseFiles, chooseDestination, readFile, writeFile, createId].every(port => typeof port === 'function')) {
     throw new TypeError('Audio mixing IPC ports are required.');
   }
@@ -88,6 +90,8 @@ export function registerAudioMixingIpc({ ipcMain, getMainWindow, chooseFiles, ch
         || request.tracks.some(track => !selected.has(track?.id)) || typeof request.normalize !== 'boolean') {
       throw new TypeError('Invalid audio mix request.');
     }
+    const origin = saveToGallery ? await authorizeAudioOrigin(request.originSession, authorizeOrigin) : null;
+    if (active) throw new Error('Audio mixing is busy.');
     const controller = new AbortController(); active = controller;
     try {
       const destination = await chooseDestination(window);
@@ -101,10 +105,11 @@ export function registerAudioMixingIpc({ ipcMain, getMainWindow, chooseFiles, ch
       }, save: ({ bytes }, options) => { output = bytes; return writeFile(destination, bytes, options); } });
       const name = await mix(request.tracks, { signal: controller.signal, normalize: request.normalize });
       return { cancelled: false, name, ...(saveToGallery ? { gallerySaved: await recordGallery(output, { kind: 'audio',
-        label: name, source: 'mix', ...(request.originSession ? { originSession: request.originSession } : {}),
+        label: name, source: 'mix', ...(origin ? { originSession: origin } : {}),
         parents: request.tracks.map(track => selected.get(track.id)?.gallery).filter(Boolean),
           settings: { tracks: JSON.stringify(request.tracks.map(({ id, offsetMs, gain, loopMs }) =>
-            ({ source: selected.get(id)?.gallery ?? null, offsetMs, gain, loopMs }))), normalize: request.normalize } }, controller.signal) } : {}) };
+            ({ source: selected.get(id)?.gallery ?? null, offsetMs: offsetMs ?? 0, gain: gain ?? 1, loopMs: loopMs ?? null }))),
+          normalize: request.normalize } }, controller.signal) } : {}) };
     } catch (error) {
       if (controller.signal.aborted) return { cancelled: true };
       throw error;
@@ -113,10 +118,12 @@ export function registerAudioMixingIpc({ ipcMain, getMainWindow, chooseFiles, ch
   ipcMain.handle('ataraxia:audio-mix:separate', async (event, request) => {
     const window = trusted(event);
     const guided = request?.referenceId !== undefined;
-    if (active || !request || Object.keys(request).some(key => !['id', 'stem', 'referenceId'].includes(key))
+    if (active || !request || Object.keys(request).some(key => !['id', 'stem', 'referenceId', 'interferenceId'].includes(key))
         || !selected.has(request.id) || (guided
           ? !selected.has(request.referenceId) || request.id === request.referenceId || !['reference', 'residual'].includes(request.stem)
-          : !AUDIO_STEMS.includes(request.stem))) throw new TypeError('Invalid separation request.');
+            || (request.interferenceId !== undefined && (!selected.has(request.interferenceId)
+              || [request.id, request.referenceId].includes(request.interferenceId)))
+          : request.interferenceId !== undefined || !AUDIO_STEMS.includes(request.stem))) throw new TypeError('Invalid separation request.');
     const controller = new AbortController(); active = controller;
     try {
       const destination = await chooseDestination(window, request.stem);
@@ -140,6 +147,7 @@ export function registerAudioMixingIpc({ ipcMain, getMainWindow, chooseFiles, ch
     const window = trusted(event);
     const { saveToGallery: choice, originSession, ...effect } = settings ?? {};
     const saveToGallery = galleryChoice(choice);
+    const origin = saveToGallery ? await authorizeAudioOrigin(originSession, authorizeOrigin) : null;
     if (active) throw new Error('Audio processing is busy.');
     const controller = new AbortController(); active = controller;
     try {
@@ -149,8 +157,9 @@ export function registerAudioMixingIpc({ ipcMain, getMainWindow, chooseFiles, ch
       let output;
       const generate = createSoundEffectGeneration({ save: (bytes, options) => { output = bytes; return writeFile(destination, bytes, options); } });
       const name = await generate(effect, { signal: controller.signal });
-      return { cancelled: false, name, ...(saveToGallery ? { gallerySaved: await recordGallery(output, { kind: 'audio',
-        label: name, source: 'effect', modelId: 'Ataraxia', ...(originSession ? { originSession } : {}), settings: effect }, controller.signal) } : {}) };
+      const observation = inspectAudioOutput(output, { loop: effect.loop });
+      return { cancelled: false, name, observation, ...(saveToGallery ? { gallerySaved: await recordGallery(output, { kind: 'audio',
+        label: name, source: 'effect', modelId: 'Ataraxia', ...(origin ? { originSession: origin } : {}), settings: effect }, controller.signal) } : {}) };
     } catch (error) {
       if (controller.signal.aborted) return { cancelled: true };
       throw error;

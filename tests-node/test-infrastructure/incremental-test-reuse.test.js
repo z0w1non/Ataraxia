@@ -5,12 +5,19 @@ import { createIncrementalTestKey, assessReusableTestResult, createCaseSelection
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 test('GUIの純粋な構造検査は対象と依存の内容が一致する場合だけ候補になる', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const file = 'electron/gui-smoke-contrast-waits.test.js';
   const options = { root, files: [file], environment: 'test' };
   const candidates = await prepareIncrementalTests(options);
+  const main = (await readFile(path.join(root, 'src/electron/main.js'), 'utf8')).replace(/\r\n/gu, '\n');
+  const mainHash = createHash('sha256').update(main).digest('hex');
+  if (mainHash !== '12dc56d2f844a378883c48f6b551f12c5bbc3703f8b988b0d2c10e8103a20628') {
+    assert.deepEqual(candidates, []); // Main の変更後は再監査まで再利用しない。
+    return;
+  }
   assert.equal(candidates[0]?.count, 2);
   const saved = { [file]: { key: candidates[0].key, passed: 2, exitCode: 0 } };
   assert.equal(selectReusableTests([file], candidates, saved).passed, 2);
@@ -77,7 +84,7 @@ test('GUI実行補助の変更だけを監査済みケースに対応付け、�
   const selection = await prepareCaseSelection({ root, files,
     changedPaths: ['tests-node/test-infrastructure/gui-test-runner.js'] });
   assert.equal(selection.file, files[0]);
-  assert.equal(selection.titles.length, 16);
+  assert.equal(selection.titles.length, 17);
   for (const dependency of ['changed-module-dependencies.js', 'source-dependency-audit.js']) {
     assert.equal(await prepareCaseSelection({ root, files, changedPaths: ['tests-node/test-infrastructure/gui-test-runner.js'],
       readSource: async (file) => (await readFile(path.join(root, file), 'utf8'))

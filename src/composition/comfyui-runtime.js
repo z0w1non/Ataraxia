@@ -14,7 +14,7 @@ export function createComfyUiRuntime({ installer, workspace, authorize, processP
     lifecycle,
     async ensure({ signal } = {}) {
       signal?.throwIfAborted();
-      await lifecycle.start('comfyui-nvidia');
+      await lifecycle.start('comfyui-nvidia', { signal });
       signal?.throwIfAborted();
       const connection = port.getConnection();
       if (!connection || !await port.verifyConnection(connection, { signal })) throw new Error('ComfyUI listener is unavailable.');
@@ -27,7 +27,8 @@ export function createComfyUiRuntime({ installer, workspace, authorize, processP
 // 手動起動と生成は同じ所有バックエンドを共有する。生成中の停止は拒否する。
 export function createManagedComfyService({ createRuntime, selectGpu, getMemoryMode = () => 'automatic' } = {}) {
   if (![createRuntime, selectGpu, getMemoryMode].every(port => typeof port === 'function')) throw new TypeError('Backend management ports are required.');
-  let runtime = null, gpu = null, mode = null, manual = false, leases = 0, queue = Promise.resolve();
+  let runtime = null, gpu = null, mode = null, manual = false, leases = 0, queue = Promise.resolve(), closing;
+  let shutdown = new AbortController();
   const enqueue = operation => {
     const result = queue.then(operation);
     queue = result.catch(() => {});
@@ -36,6 +37,7 @@ export function createManagedComfyService({ createRuntime, selectGpu, getMemoryM
   const status = () => ({ state: leases ? 'generating' : runtime?.lifecycle.status('comfyui-nvidia').state ?? 'stopped',
     manual, activeGenerations: leases, gpu });
   async function ensure(id, signal) {
+    signal = signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal;
     signal?.throwIfAborted();
     if (!/^GPU-[A-Za-z0-9-]+$/u.test(id ?? '')) throw new TypeError('A verified GPU is required.');
     const requestedMode = getMemoryMode();
@@ -75,11 +77,24 @@ export function createManagedComfyService({ createRuntime, selectGpu, getMemoryM
       return Object.freeze({ connection, verifyConnection: value => owner.verifyConnection(value),
         release: () => enqueue(async () => {
           if (released) return;
-          released = true; leases--;
+          released = true;
+          if (shutdown.signal.aborted || runtime !== owner) return;
+          leases--;
           if (!leases && !manual) await stop();
         }) });
     }),
-    close: () => enqueue(stop)
+    close: () => {
+      if (!closing) {
+        shutdown.abort();
+        closing = enqueue(async () => {
+          if (runtime) await runtime.lifecycle.stop('comfyui-nvidia');
+          runtime = null; gpu = null; mode = null; manual = false; leases = 0;
+          return status();
+        });
+        void closing.then(() => { shutdown = new AbortController(); closing = undefined; }, () => { closing = undefined; });
+      }
+      return closing;
+    }
   });
 }
 
@@ -87,13 +102,15 @@ export function createManagedComfyService({ createRuntime, selectGpu, getMemoryM
 export function createManagedComfyDeviceService({ createRuntime, selectGpu, getMemoryMode = () => 'automatic' } = {}) {
   if (![createRuntime, selectGpu, getMemoryMode].every(port => typeof port === 'function')) throw new TypeError('Backend management ports are required.');
   const services = new Map();
-  let manualGpu = null, chain = Promise.resolve();
+  let manualGpu = null, pending = 0, chain = Promise.resolve(), closing;
+  const shutdown = new AbortController();
   const serial = operation => {
     const result = chain.then(operation);
     chain = result.catch(() => {});
     return result;
   };
   function service(id) {
+    shutdown.signal.throwIfAborted();
     if (typeof id !== 'string' || !/^GPU-[A-Za-z0-9-]+$/u.test(id)) throw new TypeError('A verified GPU is required.');
     if (!services.has(id)) services.set(id, createManagedComfyService({
       createRuntime, selectGpu: async () => id, getMemoryMode
@@ -104,11 +121,11 @@ export function createManagedComfyDeviceService({ createRuntime, selectGpu, getM
     const states = [...services.values()].map(item => item.status());
     const activeGenerations = states.reduce((sum, item) => sum + item.activeGenerations, 0);
     const running = states.find(item => item.state !== 'stopped');
-    return { state: activeGenerations ? 'generating' : running?.state ?? 'stopped',
+    return { state: activeGenerations ? 'generating' : pending ? 'starting' : running?.state ?? 'stopped',
       manual: manualGpu !== null, activeGenerations, gpu: manualGpu ?? running?.gpu ?? null };
   }
   async function stop() {
-    if (status().activeGenerations) throw Object.assign(new Error('Backend has active generations.'), { code: 'MEDIA_BACKEND_BUSY' });
+    if (pending || status().activeGenerations) throw Object.assign(new Error('Backend has active generations.'), { code: 'MEDIA_BACKEND_BUSY' });
     for (const item of services.values()) await item.stop();
     manualGpu = null;
     return status();
@@ -117,14 +134,30 @@ export function createManagedComfyDeviceService({ createRuntime, selectGpu, getM
     if (manualGpu) return status();
     const id = await selectGpu();
     await service(id).start();
+    shutdown.signal.throwIfAborted();
     manualGpu = id;
     return status();
   }
   return Object.freeze({ status, start: () => serial(start), stop: () => serial(stop),
     restart: () => serial(async () => { await stop(); return start(); }),
-    acquire: (id, options = {}) => serial(async () => {
-      const lease = await service(id).acquire(id, options);
-      return Object.freeze({ connection: lease.connection, verifyConnection: lease.verifyConnection,
-        release: () => serial(() => lease.release()) });
-    }), close: () => serial(stop) });
+    async acquire(id, options = {}) {
+      // 全体ロックは受付だけに使い、各GPUの起動と解放は個別の直列化に委ねる。
+      const target = await serial(() => { const item = service(id); pending++; return item; });
+      try {
+        const lease = await target.acquire(id, options);
+        return Object.freeze({ connection: lease.connection, verifyConnection: lease.verifyConnection,
+          release: () => lease.release() });
+      } finally { await serial(() => { pending--; }); }
+    }, close: () => {
+      if (!closing) {
+        shutdown.abort();
+        closing = Promise.allSettled([...services.values()].map(item => item.close())).then(results => {
+          const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+          if (failures.length) throw new AggregateError(failures, 'Managed backend shutdown failed.');
+          manualGpu = null;
+          return status();
+        });
+      }
+      return closing;
+    } });
 }

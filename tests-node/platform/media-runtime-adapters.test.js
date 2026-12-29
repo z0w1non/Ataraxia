@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { inflateSync } from 'node:zlib';
+import { createPoseControlPng, posePoints, poseLinks } from '../../scripts/pose-control-fixture.js';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -13,6 +15,14 @@ import { createManagedAssetStorage } from '../../src/platform/managed-asset-stor
 import { createMediaModelFileStorage } from '../../src/platform/media-model-catalog-storage.js';
 import { validateGeneratedPng } from '../../src/platform/validate-generated-png.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
+import { syntheticFace } from '../../scripts/synthetic-lip-sync-face.js';
+
+test('口唇同期の合成顔は決定的なPNGを生成し不正寸法を拒否する', () => {
+  const bytes = syntheticFace(384);
+  assert.deepEqual(validateGeneratedPng(bytes), { format: 'png', width: 384, height: 384 });
+  assert.deepEqual(bytes, syntheticFace(384));
+  for (const size of [0, 63, 65, 769, NaN]) assert.throws(() => syntheticFace(size));
+});
 
 test('背景除去実測入口は固定資産と期限付きの所有領域を要求する', async () => {
   const source = await readFile('scripts/verify-approved-birefnet.js', 'utf8');
@@ -22,10 +32,37 @@ test('背景除去実測入口は固定資産と期限付きの所有領域を�
   }
 });
 
+test('姿勢制御の合成骨格は片腕を頭上に置き、反対の腕を下げる', () => {
+  assert.ok(posePoints[4][1] < posePoints[0][1]);
+  assert.ok(posePoints[7][1] > posePoints[11][1]);
+  assert.ok(poseLinks.every(([a, b]) => a !== b && posePoints[a] && posePoints[b]));
+  const png = createPoseControlPng(256);
+  const image = validateGeneratedPng(png);
+  assert.equal(image.width, 256); assert.equal(image.height, 256);
+  const length = png.readUInt32BE(33);
+  const pixels = inflateSync(png.subarray(41, 41 + length));
+  for (const index of [4, 7]) {
+    const [x, y] = posePoints[index].map(value => Math.round(value * 256));
+    const offset = y * (256 * 3 + 1) + 1 + x * 3;
+    assert.ok(pixels.subarray(offset, offset + 3).some(value => value > 0));
+  }
+  assert.throws(() => createPoseControlPng(0), RangeError);
+});
+
 test('姿勢制御実測入口は固定資産と所有領域、期限を要求する', async () => {
   const source = await readFile('scripts/verify-approved-openpose.js', 'utf8');
-  for (const pattern of [/--evaluate-openpose/u, /AbortSignal\.timeout\(480000\)/u, /controlnet-openpose-sdxl/u,
+  for (const pattern of [/--evaluate-openpose/u, /visual \? 840000 : 480000/u, /ATARAXIA_EVAL_DEADLINE_MS/u,
+    /AbortSignal\.timeout\(Math\.min\(maxDuration, deadline - Date\.now\(\)\)\)/u, /controlnet-openpose-sdxl/u,
     /authorize: async \(\) => false/u, /action === 'use'/u, /manager\.close\(\)/u, /isolated\.cleanup\(\)/u]) assert.match(source, pattern);
+  assert.ok(source.indexOf('await checkCapacity(') < source.indexOf('await installer.inspect(id'));
+  assert.match(source, /capacity\.status !== 'available'/u);
+});
+
+test('口唇同期実測入口は固定資産と所有領域、期限を要求する', async () => {
+  const source = await readFile('scripts/verify-approved-lip-sync.js', 'utf8');
+  for (const pattern of [/--evaluate-lip-sync/u, /AbortSignal\.timeout\(570000\)/u,
+    /authorize: async \(\) => false/u, /installer\.inspect\(id/u,
+    /manager\.close\(\)/u, /isolated\.cleanup\(\)/u, /semanticLipSync: 'indeterminate'/u]) assert.match(source, pattern);
 });
 
 test('背景マスク工程は所有接続へ固定グラフだけを送信し、取消で所有要求だけを停止する', async () => {

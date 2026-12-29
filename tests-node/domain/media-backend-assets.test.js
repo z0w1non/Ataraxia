@@ -1,7 +1,7 @@
 import { validateMediaCheckpoint } from '../../src/domain/media-checkpoint.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaBackendAssetIds, resolveMediaBackendAsset, managedMediaAssetIds,
+import { mediaBackendAssetIds, resolveMediaBackendAsset, managedMediaAssetIds, mediaModelAssets,
   resolveManagedMediaAsset } from '../../src/domain/media-backend-assets.js';
 
 test('媒体実行物は固定版の配布元とハッシュを返し未知の資産を拒否する', () => {
@@ -18,7 +18,14 @@ test('媒体実行物は固定版の配布元とハッシュを返し未知の�
 
 test('取得可能な媒体資産は固定カタログのモデルと実行環境に限定する', () => {
   assert.deepEqual(managedMediaAssetIds, [...mediaBackendAssetIds, 'sdxl-base-1', 'ltxv-2b-098-fp8', 't5xxl-fp16',
-    'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl']);
+    'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl',
+    'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8']);
+  for (const model of mediaModelAssets) {
+    const asset = resolveManagedMediaAsset(model.id);
+    assert.match(asset.sha256, /^[a-f0-9]{64}$/u);
+    assert.ok(asset.entry && asset.bytes > 0 && asset.licenseUrl && asset.releaseUrl);
+    assert.ok(asset.magic || asset.signature === 'safetensors');
+  }
   for (const id of ['ltxv-2b-098-fp8', 't5xxl-fp16', 'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl']) {
     const asset = resolveManagedMediaAsset(id);
     assert.match(asset.sha256, /^[a-f0-9]{64}$/u);

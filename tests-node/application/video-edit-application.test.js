@@ -14,9 +14,26 @@ test('動画編集は権限と指紋を照合して派生元を保存し、一�
     release: async value => { calls.push(['release', value]); }
   });
   assert.deepEqual(await edit({ source, edit: { speed: 2 } }), output);
-  assert.deepEqual(calls.map(call => call[0]), ['read', 'edit', 'save', 'release']);
-  assert.deepEqual(calls[2][1], source);
-  assert.equal(calls[3][1], operation);
+  assert.deepEqual(calls.map(call => call[0]), ['read', 'edit', 'read', 'save', 'release']);
+  assert.deepEqual(calls[3][1], source);
+  assert.equal(calls[4][1], operation);
+});
+
+test('動画編集中の参照取消と内容変更では保存せず一時出力を解放する', async () => {
+  for (const revoked of [true, false]) {
+    let edited = false, saved = 0, released = 0;
+    const edit = createVideoEditApplication({
+      readAuthorized: async () => {
+        if (edited && revoked) throw new Error('reference revoked');
+        return { path: 'source.mp4', sha256: edited ? 'c'.repeat(64) : source.sha256 };
+      },
+      editVideo: async () => { edited = true; return { operation: { file: 'output.mp4' }, metadata: {} }; },
+      save: async () => { saved++; return output; }, release: async () => { released++; },
+    });
+    await assert.rejects(edit({ source, edit: {} }), /revoked|changed/u);
+    assert.equal(saved, 0);
+    assert.equal(released, 1);
+  }
 });
 
 test('動画編集は参照拒否と保存失敗で後続の副作用を制限する', async () => {

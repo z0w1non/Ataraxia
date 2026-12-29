@@ -152,6 +152,11 @@ export function createConversationApplication(conversationStore, { activeSession
       selectImportedCandidate(projectName, sessionId, entryIndex, requestId, '', candidateId, true),
     setUserQuery,
     setAnswer: (...args) => changeEntry('setAnswer', ...args),
+    // 継続生成がセッション実行ロックを保持している間の照合付き確定専用。
+    async commitReporterAppend(projectName, sessionId, target, body) {
+      return toConversationView(await conversationStore.setAnswer(projectName, sessionId, target.index,
+        target.body, body, target.candidateId, target.answerId));
+    },
     deleteEntry: (...args) => changeEntry('deleteEntry', ...args),
     deleteInactiveCandidate: (...args) => changeEntry('deleteInactiveCandidate', ...args),
     async setCandidateFavorite(projectName, sessionId, requestId, candidateId, isFavorite) {

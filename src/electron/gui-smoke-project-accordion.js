@@ -610,3 +610,17 @@ export async function inspectProjectCreateValidation() {
     if (dialog.open) cancel.click();
   }
 }
+
+export function inspectPlanProjectMenu(projectName) {
+  const row = [...document.querySelectorAll('#project-list > li')].find(item => item.dataset.projectName === projectName);
+  const trigger = row?.querySelector('[data-project-actions-trigger]');
+  if (!trigger) throw new Error('Synthetic project menu is missing.');
+  trigger.click();
+  try {
+    const menu = row.querySelector('.project-context-menu');
+    const action = id => menu.querySelector(`[data-project-menu-action="${id}"]`);
+    return { open: menu.matches(':popover-open'), direct: ['create', 'import', 'archived', 'quick', 'refinement']
+      .every(id => Boolean(action(id))), grouped: ['common', 'edit-prompt', 'import-prompt', 'versions', 'knowledge',
+      'import-knowledge', 'permissions', 'profile', 'rag'].every(id => Boolean(action(id))) };
+  } finally { trigger.click(); }
+}

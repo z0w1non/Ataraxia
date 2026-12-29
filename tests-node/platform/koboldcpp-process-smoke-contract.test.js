@@ -41,3 +41,17 @@ test('KoboldCpp lifecycle smoke proves readiness timeout stops a real child and 
   assert.match(smoke, /failure_listener_closed/u, '失敗後にchildのloopback listenerが閉じたことを検査してください');
   assert.match(smoke, /readiness_timeout_elapsed_ms/u, 'timeout所要を実測値として証跡へ記録してください');
 });
+
+test('起動ポート競合は所有外の待受を保持し、解放後に同じアプリケーションで復旧する', () => {
+  assert.match(smoke, /ensurePortAvailable:.*processPort\.ensurePortAvailable/u);
+  assert.match(smoke, /startupFailure\?\.reason === 'address_in_use'/u);
+  assert.match(smoke, /assert\.equal\(probe\.listening, true/u);
+  assert.match(smoke, /port_conflict_recovered: portConflictRecovered/u);
+});
+
+test('合成ループバックでストリーム停止と両形式のトークン計数を照合する', () => {
+  for (const marker of ['createLocalModelTokenCountAdapter', '/apply-template', '/tokenize',
+    'finish_reason', 'streamResult', 'synthetic_wire_contracts_verified: wireContractsVerified']) {
+    assert.ok(smoke.includes(marker), marker);
+  }
+});

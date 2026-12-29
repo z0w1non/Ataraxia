@@ -1083,6 +1083,12 @@ try {
   };
   const evidenceSource = `${JSON.stringify(evidenceReport, null, 2)}\n`;
   await writeFile(evidencePath, evidenceSource, { encoding: 'utf8', flag: 'wx' });
+  if (!failure && !(result?.result === 'pass' && temporaryDataCleanup && customConfigLoaded
+      && defaultConfigUntouched && startupFailureLogged)) {
+    failure = new Error('Electron GUI smoke failed: incomplete acceptance conditions ' + JSON.stringify({
+      result: result?.result ?? null, temporaryDataCleanup, customConfigLoaded, defaultConfigUntouched, startupFailureLogged,
+    }));
+  }
   if (!failure && result?.result === 'pass' && temporaryDataCleanup && customConfigLoaded && defaultConfigUntouched
       && startupFailureLogged) {
     result.startupFailureLogged = startupFailureLogged;

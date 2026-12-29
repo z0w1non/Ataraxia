@@ -399,3 +399,8 @@ test('GUI再起動結果は書込途中のJSONと未作成を期限内だけ再�
     read: async () => '{', subscribe: () => () => {}, now: () => now, wait: async () => { now += 10; }, timeoutMs: 20,
   }), /期限/u);
 });
+
+test('配布GUIの未達条件は診断に残す', () => {
+  assert.match(summarizeGuiSmokeFailure('Error: Electron GUI smoke failed: incomplete acceptance conditions {"defaultConfigUntouched":false}\nstack'),
+    /defaultConfigUntouched/u);
+});

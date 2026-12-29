@@ -88,11 +88,11 @@ test('参考資料取得時間は成功と失敗を本文なしで通知する',
   const { application } = setup({ monotonicNow: () => ++tick });
   const events = [];
   await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'checkpoint' }, onReferenceTiming: (event) => events.push(event) });
+    stage: { role: 'researcher' }, input: { goal: 'checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, onReferenceTiming: (event) => events.push(event) });
   assert.deepEqual(events, [{ status: 'passed', elapsed_ms: 1 }]);
   const failure = setup({ monotonicNow: () => ++tick, getReferenceSettings: async () => { throw new Error('秘密'); } });
   await assert.rejects(failure.application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'checkpoint' }, onReferenceTiming: (event) => events.push(event) }));
+    stage: { role: 'researcher' }, input: { goal: 'checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, onReferenceTiming: (event) => events.push(event) }));
   assert.deepEqual(events[1], { status: 'failed', elapsed_ms: 1 });
 });
 
@@ -108,7 +108,7 @@ test('会話索引の根拠を有効なセッションの役割入力に渡し�
     },
   });
   const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
-    input: { goal: 'database' } };
+    input: { goal: 'database', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["database"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } };
   const result = await application.prepareRoleInput(input);
   assert.match(result.context, /prior database decision/u);
   assert.deepEqual(seen, [{ projectName: 'Research', sessionId: 'session-a', query: 'database' }]);
@@ -126,7 +126,7 @@ test('uses the session reference index for real role retrieval with the resolved
     return buildWorkspaceReferenceChunks(request.files, request.maximumChunkCharacters, hashText);
   } } });
   const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
-    input: { goal: 'workspace recovery checkpoint' } };
+    input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } };
   const result = await application.prepareRoleInput(input);
   assert.match(result.context, /docs\/checklist.md/u);
   assert.equal(calls.length, 1);
@@ -141,7 +141,7 @@ test('honors per-session automatic retrieval settings without blocking explicit 
     seen.push([project, session]); return { reference_enabled: session === 'session-b', reference_max_results: 1 };
   } });
   const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
-    input: { goal: 'workspace recovery checkpoint' }, referenceAttachments: { paths: ['docs/brief.md'] } };
+    input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, referenceAttachments: { paths: ['docs/brief.md'] } };
   const disabled = await application.prepareRoleInput(input);
   assert.match(disabled.context, /Attach this selected document/u);
   assert.equal(calls.some(([kind]) => kind === 'read_references'), false);
@@ -155,7 +155,7 @@ test('puts only validated explicitly selected documents into user-facing role co
   const selected = { paths: ['docs/brief.md'], expectedSourceHashes: { 'docs/brief.md': 'b'.repeat(64) } };
   const { calls, application } = setup();
   const roleInput = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'Summarize this brief.' }, referenceAttachments: selected });
+    stage: { role: 'researcher' }, input: { goal: 'Summarize this brief.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Summarize this brief."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, referenceAttachments: selected });
   assert.match(roleInput.context, /Attach this selected document\./u);
   assert.match(roleInput.context, /"is_explicit_attachment":true/u);
   const selectionCall = calls.find(([kind]) => kind === 'read_explicit')[2];
@@ -165,7 +165,7 @@ test('puts only validated explicitly selected documents into user-facing role co
   for (const role of ['core', 'router', 'context_compressor', 'session_namer', 'reporter']) {
     calls.length = 0;
     const internal = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-      stage: { role }, input: { goal: 'Summarize this brief.' }, referenceAttachments: selected });
+      stage: { role }, input: { goal: 'Summarize this brief.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Summarize this brief."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, referenceAttachments: selected });
     assert.equal(internal.context, undefined);
     assert.equal(calls.some(([kind]) => kind === 'read_explicit'), false);
   }
@@ -179,7 +179,7 @@ test('deduplicates explicit and searched references using injected OS path ident
     content: 'explicit selected material', already_in_workspace_snapshot: false, matched_terms: [],
     retrieval_mode: 'explicit_attachment', is_explicit_attachment: true }];
   const request = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
-    input: { goal: 'case distinct handbook procedures' }, referenceAttachments: { paths: ['docs/Guide.md'],
+    input: { goal: 'case distinct handbook procedures', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["case distinct handbook procedures"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, referenceAttachments: { paths: ['docs/Guide.md'],
       expectedSourceHashes: { 'docs/Guide.md': 'b'.repeat(64) } } };
 
   const posix = setup({ paths: createNodePathAdapter({ platform: 'linux' }), referenceFile, explicitReferences });
@@ -200,14 +200,14 @@ test('fails selected attachment preparation before role execution when selection
     code: 'WORKSPACE_REFERENCE_CHANGED',
   }); } });
   await assert.rejects(application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'executor' }, input: { goal: 'Use the selected brief.' },
+    stage: { role: 'executor' }, input: { goal: 'Use the selected brief.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Use the selected brief."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} },
     referenceAttachments: { paths: ['docs/brief.md'], expectedSourceHashes: { 'docs/brief.md': 'b'.repeat(64) } } }),
   { code: 'WORKSPACE_REFERENCE_CHANGED' });
 });
 
 test('projects current workspace evidence into role input and commits a validated change plan', async () => {
   const { calls, application } = setup();
-  const input = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {}, input: { goal: 'change' } });
+  const input = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {}, input: { goal: 'change', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["change"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
   assert.deepEqual(input.workspace_files, [{ path: 'a.txt', content: 'old' }]);
   const validation = await application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', result: {
     file_changes: [{ path: 'a.txt' }], commands: [],
@@ -220,14 +220,14 @@ test('projects current workspace evidence into role input and commits a validate
 test('矛盾する成果物操作は作業領域の解決や変更準備より前に拒否する', async () => {
   const { calls, application } = setup();
   await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a',
-    task: { goal: 'Create report.md.', constraints: ['Delete report.md.'] },
+    task: { interpretation: { artifact: { actions: [{ path: 'report.md', action: 'create' }, { path: 'report.md', action: 'delete' }] } } },
     result: { file_changes: [{ path: 'report.md', action: 'create' }], commands: [] } }),
   { code: 'ARTIFACT_ACTION_CONFLICT' });
   assert.deepEqual(calls, []);
 });
 
 test('rejects an Executor plan with missing requested headings before commit and accepts complete ordered content', async () => {
-  const task = { goal: 'Create brief.md with the exact headings "Scope", "Risks", and "Recovery" in this order.' };
+  const task = { goal: 'Create brief.md with the exact headings "Scope", "Risks", and "Recovery" in this order.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md with the exact headings \"Scope\", \"Risks\", and \"Recovery\" in this order."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Scope","Risks","Recovery"],"require_order":true,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} };
   const proposal = { file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] };
   const rejected = setup({ proposedFiles: { 'brief.md': '# Scope\nText.\n# Recovery\nRollback.' } });
   await assert.rejects(rejected.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal }),
@@ -245,7 +245,7 @@ test('rejects an Executor plan with missing requested headings before commit and
 });
 
 test('validates structured artifact sections by converting them to the exact workspace create diff', async () => {
-  const task = { goal: 'Create brief.md with the headings "Scope" and "Risks" in this order.',
+  const task = { goal: 'Create brief.md with the headings "Scope" and "Risks" in this order.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md with the headings \"Scope\" and \"Risks\" in this order.","Put exactly one bullet under each heading."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Scope","Risks"],"require_order":true,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":1,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}},
     constraints: ['Put exactly one bullet under each heading.'] };
   const proposal = { result: 'prepared', role_text: '作成しました', commands: [],
     artifact_sections: { Scope: '- Known scope', Risks: '- Unknown risk' } };
@@ -262,11 +262,11 @@ test('validates structured artifact sections by converting them to the exact wor
 test('rejects missing paths, excess lines, and unlabeled bullets before workspace commit', async () => {
   const proposal = { file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] };
   const cases = [
-    { task: { goal: 'Create docs/required.md.' }, content: 'content', code: 'ARTIFACT_PATH_MISSING' },
-    { task: { goal: 'Create brief.md with at most 2 lines.' }, content: 'one\ntwo\nthree', code: 'ARTIFACT_LINE_LIMIT_EXCEEDED' },
-    { task: { goal: 'Create brief.md and prefix every bullet with "Finding:".' }, content: '- unlabeled', code: 'ARTIFACT_BULLET_LABEL_INVALID' },
-    { task: { goal: 'Create brief.md with exactly 2 bullets.' }, content: '- one\n- two\n- three', code: 'ARTIFACT_BULLET_COUNT_INVALID' },
-    { task: { goal: 'Create brief.md.' }, content: 'content', action: 'modify', code: 'ARTIFACT_ACTION_INVALID' },
+    { task: { goal: 'Create docs/required.md.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create docs/required.md."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/required.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} }, content: 'content', code: 'ARTIFACT_PATH_MISSING' },
+    { task: { goal: 'Create brief.md with at most 2 lines.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md with at most 2 lines."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":2,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} }, content: 'one\ntwo\nthree', code: 'ARTIFACT_LINE_LIMIT_EXCEEDED' },
+    { task: { goal: 'Create brief.md and prefix every bullet with "Finding:".', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md and prefix every bullet with \"Finding:\"."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":["Finding:"],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} }, content: '- unlabeled', code: 'ARTIFACT_BULLET_LABEL_INVALID' },
+    { task: { goal: 'Create brief.md with exactly 2 bullets.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md with exactly 2 bullets."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":2,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} }, content: '- one\n- two\n- three', code: 'ARTIFACT_BULLET_COUNT_INVALID' },
+    { task: { goal: 'Create brief.md.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} }, content: 'content', action: 'modify', code: 'ARTIFACT_ACTION_INVALID' },
   ];
   for (const item of cases) {
     const setupResult = setup({ proposedFiles: { 'brief.md': item.content } });
@@ -279,7 +279,7 @@ test('rejects missing paths, excess lines, and unlabeled bullets before workspac
 });
 
 test('参照ファイルの変更を要求せず明示された作成だけをcommit前に検証する', async () => {
-  const task = { goal: 'Create docs/summary.md using docs/source.md as a reference.' };
+  const task = { goal: 'Create docs/summary.md using docs/source.md as a reference.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create docs/summary.md using docs/source.md as a reference."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/summary.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} };
   const proposal = { file_changes: [{ path: 'docs/summary.md', action: 'create' }], commands: [] };
   const accepted = setup({ proposedFiles: { 'docs/summary.md': 'Summary' } });
   const validation = await accepted.application.validateStageResult({ projectName: 'Research', sessionId: 'session-a', task, result: proposal });
@@ -299,14 +299,14 @@ test('参照ファイルの変更を要求せず明示された作成だけをco
 test('変更禁止ファイルへの操作はworkspace準備前に拒否する', async () => {
   const { application, calls } = setup();
   await assert.rejects(application.validateStageResult({ projectName: 'Research', sessionId: 'session-a',
-    task: { goal: 'Do not modify README.md.' },
+    task: { goal: 'Do not modify README.md.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Do not modify README.md."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":["README.md"]}} },
     result: { file_changes: [{ path: 'README.md', action: 'modify' }], commands: [] } }),
   { code: 'ARTIFACT_ACTION_FORBIDDEN' });
   assert.deepEqual(calls, []);
 });
 
 test('指定範囲の箇条書きラベル違反を適用前と再検証時に拒否する', async () => {
-  const task = { goal: 'Create brief.md with headings "Scope", "Risks", and "Plan".',
+  const task = { goal: 'Create brief.md with headings "Scope", "Risks", and "Plan".', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md with headings \"Scope\", \"Risks\", and \"Plan\".","Put exactly one bullet under each heading.","第1〜第2見出しの箇条書きの冒頭に「提案:」を付ける。"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Scope","Risks","Plan"],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":1,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[],"scoped_labels":[{"start":1,"end":2,"labels":["提案:"]}]}},
     constraints: ['Put exactly one bullet under each heading.', '第1〜第2見出しの箇条書きの冒頭に「提案:」を付ける。'] };
   const content = '# Scope\n- 提案: 範囲\n# Risks\n- リスク\n# Plan\n- 計画';
   const { application, calls } = setup({ proposedFiles: { 'brief.md': content },
@@ -325,7 +325,7 @@ test('指定範囲の箇条書きラベル違反を適用前と再検証時に�
 });
 
 test('日本語の検証証拠に隣接する要求ファイル名を実ファイルと照合する', async () => {
-  const task = { goal: 'Fix discount_pricing.py. Add test_discount_pricing.py with a regression assertion.' };
+  const task = { goal: 'Fix discount_pricing.py. Add test_discount_pricing.py with a regression assertion.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Fix discount_pricing.py.","Add test_discount_pricing.py with a regression assertion."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"discount_pricing.py","action":"modify"},{"path":"test_discount_pricing.py","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} };
   const { application } = setup({ workspaceFiles: [
     { path: 'discount_pricing.py', content_available: true, content: 'return subtotal_cents - subtotal_cents * discount_percent // 100' },
     { path: 'test_discount_pricing.py', content_available: true, content: 'assert discounted_cents(200, 10) == 180' },
@@ -334,8 +334,8 @@ test('日本語の検証証拠に隣接する要求ファイル名を実ファ�
     files_changed: ['discount_pricing.py', 'test_discount_pricing.py'], file_operations: [
       { path: 'discount_pricing.py', action: 'modify' }, { path: 'test_discount_pricing.py', action: 'create' },
     ] }] }, result: { verified: true, findings: [], evidence: [
-      "[request-criterion-1] discount_pricing.py内の計算式が修正され、test_discount_pricing.py内の 'assert discounted_cents(200, 10) == 180' を確認した。",
-      '[request-criterion-2] test_discount_pricing.pyに回帰アサーションを追加した。',
+      "[request-criterion-1] `discount_pricing.py` 内の計算式が修正され、`test_discount_pricing.py` 内の 'assert discounted_cents(200, 10) == 180' を確認した。",
+      '[request-criterion-2] `test_discount_pricing.py` に回帰アサーションを追加した。',
     ] } });
   assert.equal(result.verified, true, JSON.stringify(result.findings));
   assert.ok(result.evidence.some((entry) => entry.includes('test_discount_pricing.py')));
@@ -344,7 +344,7 @@ test('日本語の検証証拠に隣接する要求ファイル名を実ファ�
 test('verifier local checks normalize unsupported success and append current artifact evidence', async () => {
   const committed = (path, action) => ({ history: [{ role: 'executor', status: 'complete',
     files_changed: [path], file_operations: [{ path, action }] }] });
-  const task = { goal: 'Update docs/report.md with the exact heading "Summary" and at most 3 lines.' };
+  const task = { goal: 'Update docs/report.md with the exact heading "Summary" and at most 3 lines.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Update docs/report.md with the exact heading \"Summary\" and at most 3 lines."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Summary"],"require_order":false,"max_lines":3,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/report.md","action":"modify"}],"unknowns_heading":"","forbidden_paths":[]}} };
   const { application } = setup({ workspaceFiles: [{ path: 'docs/report.md', content_available: true,
     content: '# Summary\nResult.\n' }] });
   const verified = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a', task,
@@ -378,7 +378,7 @@ test('verifier local checks normalize unsupported success and append current art
   const deleted = setup({ workspaceFiles: [] });
   const deletionVerified = await deleted.application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
     state: committed('docs/obsolete.md', 'delete'),
-    task: { goal: 'Delete docs/obsolete.md.' },
+    task: { goal: 'Delete docs/obsolete.md.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Delete docs/obsolete.md."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/obsolete.md","action":"delete"}],"unknowns_heading":"","forbidden_paths":[]}} },
     input: { phase_data: { files_changed: ['docs/obsolete.md'],
       file_operations: [{ path: 'docs/obsolete.md', action: 'delete' }] } },
     result: { verified: true, findings: [], evidence: ['[request-criterion-1] docs/obsolete.md no longer exists'] } });
@@ -389,7 +389,7 @@ test('verifier local checks normalize unsupported success and append current art
 test('Verifierの証拠が別ファイルだけを指す場合は実ファイルがあっても肯定しない', async () => {
   const { application } = setup({ workspaceFiles: [{ path: 'brief.md', content_available: true, content: '# Scope\n' }] });
   const result = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
-    task: { goal: 'Create brief.md with heading "Scope".' },
+    task: { goal: 'Create brief.md with heading "Scope".', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create brief.md with heading \"Scope\"."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Scope"],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} },
     state: { history: [{ role: 'executor', status: 'complete', files_changed: ['brief.md'],
       file_operations: [{ path: 'brief.md', action: 'create' }] }] },
     result: { verified: true, findings: [], evidence: ['[request-criterion-1] other.md contains Scope.'] } });
@@ -399,7 +399,7 @@ test('Verifierの証拠が別ファイルだけを指す場合は実ファイル
 
 test('Verifierの成果物証拠は同名の別パスや拡張子の追加を許可しない', async () => {
   const { application } = setup({ workspaceFiles: [{ path: 'docs/brief.md', content_available: true, content: '# Scope\n' }] });
-  const task = { goal: 'Create docs/brief.md with heading "Scope".' };
+  const task = { goal: 'Create docs/brief.md with heading "Scope".', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Create docs/brief.md with heading \"Scope\"."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Scope"],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/brief.md","action":"create"}],"unknowns_heading":"","forbidden_paths":[]}} };
   const state = { history: [{ role: 'executor', status: 'complete', files_changed: ['docs/brief.md'],
     file_operations: [{ path: 'docs/brief.md', action: 'create' }] }] };
   for (const path of ['other/docs/brief.md', 'docs/brief.md.bak', 'docs/brief.md/child', '../docs/brief.md', 'docs/brief.md2']) {
@@ -416,7 +416,7 @@ test('Verifierの成果物証拠は同名の別パスや拡張子の追加を許
 
 test('Verifierは途中のReviewerを越えて同じCore実行の確定済み変更を検査する', async () => {
   const { application } = setup({ workspaceFiles: [{ path: 'docs/report.md', content_available: true, content: '# Summary\n' }] });
-  const task = { goal: 'Update docs/report.md with the exact heading "Summary".' };
+  const task = { goal: 'Update docs/report.md with the exact heading "Summary".', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Update docs/report.md with the exact heading \"Summary\"."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["Summary"],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/report.md","action":"modify"}],"unknowns_heading":"","forbidden_paths":[]}} };
   const result = { verified: true, findings: [], evidence: ['[request-criterion-1] docs/report.md contains Summary'] };
   const executor = { role: 'executor', status: 'complete', files_changed: ['docs/report.md'],
     file_operations: [{ path: 'docs/report.md', action: 'modify' }] };
@@ -437,7 +437,7 @@ test('削除後に再作成されたファイルを削除済みとして検証�
   const state = { history: [{ role: 'executor', status: 'complete', files_changed: ['docs/obsolete.md'],
     file_operations: [{ path: 'docs/obsolete.md', action: 'delete' }] }] };
   const result = await application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
-    task: { goal: 'Delete docs/obsolete.md.' }, state, result: { verified: true, findings: [],
+    task: { goal: 'Delete docs/obsolete.md.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Delete docs/obsolete.md."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"docs/obsolete.md","action":"delete"}],"unknowns_heading":"","forbidden_paths":[]}} }, state, result: { verified: true, findings: [],
       evidence: ['[request-criterion-1] docs/obsolete.md was deleted'] } });
   assert.equal(result.verified, false);
   assert.match(result.findings.join(' '), /docs\/obsolete\.md/u);
@@ -447,7 +447,7 @@ test('verifier cannot accept success without evidence for every supplied planner
   const { application, calls } = setup();
   const state = { history: [{ role: 'planner', status: 'complete',
     result: { success_criteria: ['Check the result', 'Check the test outcome'] } }] };
-  const task = { goal: 'Review the result', constraints: ['Include sources'] };
+  const task = { goal: 'Review the result', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Review the result","Include sources"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}}, constraints: ['Include sources'] };
   const rejected = await application.validateVerifierResult({ task, state,
     result: { verified: true, findings: [], evidence: ['[plan-criterion-1] inspected result'] } });
   assert.equal(rejected.verified, false);
@@ -466,7 +466,7 @@ test('verifier cannot accept success without evidence for every supplied planner
 
 test('未検証の理由だけの証拠ではVerifier成功を許可せず副作用も起こさない', async () => {
   const { application, calls } = setup();
-  const task = { goal: 'Check output', constraints: [] };
+  const task = { goal: 'Check output', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Check output"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}}, constraints: [] };
   const state = { history: [{ role: 'core', status: 'complete' }] };
   const result = await application.validateVerifierResult({ task, state,
     result: { verified: true, findings: [], evidence: ['[request-criterion-1] Not verified: access denied'] } });
@@ -477,7 +477,7 @@ test('未検証の理由だけの証拠ではVerifier成功を許可せず副作
 
 test('verifier without a planner must cover the request and each explicit constraint', async () => {
   const { application, calls } = setup();
-  const task = { goal: 'Write a report', constraints: ['Include sources'] };
+  const task = { goal: 'Write a report', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Write a report","Include sources"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}}, constraints: ['Include sources'] };
   const state = { history: [{ role: 'core', status: 'complete' }] };
   const rejected = await application.validateVerifierResult({ task, state,
     result: { verified: true, findings: [], evidence: ['[request-criterion-1] report exists'] } });
@@ -503,12 +503,12 @@ test('adds persisted knowledge evidence only to eligible role input and propagat
       source: 'fixture', matched_keywords: ['topic'], activation_depth: 0, triggered_by_note_ids: [] }]; },
   });
   const roleInput = await integrated.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'topic' } });
+    stage: { role: 'researcher' }, input: { goal: 'topic', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["topic"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
   assert.match(roleInput.context, /Evidence/u);
   assert.deepEqual(calls, [{ projectName: 'P', sessionId: 'session-x', request: 'topic' }]);
   calls.length = 0;
   await integrated.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
-    stage: { role: 'reporter' }, input: { goal: 'topic' } });
+    stage: { role: 'reporter' }, input: { goal: 'topic', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["topic"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
   assert.equal(calls.length, 0);
   const failing = createWorkspaceExecutionApplication({
     resolveWorkspace: async () => '/synthetic/session/workspace', workspaceChanges: {
@@ -517,7 +517,7 @@ test('adds persisted knowledge evidence only to eligible role input and propagat
     getKnowledgeEvidence: async () => { throw new Error('catalog rejected'); },
   });
   await assert.rejects(failing.prepareRoleInput({ projectName: 'P', sessionId: 'session-x', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'topic' } }), /catalog rejected/u);
+    stage: { role: 'researcher' }, input: { goal: 'topic', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["topic"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } }), /catalog rejected/u);
   assert.equal(typeof application.prepareRoleInput, 'function');
 });
 
@@ -530,12 +530,12 @@ test('uses selected local embeddings for semantic role context and caches identi
       return [[1, 0], [0.9, 0.1]];
     } });
   const first = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'recover interrupted run' } });
+    stage: { role: 'researcher' }, input: { goal: 'recover interrupted run', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["recover interrupted run"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
   assert.match(first.context, /"retrieval_mode":"hybrid"/u);
   assert.match(first.context, /"keyword_rank":null,"embedding_rank":1/u);
   assert.match(first.context, /"similarity":0.993884/u);
   const second = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'executor' }, input: { goal: 'recover interrupted run' } });
+    stage: { role: 'executor' }, input: { goal: 'recover interrupted run', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["recover interrupted run"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
   assert.equal(second.context, first.context);
   assert.equal(embedded.length, 1);
   assert.equal(embedded[0].selected, profile);
@@ -552,7 +552,7 @@ test('falls back explicitly on an unavailable local embedding service and retrie
     return [[1, 0], [1, 0]];
   }, onReferenceEmbeddingFallback: (event) => events.push(event) });
   const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
-    input: { goal: 'workspace recovery checkpoint' } };
+    input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } };
   const fallback = await application.prepareRoleInput(input);
   assert.match(fallback.context, /"retrieval_mode":"bm25"/u);
   assert.match(fallback.context, /埋め込み検索を利用できない/u);
@@ -571,7 +571,7 @@ test('意味検索必須では未設定・失敗を通知し、語彙結果を�
     embedWorkspaceTexts: async () => { throw Object.assign(new Error('offline'), { code: 'WORKSPACE_EMBEDDING_UNAVAILABLE' }); },
     onReferenceEmbeddingFallback: (event) => events.push(event) });
   const input = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' },
-    input: { goal: 'workspace recovery checkpoint' } };
+    input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } };
   assert.match((await application.prepareRoleInput(input)).context, /"retrieval_mode":"bm25"/u);
   required = true;
   const missing = await application.prepareRoleInput(input);
@@ -588,7 +588,7 @@ test('rejects invalid embedding responses instead of hiding contract failures', 
   const { application } = setup({ getEmbeddingProfile: async () => ({ host: '127.0.0.1', port: 5001,
     embedding_model_id: 'local/embed' }), embedWorkspaceTexts: async () => { throw new TypeError('synthetic invalid response'); } });
   await assert.rejects(application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'workspace recovery checkpoint' } }), /synthetic invalid response/u);
+    stage: { role: 'researcher' }, input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } }), /synthetic invalid response/u);
 });
 
 test('invalidates cached semantic results when the workspace source hash changes', async () => {
@@ -599,7 +599,7 @@ test('invalidates cached semantic results when the workspace source hash changes
     referenceFile: () => ({ path: 'docs/checklist.md', sha256: sourceHash, content_available: true,
       content: 'workspace recovery checkpoint restore', already_in_workspace_snapshot: false }),
     embedWorkspaceTexts: async () => { embeddingCalls += 1; return [[1, 0], [1, 0]]; } });
-  const input = { goal: 'recover interrupted run' };
+  const input = { goal: 'recover interrupted run', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["recover interrupted run"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} };
   const request = { projectName: 'Research', sessionId: 'session-a', task: {}, stage: { role: 'researcher' }, input };
   await application.prepareRoleInput(request);
   await application.prepareRoleInput(request);
@@ -615,7 +615,7 @@ test('retrieves bounded workspace references only for workflow roles and keeps i
   const { calls, application } = setup({ onUnsupportedReferenceExtensions: (event) => unsupported.push(event),
     onReferenceExtractionFailures: (event) => extractionFailures.push(event) });
   const roleInput = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-    stage: { role: 'researcher' }, input: { goal: 'workspace recovery checkpoint' } });
+    stage: { role: 'researcher' }, input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
   assert.equal(roleInput.context.includes('workspace recovery checkpoint restore'), true);
   assert.match(roleInput.context, /docs\/checklist\.md:1-1/u);
   assert.deepEqual(roleInput.workspace_files, [{ path: 'a.txt', content: 'old' }]);
@@ -626,7 +626,7 @@ test('retrieves bounded workspace references only for workflow roles and keeps i
   for (const role of ['core', 'router', 'context_compressor', 'session_namer', 'reporter']) {
     calls.length = 0;
     const internalInput = await application.prepareRoleInput({ projectName: 'Research', sessionId: 'session-a', task: {},
-      stage: { role }, input: { goal: 'workspace recovery checkpoint' } });
+      stage: { role }, input: { goal: 'workspace recovery checkpoint', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["workspace recovery checkpoint"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} } });
     assert.equal(internalInput.context, undefined, `${role} must not receive retrieved workspace references`);
     assert.equal(calls.some(([kind]) => kind === 'read_references'), false, `${role} must not trigger reference scans`);
   }
@@ -725,7 +725,7 @@ test('requires explicit filesystem and validation ports', () => {
 test('検証証拠の明示引用を実作業領域と照合してから成功を認める', async () => {
   const { application } = setup({ workspaceFiles: [{ path: 'brief.md', content_available: true, content: 'Actual passage' }] });
   const verify = (quote) => application.validateVerifierResult({ projectName: 'Research', sessionId: 'session-a',
-    task: { goal: 'Review the report.' }, state: { history: [] },
+    task: { goal: 'Review the report.', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["Review the report."],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":[],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[],"unknowns_heading":"","forbidden_paths":[]}} }, state: { history: [] },
     result: { verified: true, findings: [], evidence: ['[request-criterion-1] reviewed [[artifact-quote]] '
       + JSON.stringify({ path: 'brief.md', quote })] } });
   assert.equal((await verify('Actual passage')).verified, true);

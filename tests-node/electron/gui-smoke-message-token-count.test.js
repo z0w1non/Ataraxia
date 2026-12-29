@@ -1,25 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countBodyTokensFromContextMenu } from '../../src/electron/gui-smoke-message-token-count.js';
-
-test('前の計測結果を次の計測完了として扱わない', async () => {
-  const status = { textContent: '単独メッセージ: 5 トークン' };
-  let dispatched = false;
-  const action = { dataset: { tokenCountSourceKind: 'role_result' }, click() {
-    assert.equal(status.textContent, '');
-    queueMicrotask(() => { status.textContent = '単独メッセージ: 7 トークン'; });
-  } };
-  const target = { dispatchEvent: () => { dispatched = true; },
-    closest: () => ({ querySelector: () => action }) };
-  const result = await countBodyTokensFromContextMenu(target, 'role_result', {
-    document: { querySelector: () => status }, MouseEvent: class {},
-    waitForDom: async (predicate) => {
-      assert.equal(predicate(), false);
-      await Promise.resolve();
-      return predicate();
-    },
+import { inspectDisplayedBodyTokens } from '../../src/electron/gui-smoke-message-token-count.js';
+test('表示対象の本文と日時のトークン数を確認する', async () => {
+  let scrolled = false;
+  const owner = { dataset: { tokenCountSourceKind: 'final_answer' }, scrollIntoView() { scrolled = true; },
+    querySelector() { return { textContent: '2026/12/28 1,024 tokens' }; } };
+  const result = await inspectDisplayedBodyTokens({ closest: () => owner }, 'final_answer', {
+    waitForDom: async (predicate) => predicate(),
   });
-  assert.equal(dispatched, true);
-  assert.equal(result.resultShown, true);
-  assert.equal(result.result, '単独メッセージ: 7 トークン');
+  assert.equal(scrolled, true);
+  assert.deepEqual(result, { available: true, actionHasExpectedKind: true, resultShown: true });
 });

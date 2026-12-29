@@ -30,6 +30,7 @@ Windowsでは次の実測・実装に基づき、必要な実行許可を初回�
 | `smoke:node-cli-workflow-loopback`、`smoke:workspace-embedding-loopback`、`smoke:mcp-http-loopback`、`smoke:mcp-oauth-loopback`、`smoke:web-research-loopback`、`smoke:audio-transcription-loopback`、`smoke:prompt-autocomplete-loopback`、`smoke:koboldcpp-completion-loopback`、`smoke:model-comparison-loopback` | 所有listenerのloopback待受・接続と対象子プロセスの許可を初回から `require_escalated` で確保する。過去にloopbackの `EACCES` を観測。 |
 | `smoke:command`、`smoke:node-cli`、`smoke:session-lock`、`smoke:executor-process`、`smoke:mcp-stdio`、`smoke:legacy-project-migration`、`integration:windows-hidden-console`、`integration:backend-lifecycle-process` | 通常実行。所有合成領域の読書きと子プロセス起動・終了を使用する。 |
 | `integration:local-web` | Electron、Edgeのheadless起動、loopback待受・接続を含めて初回から `require_escalated`。 |
+| `integration:lan-web-loopback` | メモリ内の合成証明書と127.0.0.1限定のHTTPS待受・接続を使う。初回から `require_escalated` を指定する。 |
 | `smoke:koboldcpp-process`、`integration:koboldcpp-local-model`、`integration:koboldcpp-workflow-e2e`、`integration:whisper-local` | 所有プロセスとloopbackの許可を初回から確保する。実モデル・GPU・外部資源の使用はそれぞれの承認範囲に従う。 |
 
 起動後の製品検査失敗は権限不足と区別する。修正や実行条件の変更後は必要な範囲を再実行できる。許可が必要な再実行では既存機構で権限を確保する。実表示の実測は [権限調査](../docs/VISIBLE_TEST_PERMISSIONS.md) に記録した。

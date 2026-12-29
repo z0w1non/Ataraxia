@@ -334,7 +334,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       const directories = validateModelDirectories(current.paths[contract.directories], pathApi);
       const results = [];
       for (const directory of directories) {
-        const entries = await listModelFiles(directory, extensions);
+        const entries = await listModelFiles(directory, extensions, kind);
         if (!Array.isArray(entries) || results.length + entries.length > 4096) throw new RangeError('Model inventory exceeds 4096 files.');
         for (const entry of entries) {
           if (!entry || !isModelInsideDirectory(entry.path, directory, pathApi)
@@ -350,7 +350,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     const directory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory;
     if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('MODELS_DIRECTORY must be an absolute path.');
-    const entries = await listModelFiles(directory, extensions);
+    const entries = await listModelFiles(directory, extensions, kind);
     if (!Array.isArray(entries) || entries.length > 4096) throw new TypeError('KoboldCpp model inventory is invalid or exceeds 4096 files.');
     const root = pathApi.resolve(directory);
     return entries.map((entry) => {
@@ -370,16 +370,24 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   }
 
   async function addModelDirectory(kind) {
-    const { directories, file } = getModelDirectoryKind(kind);
     if (typeof chooseModelDirectory !== 'function' || typeof inspectModelDirectory !== 'function') throw new TypeError('Model directory ports are unavailable.');
     const selected = await chooseModelDirectory(kind);
     if (selected == null) return { status: 'cancelled' };
+    return registerModelDirectory(kind, selected);
+  }
+
+  async function registerModelDirectory(kind, selected, { allowExisting = false } = {}) {
+    const { directories, file } = getModelDirectoryKind(kind);
+    if (typeof inspectModelDirectory !== 'function') throw new TypeError('Model directory ports are unavailable.');
     const [directory] = validateModelDirectories([selected], pathApi);
     const info = await inspectModelDirectory(directory);
     if (!info?.directory || info.symbolicLink || info.reparsePoint) throw new TypeError('Selected model directory must be a regular directory.');
     await commit((candidate) => {
       const existing = validateModelDirectories(candidate.paths[directories], pathApi);
-      if (existing.some((entry) => arePathsEqual(entry, directory))) throw new TypeError('Duplicate model directory.');
+      if (existing.some((entry) => arePathsEqual(entry, directory))) {
+        if (allowExisting) return candidate;
+        throw new TypeError('Duplicate model directory.');
+      }
       if (candidate.paths[file] && !pathApi.isAbsolute(candidate.paths[file])) {
         candidate.paths[file] = existing.length === 1
           ? resolveConfiguredModelPath(candidate.paths[file], existing, pathApi) : '';
@@ -482,5 +490,5 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
 
   resolveState(current);
   return Object.freeze({ getSettings, getCompletionConfig, isModelAvailable, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
-    selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, removeModelDirectory });
+    selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, registerModelDirectory, removeModelDirectory });
 }

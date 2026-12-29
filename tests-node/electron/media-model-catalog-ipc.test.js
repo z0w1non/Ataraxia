@@ -12,6 +12,8 @@ test('モデル登録 IPC は選択されたファイルだけを検査し、解
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
     getMainWindow: () => window, createId: () => '123',
     createDestination: () => 'managed', confirmFileAction: async () => true,
+    searchFiles: { list: async () => [{ id: 'file-id', name: 'sample' }],
+      resolve: async id => { if (id !== 'file-id') throw new Error('Unknown file'); return 'discovered'; } },
     chooseFile: async () => { effects.push('choose'); return 'selected'; },
     inspectFile: async (file, options) => { effects.push('inspect:' + file); if (options) effects.push(options.kind); },
     confirmRemove: async () => { effects.push('confirm'); return false; },
@@ -30,6 +32,10 @@ test('モデル登録 IPC は選択されたファイルだけを検査し、解
   assert.deepEqual(effects, []);
   assert.equal((await handle('register')(event, input)).id, 'model-123');
   assert.deepEqual(effects, ['choose', 'inspect:selected', 'register:selected']);
+  assert.equal((await handle('files')(event))[0].id, 'file-id');
+  await assert.rejects(handle('register')(event, { ...input, fileId: 'other' }));
+  await handle('register')(event, { ...input, fileId: 'file-id' });
+  assert.deepEqual(effects.slice(-2), ['inspect:discovered', 'register:discovered']);
   await assert.rejects(handle('register')(event, { ...input, kind: 'arbitrary' }), TypeError);
   await handle('register')(event, { ...input, kind: 'lora' });
   assert.deepEqual(effects.slice(-5), ['choose', 'inspect:selected', 'lora', 'register:selected', 'lora']);

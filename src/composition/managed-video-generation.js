@@ -10,6 +10,7 @@ import { createFfmpegMediaProcessing } from '../platform/ffmpeg-media-processing
 import { createGeneratedImageStorage } from '../platform/generated-image-storage.js';
 import { createGeneratedVideoStorage } from '../platform/generated-video-storage.js';
 import { createComfyVideoGeneration } from '../application/comfy-video-generation.js';
+import { isMediaComputeShortage } from '../domain/media-resource-policy.js';
 
 // 動画は固定モデルを検証済みの管理領域から読み、共有 GPU 資源を取得する。
 export function createManagedVideoGeneration({ directory, installer, backendManager, resourceCoordinator, checkCapacity, gpuLeases, stageCheckpoint,
@@ -77,17 +78,14 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
         vram_bytes: 8 * 1024 ** 3 + guideBytes, storage_bytes: modelBytes + 2 * 1024 ** 3, temporary_bytes: 0 };
       const paths = { destination: directory, temporary: directory };
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
-      const gpuShortage = value => value.status === 'insufficient' && value.checks?.some(item => item.kind === 'vram' && item.status === 'insufficient')
-        && value.checks.every(item => item.kind === 'vram' || item.status === 'available');
       let assessment = await assess();
       const ownedShortage = value => value.status === 'insufficient' && value.checks?.some(item => ['ram', 'vram'].includes(item.kind) && item.status === 'insufficient')
         && value.checks.every(item => ['ram', 'vram'].includes(item.kind) || item.status === 'available');
       while (gpuLeases && ownedShortage(assessment) && await gpuLeases.waitForRelease({ signal })) assessment = await assess();
-      const gpuOnly = gpuShortage(assessment);
       let resources, lease, gpuLease;
       try {
-        if (assessment.status === 'available' || gpuOnly) {
-          resources = await resourceCoordinator.acquireMedia({ capacity: assessment.status, signal });
+        if (assessment.status === 'available' || isMediaComputeShortage(assessment)) {
+          resources = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal });
           if (resources.offloaded) assessment = await checkCapacity({ phase: 'generation', paths, requirements }, { signal });
         }
         if (gpuLeases && assessment.status === 'available') gpuLease = await gpuLeases.acquire({ paths, requirements }, { signal });
@@ -103,7 +101,7 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
         lease = await backendManager.acquire(gpuId, { signal });
         const backend = createComfyImageHttpPort({ ensure: async () => lease.connection, verifyConnection: lease.verifyConnection });
         return await action({ backend, connection: lease.connection, checkpoint: names[0], textEncoder: names[1],
-          model: { id: ids[0], sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256 } });
+          model: { id: ids[0], version: descriptors[0].version, sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256 } });
       } finally {
         try { if (lease) await lease.release(); }
         finally { try { if (gpuLease) await gpuLease.release(); } finally { if (resources) await resources.release(); } }

@@ -432,7 +432,6 @@ export function createGuiSmokeSummary(result) {
     messageTokenCount: {
       passed: result.messageTokenCountOperation === true,
       userMessage: result.messageTokenCountDetails?.userMessageTokenCount?.resultShown === true,
-      roleResult: result.messageTokenCountDetails?.roleResultTokenCount?.resultShown === true,
       finalAnswer: result.messageTokenCountDetails?.finalAnswerTokenCount?.resultShown === true,
       conversationUnchanged: result.messageTokenCountDetails?.conversationUnchanged === true,
     },

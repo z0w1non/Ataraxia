@@ -21,12 +21,12 @@ export function RoleplayProfilePanel({ profiles, translate, loadIcon, onAdd, onE
   return ['persona', 'character'].map((kind) => element('fieldset', {
     key: kind, className: 'settings-group ui-group', 'data-roleplay-kind': kind,
   }, element('legend', null, translate(kind === 'persona' ? 'ペルソナ' : 'キャラクター')),
-  button('追加', 'add', () => onAdd(kind), { 'data-roleplay-add': '' }),
   profiles.filter((profile) => profile.kind === kind).map((profile) => element('div', {
     key: profile.id, className: 'roleplay-profile-row', 'data-roleplay-id': profile.id,
   }, element(ProfileImage, { profile, loadIcon }), element('span', null, profile.name),
   button('編集', 'edit-last', () => onEdit(profile)), button('削除', 'trash', () => onRemove(profile)),
-  onDuplicate ? button('複製', 'copy', () => onDuplicate(profile), { 'data-roleplay-duplicate': '' }) : null))));
+  onDuplicate ? button('複製', 'copy', () => onDuplicate(profile), { 'data-roleplay-duplicate': '' }) : null)),
+  button('追加', 'add', () => onAdd(kind), { 'data-roleplay-add': '' })));
 }
 
 export function RoleplaySelectionOptions({ kind, profiles, selected, translate, loadIcon, onSelect }) {

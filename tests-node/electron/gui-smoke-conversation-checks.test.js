@@ -107,26 +107,26 @@ test('追加質問候補の挿入は下書きだけを変え会話を保存し�
   assert.equal(input.value, '');
 });
 
-test('回答継続の共有検査は下書きによる無効化と表示・保存を確認する', async () => {
-  const entries = [{ kind: 'user_query', body: 'first', response_candidates: [{ response_text: 'answer' }] }];
-  const rows = [{ dataset: { entryKind: 'user_query' }, textContent: 'first' },
-    { dataset: { entryKind: 'assistant_report' }, textContent: 'answer' }];
+test('回答継続は依頼と候補を増やさず本文だけを延長する', async () => {
+  const entries = [{ kind: 'user_query', entry_id: 'q', active_candidate_id: 'c',
+    response_candidates: [{ id: 'c', response_text: 'answer' }] },
+    { kind: 'assistant_report', entry_id: 'a', body: 'answer' }];
+  const rows = [{ dataset: { entryKind: 'assistant_report', tokenCountBody: 'answer' } }];
   const input = { value: '', dispatchEvent() { button.disabled = Boolean(this.value); } };
   const button = { disabled: false, click() {
-    rows.push({ dataset: { entryKind: 'user_query' }, textContent: 'continue' },
-      { dataset: { entryKind: 'assistant_report' }, textContent: 'next answer' });
-    entries.push({ kind: 'user_query', body: 'continue', response_candidates: [{ response_text: 'next answer' }] });
+    entries[0].response_candidates[0].response_text += ' next';
+    entries[1].body += ' next'; rows[0].dataset.tokenCountBody = entries[1].body;
   } };
-  const list = { querySelectorAll: (selector) => rows.filter((row) => selector.includes(row.dataset.entryKind)) };
-  const document = { querySelector: (selector) => selector === '#conversation-request' ? input
+  const list = { querySelectorAll: () => rows };
+  const document = { querySelector: selector => selector === '#conversation-request' ? input
     : selector === '#continue-reporter' ? button : selector === '#conversation-entries' ? list : null };
-  const window = { ataraxia: { conversation: { get: async () => ({ entries }), canContinueReporter: async () => true } } };
+  const window = { ataraxia: { conversation: { get: async () => ({ entries: structuredClone(entries) }), canContinueReporter: async () => true } } };
   const result = await runInNewContext('(' + inspectReporterContinuation.toString() + ')("P", "session-a", "continue", waitForDom)',
-    { document, window, Event, waitForDom: async (predicate) => Boolean(predicate()) });
+    { document, window, Event, waitForDom: async predicate => Boolean(predicate()) });
   assert.equal(result.passed, true);
   assert.equal(result.details.disabledForDraft, true);
-  assert.equal(result.details.requestCountAfter, 2);
-  assert.equal(result.details.reporterCountAfter, 2);
+  assert.equal(result.details.requestCountValid, true);
+  assert.equal(result.details.reporterCountValid, true);
   assert.equal(result.details.persisted, true);
 });
 
@@ -346,6 +346,8 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
     });
   } };
   const elements = {
+    '#command-policy-rules fieldset': {},
+    'fieldset.settings-group.ui-group': {},
     '#settings-panel': { hidden: false },
     '#settings-tab-command-policy': { click() {} },
     '#command-policy-details': { open: true },
@@ -361,6 +363,7 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
   };
   const result = await runInNewContext('(' + inspectCommandPolicy.toString() + ')(waitForDom)', {
     waitForDom, document: { querySelector: (selector) => elements[selector] },
+    getComputedStyle: () => ({ borderTopLeftRadius: '12px', borderTopStyle: 'solid', borderTopWidth: '1px' }),
     window: { ataraxia: { commands: { getPolicy: async () => structuredClone(stored) } } },
     structuredClone, Event: class {}, JSON,
   });

@@ -6,7 +6,16 @@ export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime
   const references = new Map();
   let active;
   const key = ref => ref.kind + ':' + ref.id;
-  const canRead = ref => references.get(key(ref)) === ref.sha256;
+  const canRead = ref => {
+    const entry = references.get(key(ref));
+    return Boolean(entry && entry.sha256 === ref.sha256);
+  };
+  async function authorizeSource(ref) {
+    const entry = references.get(key(ref));
+    if (!entry || entry.sha256 !== ref.sha256) return false;
+    if (entry.origin && !await authorizeOrigin(entry.origin)) return false;
+    return references.get(key(ref)) === entry;
+  }
   function trusted(event) {
     const window = getMainWindow();
     if (!window || event?.sender?.id !== window.webContents.id || event?.senderFrame?.parent !== null
@@ -23,12 +32,17 @@ export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime
     trusted(event);
     return run(async signal => {
       const records = await (await getRuntime(canRead, { listOnly: true })).list({ signal });
-      references.clear();
-      return records.map(record => {
+      const next = new Map(), visible = [];
+      for (const record of records) {
         const ref = validateMediaCheckpoint('source', record);
-        references.set(key(ref), ref.sha256);
-        return { ...ref, label: String(record.label ?? ref.id).slice(0, 200) };
-      });
+        const origin = validateMediaOriginSession(record.originSession);
+        if (origin && !await authorizeOrigin(origin)) continue;
+        next.set(key(ref), { sha256: ref.sha256, origin });
+        visible.push({ ...ref, label: String(record.label ?? ref.id).slice(0, 200) });
+      }
+      references.clear();
+      for (const [id, entry] of next) references.set(id, entry);
+      return visible;
     });
   });
   ipcMain.handle('ataraxia:media-composition:prepare', (event, request) => {
@@ -37,7 +51,7 @@ export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime
     const originSession = validateMediaOriginSession(request?.originSession);
     return run(async signal => {
       if (originSession && !await authorizeOrigin(originSession)) throw new Error('Storyboard origin is not authorized.');
-      return prepareStoryboard(request?.script, { signal, originSession, canRead });
+      return prepareStoryboard(request?.script, { signal, originSession, canRead, authorizeSource, authorizeOrigin });
     });
   });
   ipcMain.handle('ataraxia:media-composition:run', (event, request) => {
@@ -47,8 +61,11 @@ export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime
     const originSession = validateMediaOriginSession(request.originSession);
     return run(async signal => {
       if (originSession && !await authorizeOrigin(originSession)) throw new Error('Composition origin is not authorized.');
+      for (const { source } of [...plan.scenes, ...plan.audio]) {
+        if (!await authorizeSource(source)) throw new Error('Composition source is not authorized.');
+      }
       signal.throwIfAborted();
-      return (await getRuntime(canRead)).render(request.plan, { signal, originSession });
+      return (await getRuntime(canRead, { authorizeSource })).render(request.plan, { signal, originSession, authorizeOrigin });
     });
   });
   ipcMain.handle('ataraxia:media-composition:cancel', event => { trusted(event); active?.abort(); });

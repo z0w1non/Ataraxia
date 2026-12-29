@@ -15,7 +15,30 @@ function Quote({ quote, mountQuote, translate }) {
   return element(ConversationQuote, { quote, mountQuote, label: translate('選択箇所を引用') });
 }
 
-function SettingsProposal({ proposal, review, openHistory, translate }) {
+function MessageTime({ timestamp, body, sourceKind, countTokens }) {
+  let observer;
+  let active = true;
+  const attach = (node) => {
+    if (!node) { active = false; observer?.disconnect(); return; }
+    const measure = () => {
+      observer?.disconnect();
+      if (!countTokens || !body || !sourceKind) return;
+      void countTokens(body, sourceKind).then((result) => {
+        if (active && Number.isSafeInteger(result?.token_count)) {
+          node.textContent = ' ' + new Intl.NumberFormat().format(result.token_count) + ' tokens';
+        }
+      }).catch(() => {});
+    };
+    if (typeof IntersectionObserver === 'function') {
+      observer = new IntersectionObserver((entries) => { if (entries.some(entry => entry.isIntersecting)) measure(); });
+      observer.observe(node.parentElement ?? node);
+    } else measure();
+  };
+  return element('time', { className: 'conversation-entry-timestamp', dateTime: timestamp.value }, timestamp.text,
+    countTokens && body && sourceKind ? element('span', { ref: attach }) : null);
+}
+
+function SettingsProposal({ proposal, review, translate }) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   return element('div', { className: 'conversation-settings-proposal' },
@@ -26,12 +49,11 @@ function SettingsProposal({ proposal, review, openHistory, translate }) {
         catch { setStatus('error'); }
         finally { setBusy(false); }
       } }, translate('設定変更案を確認')),
-    element('button', { type: 'button', className: 'ui-button', onClick: openHistory }, translate('設定変更履歴を開く')),
     element('p', { role: 'status' }, status === 'saved' ? translate('設定を保存しました。')
       : status === 'error' ? translate('設定が変更されたか、保存できませんでした。') : ''));
 }
 
-export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia }) {
+export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia, countTokens }) {
   const { index, kind, label, avatar, workflow, quote, actions, navigation, timestamp, duration, attachments } = model;
   const message = kind === 'user_query' || kind === 'assistant_report';
   const content = [
@@ -40,7 +62,7 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
       type: 'button', className: 'ui-button', onClick: event => reviewPermissionProposal(model.permissionProposal, event.currentTarget) },
     translate('権限変更案を確認')) : null,
     model.settingsProposal && reviewSettingsProposal ? element(SettingsProposal, { key: 'settings-proposal',
-      proposal: model.settingsProposal, review: reviewSettingsProposal, openHistory: openSettingsHistory, translate }) : null,
+      proposal: model.settingsProposal, review: (proposal) => reviewSettingsProposal(proposal, model.entryId), translate }) : null,
     navigation ? element('div', { key: 'navigation', className: 'conversation-candidate-navigation', role: 'group' },
       element(CandidateNavigationControls, { ...navigation, translate })) : null,
     actions.length || (message && openMenu) ? element('div', { key: 'actions', className: 'conversation-actions' },
@@ -49,7 +71,9 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
         label: translate('会話項目の操作'), tooltip: translate('会話項目の操作'), 'aria-haspopup': 'menu',
         'data-conversation-actions-trigger': '', onClick: (event) => openMenu(event.currentTarget) }) : null) : null,
     timestamp || duration != null ? element('div', { key: 'time', className: 'conversation-entry-times' },
-      timestamp ? element('time', { className: 'conversation-entry-timestamp', dateTime: timestamp.value }, timestamp.text) : null,
+      timestamp ? element(MessageTime, { timestamp, body: model.body,
+        sourceKind: kind === 'user_query' ? 'user_query' : kind === 'assistant_report' ? 'final_answer' : undefined,
+        countTokens: message && !model.generating ? countTokens : undefined }) : null,
       duration != null ? element('small', { className: 'conversation-generation-duration' }, formatWorkflowDuration(duration)) : null) : null,
   ];
   return element('li', { 'data-list-key': String(index), 'data-entry-kind': kind, 'data-entry-index': String(index),
@@ -70,7 +94,7 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
         ...attachments.map((group) => element('ul', { key: group.label, 'aria-label': group.label },
           group.items.map((text, index) => element('li', { key: index }, text)))),
         ...(previewMedia ? (model.mediaPreviews ?? []).map((item) => element(ConversationMediaPreview, {
-          key: 'preview-' + item.index, item, preview: previewMedia, translate,
+          key: JSON.stringify(['preview', item.entryId, item.index, item.kind, item.path]), item, preview: previewMedia, translate,
         })) : []),
         ...content.slice(1),
       ]);

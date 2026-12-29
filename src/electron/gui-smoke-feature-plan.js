@@ -31,8 +31,11 @@ export function createGuiSmokeOperationMeasurements(now = () => performance.now(
 
 const stages = Object.freeze({
   // 検索は画面を開く準備、開示とナビゲーションは全タブ共通の検査として最後に実行する。
-  settings: ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'model-parameters',
+  settings: ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'text-model-acquisition', 'model-parameters',
     'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation'],
+  'settings-layout': ['settings-drawers', 'settings-navigation'],
+  'media-model-search': ['media-model-search'],
+  'lan-web-certificate': ['lan-web-certificate'],
   project: ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete'],
   conversation: ['create-project', 'create-session', 'conversation-exchange', 'conversation-branch'],
   'settings-change': ['create-project', 'create-session', 'conversation-settings-change'],

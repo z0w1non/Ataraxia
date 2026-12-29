@@ -24,6 +24,7 @@ test('Windows音声は固定コマンドと標準入力を使いPCM WAVを返す
   };
   const port = createWindowsSpeechPort({ spawn, platform: 'win32', resolveExecutable: () => 'C:\\Windows\\speech.exe' });
   const [voice] = await port.list();
+  assert.equal(voice.culture, 'en-US');
   const text = 'Synthetic input; not a command.';
   const bytes = await port.synthesize({ backend: 'windows', speaker: voice.id, text, settings: { speed: 1.5 } });
   assert.equal(joinSpeechWaves([{ bytes, pauseMs: 0 }]).length, 48);

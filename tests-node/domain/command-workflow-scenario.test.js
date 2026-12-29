@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createCommandScenarioPolicy, commandFixture, evaluateCommandWorkflow, commandScenarioSettings, renderCommandScenarioGoal, trustedCommandScenario } from '../support/command-workflow-scenario.js';
 import { readFile } from 'node:fs/promises';
-import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 import { createCoreWorkflowMeasurementArtifact } from '../support/core-workflow-live-measurement.js';
 
 const artifact = (content) => ({ path: commandFixture.path, content, sha256: createHash('sha256').update(content).digest('hex') });
@@ -67,15 +66,3 @@ test('実モデル用コマンドは固定の信頼済みテストだけを許�
   assert.equal(original.startup_parameters.length, 1);
 });
 
-test('コマンド評価の依頼は実行と検証の順に正規化される', async () => {
-  const data = JSON.parse(await readFile(new URL('../../tests/data/command-workflow-benchmark.json', import.meta.url), 'utf8'));
-  assert.equal(data.cases.length, 1);
-  assert.deepEqual(getExpectedCoreWorkflowRoles(data.cases[0].goal,
-    ['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver']),
-  data.cases[0].expected_roles);
-  const trusted = trustedCommandScenario();
-  const request = renderCommandScenarioGoal(data.cases[0].goal, trusted.testPath);
-  assert.ok(request.includes(JSON.stringify(trusted.testPath)));
-  assert.ok(!request.includes('{{trusted_test_path}}'));
-  assert.throws(() => renderCommandScenarioGoal('missing', trusted.testPath));
-});

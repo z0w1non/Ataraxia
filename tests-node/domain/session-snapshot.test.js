@@ -145,6 +145,9 @@ test('validates a saved manifest against its request text and rejects altered re
   assert.deepEqual(validateSessionTurnSnapshotManifest(manifest, 'request'), manifest);
   assert.throws(() => validateSessionTurnSnapshotManifest(manifest, 'different request'), /manifest/i);
   assert.throws(() => validateSessionTurnSnapshotManifest({ ...manifest, query_sha256: 'f'.repeat(64) }, 'request'), /manifest/i);
+  assert.deepEqual(validateManifest(manifest, 'edited request', { hashText: hashUtf8Sha256, allowHistoricalQuery: true }), manifest);
+  assert.throws(() => validateManifest({ ...manifest, query_sha256: 'bad' }, 'edited request',
+    { hashText: hashUtf8Sha256, allowHistoricalQuery: true }));
 });
 
 test('Session snapshot Domain requires SHA-256 port and has no Node crypto or Buffer dependency', () => {

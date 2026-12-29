@@ -133,7 +133,7 @@ test('ショートカットの閉じるボタンを操作して閉じること�
 });
 
 test('設定タブと開閉操作は全ページの表示・選択・復元を要求する', () => {
-  const valid = { searchGroupTransparent: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true }, pages: ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search']
+  const valid = { searchGroupTransparent: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true, textModelCatalogOperated: true }, pages: ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search']
     .map((page) => ({ page, selected: true, exclusive: true, visible: true, disclosure: true })),
   restored: true, closed: true };
   assert.equal(assessGuiSettingsNavigation(valid), true);
@@ -141,6 +141,7 @@ test('設定タブと開閉操作は全ページの表示・選択・復元を�
   assert.equal(assessGuiSettingsNavigation({ ...valid, resetCancelledWithoutChanges: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, generationDisclosureOperated: false }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { ...valid.modelConnectionFields, savedUnchanged: false } }), false);
+  assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { ...valid.modelConnectionFields, textModelCatalogOperated: false } }), false);
   assert.equal(assessGuiSettingsNavigation({ ...valid, modelConnectionFields: { editedAndRestored: false, saveFormAssociated: true } }), false);
   for (const damage of [(value) => value.pages.pop(), (value) => { value.pages[0].visible = false; },
     (value) => { value.pages[1].disclosure = false; }, (value) => { value.restored = false; }]) {

@@ -49,7 +49,7 @@ test('explicit create artifacts accept required structured sections without requ
 });
 
 test('実装資料がない場合は未確認節を構造化して要求する', () => {
-  const contract = getRequiredArtifactContract({ goal: 'brief.md を作成。実装資料がないため仮定と未確認事項を記載してください。「方針」「仮定と未確認事項」の見出しを含めてください。' });
+  const contract = getRequiredArtifactContract({ goal: 'brief.md を作成。実装資料がないため仮定と未確認事項を記載してください。「方針」「仮定と未確認事項」の見出しを含めてください。', interpretation: {"modes":["work"],"purposes":[],"generation_style":"precise","criteria":["brief.md を作成。","実装資料がないため仮定と未確認事項を記載してください。","「方針」「仮定と未確認事項」の見出しを含めてください。"],"evaluation_items":[],"quote_evidence":false,"artifact":{"headings":["方針","仮定と未確認事項"],"require_order":false,"max_lines":0,"bullet_labels":[],"bullet_count":0,"bullets_per_heading":0,"actions":[{"path":"brief.md","action":"create"}],"unknowns_heading":"仮定と未確認事項","forbidden_paths":[]}} });
   const base = { type: 'object', required: ['file_changes', 'commands'], properties: {
     commands: schema.properties.commands, file_changes: { type: 'array' },
   } };
@@ -67,10 +67,11 @@ test('明示評価対象は実質的な節と評価文を個別に要求する',
     commands: schema.properties.commands, file_changes: { type: 'array' },
   } };
   const result = createExecutorOutputSchema(artifactSchema, [], { paths: ['brief.md'],
-    pathActions: [{ path: 'brief.md', action: 'create' }], headings: ['移行段階', '復旧手順', '未確認事項'] }, [], ['互換性', '運用影響']);
+    pathActions: [{ path: 'brief.md', action: 'create' }], headings: ['移行段階', '復旧手順', '未確認事項'], structuredUnknownsHeading: '未確認事項', independentHeadings: ['復旧手順'] }, [], ['互換性', '運用影響']);
   assert.ok(Object.keys(result.properties).indexOf('artifact_evaluations') < Object.keys(result.properties).indexOf('artifact_sections'));
   assert.equal(result.properties.artifact_sections.properties.移行段階.minLength, undefined);
-  const output = { commands: [], artifact_sections: { 移行段階: '計画', 復旧手順: '復旧', 未確認事項: '未確認' },
+  const output = { commands: [], artifact_sections: { 移行段階: '計画', 復旧手順: '復旧' },
+    artifact_unknowns: { heading: '未確認事項', missing_evidence: '資料が提供されていない。', unverified_detail: '対象の仕様は未確認。' },
     artifact_evaluations: { 互換性: { heading: '移行段階', assessment: '対応端末を確認する。', conclusion: '非対応端末では旧方式を使う。' },
       運用影響: { heading: '移行段階', assessment: '担当者の対応を確認する。', conclusion: '窓口の手順を更新する。' } } };
   assertJsonSchema(output, result);
@@ -86,7 +87,7 @@ test('評価と独立した見出しにも本文を指定できる', () => {
     commands: schema.properties.commands, file_changes: { type: 'array' },
   } };
   const contract = { paths: ['brief.md'], pathActions: [{ path: 'brief.md', action: 'create' }],
-    headings: ['方針', '復旧', '例外', '未確認事項'], structuredUnknownsHeading: '未確認事項', bulletsPerHeading: 1, bulletLabels: [] };
+    headings: ['方針', '復旧', '例外', '未確認事項'], structuredUnknownsHeading: '未確認事項', independentHeadings: ['復旧'], bulletsPerHeading: 1, bulletLabels: [] };
   const result = createExecutorOutputSchema(base, [], contract, [], ['互換性', '依存関係']);
   assert.deepEqual(result.properties.artifact_sections.required, ['復旧']);
   assert.equal(result.properties.artifact_sections.properties.復旧.type, 'string');
@@ -95,7 +96,7 @@ test('評価と独立した見出しにも本文を指定できる', () => {
   assert.deepEqual(result.properties.artifact_evaluations.required, ['互換性', '依存関係']);
   assert.deepEqual(result.properties.artifact_evaluations.properties.互換性.properties.heading.enum, ['方針', '例外']);
   assert.ok(result.required.includes('artifact_unknowns'));
-  assert.deepEqual(result.properties.artifact_unknowns.properties.missing_evidence.enum, ['implementation_evidence_not_provided']);
+  assert.equal(result.properties.artifact_unknowns.properties.missing_evidence.type, 'string');
   const labeled = createExecutorOutputSchema(base, [], { ...contract, bulletLabels: ['提案:'] }, [], ['互換性', '依存関係']);
   assert.ok(labeled.properties.artifact_sections);
 });
@@ -117,7 +118,7 @@ test('復旧手順は評価項目を流用せず独立した節として要求�
     commands: schema.properties.commands, file_changes: { type: 'array' },
   } };
   const result = createExecutorOutputSchema(base, [], { paths: ['brief.md'],
-    pathActions: [{ path: 'brief.md', action: 'create' }], headings: ['移行段階', '復旧手順'] }, [], ['互換性', '運用影響']);
+    pathActions: [{ path: 'brief.md', action: 'create' }], headings: ['移行段階', '復旧手順'], independentHeadings: ['復旧手順'] }, [], ['互換性', '運用影響']);
   assert.ok(result.required.includes('artifact_sections'));
   assert.deepEqual(result.properties.artifact_sections.required, ['復旧手順']);
   assert.deepEqual(result.properties.artifact_evaluations.properties.互換性.properties.heading.enum, ['移行段階']);
@@ -129,7 +130,7 @@ test('エラー処理を明示した評価対象は失敗時の扱いも要求�
   } };
   const item = '空行の検証とエラー処理';
   const result = createExecutorOutputSchema(base, [], { paths: ['brief.md'],
-    pathActions: [{ path: 'brief.md', action: 'create' }], headings: ['検証', '未確認事項'] }, [], [item]);
+    pathActions: [{ path: 'brief.md', action: 'create' }], headings: ['検証', '未確認事項'], failureHandlingItems: [item] }, [], [item]);
   const output = { commands: [], artifact_sections: { 検証: '提案: 行を検査する。', 未確認事項: '資料は未提供。' },
     artifact_evaluations: { [item]: { heading: '検証', assessment: '空白だけの行を検出する。', conclusion: '空行は除外する。' } } };
   assert.throws(() => assertJsonSchema(output, result));

@@ -1,5 +1,12 @@
 const outcomes = ['pass', 'improve', 'indeterminate', 'failed'];
 
+// 空欄では依頼から上限を計算し、指定時は正の安全な整数だけを受け付ける。
+export function resolveMediaQualityResourceLimit(value, automatic) {
+  const limit = value ?? automatic;
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new TypeError('Invalid quality resource limit.');
+  return limit;
+}
+
 export function validateMediaQualityPolicy(policy) {
   if (!policy || Object.keys(policy).some(key => !['maxAttempts', 'maxElapsedMs', 'maxResourceUnits'].includes(key))
       || !Number.isSafeInteger(policy.maxAttempts) || policy.maxAttempts < 1 || policy.maxAttempts > 10

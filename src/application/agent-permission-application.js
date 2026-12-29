@@ -37,7 +37,10 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
     let result = evaluateAgentPermission(request, policies);
     if (result.decision !== 'deny' && request.operation === 'process.start' && request.target?.owner === 'workspace'
         && !permitsUnconfinedAgentProcess(policies)) result = { decision: 'deny', source: 'isolation' };
-    return { ...result, revision: digest(policies ?? null), target: digest({ operation: request.operation, target: request.target }) };
+    const explicit = request.requireExplicitConfirmation === true;
+    if (explicit && result.decision === 'allow') result = { decision: 'confirm', source: 'explicit_confirmation' };
+    return { ...result, revision: digest(explicit ? { policies: policies ?? null, explicit: true } : policies ?? null),
+      target: digest({ operation: request.operation, target: request.target }) };
   }
   async function record(request, evaluation, phase, scope) {
     // No raw paths, command arguments, URLs, request text or credentials enter the audit log.
@@ -73,6 +76,7 @@ export function createAgentPermissionApplication({ loadPolicies, now, createId, 
     if (evaluation.decision !== 'confirm' || (expectedRevision && expectedRevision !== evaluation.revision)) throw error('DENIED');
     if (!scopes.has(scope) || !Number.isSafeInteger(expiresAt) || expiresAt <= time()
         || expiresAt - time() > 31_536_000_000) throw error('DENIED');
+    if (request.requireExplicitConfirmation && !['once', 'request'].includes(scope)) throw error('DENIED');
     const id = createId();
     if (typeof id !== 'string' || !id || grants.has(id) || active.has(id)) throw error('DENIED');
     await record(request, evaluation, 'granted', scope);

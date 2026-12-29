@@ -6,6 +6,56 @@ import { createQueuedImageGeneration } from '../../src/composition/queued-image-
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 import { readFile } from 'node:fs/promises';
 
+test('終了は起動待ちを取消し、取得済みGPUも所有範囲で停止する', { timeout: 5000 }, async () => {
+  const stopped = [];
+  let started;
+  const entering = new Promise(resolve => { started = resolve; });
+  const manager = createManagedComfyDeviceService({ selectGpu: async () => 'GPU-a', createRuntime: id => ({
+    lifecycle: { status: () => ({ state: 'waiting' }), stop: async () => { stopped.push(id); } },
+    ensure: ({ signal }) => id === 'GPU-a' ? Promise.resolve({ id }) : new Promise((resolve, reject) => {
+      started(); signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+    verifyConnection: () => true
+  }) });
+  const lease = await manager.acquire('GPU-a');
+  const pending = manager.acquire('GPU-b');
+  const rejected = assert.rejects(pending, { name: 'AbortError' });
+  await entering;
+  await manager.close();
+  await rejected;
+  await lease.release();
+  await manager.close();
+  assert.deepEqual(stopped.sort(), ['GPU-a', 'GPU-b']);
+  await assert.rejects(manager.acquire('GPU-a'), { name: 'AbortError' });
+});
+
+test('異なるGPUの起動は並行し、起動中の全体停止を拒否する', { timeout: 5000 }, async () => {
+  const entered = new Map(), finish = new Map();
+  const started = id => new Promise(resolve => entered.set(id, resolve));
+  const aStarted = started('GPU-a'), bStarted = started('GPU-b');
+  const manager = createManagedComfyDeviceService({ selectGpu: async () => 'GPU-a', createRuntime: id => ({
+    lifecycle: { status: () => ({ state: 'stopped' }), stop: async () => {} },
+    ensure: () => new Promise(resolve => { finish.set(id, () => resolve({ id })); entered.get(id)(); }),
+    verifyConnection: value => value.id === id,
+  }) });
+  const a = manager.acquire('GPU-a'), b = manager.acquire('GPU-b');
+  let timer;
+  try {
+    await aStarted;
+    await Promise.race([bStarted, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('second GPU blocked')), 1000); })]);
+    await assert.rejects(manager.stop(), { code: 'MEDIA_BACKEND_BUSY' });
+  } finally {
+    clearTimeout(timer);
+    for (const release of finish.values()) release();
+    // 直列実装でも残った起動を完了させて所有処理を解放する。
+    await new Promise(resolve => setImmediate(resolve));
+    for (const release of finish.values()) release();
+    const leases = await Promise.allSettled([a, b]);
+    for (const lease of leases) if (lease.status === 'fulfilled') await lease.value.release();
+    await manager.close();
+  }
+});
+
 test('GPU管理実測入口は明示許可、期限、所有領域と接続解放を要求する', async () => {
   const source = await readFile(new URL('../../scripts/verify-managed-gpu-service.js', import.meta.url), 'utf8');
   for (const required of ['--approved-managed-gpu-smoke', 'AbortSignal.timeout(240000)', 'authorize: async () => false',

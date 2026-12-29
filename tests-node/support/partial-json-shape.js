@@ -1,5 +1,5 @@
 // 合成モデル測定用。値や未知のキーを保存せず、切断位置の構造だけを記録する。
-import { hasRequestedEvaluationDetail } from '../../src/domain/verification-criteria.js';
+import { hasEvaluationText } from '../../src/domain/verification-criteria.js';
 import { getRequiredArtifactContract } from '../../src/domain/workspace-artifact-contract.js';
 
 export function isEvaluationRepairShape(value) {
@@ -34,7 +34,7 @@ export function summarizeEvaluationRepairShape(request, response) {
     numberedLines: allLines.filter((line) => /^\s*(?:[-*+]\s+)?(?:\*\*)?E[1-9]\d*(?:\*\*)?\s*[|｜]/u.test(line)).length,
     bulletLines: allLines.filter((line) => /^\s*[-*+]\s+/u.test(line)).length, fenced: text.includes('```') } : undefined;
   return { format, lineCount: lines.length, fieldCount: fields.length, ...(structure ? { structure } : {}),
-    detailValid: fields.length >= 4 && hasRequestedEvaluationDetail(item, fields[2] + ' ' + fields[3],
+    detailValid: fields.length >= 4 && hasEvaluationText(item, fields[2] + ' ' + fields[3],
       { implementationEvidenceUnavailable: Boolean(getRequiredArtifactContract(input.task).structuredUnknownsHeading) }) };
 }
 

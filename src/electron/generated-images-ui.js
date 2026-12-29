@@ -1,24 +1,9 @@
 import { connectMediaGoalEditor } from './media-goal-ui.js';
+import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
 
-export function getImageJobTiming(job, now = Date.now()) {
-  if (job?.status === 'interrupted') return null;
-  const start = Date.parse(job?.started ?? '');
-  if (!Number.isFinite(start) || !Number.isFinite(now)) return null;
-  const active = ['running', 'cancelling'].includes(job.status);
-  const end = active ? now : Date.parse(job.updated ?? '');
-  if (!Number.isFinite(end) || end < start) return null;
-  const elapsed = Math.floor((end - start) / 1000);
-  const remaining = active && Number.isSafeInteger(job.progress) && job.progress > 0 && job.progress < 100
-    ? Math.ceil(elapsed * (100 - job.progress) / job.progress) : null;
-  return { elapsed, remaining };
-}
+export const getImageJobTiming = getMediaJobTiming;
 
-export function getImageJobFailureKey(code) {
-  const keys = { MEDIA_CAPACITY_UNAVAILABLE: 'gui_generated_failure_capacity',
-    MEDIA_BACKEND_BUSY: 'gui_generated_failure_busy', ASSET_BUSY: 'gui_generated_failure_busy',
-    ASSET_APPROVAL_REQUIRED: 'gui_generated_failure_approval', ASSET_INTEGRITY_FAILED: 'gui_generated_failure_integrity' };
-  return typeof code === 'string' && Object.hasOwn(keys, code) ? keys[code] : 'gui_generated_failure_unknown';
-}
+export const getImageJobFailureKey = getMediaJobFailureKey;
 
 export function connectGeneratedImages({ document, api, models, format, attachToConversation,
   onRevoke, getOriginSession = () => null,
@@ -58,6 +43,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   const postBackgroundMethod = document.querySelector('#generated-image-postprocess-background-method');
   const postUpscale = document.querySelector('#generated-image-postprocess-upscale');
   const quality = document.querySelector('#generated-image-quality'), qualityAttempts = element('quality-attempts'), qualitySeconds = element('quality-seconds');
+  const qualityResources = element('quality-resources');
   const compare = document.querySelector('#generated-image-compare');
   if (!attach || !workflow || !search || !favorites || !favoriteButton || !thumbnails || !queueButton || !jobTiming || !postBackgroundMethod || !compare || !Object.values(e).every(Boolean) || !['generate', 'enqueue', 'cancel', 'list', 'preview', 'export', 'jobs', 'retry', 'cancelJob', 'importReference', 'setFavorite', 'thumbnail'].every(key => typeof api?.[key] === 'function')
       || typeof models?.list !== 'function') throw new TypeError('Generated image controls are required.');
@@ -314,11 +300,12 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     });
   };
   const onQuality = () => {
-    if (!form.reportValidity() || !qualityAttempts || !qualitySeconds) return;
+    if (!form.reportValidity() || !qualityAttempts || !qualitySeconds || qualityResources?.reportValidity?.() === false) return;
     return run(async () => {
       status('gui_generated_image_working');
       const result = await api.quality({ request: buildRequest(), policy: {
-        maxAttempts: Number(qualityAttempts.value), maxElapsedMs: Number(qualitySeconds.value) * 1000
+        maxAttempts: Number(qualityAttempts.value), maxElapsedMs: Number(qualitySeconds.value) * 1000,
+        ...(qualityResources?.value ? { maxResourceUnits: Number(qualityResources.value) } : {})
       } });
       if (result.cancelled) { status('gui_generated_image_cancelled'); return; }
       await refresh();

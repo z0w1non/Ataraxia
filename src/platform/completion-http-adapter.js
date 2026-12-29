@@ -1,5 +1,6 @@
 import { completionWireRequest } from '../domain/model-request-parameters.js';
 import { resolveCompletionEndpoint } from '../domain/completion-endpoint.js';
+import { createKoboldCppChatTemplatePreparation } from './koboldcpp-chat-template.js';
 
 async function readBoundedText(response, maximumBytes) {
   const declaredLength = response.headers.get('content-length');
@@ -89,6 +90,7 @@ export function createCompletionHttpAdapter({ fetchImpl = globalThis.fetch, time
   if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1) {
     throw new RangeError('Completion response size limit must be positive.');
   }
+  const prepareChat = createKoboldCppChatTemplatePreparation({ fetchImpl });
   return async function sendCompletion(config, request, { signal: operationSignal, onText } = {}) {
     const url = resolveCompletionEndpoint(config);
     if (request === null || typeof request !== 'object' || Array.isArray(request)) {
@@ -101,10 +103,14 @@ export function createCompletionHttpAdapter({ fetchImpl = globalThis.fetch, time
     operationSignal?.throwIfAborted?.();
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = operationSignal ? AbortSignal.any([timeoutSignal, operationSignal]) : timeoutSignal;
+    const prepared = config.protocol === 'koboldcpp' && Array.isArray(request.messages)
+      && request.messages.some(message => message?.role === 'system')
+      ? await prepareChat(config, request, { signal }) : request;
+    signal.throwIfAborted();
     const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json; charset=utf-8', accept: request.stream ? 'text/event-stream, application/json' : 'application/json' },
-      body: JSON.stringify(completionWireRequest(config, request)),
+      body: JSON.stringify(completionWireRequest(config, prepared)),
       redirect: 'error',
       signal,
     });

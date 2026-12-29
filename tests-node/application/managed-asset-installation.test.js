@@ -84,6 +84,38 @@ test('中断した所有ステージだけを範囲応答から再開し、破�
   } finally { isolated.cleanup(); }
 });
 
+test('一時的なHTTP障害と範囲未対応では所有部分を保持し、誤った範囲は拒否する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = path.join(isolated.root, 'managed');
+    let attempt = 0, resumeId;
+    const install = createManagedAssetRuntime({ root, resolveAsset: async () => asset, authorize: async () => true,
+      checkCapacity: async () => ({ status: 'available' }), fetchImpl: async (_url, options) => {
+        attempt++;
+        if (attempt === 1) {
+          let sent = false;
+          return new Response(new ReadableStream({ pull(controller) {
+            if (!sent) { sent = true; controller.enqueue(data.subarray(0, 5)); }
+            else controller.error(new Error('interrupted'));
+          } }));
+        }
+        assert.equal(options.headers.range, 'bytes=5-');
+        if (attempt === 2) return new Response('unavailable', { status: 503 });
+        if (attempt === 3) return new Response(data, { status: 200 });
+        return new Response(data.subarray(5), { status: 206,
+          headers: { 'content-range': 'bytes 4-' + (data.length - 1) + '/' + data.length } });
+      } });
+    await assert.rejects(install('sample', { keepPartial: true }), error => { resumeId = error.resumeId; return Boolean(resumeId); });
+    for (const code of ['ASSET_HTTP_UNAVAILABLE', 'ASSET_RANGE_UNAVAILABLE']) {
+      await assert.rejects(install('sample', { resumeId, keepPartial: true }), { code, resumeId });
+      assert.equal(await install.partial('sample'), resumeId);
+    }
+    await assert.rejects(install('sample', { resumeId, keepPartial: true }), { code: 'ASSET_INTEGRITY_FAILED' });
+    assert.equal(await install.partial('sample'), null);
+    assert.ok(!(await readdir(root)).some(name => name.startsWith('active-')));
+  } finally { isolated.cleanup(); }
+});
+
 test('不正な配布元、パス、ハッシュと未所有ステージを拒否する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {

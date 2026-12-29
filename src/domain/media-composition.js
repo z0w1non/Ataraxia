@@ -33,3 +33,29 @@ export function validateMediaComposition(value) {
   const subtitles = validateVideoSubtitles(value.subtitles ?? [], duration);
   return { width: value.width, height: value.height, scenes, audio, subtitles, duration };
 }
+
+// 場面の尺と他の素材を保ったまま、選択した映像素材だけを差し替える。
+export function replaceCompositionScene(value, index, reference, start = 0) {
+  const { duration: _duration, ...plan } = validateMediaComposition(value);
+  if (!Number.isInteger(index) || index < 0 || index >= plan.scenes.length) {
+    throw new RangeError('Invalid scene index.');
+  }
+  const source = validateMediaCheckpoint('scene', reference);
+  if (!['image', 'video'].includes(source.kind)) throw new TypeError('Invalid scene source.');
+  plan.scenes[index] = { ...plan.scenes[index], source, start: source.kind === 'image' ? 0 : start };
+  const { duration: _updatedDuration, ...updated } = validateMediaComposition(plan);
+  return updated;
+}
+
+// 音声の配置と音量を保持して、選択したトラックの素材だけを差し替える。
+export function replaceCompositionAudio(value, index, reference) {
+  const { duration: _duration, ...plan } = validateMediaComposition(value);
+  if (!Number.isInteger(index) || index < 0 || index >= plan.audio.length) {
+    throw new RangeError('Invalid audio index.');
+  }
+  const source = validateMediaCheckpoint('audio', reference);
+  if (source.kind !== 'audio') throw new TypeError('Invalid audio source.');
+  plan.audio[index] = { ...plan.audio[index], source };
+  const { duration: _updatedDuration, ...updated } = validateMediaComposition(plan);
+  return updated;
+}

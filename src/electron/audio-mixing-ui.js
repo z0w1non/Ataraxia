@@ -8,24 +8,27 @@ export function connectAudioMixing({ document, api, format, getOriginSession = (
   const normalize = document.querySelector('#audio-mix-normalize');
   const gallery = document.querySelector('#audio-mix-gallery');
   const reference = document.querySelector('#audio-mix-reference');
+  const interference = document.querySelector('#audio-mix-interference');
   let tracks = [], busy = false;
   function update() {
     select.disabled = busy; submit.disabled = busy || !tracks.length; cancel.disabled = !busy;
     normalize.disabled = busy;
     if (reference) reference.disabled = busy || tracks.length < 2;
+    if (interference) interference.disabled = busy || !reference?.value || tracks.length < 3;
     for (const row of rows.children) for (const input of row.querySelectorAll('input, button')) input.disabled = busy;
     for (const row of rows.children) for (const button of row.querySelectorAll('[data-reference-target]')) {
-      button.disabled = busy || !reference?.value || reference.value === button.dataset.referenceTarget;
+      button.disabled = busy || !reference?.value || reference.value === button.dataset.referenceTarget
+        || interference?.value === button.dataset.referenceTarget || Boolean(interference?.value && interference.value === reference.value);
     }
   }
   function render() {
-    if (reference) {
-      const previous = reference.value;
+    for (const selector of [reference, interference].filter(Boolean)) {
+      const previous = selector.value;
       const none = document.createElement('option'); none.value = ''; none.textContent = format('gui_audio_reference_none');
-      reference.replaceChildren(none, ...tracks.map(track => {
+      selector.replaceChildren(none, ...tracks.map(track => {
         const option = document.createElement('option'); option.value = track.id; option.textContent = track.name; return option;
       }));
-      reference.value = tracks.some(track => track.id === previous) ? previous : '';
+      selector.value = tracks.some(track => track.id === previous) ? previous : '';
     }
     rows.replaceChildren(...tracks.map((track, index) => {
       const group = document.createElement('fieldset'); group.className = 'settings-group ui-group';
@@ -68,7 +71,8 @@ export function connectAudioMixing({ document, api, format, getOriginSession = (
     if (busy) return;
     busy = true; update(); status.textContent = format('gui_audio_stem_running');
     try {
-      const result = await api.separate({ id, stem, ...(referenceId ? { referenceId } : {}) });
+      const result = await api.separate({ id, stem, ...(referenceId ? { referenceId,
+        ...(interference?.value ? { interferenceId: interference.value } : {}) } : {}) });
       status.textContent = result.cancelled ? format('gui_audio_mix_cancelled') : format('gui_audio_mix_saved') + ': ' + result.name;
     } catch { status.textContent = format('gui_audio_stem_failed'); }
     finally { busy = false; update(); }
@@ -92,7 +96,7 @@ export function connectAudioMixing({ document, api, format, getOriginSession = (
     finally { busy = false; update(); }
   };
   const stop = () => { void api.cancel(); };
-  reference?.addEventListener('change', update);
+  reference?.addEventListener('change', update); interference?.addEventListener('change', update);
   select.addEventListener('click', choose); form.addEventListener('submit', run); cancel.addEventListener('click', stop); update();
   return { async restoreRecipe({ tracks: recipe, normalize: normalized }) {
     if (busy) throw new Error('Audio mix is busy.');
@@ -115,6 +119,6 @@ export function connectAudioMixing({ document, api, format, getOriginSession = (
     tracks = tracks.filter(item => item.galleryRef?.id !== ref.id || item.galleryRef.sha256 !== ref.sha256);
     render();
     await api.forgetGallery(ref);
-  }, dispose() { reference?.removeEventListener('change', update); select.removeEventListener('click', choose); form.removeEventListener('submit', run);
+  }, dispose() { reference?.removeEventListener('change', update); interference?.removeEventListener('change', update); select.removeEventListener('click', choose); form.removeEventListener('submit', run);
     cancel.removeEventListener('click', stop); if (busy) stop(); } };
 }

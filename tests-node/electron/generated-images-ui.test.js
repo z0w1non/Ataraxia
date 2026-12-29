@@ -10,12 +10,15 @@ test('画像ジョブの経過時間と推定残り時間は観測できる場�
   assert.deepEqual(getImageJobTiming({ started, status: 'completed', updated: new Date(now).toISOString() }, now), { elapsed: 10, remaining: null });
   assert.equal(getImageJobTiming({ status: 'queued' }, now), null);
   assert.equal(getImageJobFailureKey('MEDIA_CAPACITY_UNAVAILABLE'), 'gui_generated_failure_capacity');
+  assert.equal(getImageJobFailureKey('MEDIA_RESOURCE_BUSY'), 'gui_generated_failure_busy');
+  assert.equal(getImageJobFailureKey('MEDIA_DEVICE_BUSY'), 'gui_generated_failure_capacity');
+  assert.equal(getImageJobFailureKey('MEDIA_CONVERSATION_PRIORITY'), 'gui_generated_failure_conversation_priority');
   assert.equal(getImageJobFailureKey('unexpected detail'), 'gui_generated_failure_unknown');
   assert.equal(getImageJobFailureKey('__proto__'), 'gui_generated_failure_unknown');
 });
 
 test('画像画面は条件を明示して生成し、保存済み条件を再利用できる', async () => {
-  const names = ['compare', 'quality', 'quality-attempts', 'quality-seconds', 'form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-background-method', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'background-birefnet', 'queue', 'lora', 'lora-strength',
+  const names = ['compare', 'quality', 'quality-attempts', 'quality-seconds', 'quality-resources', 'form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-background-method', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'background-birefnet', 'queue', 'lora', 'lora-strength',
     'control', 'control-image', 'control-strength', 'control-start', 'control-end',
     'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'attach', 'status', 'jobs', 'retry-job', 'cancel-job'];
   const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
@@ -70,6 +73,9 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   e('quality-attempts').value = '2'; e('quality-seconds').value = '30';
   await e('quality').listeners.get('click')();
   assert.deepEqual(submitted.policy, { maxAttempts: 2, maxElapsedMs: 30000 });
+  e('quality-resources').value = '1000000';
+  await e('quality').listeners.get('click')();
+  assert.deepEqual(submitted.policy, { maxAttempts: 2, maxElapsedMs: 30000, maxResourceUnits: 1000000 });
   assert.equal(e('status').textContent, 'gui_image_quality_pass / synthetic');
   e('reuse').listeners.get('click')();
   assert.equal(e('prompt').value, 'saved');

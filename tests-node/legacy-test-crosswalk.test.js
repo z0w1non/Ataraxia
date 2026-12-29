@@ -77,7 +77,7 @@ test('PowerShell legacy cases are all recorded once with explicit audit state', 
   const cases = await readInventory();
   assert.equal(cases.length, 392);
   assert.deepEqual(await validateCurrentCrosswalk(cases, crosswalk), {
-    total: 392, unreviewed: 0, partial: 0, covered: 365, retired: 27,
+    total: 392, unreviewed: 0, partial: 0, covered: 344, retired: 48,
   });
 });
 
@@ -174,7 +174,7 @@ test('partial and retired legacy cases require explicit reasons', async () => {
   partial.cases[1].audit_state = 'partial';
   partial.cases[1].gap = 'one explicit missing behavior';
   assert.deepEqual(await validateCurrentCrosswalk(cases, partial), {
-    total: 392, unreviewed: 0, partial: 1, covered: 364, retired: 27,
+    total: 392, unreviewed: 0, partial: 1, covered: 343, retired: 48,
   });
   delete partial.cases[1].gap;
   await assert.rejects(validateCurrentCrosswalk(cases, partial), /gap or retirement reason/u);
@@ -184,7 +184,7 @@ test('partial and retired legacy cases require explicit reasons', async () => {
   retired.cases[1].gap = 'user-facing behavior was intentionally removed';
   delete retired.cases[1].test_refs;
   assert.deepEqual(await validateCurrentCrosswalk(cases, retired), {
-    total: 392, unreviewed: 0, partial: 0, covered: 364, retired: 28,
+    total: 392, unreviewed: 0, partial: 0, covered: 343, retired: 49,
   });
 });
 
@@ -202,7 +202,7 @@ test('covered GUI cases require an existing explicit integration smoke gate', as
     gate: 'workspaceAudioTranscriptShownAndExplicitlyInserted',
   }];
   assert.deepEqual(await validateCurrentCrosswalk(cases, crosswalk), {
-    total: 392, unreviewed: 0, partial: 0, covered: 365, retired: 27,
+    total: 392, unreviewed: 0, partial: 0, covered: 344, retired: 48,
   });
   entry.smoke_refs[0].command = 'npm run smoke:audio-transcription-loopback';
   await assert.rejects(validateCurrentCrosswalk(cases, crosswalk), /smoke.*gate/u);

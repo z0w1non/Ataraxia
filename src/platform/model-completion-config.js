@@ -9,6 +9,10 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
       || settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
     throw new TypeError('Model configuration must be objects.');
   }
+  if (applicationConfig.core_generation_policy !== undefined
+      && !['configured', 'structured'].includes(applicationConfig.core_generation_policy)) {
+    throw new TypeError('Invalid Core generation policy.');
+  }
   const profileCatalogPresent = Array.isArray(settings.connection_profiles);
   const profiles = profileCatalogPresent ? settings.connection_profiles : [];
   let profile;
@@ -55,6 +59,8 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
     protocol,
     ...(typeof profile.model_id === 'string' ? { model_id: profile.model_id } : {}),
     override: structuredClone(parameters ?? {}),
+    ...(applicationConfig.generation_profiles === undefined ? {} : { generation_profiles: structuredClone(applicationConfig.generation_profiles) }),
+    ...(applicationConfig.core_generation_policy === undefined ? {} : { core_generation_policy: applicationConfig.core_generation_policy }),
     token_count_path: profile.token_count_path ?? '/api/extra/tokencount',
     token_count_request_format: profile.token_count_request_format ?? 'messages',
     token_count_response_field: profile.token_count_response_field ?? 'value',

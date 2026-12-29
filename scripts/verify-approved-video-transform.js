@@ -13,25 +13,47 @@ import { createNodeMediaCapacityAdapter } from '../src/platform/node-media-capac
 import { nvidiaCapacityQueryArguments, parseNvidiaCapacityQuery } from '../src/platform/electron-media-gpu-inventory.js';
 import { createGeneratedVideoStorage } from '../src/platform/generated-video-storage.js';
 import { createFfmpegMediaProcessing } from '../src/platform/ffmpeg-media-processing.js';
+import { resolveMediaModelAsset } from '../src/domain/media-backend-assets.js';
 
 // 明示許可後にのみ、合成動画1件をローカルで変換する。
-if (process.platform !== 'win32' || process.argv.length !== 3 || process.argv[2] !== '--run-approved-video-transform') {
+const renewed = process.argv[2] === '--run-approved-video-transform-renewed';
+if (process.platform !== 'win32' || process.argv.length !== 3
+    || (!renewed && process.argv[2] !== '--run-approved-video-transform')) {
   throw new Error('明示実行が必要です。');
 }
 const ffmpeg = process.env.ATARAXIA_EVAL_FFMPEG, ffprobe = process.env.ATARAXIA_EVAL_FFPROBE;
 if (![ffmpeg, ffprobe].every(file => file && path.isAbsolute(file))) throw new Error('FFmpeg の絶対パスが必要です。');
-const ledger = path.resolve('runtime/approved-video-transform-evaluation.jsonl');
-const handle = await open(ledger, 'wx');
-const deadline = Date.now() + 1200000;
-await handle.writeFile(JSON.stringify({ phase: 'start', deadline, maxRequests: 1 }) + '\n'); await handle.close();
+const requestedDeadline = process.env.ATARAXIA_EVAL_DEADLINE_MS === undefined ? Date.now() + 1200000
+  : Number(process.env.ATARAXIA_EVAL_DEADLINE_MS);
+if (!Number.isSafeInteger(requestedDeadline) || requestedDeadline <= Date.now()) throw new Error('評価期限が無効です。');
+const deadline = Math.min(Date.now() + 1200000, requestedDeadline);
 const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-const record = async value => { await appendFile(ledger, JSON.stringify(value) + '\n'); console.log(JSON.stringify(value)); };
-const run = promisify(execFile), isolated = createTestUserDataEnvironment(process.cwd());
+const run = promisify(execFile);
 const observe = createNodeMediaCapacityAdapter({ readGpuInventory: async ({ signal: querySignal }) => {
   const { stdout } = await run('nvidia-smi', [...nvidiaCapacityQueryArguments], { windowsHide: true, timeout: 5000, signal: querySignal });
   return { status: 'complete', devices: parseNvidiaCapacityQuery(stdout) };
 } });
 const checkCapacity = createMediaCapacityApplication({ observe });
+// 容量不足時は依頼枠を消費せず、モデルの再ハッシュや入力作成も行わない。
+if (renewed) {
+  const guideBytes = 512 * 320 * 17 * 3 * 4 * 2;
+  const modelBytes = ['ltxv-2b-098-fp8', 't5xxl-fp16'].map(resolveMediaModelAsset).reduce((sum, item) => sum + item.bytes, 0);
+  const runtimeRoot = path.resolve('runtime');
+  const assessment = await checkCapacity({ phase: 'generation', paths: { destination: runtimeRoot, temporary: runtimeRoot },
+    requirements: { ram_bytes: 24 * 1024 ** 3 + guideBytes, vram_bytes: 8 * 1024 ** 3 + guideBytes,
+      storage_bytes: modelBytes + 2 * 1024 ** 3, temporary_bytes: 0 } }, { signal });
+  if (assessment.status !== 'available') {
+    console.log(JSON.stringify({ phase: 'preflight', status: assessment.status, gpu_state: assessment.gpu_state,
+      checks: assessment.checks.map(({ kind, status, required_bytes, free_bytes }) => ({ kind, status, required_bytes, free_bytes })) }));
+    process.exitCode = 2;
+  }
+}
+if (process.exitCode) throw new Error('Video capacity unavailable before request.');
+const ledger = path.resolve(renewed ? 'runtime/approved-video-transform-renewed-evaluation.jsonl' : 'runtime/approved-video-transform-evaluation.jsonl');
+const handle = await open(ledger, 'wx');
+await handle.writeFile(JSON.stringify({ phase: 'start', deadline, maxRequests: 1 }) + '\n'); await handle.close();
+const isolated = createTestUserDataEnvironment(process.cwd());
+const record = async value => { await appendFile(ledger, JSON.stringify(value) + '\n'); console.log(JSON.stringify(value)); };
 const installer = createManagedAssetRuntime({ root: path.resolve('runtime/managed-media-evaluation-assets'),
   authorize: async () => false, checkCapacity });
 const resources = createMediaResourceCoordinator({ getPolicy: () => 'automatic', getIntent: () => 'evaluation', confirm: async () => false });
@@ -71,7 +93,13 @@ try {
     distinct_frames: new Set(hashes).size });
   await record({ phase: 'complete', calls });
 } catch (error) {
-  await record({ phase: 'failed', calls, code: error.code ?? error.name, message: error.message }); throw error;
+  const assessment = error.assessment;
+  await record({ phase: 'failed', calls, code: error.code ?? error.name, message: error.message,
+    ...(typeof error.reason === 'string' ? { reason: error.reason } : {}),
+    ...(assessment ? { capacity: { status: assessment.status, gpu_state: assessment.gpu_state,
+      checks: assessment.checks?.map(({ kind, status, required_bytes, free_bytes }) =>
+        ({ kind, status, required_bytes, free_bytes })) } } : {}) });
+  throw error;
 } finally {
   await manager.close(); isolated.cleanup();
 }

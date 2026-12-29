@@ -24,6 +24,18 @@
         }
       ],
       "source_tests": [
+        { "path": "src/domain/direct-answer-instructions.js", "tests": ["domain/workflow-model.test.js"] },
+        { "path": "scripts/compare-core-answer-quality.js", "tests": ["domain/core-general-cases.test.js"] },
+        { "path": "scripts/compare-core-work-design.js", "tests": ["domain/core-work-design-comparison.test.js"] },
+        { "path": "scripts/compare-adaptive-workflow.js", "tests": ["domain/core-multiseed-cases.test.js"] },
+        { "path": "src/domain/generation-profiles.js", "tests": ["domain/core-workflow-intent.test.js"] },
+        { "path": "src/domain/request-interpretation.js", "tests": ["domain/core-workflow-intent.test.js"] },
+        { "path": "src/domain/curated-text-models.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/curated-text-model-additions.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/curated-text-model-variants.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/curated-text-model-quantizations.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/text-model-acquisition.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/common-prompt-conditions.js", "tests": ["domain/common-prompt-conditions.test.js"] },
         { "path": "src/domain/image-upscale.js", "tests": ["domain/comfy-image-workflow.test.js"] },
         { "path": "src/domain/video-motion-observation.js", "tests": ["domain/video-motion-observation.test.js"] },
         { "path": "src/domain/manuscript-storyboard.js", "tests": ["domain/manuscript-storyboard.test.js"] },
@@ -623,6 +635,18 @@
         }
       ],
       "source_tests": [
+        { "path": "src/application/llama-cpp-installation.js", "tests": ["application/llama-cpp-backend.test.js"] },
+        { "path": "src/application/local-backend-router.js", "tests": ["application/llama-cpp-backend.test.js"] },
+        { "path": "src/domain/llama-cpp-launch.js", "tests": ["application/llama-cpp-backend.test.js"] },
+        { "path": "src/domain/llama-cpp-release.js", "tests": ["application/llama-cpp-backend.test.js"] },
+        { "path": "src/platform/windows-zip-inventory-extraction.js", "tests": ["application/llama-cpp-backend.test.js"] },
+        { "path": "src/composition/text-model-acquisition-runtime.js", "tests": ["application/text-model-acquisition-runtime.test.js"] },
+        { "path": "src/application/text-model-acquisition.js", "tests": ["application/text-model-acquisition.test.js"] },
+
+        {
+          "path": "src/application/workflow-failure-report.js",
+          "tests": ["application/workflow-failure-report.test.js"]
+        },
         { "path": "src/application/conversation-media-preview.js", "tests": ["application/conversation-media-preview.test.js"] },
         {
           "path": "src/application/media-job-queue.js",
@@ -1122,6 +1146,11 @@
         }
       ],
       "source_tests": [
+        { "path": "src/platform/llama-cpp-release-http.js", "tests": ["platform/llama-cpp-release-http.test.js"] },
+
+        { "path": "src/platform/huggingface-text-model-metadata.js", "tests": ["platform/huggingface-text-model-metadata.test.js"] },
+        { "path": "src/platform/text-model-storage-capacity.js", "tests": ["platform/huggingface-text-model-metadata.test.js"] },
+        { "path": "src/platform/resumable-text-model-stage.js", "tests": ["platform/default-model-download.test.js"] },
         { "path": "src/platform/local-model-availability-adapter.js", "tests": ["platform/local-model-availability.test.js"] },
         {
           "path": "src/platform/media-job-storage.js",
@@ -1184,6 +1213,10 @@
           "tests": ["platform/media-runtime-adapters.test.js"]
         },
         {
+          "path": "scripts/pose-control-fixture.js",
+          "tests": ["platform/media-runtime-adapters.test.js"]
+        },
+        {
           "path": "src/platform/ffmpeg-media-processing.js",
           "tests": ["platform/ffmpeg-media-processing.test.js"]
         },
@@ -1225,7 +1258,13 @@
           ]
         },
         {
-          "path": "src/platform/local-web-read-api.js",
+            "path": "src/platform/lan-web-server.js",
+            "tests": [
+              "platform/lan-web-access-policy.test.js"
+            ]
+          },
+          {
+            "path": "src/platform/local-web-read-api.js",
           "tests": [
             "platform/local-web-read-api.test.js"
           ]
@@ -1307,6 +1346,12 @@
         },
         {
           "path": "src/platform/windows-gui-executable.js",
+          "tests": [
+            "platform/electron-packaging.test.js"
+          ]
+        },
+        {
+          "path": "scripts/windows-version-metadata.js",
           "tests": [
             "platform/electron-packaging.test.js"
           ]
@@ -2114,6 +2159,7 @@
         "electron/managed-media-assets-ipc.test.js",
         "electron/generated-images-ipc.test.js",
         "electron/media-model-catalog-ipc.test.js",
+        "electron/text-model-acquisition-ipc.test.js",
         "electron/project-ipc.test.js",
         "electron/single-instance-lock.test.js",
         "electron/smoke-electron-executable.test.js",
@@ -2122,6 +2168,7 @@
         "electron/window-options.test.js",
         "electron/window-state.test.js",
         "electron/music-ipc.test.js",
+        "electron/audio-origin-authorization.test.js",
         "electron/remote-media-ipc.test.js",
         "electron/mixed-media-goal-ipc.test.js",
         "electron/media-composition-ipc.test.js",
@@ -2133,6 +2180,7 @@
       ],
       "source_roots": [],
       "source_tests": [
+        { "path": "src/electron/text-model-acquisition-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
         {
           "path": "tests-node/electron/packaged-runtime-dependencies.js",
           "tests": [
@@ -2299,13 +2347,14 @@
             "electron/package-entrypoint.test.js"
           ]
         },
-        { "path": "src/electron/music-ipc.js", "tests": ["electron/music-ipc.test.js"] },
+        { "path": "src/electron/media-origin-authorization.js", "tests": ["electron/audio-origin-authorization.test.js"] },
+        { "path": "src/electron/music-ipc.js", "tests": ["electron/music-ipc.test.js", "electron/audio-origin-authorization.test.js"] },
         { "path": "src/electron/remote-media-ipc.js", "tests": ["electron/remote-media-ipc.test.js"] },
         { "path": "src/electron/mixed-media-goal-ipc.js", "tests": ["electron/mixed-media-goal-ipc.test.js"] },
         { "path": "src/electron/media-composition-ipc.js", "tests": ["electron/media-composition-ipc.test.js"] },
         { "path": "src/electron/video-generation-ipc.js", "tests": ["electron/media-composition-ipc.test.js"] },
-        { "path": "src/electron/speech-generation-ipc.js", "tests": ["electron/speech-generation-ipc.test.js"] },
-        { "path": "src/electron/audio-mixing-ipc.js", "tests": ["electron/audio-mixing-ipc.test.js"] },
+        { "path": "src/electron/speech-generation-ipc.js", "tests": ["electron/speech-generation-ipc.test.js", "electron/audio-origin-authorization.test.js"] },
+        { "path": "src/electron/audio-mixing-ipc.js", "tests": ["electron/audio-mixing-ipc.test.js", "electron/audio-origin-authorization.test.js"] },
         { "path": "src/electron/video-edit-ipc.js", "tests": ["electron/video-edit-ipc.test.js"] },
         { "path": "src/electron/audio-gallery-ipc.js", "tests": ["electron/audio-gallery-ipc.test.js"] },
         { "path": "src/electron/temporary-session-ipc.js", "tests": ["electron/temporary-session-ipc.test.js"] },
@@ -2316,6 +2365,9 @@
       "id": "gui-foundation",
       "description": "GUIレイアウト、操作要素、アクセシビリティ、検索、ローカライズ",
       "roots": [
+        "electron/gui-smoke-text-model-acquisition.test.js",
+        "electron/text-model-acquisition-ui.test.js",
+        "electron/media-search-directories-ui.test.js",
         "electron/command-policy-editor.test.js",
         "electron/media-capacity-diagnostics-ui.test.js",
         "electron/agent-permission-wiring.test.js",
@@ -2347,6 +2399,7 @@
         "electron/gui-smoke-web-readiness.test.js",
         "electron/rag-settings-dialog.test.js",
         "electron/gui-smoke-display-settings.test.js",
+        "electron/media-settings-controls.test.js",
         "electron/gui-dialog-probe-selection.test.js",
         "electron/gui-smoke-accessibility.test.js",
         "electron/gui-smoke-forced-colors.test.js",
@@ -2404,6 +2457,7 @@
         "electron/settings-theme-traversal.test.js",
         "electron/workspace-text-layout.test.js",
         "electron/settings-navigation-redesign.test.js",
+        "electron/settings-list-reordering.test.js",
         "electron/shared-destructive-dialog-style-contract.test.js",
         "electron/text-comparison-dialog.test.js",
         "electron/react-model-directories.test.js",
@@ -2420,6 +2474,10 @@
         "assets/ui-icons"
       ],
       "source_tests": [
+        { "path": "src/electron/media-search-directories-ui.js", "tests": ["electron/media-search-directories-ui.test.js"] },
+        { "path": "src/electron/text-model-acquisition-ui.js", "tests": ["electron/text-model-acquisition-ui.test.js"] },
+        { "path": "src/electron/media-model-acquisition-ui.js", "tests": ["electron/text-model-acquisition-ui.test.js"] },
+        { "path": "src/electron/gui-smoke-media-model-acquisition.js", "tests": ["electron/gui-smoke-text-model-acquisition.test.js"] },
         {
           "path": "src/electron/agent-permission-ui.js",
           "tests": [
@@ -2444,6 +2502,7 @@
             "electron/command-policy-editor.test.js"
           ]
         },
+        { "path": "src/electron/settings-list-reordering.js", "tests": ["electron/settings-list-reordering.test.js"] },
         {
           "path": "src/electron/startup-parameters-editor.js",
           "tests": ["electron/application-config-ui-coverage.test.js"]
@@ -2674,6 +2733,10 @@
             "electron/rag-settings-dialog.test.js"
           ]
         },
+        { "path": "src/electron/display-settings-preview.js", "tests": ["electron/media-settings-controls.test.js"] },
+        { "path": "src/electron/media-directory-editor.js", "tests": ["electron/media-settings-controls.test.js"] },
+        { "path": "src/electron/media-input-schemas.js", "tests": ["electron/media-settings-controls.test.js"] },
+        { "path": "src/electron/structured-json-form.js", "tests": ["electron/media-settings-controls.test.js"] },
         {
           "path": "src/electron/gui-smoke-display-settings.js",
           "tests": [
@@ -2697,6 +2760,10 @@
           "tests": [
             "electron/gui-smoke-model-profiles.test.js"
           ]
+        },
+        {
+          "path": "src/electron/gui-smoke-text-model-acquisition.js",
+          "tests": ["electron/gui-smoke-text-model-acquisition.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-mcp-resources.js",
@@ -3016,6 +3083,7 @@
         "electron/settings-new-session-cancel-navigation.test.js",
         "electron/workflow-session-switch-contract.test.js",
         "presentation/snapshot-capacity-status.test.js",
+        "presentation/workflow-failure-presentation.test.js",
         "electron/roleplay-ipc.test.js",
         "electron/roleplay-crop.test.js",
         "electron/session-goal-bindings-ui.test.js",
@@ -3313,6 +3381,10 @@
           ]
         },
         {
+          "path": "src/presentation/workflow-failure-presentation.js",
+          "tests": ["presentation/workflow-failure-presentation.test.js"]
+        },
+        {
           "path": "src/presentation/snapshot-capacity-status.js",
           "tests": [
             "electron/session-snapshot-management-gui-smoke-contract.test.js",
@@ -3388,6 +3460,7 @@
         "electron/media-prompt-language-gui-smoke-contract.test.js",
         "electron/managed-media-assets-ui.test.js",
         "electron/generated-images-ui.test.js",
+        "electron/mixed-media-goal-ui.test.js",
         "electron/media-model-catalog-ui.test.js",
         "electron/microphone-wave-diagnostics.test.js",
         "electron/model-profile-endpoint-fields-gui-smoke-contract.test.js",
@@ -3530,17 +3603,20 @@
           ]
         },
         { "path": "src/electron/music-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/audio-output-observation.js", "tests": ["electron/video-edit-ui.test.js", "electron/audio-mixing-ui.test.js"] },
         { "path": "src/electron/remote-media-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
-        { "path": "src/electron/mixed-media-goal-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
+        { "path": "src/electron/mixed-media-goal-ui.js", "tests": ["electron/mixed-media-goal-ui.test.js"] },
         { "path": "src/electron/gui-smoke-mixed-media-goal.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/media-goal-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/video-generation-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/media-job-presentation.js", "tests": ["electron/generated-images-ui.test.js", "electron/video-edit-ui.test.js"] },
         { "path": "src/electron/media-composition-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/speech-generation-ui.js", "tests": ["electron/speech-generation-ui.test.js"] },
         { "path": "src/electron/audio-mixing-ui.js", "tests": ["electron/audio-mixing-ui.test.js"] },
         { "path": "src/electron/audio-gallery-ui.js", "tests": ["electron/audio-gallery-ui.test.js"] },
         { "path": "src/electron/temporary-session-ui.js", "tests": ["electron/temporary-session-ui.test.js"] },
         { "path": "src/electron/media-gallery-ui.js", "tests": ["electron/media-gallery-ui.test.js"] },
+        { "path": "src/electron/media-page-loading.js", "tests": ["electron/media-gallery-ui.test.js", "electron/video-edit-ui.test.js", "electron/audio-gallery-ui.test.js"] },
         { "path": "src/electron/sound-effect-ui.js", "tests": ["electron/audio-mixing-ui.test.js"] },
         { "path": "src/electron/video-edit-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/gui-smoke-video-edit.js", "tests": ["electron/video-edit-ui.test.js"] },
@@ -3555,6 +3631,7 @@
         "presentation/conversation-latest-action.test.js",
         "electron/saved-response-comparison.test.js",
         "electron/conversation-rendering.test.js",
+        "electron/conversation-row-identity.test.js",
         "electron/conversation-tool-placement.test.js",
         "electron/web-search-dialog-entry.test.js",
         "electron/composer-keyboard-shortcut.test.js",
@@ -3715,7 +3792,7 @@
           ]
         },
         {
-          "path": "src/electron/gui-smoke-message-token-count.js",
+            "path": "src/electron/gui-smoke-message-token-count.js",
           "tests": [
             "electron/gui-smoke-message-token-count.test.js"
           ]
@@ -3805,6 +3882,8 @@
           ]
         },
         { "path": "src/electron/react-conversation-media-preview.js", "tests": ["electron/conversation-rendering.test.js"] },
+        { "path": "src/electron/conversation-row-identity.js", "tests": ["electron/conversation-row-identity.test.js"] },
+        { "path": "src/electron/gui-smoke-conversation-preview.js", "tests": ["electron/conversation-row-identity.test.js"] },
         {
           "path": "src/electron/react-conversation-results.js",
           "tests": [
@@ -4001,6 +4080,7 @@
         "electron/english-locale-smoke-contract.test.js",
         "electron/gui-smoke-bound-operations.test.js",
         "electron/gui-smoke-evidence-contract.test.js",
+        "electron/workspace-media-settings.test.js",
         "electron/gui-hover-state-wait.test.js",
         "electron/gui-hover-reuse-evaluation.test.js",
         "electron/view-transition-restoration.test.js",
@@ -4015,6 +4095,7 @@
         "electron/gui-smoke-viewport.test.js",
         "electron/gui-zoom-smoke-contract.test.js",
         "electron/html-operation-routing-inventory.test.js",
+        "electron/lan-web-ui.test.js",
         "electron/log-directory-opener.test.js",
         "electron/message-token-count-gui-contract.test.js",
         "electron/msty-prompt-library-file-adapter.test.js",
@@ -4242,7 +4323,14 @@
           ]
         },
         {
-          "path": "src/electron/index.html",
+            "path": "src/electron/lan-web-ui.js",
+            "tests": [
+              "electron/lan-web-ui.test.js",
+              "electron/html-operation-routing-inventory.test.js"
+            ]
+          },
+          {
+            "path": "src/electron/index.html",
           "tests": [
             "electron/html-operation-routing-inventory.test.js",
             "electron/english-locale-smoke-contract.test.js"
@@ -4412,6 +4500,10 @@
         {
           "path": "src/electron/workspace-panels.js",
           "tests": ["electron/gui-smoke-evidence-contract.test.js"]
+        },
+        {
+          "path": "src/electron/workspace-media-settings.js",
+          "tests": ["electron/gui-smoke-evidence-contract.test.js", "electron/workspace-media-settings.test.js"]
         },
         {
           "path": "src/electron/gui-smoke-interaction-measurements.js",

@@ -286,19 +286,19 @@ function hasTextComparisonAdapterBinding(controlId, sources) {
 
 function hasMediaEditorBinding(controlId, sources) {
   const groups = [
-    ['remote-media-ui.js', 'remote-media', ['origin', 'payload', 'cost', 'currency', 'id', 'submit', 'lookup', 'cancel', 'receive', 'abort'],
+    ['remote-media-ui.js', 'remote-media', ['origin', 'payload', 'cost', 'currency', 'id', 'record', 'list', 'next', 'submit', 'lookup', 'cancel', 'receive', 'abort'],
       ['[submit, perform(\'submit\')]', '[lookup, perform(\'lookup\')]', '[cancel, perform(\'cancel\')]', '[abort, () =>',
-        "[receive, perform('receive')]", "element.addEventListener('click', handler)", 'payload.value', 'origin.value', 'cost.value', 'currency.value', 'id.value']],
+        "[receive, perform('receive')]", '[list, () => load(null)]', '[next, () => load(cursor)]', '[record, selectRecord]', "element.addEventListener(element === record ? 'change' : 'click', handler)", 'payload.value', 'origin.value', 'cost.value', 'currency.value', 'id.value']],
     ['mixed-media-goal-ui.js', 'mixed-goal', ['plan', 'load', 'example', 'save', 'check', 'run', 'cancel', 'retry-id', 'retry'],
       ['[controls.load, load]', '[controls.example, example]', '[controls.save, save]', '[controls.check, check]',
         '[controls.run, run]', '[controls.retry, retry]', '[controls.cancel, cancel]', "el.addEventListener('click', fn)", 'controls.plan.value', "controls['retry-id'].value"]],
-    ['music-ui.js', 'music', ['form', 'prompt', 'duration', 'bpm', 'key', 'mode', 'style', 'seed', 'volume', 'loop', 'stems', 'vocal', 'score', 'singer', 'decoder', 'styles', 'cancel', 'submit'],
-      ["form.addEventListener('submit', run)", "controls.styles.addEventListener('click', styles)", "controls.cancel.addEventListener('click', cancel)", "controls.prompt.value", "controls[key].value"]],
+    ['music-ui.js', 'music', ['form', 'prompt', 'duration', 'bpm', 'key', 'mode', 'style', 'seed', 'volume', 'loop', 'stems', 'part', 'vocal', 'score', 'singer', 'decoder', 'styles', 'cancel', 'submit'],
+      ["form.addEventListener('submit', run)", "controls.styles.addEventListener('click', styles)", "controls.cancel.addEventListener('click', cancel)", "controls.part.addEventListener('change', changePart)", "controls.prompt.value", "controls[key].value"]],
     ['media-goal-ui.js', 'image-goal', ['plan', 'load', 'template', 'save', 'check', 'dispatch'],
       ["[load, onLoad]", "[template, onTemplate]", "[save, onSave]", "[check, onCheck]", "[dispatch, onDispatch]", "editor.value"]],
     ['video-generation-ui.js', 'video-generation', ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video', 'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'jobs', 'retry'],
       ["[elements.form, 'submit', submit]", "[elements.load, 'click', load]", "[elements.cancel, 'click', cancel]", "elements.prompt.value", "elements[key].value", "elements.image.value"]],
-    ['media-composition-ui.js', 'media-composition', ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'audio', 'subtitles', 'plan', 'run', 'cancel'],
+    ['media-composition-ui.js', 'media-composition', ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-backend', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'generate-remaining', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'scene-number', 'replace-scene', 'audio-number', 'replace-audio', 'audio', 'subtitles', 'plan', 'run', 'cancel'],
       ["[storyScene, 'click', onStoryScene]", "[prepare, 'click', onPrepare]", "[load, 'click', onLoad]", "[source, 'change', update]", "[scene, 'click', add('scene')]", "[audio, 'click', add('audio')]", "[run, 'click', onRun]", "[cancel, 'click', onCancel]", "plan.value", "subtitles.value", "duration.value", "start.value", "gain.value"]],
   ];
   return groups.some(([file, prefix, names, routes]) => {
@@ -307,7 +307,9 @@ function hasMediaEditorBinding(controlId, sources) {
     return sources.some(source => source.name === file
       && source.source.includes("document.querySelector('#" + controlId + "')")
       && routes.every(route => source.source.includes(route))
-      && (file === 'music-ui.js' || file === 'mixed-media-goal-ui.js' || /element\.addEventListener\(event, (?:fn|handler)\)|element\.addEventListener\('click', handler\)/u.test(source.source)));
+      && (file === 'music-ui.js' || file === 'mixed-media-goal-ui.js'
+        || /element\.addEventListener\(event, (?:fn|handler)\)|element\.addEventListener\('click', handler\)/u.test(source.source)
+        || (file === 'remote-media-ui.js' && source.source.includes("element.addEventListener(element === record ? 'change' : 'click', handler)"))));
   });
 }
 
@@ -335,6 +337,13 @@ function hasSharedInputAdapterBinding(controlId, sources) {
   if (['conversation-find-toggle', 'conversation-find-previous', 'conversation-find-next'].includes(controlId)) {
     return sources.some(({ name, source }) => name === 'workspace-panels.js'
       && source.includes("find('" + controlId + "').addEventListener('click'"));
+  }
+  if (controlId === 'operation-toast-action') {
+    return sources.some(({ name, source }) => name === 'project-ui.js'
+      && /actionButton:\s*document\.querySelector\('#operation-toast-action'\)/u.test(source)
+      && /operationToast\.offerAction\(/u.test(source))
+      && sources.some(({ name, source }) => name === 'operation-toast.js'
+        && /actionButton\?\.addEventListener\('click', runAction\)/u.test(source));
   }
   if (controlId === 'operation-toast-undo') {
     return sources.some(({ name, source }) => name === 'project-ui.js'
@@ -608,7 +617,40 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
   const applicationConfigFieldsAreRouted = /querySelectorAll\('\[data-config-path\]'\)/u.test(projectUi)
     && /control\.addEventListener\('change', async \(\) =>/u.test(projectUi)
     && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
+  const gallery = rendererSources.find(({ name }) => name === 'media-gallery-ui.js')?.source ?? '';
   const unconnected = controls.filter((control) => {
+    const displayPreview = rendererSources.find(({ name }) => name === 'display-settings-preview.js')?.source ?? '';
+    if (control.id === 'display-preview-replay' && projectUi.includes('connectDisplaySettingsPreview({')
+        && displayPreview.includes("local('button').addEventListener('click', replay)")) return false;
+    const mediaModelUi = rendererSources.find(({ name }) => name === 'media-model-acquisition-ui.js')?.source ?? '';
+    const mediaModelRoutes = { select: ["select.addEventListener('change'"], preview: ["preview.addEventListener('click'"],
+      install: ["install.addEventListener('click'"], cancel: ["cancel.addEventListener('click'"],
+      register: ["register.addEventListener('click'"] };
+    const mediaRoute = mediaModelRoutes[control.id?.replace('media-model-acquisition-', '')];
+    if (control.id?.startsWith('media-model-acquisition-') && mediaRoute
+        && mediaModelUi.includes("'#media-model-acquisition-' + id")
+        && mediaRoute.every(listener => mediaModelUi.includes(listener))
+        && projectUi.includes('connectMediaModelAcquisition({')) return false;
+    const textModelUi = rendererSources.find(({ name }) => name === 'text-model-acquisition-ui.js')?.source ?? '';
+    if (['recommend', 'catalog-preview', 'preview', 'page', 'license', 'base', 'install', 'cancel'].includes(control.id?.replace('text-model-', ''))
+        && control.id.startsWith('text-model-') && (textModelUi.includes("on('" + control.id.slice('text-model-'.length) + "', 'click'")
+          || (['text-model-page', 'text-model-license'].includes(control.id)
+            && textModelUi.includes("['page', 'license']") && textModelUi.includes("on(kind, 'click'")))
+        && projectUi.includes('connectTextModelAcquisition({')) return false;
+    if (control.id === 'media-gallery-clear-session'
+        && gallery.includes("document.querySelector('#media-gallery-clear-session')")
+        && gallery.includes("clearSession?.addEventListener('click', resetSession)")
+        && gallery.includes('sessionFilter = null; render()')) return false;
+    const galleryAudioRoute = { 'media-gallery-play-audio': ['playAudio', 'previewSelectedAudio'],
+      'media-gallery-export-audio': ['exportAudio', 'saveSelectedAudio'] }[control.id];
+    if (galleryAudioRoute && gallery.includes("document.querySelector('#" + control.id + "')")
+        && gallery.includes(`${galleryAudioRoute[0]}?.addEventListener('click', ${galleryAudioRoute[1]})`)) return false;
+    const lanControls = ['address', 'port', 'auto', 'cert', 'key', 'create-cert', 'export-cert', 'add', 'save', 'start', 'stop',
+      'device-name', 'device-address', 'device-requests', 'issue', 'url', 'copy'];
+    const lanUi = rendererSources.find(({ name }) => name === 'lan-web-ui.js')?.source ?? '';
+    if (lanControls.some(id => control.id === 'lan-web-' + id)
+        && lanUi.includes("document.querySelector('#" + control.id + "')")
+        && lanUi.includes('addEventListener(') && projectUi.includes('initializeLanWebUi(document, window.ataraxia.lanWeb')) return false;
     const temporaryRoute = { 'temporary-session-regenerate': 'regenerateButton', 'temporary-session-close': 'closeButton' }[control.id];
     const temporaryController = rendererSources.find(({ name }) => name === 'temporary-session-ui.js')?.source ?? '';
     if (temporaryRoute && projectUi.includes(`${temporaryRoute}: document.querySelector('#${control.id}')`)

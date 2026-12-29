@@ -6,7 +6,7 @@ test('検証否定後の完了主張を成果物名と再検証案内に置き�
   const output = { response_text: 'The work is done.', role_text: 'Done', result: 'Done' };
   const state = { history: [{ role: 'core', status: 'complete' },
     { role: 'verifier', status: 'complete', result: { verified: false, findings: ['Missing Risks heading.'] } }] };
-  const task = { goal: 'Create brief.md based on source.txt.' };
+  const task = { interpretation: { artifact: { actions: [{ path: 'brief.md', action: 'create' }] } } };
   const ja = normalizeIncompleteReporter(output, task, state, 'Japanese');
   assert.match(ja.response_text, /未完了.*「brief\.md」.*内容と明示条件.*再検証/u);
   assert.doesNotMatch(ja.response_text, /source\.txt|The work is done/u);
@@ -27,7 +27,7 @@ test('未完了報告でも現在のセキュリティ所見と対処を保持�
       findings: ['The configured path is outside the root.'], required_actions: [] } },
     { role: 'verifier', status: 'complete', result: { verified: false } }] };
   const result = normalizeIncompleteReporter({ response_text: 'Done', result: 'done', role_text: 'done' },
-    { goal: 'Create report.md.' }, state, 'English');
+    { interpretation: { artifact: { actions: [{ path: 'report.md', action: 'create' }] } } }, state, 'English');
   assert.match(result.response_text, /incomplete.*"report\.md"/u);
   assert.match(result.response_text, /high/u);
   assert.match(result.response_text, /configured path is outside the root/u);

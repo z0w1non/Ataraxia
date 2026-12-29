@@ -8,6 +8,17 @@ const source = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha2
 const music = { prompt: 'synthetic', duration: 4, bpm: 100, key: 60, mode: 'major', style: 'ambient', seed: 1, volume: 0.4, loop: true };
 const script = { width: 640, height: 360, scenes: [{ source, duration: 5, narration: { text: '合成字幕', speaker: 1 } }], music };
 
+test('絵コンテ生成中の生成元失効で音声を保存しない', async () => {
+  let allowed = true, saves = 0;
+  const prepare = createStoryboardPreparation({ verifySource: async () => true,
+    speech: async () => { allowed = false; return { bytes: renderMusicStems(music).mix }; },
+    music: async () => { throw new Error('Unexpected music.'); },
+    saveAudio: async () => { saves++; return source; }, readAudio: async () => { throw new Error('Unexpected read.'); } });
+  await assert.rejects(prepare(script, { originSession: { project: 'sample', session: 'session-example' },
+    authorizeOrigin: async () => allowed }), /origin is not authorized/u);
+  assert.equal(saves, 0);
+});
+
 test('絵コンテのWindows音声は選択したバックエンドと生成元を保持する', async () => {
   const bytes = renderMusicStems(music).mix;
   let segment, metadata;

@@ -1,15 +1,15 @@
-import { managedMediaAssetIds, resolveManagedMediaAsset } from '../domain/media-backend-assets.js';
+import { managedMediaAssetIds, mediaModelAssets, resolveManagedMediaAsset } from '../domain/media-backend-assets.js';
 
 const id = 'comfyui-nvidia';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
-const channels = ['status', 'install', 'repair', 'cancel'];
+const channels = ['status', 'install', 'repair', 'cancel', 'register'];
 function assetId(value = id) {
   if (!managedMediaAssetIds.includes(value)) throw new TypeError('Unknown media asset.');
   return value;
 }
 
 // 配布元と保存先は Main が固定し、画面からの URL やコマンドを受け取らない。
-export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, confirm }) {
+export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, confirm, registerModel }) {
   if (![getMainWindow, createInstaller, confirm].every(port => typeof port === 'function')) {
     throw new TypeError('Managed media IPC ports are required.');
   }
@@ -54,6 +54,15 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
   ipcMain.handle('ataraxia:media-assets:cancel', async (event, token) => {
     trusted(event);
     if (active && active.token === token) active.controller.abort();
+  });
+  ipcMain.handle('ataraxia:media-assets:register', async (event, requestedId) => {
+    trusted(event);
+    const model = mediaModelAssets.find(item => item.id === requestedId && ['transcription', 'embedding'].includes(item.kind));
+    if (!model || typeof registerModel !== 'function') throw new TypeError('Unsupported model registration.');
+    if (active) throw new Error('Media asset installation is active.');
+    const installed = await installer.inspect(model.id);
+    if (!installed) throw new Error('Model is not installed.');
+    return registerModel(model.kind, installed.directory);
   });
   return () => {
     active?.controller.abort();

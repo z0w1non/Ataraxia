@@ -1,4 +1,19 @@
 const boundedText = value => typeof value === 'string' && value.length <= 16000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value);
+
+// 保存記録と依頼の一致を再開時と品質評価時で共通に検査する。
+export function matchesImageGenerationRequest(metadata, request) {
+  if (!metadata || !request) return false;
+  return metadata.modelId === request.modelId
+    && ['prompt', 'width', 'height', 'steps', 'cfg', 'seed'].every(key => metadata[key] === request[key])
+    && (metadata.negative ?? '') === (request.negative ?? '')
+    && (metadata.parentId ?? null) === (request.parentId ?? null)
+    && JSON.stringify(metadata.edit ?? null) === JSON.stringify(request.edit ?? null)
+    && ['id', 'strength'].every(key => (metadata.lora?.[key] ?? null) === (request.lora?.[key] ?? null))
+    && ['id', 'imageId', 'strength', 'start', 'end'].every(key => (metadata.control?.[key] ?? null) === (request.control?.[key] ?? null))
+    && JSON.stringify(metadata.originSession ?? null) === JSON.stringify(request.originSession ?? null)
+    && (!request.workflowId || request.workflowId === 'standard' || metadata.workflow?.id === request.workflowId)
+    && (request.workflowVersion === undefined || metadata.workflow?.version === request.workflowVersion);
+}
 export function validateImageLora(value) {
   if (value == null) return null;
   if (typeof value.id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(value.id)

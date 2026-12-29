@@ -3,10 +3,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld(
   'ataraxia',
   Object.freeze({
+    lanWeb: (operation, input) => ipcRenderer.invoke('ataraxia:lan-web', operation, input),
     videoGeneration: Object.freeze({
-      images: () => ipcRenderer.invoke('ataraxia:video-generation:images'),
-      videos: () => ipcRenderer.invoke('ataraxia:video-generation:videos'),
-      audios: () => ipcRenderer.invoke('ataraxia:video-generation:audios'),
+      images: offset => ipcRenderer.invoke('ataraxia:video-generation:images', ...(offset === undefined ? [] : [offset])),
+      videos: offset => ipcRenderer.invoke('ataraxia:video-generation:videos', ...(offset === undefined ? [] : [offset])),
+      audios: offset => ipcRenderer.invoke('ataraxia:video-generation:audios', ...(offset === undefined ? [] : [offset])),
       jobs: () => ipcRenderer.invoke('ataraxia:video-generation:jobs'),
       enqueue: input => ipcRenderer.invoke('ataraxia:video-generation:enqueue', input),
       retryQueued: id => ipcRenderer.invoke('ataraxia:video-generation:retry-queued', id),
@@ -24,6 +25,7 @@ contextBridge.exposeInMainWorld(
       cancel: () => ipcRenderer.invoke('ataraxia:mixed-goal:cancel')
     }),
     remoteMedia: Object.freeze({
+      list: after => ipcRenderer.invoke('ataraxia:remote-media:list', after),
       submit: input => ipcRenderer.invoke('ataraxia:remote-media:submit', input),
       lookup: input => ipcRenderer.invoke('ataraxia:remote-media:lookup', input),
       cancel: input => ipcRenderer.invoke('ataraxia:remote-media:cancel', input),
@@ -37,7 +39,7 @@ contextBridge.exposeInMainWorld(
       cancel: () => ipcRenderer.invoke('ataraxia:media-composition:cancel')
     }),
     audioGallery: Object.freeze({
-      list: () => ipcRenderer.invoke('ataraxia:audio-gallery:list'),
+      list: offset => ipcRenderer.invoke('ataraxia:audio-gallery:list', ...(offset === undefined ? [] : [offset])),
       import: kind => ipcRenderer.invoke('ataraxia:audio-gallery:import', kind),
       preview: ref => ipcRenderer.invoke('ataraxia:audio-gallery:preview', ref),
       thumbnail: ref => ipcRenderer.invoke('ataraxia:audio-gallery:thumbnail', ref),
@@ -47,7 +49,7 @@ contextBridge.exposeInMainWorld(
       cancel: () => ipcRenderer.invoke('ataraxia:audio-gallery:cancel')
     }),
     videoEdit: Object.freeze({
-      list: () => ipcRenderer.invoke('ataraxia:video-edit:list'),
+      list: offset => ipcRenderer.invoke('ataraxia:video-edit:list', ...(offset === undefined ? [] : [offset])),
       select: origin => origin ? ipcRenderer.invoke('ataraxia:video-edit:select', origin) : ipcRenderer.invoke('ataraxia:video-edit:select'),
       run: input => ipcRenderer.invoke('ataraxia:video-edit:run', input),
       quality: input => ipcRenderer.invoke('ataraxia:video-edit:quality', input),
@@ -93,7 +95,8 @@ contextBridge.exposeInMainWorld(
         upscale: input => ipcRenderer.invoke('ataraxia:generated-images:upscale', input),
         removeBackground: input => ipcRenderer.invoke('ataraxia:generated-images:remove-background', input),
         cancel: () => ipcRenderer.invoke('ataraxia:generated-images:cancel'),
-        list: () => ipcRenderer.invoke('ataraxia:generated-images:list'),
+        list: offset => offset === undefined ? ipcRenderer.invoke('ataraxia:generated-images:list')
+          : ipcRenderer.invoke('ataraxia:generated-images:list', offset),
         importReference: () => ipcRenderer.invoke('ataraxia:generated-images:import-reference'),
         setFavorite: (id, favorite) => ipcRenderer.invoke('ataraxia:generated-images:favorite', id, favorite),
         revoke: id => ipcRenderer.invoke('ataraxia:generated-images:revoke', id),
@@ -109,8 +112,23 @@ contextBridge.exposeInMainWorld(
         retry: id => ipcRenderer.invoke('ataraxia:generated-images:retry', id),
         cancelJob: id => ipcRenderer.invoke('ataraxia:generated-images:cancel-job', id),
       }),
+    textModels: Object.freeze({
+      list: () => ipcRenderer.invoke('ataraxia:text-models:list'),
+      recommend: options => ipcRenderer.invoke('ataraxia:text-models:recommend', options),
+      preview: input => ipcRenderer.invoke('ataraxia:text-models:preview', input),
+      catalogPreview: index => ipcRenderer.invoke('ataraxia:text-models:catalog-preview', index),
+      install: input => ipcRenderer.invoke('ataraxia:text-models:install', input),
+      cancel: () => ipcRenderer.invoke('ataraxia:text-models:cancel'),
+      link: input => ipcRenderer.invoke('ataraxia:text-models:link', input),
+      onProgress: listener => {
+        const receive = (_event, value) => listener(value);
+        ipcRenderer.on('ataraxia:text-models:progress', receive);
+        return () => ipcRenderer.removeListener('ataraxia:text-models:progress', receive);
+      },
+    }),
     mediaModels: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:media-models:list'),
+      files: () => ipcRenderer.invoke('ataraxia:media-models:files'),
       select: input => ipcRenderer.invoke('ataraxia:media-models:select', input),
       copy: input => ipcRenderer.invoke('ataraxia:media-models:copy', input),
         move: input => ipcRenderer.invoke('ataraxia:media-models:move', input),
@@ -122,6 +140,7 @@ contextBridge.exposeInMainWorld(
       backendStatus: () => ipcRenderer.invoke('ataraxia:comfy-management:status'),
       backendAction: action => ipcRenderer.invoke('ataraxia:comfy-management:action', action),
       status: id => ipcRenderer.invoke('ataraxia:media-assets:status', id),
+      registerModel: id => ipcRenderer.invoke('ataraxia:media-assets:register', id),
       repair: id => ipcRenderer.invoke('ataraxia:media-assets:repair', id),
       install: (resumeId, id, token) => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId, id, token),
       cancel: token => ipcRenderer.invoke('ataraxia:media-assets:cancel', token),
@@ -392,6 +411,16 @@ contextBridge.exposeInMainWorld(
       getScopedParameters: context => ipcRenderer.invoke('ataraxia:models:scoped-read', context),
       setScopedParameters: input => ipcRenderer.invoke('ataraxia:models:scoped-write', input),
       selectKoboldCppBuild: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:select-koboldcpp-build', requestedBuild),
+        getLlamaCppStatus: () => ipcRenderer.invoke('ataraxia:models:llama-cpp-status'),
+        installLlamaCpp: () => ipcRenderer.invoke('ataraxia:models:install-llama-cpp'),
+        startLlamaCpp: () => ipcRenderer.invoke('ataraxia:models:start-llama-cpp'),
+        stopLlamaCpp: () => ipcRenderer.invoke('ataraxia:models:stop-llama-cpp'),
+        onLlamaCppStatusChanged: callback => {
+          if (typeof callback !== 'function') throw new TypeError('Status callback must be a function.');
+          const listener = (_event, status) => callback(status);
+          ipcRenderer.on('ataraxia:models:llama-cpp-status-changed', listener);
+          return () => ipcRenderer.removeListener('ataraxia:models:llama-cpp-status-changed', listener);
+        },
       installKoboldCpp: (requestedBuild) => ipcRenderer.invoke('ataraxia:models:install-koboldcpp', requestedBuild),
       startKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:start-koboldcpp'),
       stopKoboldCpp: () => ipcRenderer.invoke('ataraxia:models:stop-koboldcpp'),
@@ -520,6 +549,7 @@ contextBridge.exposeInMainWorld(
       changeHistory: () => ipcRenderer.invoke('ataraxia:configuration-change:list'),
       restoreChanges: (id, context) => ipcRenderer.invoke('ataraxia:configuration-change:restore', id, context),
       set: (path, value) => ipcRenderer.invoke('ataraxia:application-config:set', path, value),
+      chooseMediaModelDirectory: () => ipcRenderer.invoke('ataraxia:application-config:choose-media-model-directory'),
       reset: () => ipcRenderer.invoke('ataraxia:application-config:reset'),
       openDataDirectory: () => ipcRenderer.invoke('ataraxia:application-config:open-data-directory'),
       openRelatedDirectory: target => ipcRenderer.invoke('ataraxia:directory:open-related', target),

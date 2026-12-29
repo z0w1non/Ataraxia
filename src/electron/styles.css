@@ -24,6 +24,7 @@
   --control-group-padding: 0.9rem;
   --control-dialog-padding: 1.125rem;
   --field-gap: 0.2rem;
+  --group-gap: 0.75rem;
   --field-padding-block: 0.2rem;
   --icon-size: 1.35rem;
 }
@@ -177,11 +178,15 @@ textarea.ui-textarea {
   padding: var(--control-textarea-padding);
 }
 
-fieldset.ui-group {
+/* グループ枠の輪郭は設定・ダイアログ・動的な入力群で共有する。 */
+fieldset, .settings-group {
   border: 1px solid var(--border, #666666);
   border-radius: var(--panel-radius);
   box-sizing: border-box;
   margin: 0;
+}
+fieldset {
+  min-inline-size: 0;
   padding: var(--control-group-padding);
 }
 fieldset.ui-group > legend {
@@ -200,6 +205,8 @@ label.ui-label { margin: 0; }
   padding-block: var(--field-padding-block);
 }
 .ui-field > :where(label, input, select, textarea) { margin: 0; }
+.ui-stack, #roleplay-profiles, .roleplay-selection-form { display: grid; gap: var(--group-gap); }
+.ui-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--group-gap); }
 .ui-field:has(> [hidden]):not(:has(> :not([hidden]))) { display: none; }
 details.ui-disclosure { margin: 0; border-radius: var(--panel-radius); }
 summary.ui-disclosure-trigger { margin: 0; padding: var(--control-padding-block) var(--control-input-padding-inline); }
@@ -240,6 +247,84 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
   gap: 0.2rem;
   margin-block: 0.75rem;
 }
+
+.display-settings-preview {
+  --preview-gap: 0.75rem;
+  --preview-padding: 0.75rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.65rem;
+  margin-block: 1rem 1.5rem;
+  padding: var(--control-group-padding);
+  border: 1px solid var(--border, #666);
+  border-radius: var(--panel-radius);
+}
+.display-settings-preview[data-density="compact"] { --preview-gap: 0.35rem; --preview-padding: 0.4rem; }
+.display-settings-preview[data-density="comfortable"] { --preview-gap: 1.1rem; --preview-padding: 1.1rem; }
+.display-settings-preview[data-font-family="system"] { font-family: system-ui, sans-serif; }
+.display-settings-preview[data-font-family="accessible"] { font-family: 'Ataraxia BIZ UD', 'Yu Gothic UI', Meiryo, system-ui, sans-serif; }
+.display-preview-stage {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 3fr);
+  gap: var(--preview-gap);
+  padding: var(--preview-padding);
+  border-radius: var(--control-radius);
+  background: linear-gradient(135deg, var(--accent, #777), var(--app-background, #171717) 75%);
+}
+.display-preview-project, .display-preview-conversation {
+  min-width: 0;
+  background: color-mix(in srgb, var(--surface, #303030) var(--gui-panel-opacity, 80%), transparent);
+  backdrop-filter: blur(var(--gui-panel-blur, 0px));
+  border: 1px solid var(--border, #666);
+  border-radius: var(--control-radius);
+  padding: var(--preview-padding);
+}
+.display-preview-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--preview-gap);
+  font-size: var(--preview-font-size, 14px);
+  max-height: 18rem;
+  overflow: auto;
+}
+.display-preview-message {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: var(--preview-padding);
+  border: 1px solid var(--border, #666);
+  border-radius: var(--control-radius);
+  background: var(--panel, #303030);
+  overflow-wrap: anywhere;
+}
+.display-preview-message[data-kind="request"] {
+  align-self: end;
+  max-width: min(75%, var(--preview-width, 100%), var(--preview-max-width, 72ch));
+}
+.display-preview-avatar {
+  display: grid;
+  place-items: center;
+  width: var(--roleplay-icon-size, 32px);
+  height: var(--roleplay-icon-size, 32px);
+  flex: none;
+  border-radius: var(--control-radius);
+  background: var(--surface, #444);
+}
+.display-preview-message small { color: var(--secondary-text, inherit); }
+.display-preview-workflow { display: block; margin-block-start: 0.35em; }
+.display-settings-preview [hidden] { display: none !important; }
+.display-settings-preview[data-time-on-hover="true"] .display-preview-message:not(:hover):not(:focus-within) :is(.display-preview-time, .display-preview-duration) { visibility: hidden; }
+.preview-fading { animation: display-preview-fade var(--preview-fade, 120ms) ease-out; }
+@keyframes display-preview-fade { from { opacity: 0; } to { opacity: 1; } }
+.display-settings-preview[data-reduce-motion="true"] .preview-fading { animation: none; }
+@media (max-width: 600px) { .display-preview-stage { grid-template-columns: minmax(0, 1fr); } }
+.structured-json-form, .structured-json-row, .structured-json-item { display: grid; gap: var(--field-gap, 0.2rem); min-width: 0; }
+.structured-json-form { gap: var(--group-gap, 0.75rem); }
+.structured-json-group { min-width: 0; display: grid; gap: var(--field-gap, 0.2rem); padding: var(--control-group-padding); border: 1px solid var(--border, #666); border-radius: var(--control-radius); }
+.structured-json-advanced > summary { cursor: pointer; }
 .display-surface-settings > label { grid-column: 1 / -1; }
 .background-image-gallery {
   display: grid;
@@ -296,6 +381,17 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
 .roleplay-dialog { width: min(42rem, calc(100vw - 2rem)); }
 .roleplay-profile-row { display: flex; align-items: center; gap: 0.5rem; }
 .roleplay-profile-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.startup-parameter-header, .settings-group.startup-parameter-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr) 2.75rem;
+  align-items: center; gap: var(--field-gap, 0.2rem);
+  padding: 0.35rem 0.5rem 0.35rem 3.25rem;
+  box-sizing: border-box;
+}
+.startup-parameter-header { border: 1px solid transparent; }
+.startup-parameter-row > :is(input, select) { min-width: 0; width: 100%; }
+.startup-parameter-row > .ui-input:is([type="checkbox"]) { width: auto; justify-self: start; }
+#startup-parameter-rows { display: grid; gap: var(--field-gap, 0.2rem); }
+.startup-parameter-header[hidden] { display: none; }
 .roleplay-icon-preview { width: 5rem; height: 5rem; object-fit: contain; }
 #gui-background-status:empty { display: none; }
 
@@ -558,11 +654,8 @@ header { display: flex; justify-content: flex-end; }
   padding: 1rem;
 }
 .settings-group {
-  border: 1px solid var(--border, #c8c8c8);
-  border-radius: var(--panel-radius);
   color: var(--primary-text, #141414);
   font-weight: 400;
-  margin: 0;
   padding: 1rem;
 }
 .settings-group legend { font-weight: 400; }
@@ -592,12 +685,43 @@ header { display: flex; justify-content: flex-end; }
   gap: var(--settings-nav-icon-gap); text-align: start; border: 0;
   padding-inline-start: calc(var(--control-padding-inline) + var(--settings-nav-icon-size) + var(--settings-nav-icon-gap));
 }
-.settings-subpages .settings-subpage::before {
-  content: ""; flex: 0 0 var(--settings-nav-icon-size);
-  width: var(--settings-nav-icon-size); height: var(--settings-nav-icon-size);
-  background: currentColor;
-  mask: url("../../assets/ui-icons/dialog-text.svg") center / contain no-repeat;
+button[data-icon="web-access"] { --ui-action-mask: url("../../assets/ui-icons/web-access.svg"); }
+button[data-icon="media-generation"] { --ui-action-mask: url("../../assets/ui-icons/media-generation.svg"); }
+button[data-icon="json-repair"] { --ui-action-mask: url("../../assets/ui-icons/json-repair.svg"); }
+button[data-icon="parameters-review"] { --ui-action-mask: url("../../assets/ui-icons/parameters-review.svg"); }
+button[data-icon="external-link"] { --ui-action-mask: url("../../assets/ui-icons/external-link.svg"); }
+button[data-icon="stop"] { --ui-action-mask: url("../../assets/ui-icons/stop.svg"); }
+button[data-icon="import-confirm"] { --ui-action-mask: url("../../assets/ui-icons/import-confirm.svg"); }
+button[data-icon="image-center"] { --ui-action-mask: url("../../assets/ui-icons/image-center.svg"); }
+button[data-icon="tag-replace"] { --ui-action-mask: url("../../assets/ui-icons/tag-replace.svg"); }
+button[data-icon="generate-text"] { --ui-action-mask: url("../../assets/ui-icons/generate-text.svg"); }
+button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reorder.svg"); }
+.settings-reorder-item {
+  position: relative; min-width: 0; padding-inline-start: 3.25rem;
+  border-radius: var(--panel-radius);
+  transition: background-color 200ms ease, outline-color 200ms ease;
 }
+.settings-reorder-item:hover, .settings-reorder-item:focus-within {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+.settings-reorder-item.settings-reorder-dragging { opacity: 0.65; }
+.settings-reorder-item.settings-reorder-over {
+  background-color: color-mix(in srgb, var(--accent-color, Highlight) 18%, transparent);
+  outline: 1px solid var(--accent-color, Highlight);
+  outline-offset: -1px;
+}
+.settings-reorder-handle {
+  position: absolute; inset-inline-start: 0.15rem; top: 50%; transform: translateY(-50%);
+  cursor: grab; background: transparent; border: 0;
+}
+.settings-reorder-handle:active { cursor: grabbing; }
+.settings-reorder-handle::before {
+  content: ""; display: inline-block; flex: 0 0 1.1rem; width: 1.1rem; height: 1.1rem;
+  background: currentColor; mask: var(--ui-action-mask) center / contain no-repeat;
+}
+.settings-order-list, .settings-order-row { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+.model-directory-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.model-directory-list > li > span { overflow-wrap: anywhere; min-width: 0; }
 .media-gallery-thumbnail { max-width: min(180px, 100%); max-height: 120px; object-fit: contain; }
 .media-gallery-thumbnail[hidden] { display: none; }
 #settings-navigation :is([role="tab"], .settings-subpage) {
@@ -647,6 +771,32 @@ header { display: flex; justify-content: flex-end; }
 #settings-navigation [role="tab"][data-icon="import"]::before { mask-image: url("../../assets/ui-icons/import.svg"); }
 #settings-navigation [role="tab"][data-icon="search"]::before { mask-image: url("../../assets/ui-icons/search.svg"); }
 #settings-content, #settings-content > section { min-width: 0; }
+/* 設定内の項目間隔は親で管理し、ラベルと入力は ui-field でまとめる。 */
+#settings-content > section,
+#settings-content :where(.ui-disclosure[data-static-group], form:has(> .ui-field), fieldset.settings-group) {
+  display: grid;
+  gap: var(--group-gap);
+  min-width: 0;
+}
+#settings-content :where(.ui-disclosure[data-static-group], form:has(> .ui-field), fieldset.settings-group) > :is(h3, p, pre) {
+  margin-block: 0;
+}
+#settings-content :where(.ui-disclosure[data-static-group], form:has(> .ui-field), fieldset.settings-group) > button {
+  justify-self: start;
+}
+#settings-content :is(.ui-action-group, .ui-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--group-gap);
+}
+#settings-content :is(.ui-action-group, .ui-actions):has(> .ui-field) {
+  display: grid;
+  align-items: stretch;
+}
+#settings-content :is(.ui-action-group, .ui-actions):has(> .ui-field) > button {
+  justify-self: start;
+}
 #settings-panel textarea.ui-textarea {
   max-height: max(7rem, calc(100dvh - var(--settings-search-inset, 5rem) - 1rem));
 }
@@ -987,6 +1137,8 @@ header { display: flex; justify-content: flex-end; }
 .workspace-details-header { justify-content: space-between; }
 .workspace-details-header h2 { margin: 0; }
 .workspace-details .workspace-detail-section { display: grid; gap: var(--field-gap); margin-block-start: 1rem; }
+.workspace-media-fields { display: grid; gap: var(--field-gap); min-width: 0; }
+.workspace-media-fields .ui-field { min-width: 0; }
 .workspace-detail-section h3, .workspace-detail-section p { margin: 0; overflow-wrap: anywhere; }
 .workspace-detail-section [hidden] { display: none; }
 .workspace-details details label { display: grid; }
@@ -1582,8 +1734,6 @@ span.ui-status-indicator {
 }
 
 #model-profile-editor-form fieldset {
-  border: 1px solid var(--border, #666666);
-  border-radius: var(--panel-radius);
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
@@ -2812,6 +2962,7 @@ summary[data-role-icon="session_namer"] { --role-icon: url("../../assets/role-ic
 
 .conversation-markdown-body {
   color: var(--primary-text, #f5f5f5);
+  line-height: 1.7;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -2826,7 +2977,9 @@ summary[data-role-icon="session_namer"] { --role-icon: url("../../assets/role-ic
 .conversation-markdown-body pre,
 .conversation-markdown-body code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conversation-markdown-body blockquote { border-inline-start: 3px solid var(--accent, #8db7ff); margin-inline: 0; padding-inline-start: 0.75rem; }
-.conversation-markdown-body .markdown-list { margin-block: 0 0.75rem; padding-inline-start: 1.5rem; }
+.conversation-markdown-body .markdown-list { line-height: inherit; margin-block: 0.5rem; padding-inline-start: 1.5rem; }
+.conversation-markdown-body .markdown-list > li { line-height: inherit; margin-block: 0; }
+.conversation-markdown-body .markdown-list .markdown-list { margin-block: 0; }
 .conversation-markdown-body .markdown-list-task { list-style: none; padding-inline-start: 0; }
 .conversation-markdown-body table { border-collapse: collapse; max-width: 100%; }
 .conversation-markdown-body th,
@@ -3586,7 +3739,7 @@ dialog.ui-dialog button.icon-button::before { flex: none; }
 .roleplay-profile-icon { width: 2.5rem; flex: none; }
 .roleplay-selection-list { max-height: 14rem; overflow: auto; display: grid; gap: 0.25rem; }
 .roleplay-selection-option { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; overflow-wrap: anywhere; }
-.roleplay-selection { min-width: 0; margin-block: 0.5rem; }
+.roleplay-selection { min-width: 0; margin: 0; }
 .roleplay-crop-preview { display: block; margin-inline: auto; max-width: 100%; max-height: 18rem; width: auto; height: auto; touch-action: none; cursor: move; }
 .conversation-roleplay-avatar { width: var(--roleplay-icon-size, 32px); display: block; }
 li[data-entry-kind="user_query"] > .conversation-roleplay-avatar { position: absolute; top: 0; }
@@ -3923,3 +4076,9 @@ dialog.ui-dialog button.button-with-icon[data-icon="text-insert"]::before { mask
 .temporary-session-active #continue-reporter,
 .temporary-session-active #request-queue-panel,
 .temporary-session-active #conversation-session-controls > .conversation-header-actions { display: none !important; }
+.text-model-details {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.text-model-details:empty { display: none; }

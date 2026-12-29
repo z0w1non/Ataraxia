@@ -6,8 +6,10 @@ export function parseCoreBenchmarkArguments(args) {
   let benchmarkFile = 'core-workflow-benchmark.json';
   let all = false;
   let explicitFile = false;
+  let decisionsStdin = false;
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '--json') json = true;
+    else if (args[index] === '--decisions-stdin') decisionsStdin = true;
     else if (args[index] === '--all') all = true;
     else if (args[index] === '--benchmark-file') { benchmarkFile = args[++index]; explicitFile = true; }
     else if (args[index] === '--minimum-accuracy-percent') {
@@ -17,7 +19,7 @@ export function parseCoreBenchmarkArguments(args) {
     } else throw new Error(`不明な引数です: ${args[index]}`);
   }
   if (all && explicitFile) throw new Error('--all と --benchmark-file は同時に指定できません。');
-  return { json, minimum, benchmarkFile, all };
+  return { json, minimum, benchmarkFile, all, ...(decisionsStdin ? { decisionsStdin } : {}) };
 }
 
 export function resolveBenchmarkFilePath(repositoryRoot, fileName) {

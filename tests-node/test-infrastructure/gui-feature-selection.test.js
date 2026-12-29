@@ -22,8 +22,9 @@ test('設定専用スモークの変更は一度だけ設定検証を選び、�
   const drawers = 'src/electron/gui-smoke-settings-drawers.js';
   const policy = 'src/electron/gui-smoke-command-policy.js';
   const media = 'src/electron/gui-smoke-media.js';
+  assert.deepEqual(selectGuiSmokeFeatures([drawers, drawers]), ['settings-layout']);
   assert.deepEqual(selectGuiSmokeFeatures([drawers, policy, drawers]), ['settings']);
-  assert.deepEqual(selectGuiSmokeFeatures([media, drawers]), ['settings', 'media']);
+  assert.deepEqual(selectGuiSmokeFeatures([media, drawers]), ['settings-layout', 'media']);
   assert.equal(selectGuiSmokeFeatures([drawers], { deletedPaths: [drawers] }), null);
   assert.equal(selectGuiSmokeFeatures([drawers, 'src/electron/gui-smoke-state-wait.js']), null);
 });

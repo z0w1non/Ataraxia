@@ -85,10 +85,46 @@ export async function inspectWorkspacePanels() {
     else resize.dispatchEvent(new KeyboardEvent('keydown', { key: increase ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }));
     await waitFor('details_width', originalWidth);
     const sections = [...panel.querySelectorAll('.workspace-detail-section')];
-    if (sections.length !== 2 || sections.some(section => !section.querySelector('h3') || !section.getClientRects().length)
+    if (sections.length !== 3 || sections.some(section => !section.querySelector('h3') || !section.getClientRects().length)
         || !find('workspace-execution-status').textContent
         || (find('workspace-artifacts-open').hidden === find('workspace-artifacts-empty').hidden)) {
       throw new Error('Details sections are not visible together.');
+    }
+    const kind = find('workspace-media-kind'), initialKind = kind.value;
+    const imageWidth = find('generated-image-width'), initialWidth = imageWidth.value;
+    const series = find('generated-image-series'), initialSeries = series.checked;
+    try {
+      kind.value = 'image'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+      const width = find('workspace-media-generated-image-width');
+      if (!width || !find('workspace-media-generated-image-model') || !find('workspace-media-generated-image-workflow')) {
+        throw new Error('Image settings are missing from details.');
+      }
+      width.value = '800'; width.dispatchEvent(new Event('input', { bubbles: true }));
+      if (imageWidth.value !== '800') throw new Error('Media settings did not update the generation form.');
+      const seriesMirror = find('workspace-media-generated-image-series');
+      seriesMirror.click();
+      if (series.checked === initialSeries) throw new Error('Media checkbox did not update the generation form.');
+      series.checked = initialSeries; series.dispatchEvent(new Event('change', { bubbles: true }));
+      if (seriesMirror.checked !== initialSeries) throw new Error('Media checkbox did not refresh from the generation form.');
+      kind.value = 'video'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!find('workspace-media-video-generation-frames') || !find('workspace-media-video-generation-lip-sync')
+          || !find('workspace-media-video-generation-image')) throw new Error('Video settings are missing from details.');
+      kind.value = 'music'; kind.dispatchEvent(new Event('change', { bubbles: true }));
+      const part = find('music-part'), vocal = find('music-vocal'), initialPart = part.value, initialVocal = vocal.checked;
+      try {
+        const partMirror = find('workspace-media-music-part'), vocalMirror = find('workspace-media-music-vocal');
+        if (!partMirror || !vocalMirror) throw new Error('Music settings are missing from details.');
+        partMirror.value = 'bass'; partMirror.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+        if (part.value !== 'bass' || !vocal.disabled || !vocalMirror.disabled) throw new Error('Music part did not update the generation form.');
+      } finally {
+        part.value = initialPart; part.dispatchEvent(new Event('change', { bubbles: true }));
+        vocal.checked = initialVocal; vocal.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } finally {
+      imageWidth.value = initialWidth; imageWidth.dispatchEvent(new Event('input', { bubbles: true }));
+      series.checked = initialSeries; series.dispatchEvent(new Event('change', { bubbles: true }));
+      kind.value = initialKind; kind.dispatchEvent(new Event('change', { bubbles: true }));
     }
     const conversation = find('conversation-panel');
     // 検索欄へのフォーカスによるスクロールとレイアウト変更を区別する。

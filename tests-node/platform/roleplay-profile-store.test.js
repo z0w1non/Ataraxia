@@ -22,7 +22,7 @@ test('ペルソナとキャラクターをPNGに保存し更新・削除でき�
     createId: () => '123e4567-e89b-12d3-a456-' + String(++n).padStart(12, '0') });
   const profile = await store.save({ kind: 'character', name: '花', description: '{{user}}の友人' });
   assert.equal(profile.has_icon, false);
-  assert.deepEqual(readPngMetadata([...files.values()][0]), profile);
+  assert.deepEqual(readPngMetadata([...files.values()][0]), { ...profile, display_order: 1 });
   await store.save({ ...profile, name: '花子' });
   assert.equal((await store.list())[0].name, '花子');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
@@ -30,11 +30,14 @@ test('ペルソナとキャラクターをPNGに保存し更新・削除でき�
   assert.equal((await store.list()).length, 1);
   assert.match(await store.iconSource('character', profile.id), /^data:image\/png;base64,/u);
   assert.match(await store.icon('character', profile.id), /^data:image\/png;base64,/u);
-  const duplicate = await store.save({ copyFromId: profile.id, kind: 'character', name: '花子の複製', description: '編集した説明' });
+  const duplicate = await store.save({ copyFromId: profile.id, kind: 'character', name: 'A', description: '編集した説明' });
   assert.notEqual(duplicate.id, profile.id);
   assert.equal(duplicate.has_icon, true);
   assert.match(await store.iconSource('character', duplicate.id), /^data:image\/png;base64,/u);
   assert.equal((await store.list()).find(item => item.id === profile.id).name, '花子');
+  assert.deepEqual((await store.list()).map(item => item.id), [profile.id, duplicate.id]);
+  await store.save({ ...profile, name: 'Z' });
+  assert.deepEqual((await store.list()).map(item => item.id), [profile.id, duplicate.id]);
   await assert.rejects(store.save({ id: profile.id, copyFromId: profile.id, kind: 'character', name: '不正', description: '' }));
   await assert.rejects(store.save({ copyFromId: profile.id, kind: 'persona', name: '不正', description: '' }));
   await store.remove('character', duplicate.id);

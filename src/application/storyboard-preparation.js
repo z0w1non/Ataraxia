@@ -1,6 +1,6 @@
 import { validateMediaComposition } from '../domain/media-composition.js';
 import { validateStoryboard } from '../domain/media-storyboard.js';
-import { validateMediaCheckpoint } from '../domain/media-checkpoint.js';
+import { validateMediaCheckpoint, validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { joinSpeechWaves } from '../domain/speech-plan.js';
 import { validateVideoSubtitles } from '../domain/video-edit.js';
 
@@ -46,13 +46,16 @@ export function createStoryboardPreparation({ verifySource, speech, music, saveA
     cached.set(key, { ref, cues: output.cues });
     return { ref, bytes, cues: output.cues };
   }
-  return async function prepare(input, { signal, originSession } = {}) {
+  return async function prepare(input, { signal, originSession, authorizeOrigin = async () => false } = {}) {
+    originSession = validateMediaOriginSession(originSession);
     const script = validateStoryboard(input);
     const linesByScene = script.scenes.map(scene => scene.narration ? narrationLines(scene.narration.text) : []);
     const allLines = linesByScene.flat();
     // 字幕の制約は音声生成前に確認する。
     validateVideoSubtitles(allLines.map((text, index) => ({ start: index, end: index + 1, text })));
     const verifySources = async () => {
+      signal?.throwIfAborted();
+      if (originSession && !await authorizeOrigin(originSession)) throw new Error('Storyboard origin is not authorized.');
       for (const ref of [...script.scenes.map(scene => scene.source), ...(script.effect ? [script.effect.source] : [])]) {
         signal?.throwIfAborted();
         if (await verifySource(ref, { signal }) !== true) throw new Error('Storyboard source is not authorized.');

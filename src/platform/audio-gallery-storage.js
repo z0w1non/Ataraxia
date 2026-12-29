@@ -35,6 +35,7 @@ export function createAudioGalleryStorage({ root, canRead, createId = randomUUID
     throw new TypeError('Audio gallery ports are required.');
   }
   root = path.resolve(root);
+  let updates = Promise.resolve();
   async function prepare() {
     await regular(path.dirname(root), true);
     try { await mkdir(root); await writeFile(path.join(root, '.owner'), owner, { flag: 'wx' }); }
@@ -68,10 +69,36 @@ export function createAudioGalleryStorage({ root, canRead, createId = randomUUID
     for (const parent of record.data.metadata.parents) {
       try { await manifest(parent); parents.push(parent); } catch { /* 取消済みの参照は公開しない。 */ }
     }
+    const settings = { ...record.data.metadata.settings };
+    // 混合条件にも参照が含まれるため、取消済みの親を埋め込んだ条件は公開しない。
+    if (record.data.metadata.source === 'mix' && typeof settings.tracks === 'string') {
+      try {
+        const tracks = JSON.parse(settings.tracks);
+        if (!Array.isArray(tracks) || tracks.length > 8) throw new Error('Invalid mix tracks.');
+        const checked = tracks.map(track => {
+          if (!track || typeof track !== 'object' || !Object.hasOwn(track, 'source')) throw new Error('Invalid mix track.');
+          const source = track.source === null ? null : parents.find(parent => parent.kind === track.source?.kind
+            && parent.id === track.source?.id && parent.sha256 === track.source?.sha256);
+          if (source === undefined || !Number.isSafeInteger(track.offsetMs) || track.offsetMs < 0 || track.offsetMs > 600000
+              || !Number.isFinite(track.gain) || track.gain < 0 || track.gain > 2
+              || (track.loopMs != null && (!Number.isSafeInteger(track.loopMs) || track.loopMs < 1 || track.loopMs > 600000))) {
+            throw new Error('Invalid or revoked mix source.');
+          }
+          return { source, offsetMs: track.offsetMs, gain: track.gain, loopMs: track.loopMs ?? null };
+        });
+        settings.tracks = JSON.stringify(checked);
+      } catch { delete settings.tracks; }
+    }
     await manifest(ref);
-    return { ...record.data, metadata: { ...record.data.metadata, parents }, bytes };
+    return { ...record.data, metadata: { ...record.data.metadata, settings, parents }, bytes };
   }
-  async function update(ref, patch, { signal } = {}) {
+  function update(ref, patch, options) {
+    const operation = updates.then(() => writeUpdate(ref, patch, options));
+    updates = operation.catch(() => {});
+    return operation;
+  }
+  async function writeUpdate(ref, patch, { signal } = {}) {
+    signal?.throwIfAborted();
     const record = await manifest(ref);
     await read(ref, { signal });
     const temporary = path.join(root, '.update-' + randomUUID() + '.tmp');
@@ -99,8 +126,13 @@ export function createAudioGalleryStorage({ root, canRead, createId = randomUUID
       try {
         await writeNew(audio, bytes, signal); audioCreated = true;
         signal?.throwIfAborted();
+        for (const parent of details.parents) await manifest(parent);
+        signal?.throwIfAborted();
         await writeNew(record, JSON.stringify({ owner, ...ref, created: now(), favorite: false, metadata: details }), signal);
         recordCreated = true;
+        // 書き込み中の取消も確認し、失効した派生物を残さない。
+        for (const parent of details.parents) await manifest(parent);
+        signal?.throwIfAborted();
         return ref;
       } catch (error) {
         if (recordCreated) await unlink(record);
@@ -108,9 +140,13 @@ export function createAudioGalleryStorage({ root, canRead, createId = randomUUID
         throw error;
       }
     },
-    async list({ signal } = {}) {
+    async list({ signal, offset = 0, limit = 100, withNextOffset = false } = {}) {
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100001) {
+        throw new TypeError('Invalid audio list page.');
+      }
       await prepare();
       const records = [];
+      const candidates = [];
       for (const entry of await readdir(root, { withFileTypes: true })) {
         signal?.throwIfAborted();
         if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
@@ -119,11 +155,29 @@ export function createAudioGalleryStorage({ root, canRead, createId = randomUUID
           if (info.size > 65536) continue;
           const data = JSON.parse(await readFile(file, 'utf8'));
           if (data.owner !== owner || data.id + '.json' !== entry.name || data.revoked) continue;
+          if (withNextOffset) {
+            const ref = reference(data.id, data.sha256);
+            if (typeof data.created === 'string' && Number.isFinite(Date.parse(data.created))) candidates.push({ ref, created: data.created });
+            continue;
+          }
           const { bytes: _bytes, ...record } = await read(reference(data.id, data.sha256), { signal });
           records.push(record);
         } catch (error) { if (signal?.aborted) throw error; }
       }
-      return records.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || a.id.localeCompare(b.id)).slice(0, 100);
+      if (withNextOffset) {
+        candidates.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || a.ref.id.localeCompare(b.ref.id));
+        for (const { ref } of candidates.slice(offset, offset + limit)) {
+          signal?.throwIfAborted();
+          try {
+            const { bytes: _bytes, ...record } = await read(ref, { signal });
+            records.push(record);
+          } catch (error) { if (signal?.aborted) throw error; }
+        }
+        return { records, nextOffset: offset + limit < candidates.length ? offset + limit : null };
+      }
+      records.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || a.id.localeCompare(b.id));
+      const page = records.slice(offset, offset + limit);
+      return page;
     },
     async setFavorite(ref, favorite, options) {
       if (typeof favorite !== 'boolean') throw new TypeError('Invalid audio favorite.');

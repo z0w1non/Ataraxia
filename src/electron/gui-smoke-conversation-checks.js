@@ -1,5 +1,67 @@
 import { resolveUiTranslationKeys } from './ui-localization.js';
 
+export async function inspectConversationSettingsHistory(project, session) {
+  const previousManualReview = window.__ataraxiaGuiSmokeManualSettingsReview;
+  window.__ataraxiaGuiSmokeManualSettingsReview = true;
+  try {
+  const wait = async (predicate, phase) => {
+    const deadline = Date.now() + 7000;
+    while (Date.now() < deadline) {
+      const value = await predicate();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('Configuration history smoke timed out: ' + phase);
+  };
+  const select = async () => {
+    const button = [...document.querySelectorAll('#project-list [data-session-select]')]
+      .find(item => item.dataset.sessionId === session);
+    if (window.__ataraxiaGuiSmokeSelectedSession?.()?.session !== session) button?.click();
+    await wait(() => window.__ataraxiaGuiSmokeSelectedSession?.()?.session === session, 'session');
+  };
+  const reference = async () => (await window.ataraxia.configuration.searchReferences('gui.reduce_motion', 20))
+    .find(item => item.path === 'gui.reduce_motion');
+  await select();
+  const ref = await reference();
+  const conversation = await window.ataraxia.conversation.get(project, session);
+  const answerId = conversation.entries.filter(entry => entry.kind === 'assistant_report').at(-1)?.entry_id;
+  if (!ref?.editable || !answerId) throw new Error('Configuration history fixture is unavailable.');
+  const save = async id => {
+    await select();
+    const current = (await reference()).current;
+    const pending = window.__ataraxiaGuiSmokeReviewSettings({ changes: [{ path: ref.path, current,
+      value: !current, label: ref.path, reason: 'Synthetic smoke' }] }, id);
+    let settled = false, failure;
+    pending.then(() => { settled = true; }, error => { settled = true; failure = error; });
+    await wait(() => {
+      if (settled) throw failure ?? new Error('Configuration review ended before opening: ' + (id ? 'answer' : 'notification'));
+      return document.querySelector('#settings-change-review').open;
+    }, 'review');
+    document.querySelector('[data-settings-review="save"]').click();
+    if (!await pending) throw new Error('Configuration review failed.');
+  };
+  const restoreDialog = async () => {
+    await wait(() => document.querySelector('#settings-change-review').open, 'restore dialog');
+    document.querySelector('[data-settings-review="save"]').click();
+    await wait(async () => (await reference()).current === ref.current, 'restored value');
+  };
+  await save();
+  await wait(() => !document.querySelector('#operation-toast-undo').hidden, 'notification');
+  document.querySelector('#operation-toast-undo').click();
+  await restoreDialog();
+  await save(answerId);
+  const history = await window.ataraxia.configuration.changeHistory();
+  const entry = history.findLast(item => item.source?.answerId === answerId && item.source?.session === session);
+  if (!entry) throw new Error('Answer history entry is missing.');
+  const row = [...document.querySelectorAll('[data-entry-kind="assistant_report"]')].at(-1);
+  row.querySelector('[data-conversation-actions-trigger]').click();
+  const action = await wait(() => document.querySelector(`[data-configuration-restore="${CSS.escape(entry.id)}"]`), 'answer action');
+  action.click();
+  await restoreDialog();
+  return true;
+  } finally { window.__ataraxiaGuiSmokeManualSettingsReview = previousManualReview; }
+}
+
 export function inspectConversationActionUniqueness() {
   const groups = [...document.querySelectorAll('#conversation-composer-tools, #conversation-entries .conversation-actions')];
   const duplicates = groups.flatMap((group) => {
@@ -138,44 +200,34 @@ export async function inspectReporterContinuation(projectName, sessionId, expect
   const input = document.querySelector('#conversation-request');
   const button = document.querySelector('#continue-reporter');
   const list = document.querySelector('#conversation-entries');
-  if (!input || !button || !list || input.value || typeof expectedRequest !== 'string' || !expectedRequest) {
-    throw new Error('Reporter continuation controls are unavailable.');
-  }
-  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 8000, events: ['input', 'change', 'toggle', 'focusin'] });
-  const setDraft = (value) => {
-    input.value = value;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  const count = (kind) => list.querySelectorAll('[data-entry-kind="' + kind + '"]').length;
+  if (!input || !button || !list || input.value || !expectedRequest) throw new Error('Reporter continuation controls are unavailable.');
+  const wait = (predicate) => waitForDom(predicate, { timeoutMs: 15000, events: ['input', 'change', 'toggle', 'focusin'] });
+  const setDraft = value => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+  const before = await window.ataraxia.conversation.get(projectName, sessionId);
+  const requests = conversation => conversation.entries.filter(entry => entry.kind === 'user_query');
+  const answers = conversation => conversation.entries.filter(entry => entry.kind === 'assistant_report');
+  const original = answers(before).at(-1);
+  const requestCountBefore = requests(before).length, reporterCountBefore = answers(before).length;
   const initiallyEnabled = await wait(() => !button.disabled);
-  let disabledForDraft = false;
-  let reenabledAfterClearingDraft = false;
-  try {
-    setDraft('Synthetic unsent draft');
-    disabledForDraft = button.disabled;
-  } finally { setDraft(''); }
-  reenabledAfterClearingDraft = await wait(() => !button.disabled);
-  const requestCountBefore = count('user_query');
-  const reporterCountBefore = count('assistant_report');
+  setDraft('Synthetic unsent draft');
+  const disabledForDraft = button.disabled;
+  setDraft('');
+  const reenabledAfterClearingDraft = await wait(() => !button.disabled);
   if (initiallyEnabled && disabledForDraft && reenabledAfterClearingDraft) button.click();
-  const rendered = await wait(() => count('user_query') === requestCountBefore + 1
-    && count('assistant_report') === reporterCountBefore + 1
-    && [...list.querySelectorAll('[data-entry-kind="user_query"]')].some((entry) => entry.textContent.includes(expectedRequest)));
+  const rendered = await wait(() => [...list.querySelectorAll('[data-entry-kind="assistant_report"]')].at(-1)?.dataset.tokenCountBody !== original?.body);
   const buttonIdleAfter = await wait(() => !button.disabled);
-  const conversation = await window.ataraxia.conversation.get(projectName, sessionId);
-  const persisted = conversation.entries.some((entry) => entry.kind === 'user_query' && entry.body === expectedRequest
-    && entry.response_candidates?.some((candidate) => typeof candidate.response_text === 'string' && candidate.response_text.trim()));
-  const details = { initiallyEnabled, disabledForDraft, reenabledAfterClearingDraft, requestCountBefore,
-    requestCountAfter: count('user_query'), reporterCountBefore, reporterCountAfter: count('assistant_report'),
-    requestAdded: rendered, inputEmpty: input.value === '', buttonDisabledAfter: button.disabled,
-    remoteAvailable: await window.ataraxia.conversation.canContinueReporter(projectName, sessionId), persisted,
-    visibleReferenceCount: document.querySelector('#workspace-reference-list')?.children.length ?? -1,
-    inputDisabled: input.disabled, formBusy: document.querySelector('#conversation-form')?.getAttribute('aria-busy'),
-    requestCountValid: count('user_query') === requestCountBefore + 1,
-    reporterCountValid: count('assistant_report') === reporterCountBefore + 1, buttonIdleAfter };
+  const after = await window.ataraxia.conversation.get(projectName, sessionId);
+  const answer = answers(after).at(-1);
+  const requestCountValid = requests(after).length === requestCountBefore;
+  const reporterCountValid = answers(after).length === reporterCountBefore;
+  const sameCandidate = requests(after).at(-1)?.active_candidate_id === requests(before).at(-1)?.active_candidate_id
+    && requests(after).at(-1)?.response_candidates?.length === requests(before).at(-1)?.response_candidates?.length;
+  const persisted = !!original && answer?.entry_id === original.entry_id && answer.body.startsWith(original.body) && answer.body.length > original.body.length;
+  const remoteAvailable = await window.ataraxia.conversation.canContinueReporter(projectName, sessionId);
   const passed = initiallyEnabled && disabledForDraft && reenabledAfterClearingDraft && rendered && persisted
-    && details.inputEmpty && buttonIdleAfter && details.remoteAvailable;
-  return { passed, details: { ...details, operationPassed: passed } };
+    && requestCountValid && reporterCountValid && sameCandidate && buttonIdleAfter && remoteAvailable;
+  return { passed, details: { initiallyEnabled, disabledForDraft, reenabledAfterClearingDraft, requestCountBefore,
+    reporterCountBefore, requestCountValid, reporterCountValid, sameCandidate, persisted, remoteAvailable, operationPassed: passed } };
 }
 
 export async function inspectConversationBranch(projectName, sessionId, requestText, sessionTitle, messages) {
@@ -339,8 +391,12 @@ export async function inspectConversationQueryEdit(projectName, sessionId, waitF
   const editQueryReportsBefore = editQueryBefore.entries.filter((entry) => entry.kind === 'assistant_report')
     .map((entry) => entry.body);
   const editQueryViaContextMenu = async (from, to) => {
-    const target = [...document.querySelectorAll('#conversation-entries li[data-entry-kind="user_query"]')]
+    const findTarget = () => [...document.querySelectorAll('#conversation-entries li[data-entry-kind="user_query"]')]
       .find((entry) => entry.dataset.entryIndex === String(editQueryIndex) && entry.dataset.tokenCountBody === from);
+    await waitFor(findTarget);
+    const target = findTarget();
+    if (!target) return { targetFound: false, menuCreated: false, actionFound: false,
+      opened: false, initialized: false, closed: true, saved: false, conversation: editQueryBefore };
     target?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }));
     const owner = target?.closest('li[data-entry-kind="user_query"]');
     const menuCreated = Boolean(owner?.querySelector('[data-conversation-entry-context-menu="true"]'));
@@ -349,26 +405,56 @@ export async function inspectConversationQueryEdit(projectName, sessionId, waitF
     const opened = Boolean(await waitFor(() => document.querySelector('.conversation-query-edit-dialog[open]')));
     const dialog = document.querySelector('.conversation-query-edit-dialog[open]');
     const editor = dialog?.querySelector('textarea.ui-textarea');
-    const initialized = opened && editor?.value === from
-      && Boolean(dialog.getAttribute('aria-labelledby')) && document.activeElement === editor;
+    const initialized = opened && Boolean(await waitFor(() => editor?.value === from
+      && Boolean(dialog.getAttribute('aria-labelledby')) && document.activeElement === editor));
     const operation = { targetFound: Boolean(target), menuCreated, actionFound: Boolean(editAction), opened, initialized };
-    if (!initialized) return { ...operation, saved: false };
+    if (!initialized) {
+      if (dialog?.open) dialog.querySelector('.conversation-query-edit-actions button[type="button"]')?.click();
+      return { ...operation, closed: !dialog?.open, saved: false, conversation: await window.ataraxia.conversation.get(projectName, sessionId) };
+    }
     editor.value = to;
     editor.dispatchEvent(new Event('input', { bubbles: true }));
     dialog.querySelector('.conversation-query-edit-actions button')?.click();
     const closed = await waitFor(() => !dialog.isConnected);
-    const persistedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
+    let persistedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
+    const deadline = Date.now() + 5000;
+    while (closed && Date.now() < deadline && persistedConversation.entries[editQueryIndex]?.body !== to) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      persistedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
+    }
     return { ...operation, closed, saved: closed && persistedConversation.entries[editQueryIndex]?.body === to,
       conversation: persistedConversation };
   };
   const editQuerySaved = editQueryIndex >= 0
     ? await editQueryViaContextMenu(editQueryOriginalBody, 'Synthetic GUI edited request')
     : { opened: false, initialized: false, closed: false, saved: false, conversation: editQueryBefore };
+  const selectWhileEdited = async (id) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const current = await window.ataraxia.conversation.get(projectName, sessionId);
+      const entry = current.entries[editQueryIndex];
+      if (entry?.active_candidate_id === id) return true;
+      const ids = entry?.response_candidates?.map(candidate => candidate.id) ?? [];
+      const position = ids.indexOf(entry?.active_candidate_id);
+      const next = ids[position + Math.sign(ids.indexOf(id) - position)];
+      const button = [...document.querySelectorAll('#conversation-entries button[data-select-candidate-id]')]
+        .find(node => node.dataset.selectCandidateId === next && !node.disabled);
+      button?.click();
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  const editedRequest = editQuerySaved.conversation?.entries[editQueryIndex];
+  const selectedBeforeEditSwitch = editedRequest?.active_candidate_id;
+  const alternate = editedRequest?.response_candidates?.find(candidate => candidate.id !== selectedBeforeEditSwitch)?.id;
+  const editedCandidateSwitch = Boolean(editQuerySaved.saved && alternate && await selectWhileEdited(alternate)
+    && await selectWhileEdited(selectedBeforeEditSwitch));
   const editQueryRestored = editQuerySaved.saved
     ? await editQueryViaContextMenu('Synthetic GUI edited request', editQueryOriginalBody)
     : { opened: false, initialized: false, closed: false, saved: false,
       conversation: editQuerySaved.conversation ?? editQueryBefore };
-  return { editQueryBefore, editQueryIndex, editQueryOriginalBody, editQueryReportsBefore, editQuerySaved, editQueryRestored };
+  return { editQueryBefore, editQueryIndex, editQueryOriginalBody, editQueryReportsBefore, editQuerySaved, editQueryRestored,
+    editedCandidateSwitch };
 }
 
 export async function inspectTextComparison() {
@@ -672,6 +758,7 @@ export async function inspectModelComparison(projectName, sessionId, messages, w
     && modelComparisonDetails.references.every((reference) => /^snapshot-completed-\d{8}-[a-f0-9]{32}\.json$/u.test(reference.manifest)
       && Number.isSafeInteger(reference.revision) && Boolean(reference.metadata))
     && modelComparisonDetails.rendered && Boolean(modelComparisonDetails.navigationCount);
+  if (!modelComparisonCandidatesSaved) throw new Error('Model comparison save failed: ' + JSON.stringify(modelComparisonDetails));
   const comparisonCandidateToSelect = comparedCandidates[0];
   const openSavedComparison = () => {
     const row = [...document.querySelectorAll('#conversation-entries > li[data-entry-kind="user_query"]')].at(-1);

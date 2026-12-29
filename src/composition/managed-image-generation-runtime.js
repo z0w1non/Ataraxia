@@ -13,10 +13,11 @@ import { createComfyImageUpscaling } from '../application/comfy-image-upscaling.
 import { createComfyImageHttpPort } from '../platform/comfy-image-http-port.js';
 import { validateGeneratedPng } from '../platform/validate-generated-png.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
+import { isMediaComputeShortage } from '../domain/media-resource-policy.js';
 
 // 確認済みの依頼だけを受け取り、所有バックエンドと検証済みモデルを使用する。
 export function createManagedImageGeneration({ directory, catalog, installer, prepareAsset, backendManager, checkCapacity,
-  authorizeBackend, workflowCatalog, resourceCoordinator, gpuLeases, stageCheckpoint, processPorts = {}, fetchImpl, storage, removeBackgroundPixels, applyForegroundMask } = {}) {
+  authorizeBackend, authorizeOrigin = async () => false, workflowCatalog, resourceCoordinator, gpuLeases, stageCheckpoint, processPorts = {}, fetchImpl, storage, removeBackgroundPixels, applyForegroundMask } = {}) {
   if (!path.isAbsolute(directory ?? '') || ![catalog?.select, catalog?.markUsed, installer?.inspect,
     checkCapacity, authorizeBackend].every(port => typeof port === 'function')) throw new TypeError('Image runtime ports are required.');
   const workspace = path.join(directory, 'comfyui-image-workspace');
@@ -25,9 +26,6 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
   const images = storage ?? createGeneratedImageStorage({ root: path.join(directory, 'generated-images') });
   const gate = createMediaCapacityGate({ checkCapacity });
   let busy = false;
-  const gpuShortage = assessment => assessment.status === 'insufficient' && Array.isArray(assessment.checks)
-    && assessment.checks.some(check => check.kind === 'vram' && check.status === 'insufficient')
-    && assessment.checks.every(check => check.kind === 'vram' || check.status === 'available');
   async function settleOwned(assessment, assess, signal) {
     const ownedShortage = value => value.status === 'insufficient' && Array.isArray(value.checks)
       && value.checks.some(check => ['ram', 'vram'].includes(check.kind) && check.status === 'insufficient')
@@ -40,6 +38,8 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
     busy = true;
     let backend, lease, reference, controlReference, resourceLease, gpuLease;
     try {
+      signal?.throwIfAborted();
+      if (request?.originSession && !await authorizeOrigin(request.originSession)) throw new Error('Media origin is not authorized.');
       signal?.throwIfAborted();
       await reportStage('preparing');
       validateImageEdit(request?.edit, request?.width, request?.height);
@@ -96,9 +96,8 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       await reportStage('checking');
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       let assessment = await settleOwned(await assess(), assess, signal);
-      const gpuOnlyShortage = gpuShortage(assessment);
-      if (resourceCoordinator && (assessment.status === 'available' || gpuOnlyShortage)) {
-        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, signal });
+      if (resourceCoordinator && (assessment.status === 'available' || isMediaComputeShortage(assessment))) {
+        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal });
         if (resourceLease.offloaded) assessment = await checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       }
       if (assessment.status !== 'available' || !/^GPU-[A-Za-z0-9-]+$/u.test(assessment.gpu_ids?.[0] ?? '')) {
@@ -135,7 +134,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       const render = createComfyImageRuntime({ resolveModel: async id => id === model.id ? { ...model, checkpoint } : null,
         planCapacity: async () => ({ paths, requirements: { generation: { ...requirements, storage_bytes: 64 * 1024 ** 2, gpu_id: gpuId } } }),
         checkCapacity, fetchImpl, backendConnection: { ensure: backend.ensure, verifyConnection: backend.verifyConnection }, artifacts: images,
-        createId: randomUUID });
+        createId: randomUUID, authorizeOrigin });
       // 生成直前にも同じ GPU の空き容量を照合する。
       const result = await render(request, { signal, referenceName: reference?.name, workflow, lora, control, reportStage });
       await catalog.markUsed(model.id);
@@ -184,9 +183,8 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         storage_bytes: model.bytes + 64 * 1024 ** 2, temporary_bytes: 0 };
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       let assessment = await settleOwned(await assess(), assess, signal);
-      const gpuOnlyShortage = gpuShortage(assessment);
-      if (resourceCoordinator && (assessment.status === 'available' || gpuOnlyShortage)) {
-        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, signal });
+      if (resourceCoordinator && (assessment.status === 'available' || isMediaComputeShortage(assessment))) {
+        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal });
         if (resourceLease.offloaded) assessment = await assess();
       }
       if (gpuLeases && assessment.status === 'available') gpuLease = await gpuLeases.acquire({ paths, requirements }, { signal });
@@ -251,9 +249,8 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         storage_bytes: 444473596 + 64 * 1024 ** 2, temporary_bytes: 0 };
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       let assessment = await settleOwned(await assess(), assess, signal);
-      const gpuOnlyShortage = gpuShortage(assessment);
-      if (resourceCoordinator && (assessment.status === 'available' || gpuOnlyShortage)) {
-        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, signal });
+      if (resourceCoordinator && (assessment.status === 'available' || isMediaComputeShortage(assessment))) {
+        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal });
         if (resourceLease.offloaded) assessment = await assess();
       }
       if (gpuLeases && assessment.status === 'available') gpuLease = await gpuLeases.acquire({ paths, requirements }, { signal });
@@ -304,7 +301,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       } finally { busy = false; }
     }
   }
-  return Object.freeze({ generate, upscale, removeBackground, list: () => images.list(), read: id => images.read(id),
+  return Object.freeze({ generate, upscale, removeBackground, list: options => images.list(options), read: id => images.read(id),
     isRevoked: id => images.isRevoked(id),
     revoke: id => images.revoke(id),
     setFavorite: (id, favorite) => images.setFavorite(id, favorite),

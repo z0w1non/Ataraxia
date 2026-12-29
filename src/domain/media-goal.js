@@ -14,6 +14,14 @@ function canonical(value, depth = 0) {
   throw new TypeError('Invalid media goal request.');
 }
 
+// 検証済みの依存画像だけを生成依頼の参照元に割り当てる。
+export function resolveMediaGoalRequest(item, artifacts) {
+  if (!item.referenceFrom) return item.request;
+  const source = artifacts?.[item.referenceFrom];
+  if (source?.kind !== 'image' || !id(source.id)) throw new Error('Media goal reference is unavailable.');
+  return { ...item.request, parentId: source.id };
+}
+
 // 実行は行わない。成果の照合結果は信頼済みアダプターから受け取る。
 export function reconcileMediaGoal(plan, jobs, verifiedArtifacts = []) {
   if (!plan || !['active', 'paused', 'stopped'].includes(plan.mode) || !Number.isSafeInteger(plan.maxJobs)
@@ -27,6 +35,8 @@ export function reconcileMediaGoal(plan, jobs, verifiedArtifacts = []) {
   for (const item of plan.items) {
     if (!item || !id(item.id) || items.has(item.id) || !kinds.has(item.kind) || !Array.isArray(item.dependsOn)
         || item.dependsOn.some(dependency => !id(dependency)) || new Set(item.dependsOn).size !== item.dependsOn.length
+        || (item.referenceFrom !== undefined && (!id(item.referenceFrom) || item.kind !== 'image'
+          || !item.dependsOn.includes(item.referenceFrom) || item.request?.parentId || !item.request?.edit))
         || (item.jobId != null && (!id(item.jobId) || bound.has(item.jobId)))) throw new TypeError('Invalid media goal item.');
     const signature = canonical(item.request);
     if (signature.length > 64000 || !item.request || Array.isArray(item.request) || typeof item.request !== 'object') {
@@ -40,6 +50,8 @@ export function reconcileMediaGoal(plan, jobs, verifiedArtifacts = []) {
     if (done.has(key)) return;
     if (!items.has(key) || visiting.has(key)) throw new TypeError('Invalid media goal dependency.');
     visiting.add(key);
+    const reference = items.get(key).referenceFrom;
+    if (reference && items.get(reference)?.kind !== 'image') throw new TypeError('Invalid media goal reference.');
     for (const dependency of items.get(key).dependsOn) visit(dependency);
     visiting.delete(key); done.add(key); order.push(key);
   }
@@ -53,20 +65,21 @@ export function reconcileMediaGoal(plan, jobs, verifiedArtifacts = []) {
     if (verified.has(key)) throw new TypeError('Duplicate verified media artifact.');
     verified.set(key, artifact.sha256);
   }
-  const results = new Map(), used = new Set();
+  const results = new Map(), used = new Set(), artifacts = Object.create(null);
   for (const key of order) {
     const item = items.get(key), job = jobMap.get(item.jobId);
     const dependenciesReady = item.dependsOn.every(dependency => results.get(dependency).status === 'complete');
     let status = 'ready';
     if (item.jobId) {
-      if (!job || !job.request || canonical(job.request) !== item.signature) status = 'unverified';
+      const expected = !item.referenceFrom || artifacts[item.referenceFrom] ? resolveMediaGoalRequest(item, artifacts) : null;
+      if (!job || !job.request || !expected || canonical(job.request) !== canonical(expected)) status = 'unverified';
       else if (['queued', 'running', 'cancelling'].includes(job.status)) status = 'pending';
       else if (job.status !== 'completed') status = 'failed';
       else {
         const artifact = job.result, artifactKey = item.kind + ':' + artifact?.id;
         if (!artifact || !/^[a-f0-9]{64}$/u.test(artifact.sha256 ?? '') || verified.get(artifactKey) !== artifact.sha256
             || used.has(artifactKey) || !dependenciesReady) status = 'unverified';
-        else { status = 'complete'; used.add(artifactKey); }
+        else { status = 'complete'; used.add(artifactKey); artifacts[key] = { kind: item.kind, id: artifact.id, sha256: artifact.sha256 }; }
       }
     } else if (!dependenciesReady) status = 'blocked';
     else if (plan.mode !== 'active') status = 'paused';
@@ -79,7 +92,7 @@ export function reconcileMediaGoal(plan, jobs, verifiedArtifacts = []) {
   if (consumed >= plan.maxJobs) {
     for (const entry of entries) if (entry.status === 'ready') entry.status = 'budget';
   }
-  return { entries, complete: entries.length > 0 && entries.every(item => item.status === 'complete'),
+  return { entries, artifacts, complete: entries.length > 0 && entries.every(item => item.status === 'complete'),
     ready: entries.filter(item => item.status === 'ready').map(item => item.id),
     boundJobs: bound.size, remainingBudget: Math.max(0, plan.maxJobs - consumed) };
 }

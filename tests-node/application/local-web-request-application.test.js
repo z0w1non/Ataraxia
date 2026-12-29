@@ -49,3 +49,47 @@ test('取消は所有セッションだけに許可し終了状態を再接続�
   assert.equal(f.app.get(f.input).status, 'cancelled');
   assert.equal(f.signal().aborted, true);
 });
+
+test('非同期の所有確認中に端末権限が失効した場合は実行しない', async () => {
+  let authorize, allowed = true, calls = 0;
+  const app = createLocalWebRequestApplication({ now: () => 100000,
+    authorize: () => new Promise(resolve => { authorize = resolve; }),
+    run: () => { calls++; } });
+  const pending = app.submit({ project: 'p', session: 's', id, issuedAt: 100000, request: 'hello' },
+    { isAuthorized: () => allowed });
+  allowed = false;
+  authorize(true);
+  await assert.rejects(pending);
+  assert.equal(calls, 0);
+  await app.dispose();
+});
+
+test('実行中に端末権限が失効した場合は進捗がなくても停止する', async () => {
+  let allowed = true, signal;
+  const app = createLocalWebRequestApplication({ now: () => 100000, authorize: async () => true,
+    run: ({ signal: current }) => {
+      signal = current;
+      return new Promise((_, reject) => current.addEventListener('abort', () => reject(current.reason), { once: true }));
+    } });
+  const input = { project: 'p', session: 's', id, issuedAt: 100000, request: 'hello' };
+  await app.submit(input, { isAuthorized: () => allowed });
+  allowed = false;
+  let timeout;
+  try {
+    await Promise.race([new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Authorization check timed out.')), 3500); })]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(app.get(input).status, 'cancelled');
+  } finally { clearTimeout(timeout); await app.dispose(); }
+});
+
+test('完了直前の権限失効を成功として記録しない', async () => {
+  let allowed = true, finish;
+  const app = createLocalWebRequestApplication({ now: () => 100000, authorize: async () => true,
+    run: () => new Promise(resolve => { finish = resolve; }) });
+  const input = { project: 'p', session: 's', id, issuedAt: 100000, request: 'hello' };
+  await app.submit(input, { isAuthorized: () => allowed });
+  allowed = false; finish({ complete: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.get(input).status, 'cancelled'); await app.dispose();
+});

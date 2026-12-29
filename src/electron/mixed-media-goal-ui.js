@@ -2,9 +2,11 @@ export function createMixedGoalExample() {
   const items = [];
   for (let index = 0; index < 30; index++) {
     const group = index < 20 ? 'background' : 'portrait';
-    items.push({ id: group + '-' + (index + 1), kind: 'image', dependsOn: [], request: {
+    const reference = index > 20 ? { referenceFrom: 'portrait-21', dependsOn: ['portrait-21'] } : { dependsOn: [] };
+    items.push({ id: group + '-' + (index + 1), kind: 'image', ...reference, request: {
       modelId: 'sdxl-base-1', prompt: group === 'background' ? 'Illustrated landscape scene ' + (index + 1)
-        : 'Character portrait illustration ' + (index - 19), width: 512, height: 512, steps: 20, cfg: 7, seed: index + 1
+        : 'Character portrait illustration ' + (index - 19), width: 512, height: 512, steps: 20, cfg: 7, seed: index + 1,
+      ...(index > 20 ? { edit: { mode: 'reference', denoise: 0.35 } } : {})
     } });
   }
   for (let index = 0; index < 5; index++) items.push({ id: 'music-' + (index + 1), kind: 'audio', dependsOn: [],
@@ -16,7 +18,7 @@ export function createMixedGoalExample() {
   return { mode: 'paused', maxJobs: 65, items };
 }
 
-export function connectMixedMediaGoal({ document, api, format }) {
+export function connectMixedMediaGoal({ document, api, format, scheduleInterval = setInterval, cancelInterval = clearInterval }) {
   const names = ['plan', 'status', 'load', 'example', 'save', 'check', 'run', 'cancel', 'retry-id', 'retry'];
   const controls = { plan: document.querySelector('#mixed-goal-plan'), status: document.querySelector('#mixed-goal-status'),
     load: document.querySelector('#mixed-goal-load'), example: document.querySelector('#mixed-goal-example'),
@@ -35,6 +37,7 @@ export function connectMixedMediaGoal({ document, api, format }) {
   function display(state) {
     revision = state?.revision ?? 0;
     controls.plan.value = JSON.stringify(state?.plan ?? { mode: 'paused', maxJobs: 0, items: [] }, null, 2);
+    refreshStructuredJsonForm(controls.plan);
   }
   function assessment(result) {
     if (!disposed) controls.status.textContent = result.entries.map(e => e.id + ' / ' + format('gui_image_goal_' + e.status)).join('\n')
@@ -44,23 +47,43 @@ export function connectMixedMediaGoal({ document, api, format }) {
     if (busy) return;
     busy = true; update();
     try { await fn(); } catch { show('gui_image_goal_failed'); }
-    finally { if (timer) clearInterval(timer); timer = null; busy = false; if (!disposed) update(); }
+    finally { if (timer !== null && timer !== undefined) cancelInterval(timer); timer = null; busy = false; if (!disposed) update(); }
   };
   const load = perform(async () => { display(await api.read()); show('gui_image_goal_loaded'); });
   const example = perform(async () => {
     const state = await api.read(); revision = state?.revision ?? 0;
-    controls.plan.value = JSON.stringify(createMixedGoalExample(), null, 2); show('gui_image_goal_loaded');
+    controls.plan.value = JSON.stringify(createMixedGoalExample(), null, 2);
+    refreshStructuredJsonForm(controls.plan); show('gui_image_goal_loaded');
   });
   const save = perform(async () => { display(await api.save({ revision, plan: plan() })); show('gui_image_goal_saved'); });
   const check = perform(async () => assessment(await api.check(plan())));
   const execute = retry => perform(async () => {
     const state = await api.read();
     if (!state || state.revision !== revision || JSON.stringify(state.plan) !== JSON.stringify(plan())) throw new Error('Save first.');
-    timer = setInterval(() => { void api.read().then(s => s && api.check(s.plan)).then(r => { if (r && busy) assessment(r); }).catch(() => {}); }, 2000);
-    const result = retry ? await api.retry({ revision, itemId: controls['retry-id'].value }) : await api.run({ revision });
-    if (result === null) show('gui_generated_image_cancelled');
-    const latest = await api.read(); display(latest);
-    if (latest) assessment(await api.check(latest.plan));
+    let monitoring = true, polling = false;
+    timer = scheduleInterval(async () => {
+      if (!monitoring || polling || disposed) return;
+      polling = true;
+      try {
+        const state = await api.read();
+        if (!monitoring || disposed || !state) return;
+        const result = await api.check(state.plan);
+        if (monitoring && !disposed) assessment(result);
+      } catch { /* 次の周期で再試行する。 */ }
+      finally { polling = false; }
+    }, 2000);
+    try {
+      const result = retry ? await api.retry({ revision, itemId: controls['retry-id'].value }) : await api.run({ revision });
+      if (result === null) show('gui_generated_image_cancelled');
+      const latest = await api.read();
+      if (disposed) return;
+      display(latest);
+      if (latest) assessment(await api.check(latest.plan));
+    } finally {
+      monitoring = false;
+      if (timer !== null && timer !== undefined) cancelInterval(timer);
+      timer = null;
+    }
   });
   const run = execute(false), retry = execute(true), cancel = () => { void api.cancel(); };
   const handlers = [[controls.load, load], [controls.example, example], [controls.save, save], [controls.check, check],
@@ -68,7 +91,9 @@ export function connectMixedMediaGoal({ document, api, format }) {
   for (const [el, fn] of handlers) el.addEventListener('click', fn);
   update();
   return () => {
-    disposed = true; if (timer) clearInterval(timer); if (busy) cancel();
+    disposed = true; if (timer !== null && timer !== undefined) cancelInterval(timer); if (busy) cancel();
     for (const [el, fn] of handlers) el.removeEventListener('click', fn);
   };
 }
+import { refreshStructuredJsonForm } from './structured-json-form.js';
+

@@ -17,15 +17,16 @@ export function registerRemoteMediaIpc({ ipcMain, getMainWindow, createRuntime, 
         signal?.throwIfAborted();
         return confirm(window, { ...details, operation: details.operation ?? 'submit' });
       });
-      return action === 'submit' ? await runtime.start(input, { signal: controller.signal })
+      return action === 'list' ? await runtime.list(input ?? null)
+        : action === 'submit' ? await runtime.start(input, { signal: controller.signal })
         : action === 'receive' ? await runtime.receive(input, { signal: controller.signal })
           : await runtime.inspect(input, { cancel: action === 'cancel', signal: controller.signal });
     } catch (error) { if (controller.signal.aborted) return null; throw error; }
     finally { if (active === controller) active = null; }
   }
-  for (const action of ['submit', 'lookup', 'cancel', 'receive']) {
+  for (const action of ['submit', 'lookup', 'cancel', 'receive', 'list']) {
     ipcMain.handle('ataraxia:remote-media:' + action, (event, input) => perform(event, action, input));
   }
   ipcMain.handle('ataraxia:remote-media:abort', event => { trusted(event); active?.abort(); });
-  return () => { active?.abort(); for (const action of ['submit', 'lookup', 'cancel', 'receive', 'abort']) ipcMain.removeHandler('ataraxia:remote-media:' + action); };
+  return () => { active?.abort(); for (const action of ['submit', 'lookup', 'cancel', 'receive', 'list', 'abort']) ipcMain.removeHandler('ataraxia:remote-media:' + action); };
 }

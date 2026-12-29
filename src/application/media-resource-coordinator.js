@@ -1,6 +1,8 @@
 import { assessMediaResourcePolicy } from '../domain/media-resource-policy.js';
 
-const busy = () => Object.assign(new Error('Media resources are busy.'), { code: 'MEDIA_RESOURCE_BUSY' });
+const busy = (reason, assessment) => Object.assign(new Error('Media resources are busy.'), {
+  code: 'MEDIA_RESOURCE_BUSY', ...(reason ? { reason } : {}), ...(assessment ? { assessment } : {})
+});
 // 所有会話バックエンドだけを包み、退避中は新しい会話生成を拒否する。
 export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, onRestoreFailure = () => {} }) {
   if (![getPolicy, getIntent, confirm, onRestoreFailure].every(port => typeof port === 'function')) throw new TypeError('Resource ports required.');
@@ -42,7 +44,7 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
   }
   return Object.freeze({ wrapBackend,
     assertConversationAvailable() { if (exclusive) throw busy(); },
-    acquireMedia: ({ capacity, signal } = {}) => {
+    acquireMedia: ({ capacity, assessment, signal } = {}) => {
       const requestedIntent = intent;
       return serial(async () => {
       if (intent !== requestedIntent) throw busy();
@@ -67,7 +69,12 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
         policy = 'automatic';
         decision = assessMediaResourcePolicy(policy, { capacity, conversation });
       }
-      if (decision.action === 'wait' || (decision.action === 'offload' && (!backend || media))) throw busy();
+      if (decision.action === 'wait' && ['capacity_insufficient', 'capacity_unknown'].includes(decision.reason)
+          && assessment?.status === capacity) {
+        throw Object.assign(new Error('Media capacity unavailable.'), { code: 'MEDIA_CAPACITY_UNAVAILABLE', assessment });
+      }
+      if (decision.action === 'wait') throw busy(decision.reason, assessment);
+      if (decision.action === 'offload' && (!backend || media)) throw busy('offload_unavailable', assessment);
       let offloaded = false, epoch, settings;
       if (decision.action === 'offload') {
         exclusive = true; epoch = intent; settings = getIntent();
@@ -77,8 +84,11 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
           signal?.throwIfAborted();
           restoration = { epoch, settings };
         } catch (error) {
-          if (offloaded) await restore(epoch, settings);
-          exclusive = false; throw error;
+          // 停止処理が停止後の後片付けで失敗した場合も、所有状態を確認して復帰する。
+          try {
+            if (offloaded || backend.getLifecycleStatus().state === 'stopped') await restore(epoch, settings);
+          } finally { exclusive = false; }
+          throw error;
         }
       }
       return mediaLease(offloaded);

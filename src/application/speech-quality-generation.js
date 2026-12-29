@@ -1,5 +1,5 @@
-import { inspectSpeechSignal, splitSpeechPlan, validateSpeechProcessing } from '../domain/speech-plan.js';
-import { validateMediaQualityPolicy } from '../domain/media-quality.js';
+import { inspectSpeechSignal, splitSpeechPlan, validateSpeechProcessing, speechResourceUnits } from '../domain/speech-plan.js';
+import { validateMediaQualityPolicy, resolveMediaQualityResourceLimit } from '../domain/media-quality.js';
 import { createMediaQualityRetry } from './media-quality-retry.js';
 
 const normalized = value => value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]/gu, '');
@@ -30,9 +30,11 @@ export function createSpeechQualityGeneration({ generate, checkTranscription, tr
   }
   const evaluate = createMediaQualityRetry({ now,
     validateRequest: request => ({ segments: splitSpeechPlan(request.segments), processing: validateSpeechProcessing(request.processing ?? {}) }),
-    generate: async (request, { signal }) => {
+    generate: async (request, { signal, budget }) => {
+      const resourceUnits = speechResourceUnits(request.segments);
+      if (resourceUnits > budget.resourceUnits) throw Object.assign(new RangeError('Speech exceeds resource budget.'),
+        { code: 'MEDIA_QUALITY_BUDGET' });
       const output = await generate(request.segments, { signal, processing: request.processing });
-      const resourceUnits = request.segments.reduce((sum, segment) => sum + segment.text.length, 0);
       return { artifact: { bytes: output.bytes, request }, resourceUnits };
     },
     inspect: async ({ bytes }) => inspectSpeechSignal(bytes),
@@ -55,7 +57,8 @@ export function createSpeechQualityGeneration({ generate, checkTranscription, tr
   });
   return async (request, policy, { signal } = {}) => {
     const limits = validateMediaQualityPolicy({ ...policy,
-      maxResourceUnits: splitSpeechPlan(request.segments).reduce((sum, segment) => sum + segment.text.length, 0) * policy.maxAttempts });
+      maxResourceUnits: resolveMediaQualityResourceLimit(policy.maxResourceUnits,
+        speechResourceUnits(splitSpeechPlan(request.segments)) * policy.maxAttempts) });
     await checkTranscription();
     const deadline = AbortSignal.timeout(limits.maxElapsedMs);
     return evaluate(request, limits, { signal, deadline });

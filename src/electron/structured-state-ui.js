@@ -2,6 +2,25 @@ import { findStructuredStateDefinitionImpacts } from '../domain/structured-state
 import { connectSchemaArgumentEditor } from './schema-argument-editor.js';
 import { connectStructuredDefinitionEditor } from './structured-definition-editor.js';
 
+export function structuredStateSaveFeedback(error, translate) {
+  const fieldErrors = {
+    STRUCTURED_STATE_RULE_ID: '規則IDは半角英数字で始まる64文字以内の英数字、ピリオド、ハイフン、アンダースコアにしてください。',
+    STRUCTURED_STATE_DUPLICATE_ID: '規則IDが重複しています。異なるIDを指定してください。',
+    STRUCTURED_STATE_NAME: '名前は必須です。128文字以内で入力してください。',
+  };
+  if (Object.hasOwn(fieldErrors, error?.code)) return `${translate(fieldErrors[error.code])} (${error.index})`;
+  if (error?.code === 'STRUCTURED_STATE_INITIAL_VALUE') {
+    return `${translate('初期値が型または制約に一致しません。')} (${error.index})`;
+  }
+  if (error?.code === 'STRUCTURED_STATE_STALE' || /Structured state has changed|Structured state revision has changed/u.test(error?.message ?? '')) {
+    return translate('定義が変更されています。画面を開き直してから編集してください。変更は保存されていません。');
+  }
+  if (error?.code === 'STRUCTURED_STATE_INVALID' || error instanceof SyntaxError) {
+    return translate('規則ID、名前、型の制約、初期値を確認してください。変更は保存されていません。');
+  }
+  return translate('保存できませんでした。変更は保存されていません。');
+}
+
 export function createStructuredStateUi({ document, api, translate }) {
   function element(tag, text, className = '') {
     const node = document.createElement(tag);
@@ -43,7 +62,7 @@ export function createStructuredStateUi({ document, api, translate }) {
     const submit = button('保存する', async () => {
       submit.disabled = true;
       try { if (await save(status) !== false) modal.close('saved'); }
-      catch { status.textContent = translate('入力または版を確認してください。変更は保存されていません。'); }
+      catch (error) { status.textContent = structuredStateSaveFeedback(error, translate); }
       finally { submit.disabled = false; }
     });
     row.append(button('キャンセル', () => modal.close('cancel')), submit);
@@ -77,8 +96,8 @@ export function createStructuredStateUi({ document, api, translate }) {
         original = await api.saveCatalog(candidate, original);
         reviewed = undefined;
         status.textContent = translate('設定を保存しました。');
-      } catch {
-        status.textContent = translate('入力または版を確認してください。変更は保存されていません。');
+      } catch (error) {
+        status.textContent = structuredStateSaveFeedback(error, translate);
       } finally { save.disabled = false; }
     });
     save.id = 'structured-state-save';

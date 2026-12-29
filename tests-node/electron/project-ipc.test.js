@@ -367,8 +367,9 @@ test('モデル未接続時は通常・一時セッションを実行せず、�
   const { handlers, event, setModelAvailable, workflowCalls, temporaryChatCalls, dispose } = setup(null);
   setModelAvailable(false);
   assert.equal(await handlers.get('ataraxia:models:availability')(event()), false);
-  await assert.rejects(handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help'),
-    /Model is unavailable/u);
+  const failure = await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help');
+  assert.equal(failure.workflow_failure.category, 'connection');
+  assert.equal(failure.workflow_failure.code, 'MODEL_UNAVAILABLE');
   await assert.rejects(handlers.get('ataraxia:temporary-chat:turn')(event(), '11111111-1111-4111-8111-111111111111', {}, 'Help'),
     /Model is unavailable/u);
   assert.equal(workflowCalls.length, 0);
@@ -377,6 +378,16 @@ test('モデル未接続時は通常・一時セッションを実行せず、�
   assert.equal(await handlers.get('ataraxia:models:availability')(event()), true);
   await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help');
   assert.equal(workflowCalls.length, 1);
+  dispose();
+});
+
+test('Workflow失敗IPCは例外本文を除外して分類を返す', async () => {
+  const { handlers, event, setWorkflowImplementation, dispose } = setup(null);
+  setWorkflowImplementation(async () => { throw Object.assign(new Error('PRIVATE'), { code: 'ENOSPC', workflowRecovery: 'restored' }); });
+  const result = await handlers.get('ataraxia:conversation:run-workflow')(event(), 'Sample', 'session-a', 'Help');
+  assert.equal(result.workflow_failure.category, 'storage');
+  assert.equal(result.workflow_failure.recovery, 'restored');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/u);
   dispose();
 });
 

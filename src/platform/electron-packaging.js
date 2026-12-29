@@ -88,6 +88,7 @@ export function createElectronPackagingOptions({ root, outputDirectory, platform
     out: normalizedOutput,
     name: 'Ataraxia',
     executableName: 'Ataraxia',
+    appCopyright: 'Copyright (c) 2026 Nozomi',
     platform,
     arch,
     ...(download ? { electronVersion: electronDownload.version, download } : {}),

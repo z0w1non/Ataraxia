@@ -39,3 +39,20 @@ test('参照スペクトルで混合音を分離し、残差との和が元の P
   assert.throws(() => finish(separateReferencePcm(mix, wave([[target, 1]], 48000), 'reference')), /rates/u);
   assert.throws(() => finish(separateReferencePcm(mix, wave([]), 'reference')), /Silent/u);
 });
+
+test('競合参照を使って似た音色の混合から対象の成分を抽出する', () => {
+  const a = 468.75, b = 1171.875;
+  const target = wave([[a, 5000], [b, 3000]]);
+  const competing = wave([[a, 3000], [b, 5000]]);
+  const mix = wave([[a, 11000], [b, 13000]]);
+  const extracted = finish(separateReferencePcm(mix, target, 'reference', competing));
+  const residual = finish(separateReferencePcm(mix, target, 'residual', competing));
+  const ratio = amplitude(extracted, a) / amplitude(extracted, b);
+  assert.ok(Math.abs(ratio - 5 / 3) < 0.12, `target ratio ${ratio}`);
+  const views = [mix, extracted, residual].map(bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  for (let offset = 44; offset < mix.length; offset += 2) {
+    assert.equal(views[1].getInt16(offset, true) + views[2].getInt16(offset, true), views[0].getInt16(offset, true));
+  }
+  assert.throws(() => finish(separateReferencePcm(mix, target, 'reference', target)), /indistinguishable/u);
+  assert.throws(() => finish(separateReferencePcm(mix, target, 'reference', wave([[a, 1]], 48000))), /rates/u);
+});

@@ -6,10 +6,13 @@ export function createMediaQualityRetry({ generate, inspect, evaluate, revise, v
     throw new TypeError('Quality evaluation ports are required.');
   }
   return async function run(request, policy, { signal: callerSignal, deadline } = {}) {
-    const signal = deadline ? (callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline) : callerSignal;
     const limits = validateMediaQualityPolicy(policy), candidates = [];
     let current = await validateRequest(request), resourceUsed = 0;
     const started = now();
+    const timeBudget = new AbortController();
+    const timer = setTimeout(() => timeBudget.abort(), limits.maxElapsedMs);
+    timer.unref?.();
+    const signal = AbortSignal.any([timeBudget.signal, ...[callerSignal, deadline].filter(Boolean)]);
     const remaining = () => ({ elapsedMs: Math.max(0, limits.maxElapsedMs - (now() - started)),
       resourceUnits: Math.max(0, limits.maxResourceUnits - resourceUsed) });
     const finish = status => ({ status, candidates, best: selectBestMediaCandidate(candidates), resourceUsed });
@@ -46,8 +49,8 @@ export function createMediaQualityRetry({ generate, inspect, evaluate, revise, v
       return finish('limit');
     }
     catch (error) {
-      if (deadline?.aborted && !callerSignal?.aborted) return finish('limit');
+      if ((deadline?.aborted || timeBudget.signal.aborted) && !callerSignal?.aborted) return finish('limit');
       throw error;
-    }
+    } finally { clearTimeout(timer); }
   };
 }

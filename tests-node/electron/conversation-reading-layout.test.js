@@ -33,7 +33,7 @@ test('会話幅は一覧を縮めず各パネルの幅制限として適用す�
   const sandbox = { getConversationReadingLayout, guiDisplaySettings: {
     fontScalePercent: 120, conversationWidthPercent: 75, roleplayIconSize: 64, reduceMotion: false,
     panelSurface: { opacityPercent: 80, blurPixels: 0, blurDisabled: false },
-  }, conversationList, document, applyGuiPanelSurface: () => {}, syncGuiPanelControls: () => {} };
+  }, conversationList, document, applyGuiPanelSurface: () => {}, syncGuiPanelControls: () => {}, displaySettingsPreview: { update() {} } };
   vm.runInNewContext(`${functionSource}\nglobalThis.apply = applyGuiDisplaySettings;`, sandbox);
   sandbox.apply();
 

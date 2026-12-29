@@ -50,6 +50,21 @@ export function resolveMediaBackendAsset(id) {
 
 // 明示許可された画像モデル。コミットと LFS のハッシュを固定する。
 export function resolveMediaModelAsset(id) {
+  if (id === 'kobold-whisper-small-q5' || id === 'nomic-embed-text-v15-q8') {
+    const whisper = id === 'kobold-whisper-small-q5';
+    const repo = whisper ? 'koboldcpp/whisper' : 'nomic-ai/nomic-embed-text-v1.5-GGUF';
+    const version = whisper ? 'b1c7420e5e1d0789d29c4ce81bbf9fb56a7a2e98' : '0188c9bf409793f810680a5a431e7b899c46104c';
+    const entry = whisper ? 'whisper-small-q5_1.bin' : 'nomic-embed-text-v1.5.Q8_0.gguf';
+    const bytes = whisper ? 190085487 : 146146432;
+    return { id, version, entry, bytes, expandedBytes: bytes, format: 'file', magic: whisper ? '6c6d6767' : '47475546',
+      sha256: whisper ? 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'
+        : '3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7',
+      url: 'https://huggingface.co/' + repo + '/resolve/' + version + '/' + entry,
+      hosts: ['huggingface.co', 'us.aws.cdn.hf.co', 'cas-bridge.xethub.hf.co'], downloadTimeoutMs: 600000,
+      platforms: ['win32'], architectures: ['x64'], license: whisper ? 'MIT' : 'Apache-2.0',
+      licenseUrl: whisper ? 'https://github.com/openai/whisper/blob/main/LICENSE' : 'https://huggingface.co/' + repo,
+      releaseUrl: 'https://huggingface.co/' + repo + '/tree/' + version };
+  }
   if (id === 'controlnet-openpose-sdxl') {
     const version = '23f966cd5cfdd3f7729c903e243d87152162d2b7';
     const repo = 'xinsir/controlnet-openpose-sdxl-1.0', bytes = 2502139104;
@@ -119,8 +134,19 @@ export function resolveMediaModelAsset(id) {
   };
 }
 
-export const managedMediaAssetIds = Object.freeze([...mediaBackendAssetIds, 'sdxl-base-1', 'ltxv-2b-098-fp8', 't5xxl-fp16',
-  'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl']);
+// 実行環境とモデルを分け、取得画面と導入処理で同じ一覧を使う。
+export const mediaModelAssets = Object.freeze([
+  { id: 'sdxl-base-1', label: 'SDXL 1.0', kind: 'image' },
+  { id: 'ltxv-2b-098-fp8', label: 'LTX Video 0.9.8 FP8', kind: 'video' },
+  { id: 't5xxl-fp16', label: 'T5 XXL FP16', kind: 'encoder' },
+  { id: 'ltx-23-distilled-fp8', label: 'LTX 2.3 Distilled FP8', kind: 'video' },
+  { id: 'gemma-3-12b-fp4', label: 'Gemma 3 12B FP4', kind: 'encoder' },
+  { id: 'birefnet', label: 'BiRefNet', kind: 'image' },
+  { id: 'controlnet-openpose-sdxl', label: 'ControlNet OpenPose SDXL', kind: 'image' },
+  { id: 'kobold-whisper-small-q5', label: 'Whisper Small Q5_1', kind: 'transcription' },
+  { id: 'nomic-embed-text-v15-q8', label: 'Nomic Embed Text v1.5 Q8_0', kind: 'embedding' }
+].map(Object.freeze));
+export const managedMediaAssetIds = Object.freeze([...mediaBackendAssetIds, ...mediaModelAssets.map(model => model.id)]);
 export function resolveManagedMediaAsset(id) {
   return mediaBackendAssetIds.includes(id) ? resolveMediaBackendAsset(id) : resolveMediaModelAsset(id);
 }

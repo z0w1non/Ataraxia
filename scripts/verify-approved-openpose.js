@@ -1,7 +1,8 @@
 import path from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
+import { createPoseControlPng } from './pose-control-fixture.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createInterface } from 'node:readline/promises';
 import { createTestUserDataEnvironment } from '../tests-node/test-infrastructure/test-user-data-environment.js';
 import { createManagedAssetRuntime } from '../src/composition/managed-asset-runtime.js';
 import { createManagedComfyService, createComfyUiRuntime } from '../src/composition/comfyui-runtime.js';
@@ -14,8 +15,13 @@ import { createMediaCapacityApplication } from '../src/application/media-capacit
 import { createNodeMediaCapacityAdapter } from '../src/platform/node-media-capacity-adapter.js';
 import { nvidiaCapacityQueryArguments, parseNvidiaCapacityQuery } from '../src/platform/electron-media-gpu-inventory.js';
 
-if (process.platform !== 'win32' || process.argv[2] !== '--evaluate-openpose') throw Error('Explicit execution required');
-const signal = AbortSignal.timeout(480000), run = promisify(execFile);
+const visual = process.argv[2] === '--approved-openpose-visual';
+if (process.platform !== 'win32' || (!visual && process.argv[2] !== '--evaluate-openpose')) throw Error('Explicit execution required');
+const maxDuration = visual ? 840000 : 480000;
+const deadline = process.env.ATARAXIA_EVAL_DEADLINE_MS === undefined ? Date.now() + maxDuration
+  : Number(process.env.ATARAXIA_EVAL_DEADLINE_MS);
+if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) throw new Error('評価期限が無効です。');
+const signal = AbortSignal.timeout(Math.min(maxDuration, deadline - Date.now())), run = promisify(execFile);
 const isolated = createTestUserDataEnvironment(process.cwd());
 const observe = createNodeMediaCapacityAdapter({ readGpuInventory: async ({ signal }) => {
   const { stdout } = await run('nvidia-smi', [...nvidiaCapacityQueryArguments], { signal, windowsHide: true, timeout: 5000 });
@@ -28,29 +34,20 @@ const manager = createManagedComfyService({ selectGpu: async () => { throw Error
   createRuntime: gpuId => createComfyUiRuntime({ installer, workspace: path.join(isolated.root, 'comfyui-image-workspace'),
     authorize: async () => true, processPorts: { gpuId, memoryMode: 'low_memory' } }) });
 
-// 合成した骨格の線だけを制御画像として使用する。
-function posePng(size) {
-  const points = [[.5,.13],[.5,.26],[.35,.3],[.25,.47],[.2,.62],[.65,.3],[.75,.47],[.8,.62],
-    [.42,.56],[.4,.73],[.37,.92],[.58,.56],[.6,.73],[.63,.92]];
-  const links = [[0,1],[1,2],[2,3],[3,4],[1,5],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13]];
-  const colors = [[255,80,40],[255,180,30],[200,255,30],[60,255,100],[30,220,255],[50,90,255],[180,60,255]];
-  const rows = Buffer.alloc((size * 3 + 1) * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const px = x / size, py = y / size;
-    for (const [i, [a,b]] of links.entries()) {
-      const [ax,ay] = points[a], [bx,by] = points[b], dx = bx-ax, dy = by-ay;
-      const t = Math.max(0, Math.min(1, ((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy)));
-      if (Math.hypot(px-ax-t*dx, py-ay-t*dy) < .006) {
-        const offset = y*(size*3+1)+1+x*3; rows.set(colors[i%colors.length], offset); break;
-      }
-    }
-  }
-  const chunk = (name, data) => { const out = Buffer.alloc(data.length+12); out.writeUInt32BE(data.length); out.write(name,4);
-    data.copy(out,8); out.writeUInt32BE(crc32(out.subarray(4,8+data.length)),8+data.length); return out; };
-  const header = Buffer.alloc(13); header.writeUInt32BE(size); header.writeUInt32BE(size,4); header[8]=8; header[9]=2;
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]);
-}
+let closed = false, input;
 try {
+  // 大きな固定資産を再ハッシュする前に、現在の生成容量を確認する。
+  const models = curatedMediaModels().filter(model => ['sdxl-base-1', 'controlnet-openpose-sdxl'].includes(model.id));
+  if (models.length !== 2) throw Error('Required model declarations are missing.');
+  const requirements = { ram_bytes: models.reduce((sum, model) => sum + model.ram_bytes, 0),
+    vram_bytes: models.reduce((sum, model) => sum + model.vram_bytes, 0),
+    storage_bytes: models.reduce((sum, model) => sum + model.bytes, 64 * 1024 ** 2), temporary_bytes: 0 };
+  const capacity = await checkCapacity({ phase: 'generation',
+    paths: { destination: isolated.root, temporary: isolated.root }, requirements }, { signal });
+  if (capacity.status !== 'available') {
+    console.log(JSON.stringify({ result: 'capacity_unavailable', gpuState: capacity.gpu_state, checks: capacity.checks }));
+    throw Error('Image capacity unavailable.');
+  }
   for (const id of ['comfyui-nvidia','sdxl-base-1','controlnet-openpose-sdxl']) if (!await installer.inspect(id,{signal})) throw Error('Missing '+id);
   const catalog = createMediaModelCatalogApplication({ curatedModels: curatedMediaModels(), authorize: async action => action === 'use',
     now: () => new Date().toISOString(), store: { read: async () => ({ revision: 0, models: [] }), save: async () => {} },
@@ -58,15 +55,23 @@ try {
     resolveCuratedLocation: async id => { const installed = await installer.inspect(id,{signal});
       return installed ? path.join(installed.directory,resolveMediaModelAsset(id).entry) : null; } });
   const storage = createGeneratedImageStorage({ root: path.join(isolated.root,'generated-images') });
-  const source = await storage.importReference(posePng(768));
+  const source = await storage.importReference(createPoseControlPng(768));
   const runtime = createManagedImageGeneration({ directory: isolated.root, catalog, installer, backendManager: manager,
     checkCapacity, authorizeBackend: async () => true, storage });
   const begin = Date.now();
-  const result = await runtime.generate({ modelId:'sdxl-base-1', prompt:'Full body illustration of a person standing with arms bent, neutral background',
+  const result = await runtime.generate({ modelId:'sdxl-base-1', prompt:'Full body illustration of a standing person, one arm raised above the head, the other arm hanging down, neutral background',
     negative:'', width:768,height:768,steps:20,cfg:6,seed:401,
     control:{id:'controlnet-openpose-sdxl',imageId:source.id,strength:0.8,start:0,end:1} },{signal});
   const saved = await storage.read(result.id);
   if (saved.metadata.control?.imageId !== source.id || saved.metadata.control?.sha256 !== resolveMediaModelAsset('controlnet-openpose-sdxl').sha256
       || saved.metadata.width !== 768 || saved.metadata.height !== 768) throw Error('Invalid output');
   console.log(JSON.stringify({result:'pass',images:1,elapsedMs:Date.now()-begin,sha256:saved.metadata.sha256,width:768,height:768}));
-} finally { try { await manager.close(); } finally { isolated.cleanup(); } }
+  if (visual) {
+    await manager.close(); closed = true;
+    console.log(JSON.stringify({visualFile:path.join(isolated.root, 'generated-images', result.id + '.png')}));
+    if (process.stdin.isTTY) {
+      input = createInterface({input:process.stdin, output:process.stdout});
+      await input.question('目視確認後に Enter を押すと所有領域を清掃します。', {signal});
+    }
+  }
+} finally { input?.close(); try { if (!closed) await manager.close(); } finally { isolated.cleanup(); } }

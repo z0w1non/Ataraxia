@@ -347,23 +347,36 @@ export function setConversationUserQuery(conversation, entryIndex, expectedBody,
   return updated;
 }
 
-export function setConversationAnswer(conversation, entryIndex, expectedBody, body) {
+export function setConversationAnswer(conversation, entryIndex, expectedBody, body, expectedCandidateId, expectedAnswerId) {
   const updated = validateConversation(conversation);
   if (!Number.isSafeInteger(entryIndex) || entryIndex < 0 || typeof expectedBody !== 'string'
       || typeof body !== 'string' || !body.trim() || body.length > 32768 || requestControlCharacters.test(body)) {
     throw new TypeError('Conversation answer edit is invalid.');
   }
   const answer = updated.entries[entryIndex];
+  if (expectedAnswerId !== undefined && answer?.entry_id !== expectedAnswerId) {
+    throw Object.assign(new Error('Conversation answer has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
   if (answer?.kind !== 'assistant_report' || answer.body !== expectedBody) {
     throw Object.assign(new Error('Conversation answer has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
   }
   const request = updated.entries.find((entry) => entry.kind === 'user_query' && entry.entry_id === answer.parent_entry_id);
   const candidate = request?.response_candidates?.find((item) => item.id === request.active_candidate_id);
+  if (expectedCandidateId !== undefined && (!candidate || candidate.id !== expectedCandidateId)) {
+    throw Object.assign(new Error('Selected response candidate has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
+  }
   if (candidate && candidate.response_text !== expectedBody) {
     throw Object.assign(new Error('Selected response candidate has changed.'), { code: 'CONVERSATION_ENTRY_CHANGED' });
   }
   answer.body = body;
-  if (candidate) candidate.response_text = body;
+  if (candidate) {
+    candidate.response_text = body;
+    // 継続後の本文に古い復帰点を関連付けない。
+    if (expectedCandidateId !== undefined) {
+      delete candidate.manifest;
+      delete candidate.snapshot_revision;
+    }
+  }
   return updated;
 }
 

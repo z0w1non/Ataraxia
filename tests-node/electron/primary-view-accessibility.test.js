@@ -139,13 +139,13 @@ test('プロフィール管理・取込操作を設定画面の常時表示グ�
   }
   const sidebar = html.match(/<nav id="project-panel"[\s\S]*?<\/nav>/u)?.[0] ?? '';
   assert.doesNotMatch(sidebar, /agent-profile-tools-details/u, 'プロフィール管理をプロジェクト欄から設定画面へ移してください');
-  const displaySettings = html.match(/<section id="settings-page-display"[\s\S]*?<\/section>/u)?.[0] ?? '';
+  const displaySettings = html.match(/<section id="settings-page-display"[\s\S]*?(?=<section id="settings-page-structured-state")/u)?.[0] ?? '';
   assert.ok(displaySettings.includes('agent-profile-tools-details'), '作業プロフィールを表示設定画面内に配置してください');
   assert.match(styles, /\.settings-profile-tools\s*\{[^}]*margin-top:/u);
 });
 
 test('画面テーマはProject navigationから表示設定へ属し、GUI smokeは設定画面を遷移して操作する', () => {
-  const displaySettings = html.match(/<div id="display-settings-details"[^>]*>([\s\S]*?)<\/div>/u)?.[1] ?? '';
+  const displaySettings = html.match(/<div id="display-settings-details"[\s\S]*?(?=<div id="agent-profile-tools-details")/u)?.[0] ?? '';
   assert.ok(displaySettings.includes('id="gui-theme-select"') && displaySettings.includes('id="project-status"') === false,
     '全体テーマを表示設定へまとめ、操作通知は設定内に置かないでください');
   const sidebar = html.match(/<nav id="project-panel"[\s\S]*?<\/nav>/u)?.[0] ?? '';

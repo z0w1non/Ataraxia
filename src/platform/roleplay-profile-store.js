@@ -18,11 +18,13 @@ export function createRoleplayProfileStore({ directory, fileSystem, writeBytesAt
     const stat = await fileSystem.lstat(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 64 * 1024 * 1024) throw new TypeError('Invalid profile file.');
     const bytes = await fileSystem.readFile(file);
-    const profile = validateRoleplayProfile(readPngMetadata(bytes));
+    const metadata = readPngMetadata(bytes);
+    const profile = validateRoleplayProfile(metadata);
     if (profile.kind !== kind || profile.id !== id) throw new TypeError('Invalid profile identity.');
-    return { profile, bytes };
+    const order = Number.isSafeInteger(metadata.display_order) && metadata.display_order > 0 ? metadata.display_order : null;
+    return { profile, bytes, order };
   }
-  async function list() {
+  async function listRecords() {
     const result = [];
     for (const kind of ['persona', 'character']) {
       let entries;
@@ -31,12 +33,14 @@ export function createRoleplayProfileStore({ directory, fileSystem, writeBytesAt
       for (const entry of entries) {
         if (!entry.isFile() || !entry.name.endsWith('.png') || entry.name.endsWith('.source.png')) continue;
         const id = entry.name.slice(0, -4);
-        try { result.push((await read(kind, id)).profile); }
+        try { const { profile, order } = await read(kind, id); result.push({ profile, order }); }
         catch (error) { if (!(error instanceof TypeError) && !['ENOENT', 'EPERM', 'EACCES'].includes(error.code)) throw error; }
       }
     }
-    return result.sort((a, b) => a.name.localeCompare(b.name));
+    return result.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)
+      || a.profile.name.localeCompare(b.profile.name) || a.profile.id.localeCompare(b.profile.id));
   }
+  async function list() { return (await listRecords()).map(record => record.profile); }
   return Object.freeze({
     list,
     async save({ id, copyFromId, kind, name, description, iconPng, sourcePng } = {}) {
@@ -49,7 +53,11 @@ export function createRoleplayProfileStore({ directory, fileSystem, writeBytesAt
         has_icon: iconPng === null ? false : iconPng !== undefined ? true : existing?.profile.has_icon ?? copied?.profile.has_icon ?? false });
       if (copyFromId !== undefined && profile.id === copyFromId) throw new Error('Duplicate profile identity collision.');
       const image = iconPng === null ? emptyPng : iconPng ?? existing?.bytes ?? copied?.bytes ?? emptyPng;
-      const bytes = writePngMetadata(image, profile, kind === 'character' ? {
+      const order = existing ? existing.order : (await listRecords()).reduce((max, record) =>
+        record.profile.kind === kind ? Math.max(max, record.order ?? 0) : max, 0) + 1;
+      if (order !== null && !Number.isSafeInteger(order)) throw new RangeError('Profile order exceeded.');
+      const metadata = order === null ? profile : { ...profile, display_order: order };
+      const bytes = writePngMetadata(image, metadata, kind === 'character' ? {
         characterCard: { name: profile.name, description: profile.description, spec: 'chara_card_v2', spec_version: '2.0',
           data: { name: profile.name, description: profile.description } },
       } : {});

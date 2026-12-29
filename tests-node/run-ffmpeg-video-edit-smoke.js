@@ -35,6 +35,7 @@ try {
   const metadata = await processing.probe(saved.path);
   const cues = inspectVideoSubtitleCues(metadata.streams, await processing.readSubtitlePackets(saved.path));
   assert.equal(cues.status, 'pass'); assert.equal(cues.count, 1);
+  assert.match(await processing.readSubtitleText(saved.path), /字幕の合成確認/u);
   assert.ok(metadata.streams.some(stream => stream.codec_type === 'audio'));
   assert.ok(metadata.streams.some(stream => stream.codec_type === 'subtitle' && stream.codec_name === 'mov_text'));
   const video = metadata.streams.find(stream => stream.codec_type === 'video');

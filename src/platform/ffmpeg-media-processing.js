@@ -109,7 +109,19 @@ export function createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot, run =
       throw error;
     }
   }
-  return Object.freeze({ probe, release, async readSubtitlePackets(input, { signal } = {}) {
+  return Object.freeze({ probe, release, async readSubtitleText(input, { signal } = {}) {
+    if (path.extname(input).toLowerCase() !== '.mp4') throw new TypeError('Invalid subtitle source.');
+    signal?.throwIfAborted();
+    await regular(ffmpeg);
+    const info = await regular(input);
+    if (info.size < 1 || info.size > 2 * 1024 ** 3) throw new RangeError('Media input is too large or empty.');
+    const result = await run(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
+      '-f', 'mov', '-i', input, '-map', '0:s:0', '-c:s', 'srt', '-f', 'srt', 'pipe:1'],
+    { ...options(signal), timeout: 30000, encoding: 'utf8', maxBuffer: 32768 });
+    signal?.throwIfAborted();
+    if (typeof result.stdout !== 'string' || result.stdout.length > 16000) throw new Error('Invalid subtitle text.');
+    return result.stdout;
+  }, async readSubtitlePackets(input, { signal } = {}) {
     if (path.extname(input).toLowerCase() !== '.mp4') throw new TypeError('Invalid subtitle source.');
     signal?.throwIfAborted();
     await regular(ffprobe);
@@ -122,6 +134,19 @@ export function createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot, run =
     const packets = JSON.parse(result.stdout).packets;
     if (!Array.isArray(packets) || packets.length > 5000) throw new Error('Invalid subtitle packets.');
     return packets;
+  }, async readVideoAudioActivity(input, { signal } = {}) {
+    if (path.extname(input).toLowerCase() !== '.mp4') throw new TypeError('Invalid video audio source.');
+    signal?.throwIfAborted();
+    await regular(ffmpeg);
+    const info = await regular(input);
+    if (info.size < 1 || info.size > 2 * 1024 ** 3) throw new RangeError('Media input is too large or empty.');
+    const result = await run(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
+      '-f', 'mov', '-i', input, '-map', '0:a:0', '-vn', '-t', '121', '-ac', '1', '-ar', '8000',
+      '-f', 's16le', 'pipe:1'], { ...options(signal), timeout: 30000, encoding: 'buffer', maxBuffer: 2000000 });
+    signal?.throwIfAborted();
+    if (!Buffer.isBuffer(result.stdout) || !result.stdout.length || result.stdout.length % 2
+        || result.stdout.length > 8000 * 2 * 121) throw new Error('Invalid video audio sample.');
+    return result.stdout;
   }, async readVideoGuide(input, { start, frames, width, height }, { signal } = {}) {
     if (path.extname(input).toLowerCase() !== '.mp4' || !Number.isFinite(start) || start < 0 || start > 86400
         || !Number.isSafeInteger(frames) || frames < 9 || frames > 97 || frames % 8 !== 1

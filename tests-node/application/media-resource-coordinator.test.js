@@ -86,6 +86,29 @@ test('実行中の会話と手動確認を尊重し、退避を拒否する', as
   assert.equal(lease.offloaded, false); await lease.release();
 });
 
+test('容量待ちと会話優先の待機を区別し、観測結果を保持する', async () => {
+  const assessment = { status: 'insufficient', checks: [{ kind: 'vram', status: 'insufficient' }] };
+  const automatic = createMediaResourceCoordinator({ getPolicy: () => 'automatic', getIntent: () => '', confirm: async () => false });
+  await assert.rejects(automatic.acquireMedia({ capacity: assessment.status, assessment }),
+    error => error.code === 'MEDIA_CAPACITY_UNAVAILABLE' && error.assessment === assessment);
+  const conversation = fixture('conversation_first');
+  const finish = conversation.backend.beginGeneration();
+  await assert.rejects(conversation.coordinator.acquireMedia({ capacity: assessment.status, assessment }),
+    { code: 'MEDIA_RESOURCE_BUSY' });
+  finish();
+});
+
+test('会話優先で待機した理由と容量観測を保持する', async () => {
+  const f = fixture('conversation_first');
+  const finish = f.backend.beginGeneration();
+  const assessment = { status: 'insufficient', gpu_state: 'contended',
+    checks: [{ kind: 'vram', status: 'insufficient', required_bytes: 8, free_bytes: null }] };
+  await assert.rejects(f.coordinator.acquireMedia({ capacity: assessment.status, assessment }), error =>
+    error.code === 'MEDIA_RESOURCE_BUSY' && error.reason === 'conversation_priority' && error.assessment === assessment);
+  assert.equal(f.counts().stops, 0);
+  finish();
+});
+
 test('手動確認の待機中に取り消された要求は承認後も媒体枠を取得しない', async () => {
   const controller = new AbortController();
   let approve, entered;
@@ -98,4 +121,14 @@ test('手動確認の待機中に取り消された要求は承認後も媒体�
   approve(true);
   await assert.rejects(acquisition, { name: 'AbortError' });
   coordinator.assertConversationAvailable();
+});
+
+test('退避停止が停止後に失敗しても所有会話を復帰し排他を解除する', async () => {
+  const f = fixture('generation_first');
+  const stop = f.raw.stop;
+  f.raw.stop = async () => { await stop(); throw Error('stop cleanup failed'); };
+  await assert.rejects(f.coordinator.acquireMedia({ capacity: 'insufficient' }), /stop cleanup failed/u);
+  assert.deepEqual(f.counts(), { starts: 1, stops: 1, failures: 0 });
+  f.coordinator.assertConversationAvailable();
+  const finish = f.backend.beginGeneration(); finish();
 });

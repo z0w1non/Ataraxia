@@ -30,8 +30,19 @@ const require = createRequire(import.meta.url);
 const packaged = process.argv[2] === '--packaged';
 const feature = parseFocusedGuiFeature(process.argv.slice(packaged ? 3 : 2));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const packagedRoot = path.join(repo, 'dist', 'electron-windows-x64');
+const requestedExecutable = process.env.ATARAXIA_PACKAGED_APP_PATH;
+let packagedExecutable = path.join(packagedRoot, 'Ataraxia-win32-x64', 'Ataraxia.exe');
+if (packaged && requestedExecutable) {
+  const resolved = await realpath(requestedExecutable);
+  const relative = path.relative(await realpath(packagedRoot), resolved);
+  if (!/^Ataraxia-win32-x64(?:-\d{12}_\d+)?[\\/]Ataraxia\.exe$/u.test(relative)) {
+    throw new Error('配布版GUI検証には標準配布先または復旧配布先を指定してください。');
+  }
+  packagedExecutable = resolved;
+}
 const executable = packaged
-  ? path.join(repo, 'dist', 'electron-windows-x64', 'Ataraxia-win32-x64', 'Ataraxia.exe') : require('electron');
+  ? packagedExecutable : require('electron');
 const appArguments = packaged ? [] : [repo];
 const temporaryRoot = await realpath(tmpdir());
 const id = randomUUID().replaceAll('-', '');
@@ -260,11 +271,13 @@ try {
       || !result.shortcutsDialog || !result.projectAccordion || !result.viewTransitions?.viewControlRelationshipValid
       || !result.viewTransitions?.viewTransitionFocusValid || !result.viewTransitions?.viewRestored
       || !assessContextMenuLayoutSamples(result.contextMenuLayouts)
+      || !result.coreGenerationPolicyUpdated
       || !result.settingsDrawers?.settingsDrawersOperated || !assessSettingsSearchSmoke(result.settingsSearch) || !result.rendered || !result.searchOperated || !result.searchCleared || !result.captured
-      || !result.settingsLoaded || !result.returned) throw new Error('Hidden UI checks failed.');
+      || !result.settingsLoaded || !result.returned) throw new Error('Hidden UI checks failed. Boolean false fields: '
+        + Object.entries(result).filter(([, value]) => value === false).map(([key]) => key).join(', '));
   const summary = { result: 'pass', windowsAccessibility: result.windowsAccessibility, rendered: result.rendered, searchOperated: result.searchOperated,
     searchCleared: result.searchCleared, captured: result.captured, settingsLoaded: result.settingsLoaded,
-    returned: result.returned, projectDeletionPassed: true, projectRenamePassed: true, conversationBranchPassed: true, regenerationPassed: true, queryEditPassed: true, sessionManagementPassed: true, sessionArchivePassed: true,
+    returned: result.returned, coreGenerationPolicyUpdated: result.coreGenerationPolicyUpdated === true, projectDeletionPassed: true, projectRenamePassed: true, conversationBranchPassed: true, regenerationPassed: true, queryEditPassed: true, sessionManagementPassed: true, sessionArchivePassed: true,
     expandedComposerPassed: true, textComparisonPassed: true, configurationOperationsPassed: true, modelParameterMirrorPassed: true, modelPresetManagementPassed: true, modelPresetImportPassed: true, modelProfileManagementPassed: true, mcpResourcePromptPassed: true, mcpToolApprovalPassed: true, displaySettingsPassed: true, modalTooltipPassed: true, sessionSearchTooltipPassed: true, recentSessionLimitPassed: true,
     conversationExchangePassed: true, reporterContinuationPassed: true, conversationExportPassed: true, conversationImportsPassed: true, chatGptZipImportPassed: true, promptComponentEditorPassed: true, responseRefinementPassed: true, sessionSearchSyntaxPassed: true, modelComparisonPassed: true, koboldcppLifecyclePassed: true, shortcutsDialogPassed: true, projectAccordionPassed: true, settingsDrawersPassed: true, settingsSearchPassed: true,
     contextMenuLayoutPassed: true, settingsSearchPlacements: result.settingsSearch.settingsSearchPlacements.length,

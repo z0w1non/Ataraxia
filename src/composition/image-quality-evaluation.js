@@ -1,5 +1,5 @@
 import { createMediaQualityRetry } from '../application/media-quality-retry.js';
-import { createComfyImageWorkflow } from '../domain/comfy-image-workflow.js';
+import { createComfyImageWorkflow, matchesImageGenerationRequest } from '../domain/comfy-image-workflow.js';
 
 // 意味評価器は明示的に構成する。未提供の場合に合格を推定しない。
 export function createImageQualityEvaluation({ images, evaluateImage, reviseImage, now } = {}) {
@@ -24,8 +24,7 @@ export function createImageQualityEvaluation({ images, evaluateImage, reviseImag
       signal?.throwIfAborted();
       const stored = await images.read(metadata.id);
       const matches = /^[a-f0-9]{64}$/u.test(metadata.sha256 ?? '') && stored.metadata.sha256 === metadata.sha256
-        && stored.metadata.width === request.width && stored.metadata.height === request.height
-        && ['modelId', 'seed', 'prompt', 'steps', 'cfg'].every(key => stored.metadata[key] === request[key])
+        && stored.metadata.id === metadata.id && matchesImageGenerationRequest(stored.metadata, request)
         && stored.bytes instanceof Uint8Array && stored.bytes.length > 0;
       return { outcome: matches ? 'pass' : 'failed', evidence: matches
         ? '保存画像の指紋、形式、寸法、シードを照合しました。' : '保存画像の記録が生成依頼と一致しません。' };

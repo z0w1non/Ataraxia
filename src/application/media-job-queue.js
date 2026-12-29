@@ -106,7 +106,10 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
         checkpoints: clone(job.checkpoints ?? {}), checkpoint, reportProgress, reportStage });
       controller.signal.throwIfAborted();
     }
-    catch (error) { failure = typeof error?.code === 'string' ? error.code : 'MEDIA_JOB_FAILED'; }
+    catch (error) {
+      failure = error?.code === 'MEDIA_RESOURCE_BUSY' && error.reason === 'conversation_priority'
+        ? 'MEDIA_CONVERSATION_PRIORITY' : typeof error?.code === 'string' ? error.code : 'MEDIA_JOB_FAILED';
+    }
     try {
       await serial(async () => {
         const next = clone(state), record = next.jobs.find(item => item.id === job.id);
@@ -140,6 +143,7 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
           || !request || typeof request !== 'object' || JSON.stringify(request).length > 64000) throw new TypeError('Invalid media job.');
       const job = await serial(async () => {
         if (closed) throw new Error('Media queue is closed.');
+        if (state.jobs.length >= 10000) throw new TypeError('Invalid media job.');
         const next = clone(state), id = reservedId ?? createId();
         if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/u.test(id) || next.jobs.some(item => item.id === id)) throw new Error('Invalid media job ID.');
         const time = now();

@@ -209,7 +209,7 @@ test('Projectコンテキストメニューの操作は意味に合う左側SVG�
   const icons = new Map(projectMenuGroups(String).flat().map((action) => [action.id, action.icon]));
   for (const [control, icon] of [
     ['delete', 'trash'], ['rename', 'rename-project'], ['create', 'new-session'],
-    ['import', 'import'], ['import-prompt', 'import'], ['versions', 'side-chat'], ['msty', 'import'],
+    ['import', 'import'], ['import-prompt', 'import'], ['versions', 'side-chat'],
     ['knowledge', 'dialog-text'], ['import-knowledge', 'import'], ['quick', 'session-prompt-button'],
   ]) {
     assert.equal(icons.get(control), icon, `${control}に${icon}アイコンを付与してください`);

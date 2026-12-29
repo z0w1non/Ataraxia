@@ -1,4 +1,4 @@
-import { assessMediaResourcePolicy, compareMediaResourcePolicies } from '../../src/domain/media-resource-policy.js';
+import { assessMediaResourcePolicy, compareMediaResourcePolicies, isMediaComputeShortage } from '../../src/domain/media-resource-policy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessMediaCapacity } from '../../src/domain/media-capacity.js';
@@ -10,6 +10,20 @@ const snapshot = () => ({
   ram: { total_bytes: 50, free_bytes: 20 },
   storage: [{ kind: 'destination', volume_id: 'a', free_bytes: 60 },
     { kind: 'temporary', volume_id: 'a', free_bytes: 60 }]
+});
+
+test('会話退避で改善し得るRAM・VRAM不足だけを区別する', () => {
+  const checks = [{ kind: 'ram', status: 'insufficient' }, { kind: 'vram', status: 'available' },
+    { kind: 'shared_storage', status: 'available' }];
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', checks }), true);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', checks: [...checks, { kind: 'destination', status: 'insufficient' }] }), false);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', checks: [...checks, { kind: 'temporary', status: 'unknown' }] }), false);
+  assert.equal(isMediaComputeShortage({ status: 'available', checks }), false);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', checks: [checks[0]] }), false);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', gpu_state: 'cpu_only', checks }), false);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', gpu_state: 'insufficient', checks }), false);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', gpu_state: 'contended', checks }), true);
+  assert.equal(isMediaComputeShortage(null), false);
 });
 
 test('shared storage combines requirements and selects a single GPU without pooling', () => {

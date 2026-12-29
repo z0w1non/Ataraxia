@@ -51,6 +51,7 @@ test('Session branch mapは安全なRenderer APIから表示し、取消後の�
   assert.match(html, /id="session-branch-map-select"[^>]*disabled/u);
   assert.match(renderer, /window\.ataraxia\.sessions\.getBranchNavigation\(projectName, sessionId\)/u);
   assert.match(renderer, /sessionBranchMapDialog\.showModal\(\)/u);
+  assert.match(renderer, /connectDialogFocusReturn\(sessionBranchMapDialog, \(\) => sessionBranchMapOpen\)/u);
   assert.match(renderer, /sessionBranchMapCancel\.addEventListener\('click', \(\) => closeSessionBranchMap\('cancelled'\)\)/u);
   assert.match(renderer, /function closeSessionBranchMap\(reason\)[\s\S]*?sessionBranchMapDialog\.close\(reason\)[\s\S]*?trigger\.focus\(\)/u);
   assert.match(renderer, /if \(!sessionBranchMapDialog\.open && pendingSessionBranchMap\)/u);

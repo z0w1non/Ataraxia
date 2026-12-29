@@ -15,15 +15,20 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   const copy = document.querySelector('#media-model-copy');
   const move = document.querySelector('#media-model-move');
   const removeLocation = document.querySelector('#media-model-remove-location');
+  const fileList = document.querySelector('#media-model-file-list');
+  const fileRefresh = document.querySelector('#media-model-file-refresh');
   if (![form, list, refresh, remove, status, submit, select, details, mode, ram, vram, location, copy, move, removeLocation, acquire, cancelAcquire].every(Boolean)
-      || !['list', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation'].every(key => typeof api?.[key] === 'function')
+      || !fileList || !fileRefresh
+      || !['list', 'files', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation'].every(key => typeof api?.[key] === 'function')
       || !['install', 'cancel'].every(key => typeof assets?.[key] === 'function')) {
     throw new TypeError('Media catalog controls are required.');
   }
-  let busy = false, acquiring = false, acquisitionToken = null, disposed = false, models = [];
+  let busy = false, acquiring = false, acquisitionToken = null, disposed = false, models = [], fileRequest = 0, loadingFiles = false;
   function controls(value) {
     busy = value;
-    submit.disabled = refresh.disabled = list.disabled = select.disabled = mode.disabled = ram.disabled = vram.disabled = value;
+    submit.disabled = value || loadingFiles || !fileList.value;
+    fileList.disabled = fileRefresh.disabled = value || loadingFiles;
+    refresh.disabled = list.disabled = select.disabled = mode.disabled = ram.disabled = vram.disabled = value;
     remove.disabled = value || !list.value || Boolean(models.find(item => item.id === list.value)?.curated);
     location.disabled = value;
     copy.disabled = removeLocation.disabled = value || location.value === '';
@@ -36,6 +41,22 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
       || location.value === '';
   }
   function show(key) { if (!disposed) status.textContent = format(key); }
+  async function loadFiles() {
+    const request = ++fileRequest, selected = fileList.value;
+    loadingFiles = true; controls(busy);
+    try {
+      const files = await api.files();
+      if (disposed || request !== fileRequest) return;
+      const empty = document.createElement('option'); empty.value = ''; empty.textContent = '—';
+      fileList.replaceChildren(empty, ...files.map(file => {
+        const option = document.createElement('option'); option.value = file.id; option.textContent = file.name; return option;
+      }));
+      if (files.some(file => file.id === selected)) fileList.value = selected;
+    } catch { if (!disposed && request === fileRequest) { fileList.replaceChildren(); show('gui_media_catalog_failed'); } }
+    finally { if (!disposed && request === fileRequest) { loadingFiles = false; controls(busy); } }
+  }
+  const onFileChange = () => { controls(busy); status.textContent = ''; };
+  const onFileRefresh = () => { void loadFiles(); };
   async function load() {
     const selected = list.value;
     models = await api.list();
@@ -74,7 +95,8 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   const onSubmit = event => {
     event.preventDefault();
     const value = id => byId(id)?.value ?? '';
-    const input = { label: value('label'), version: value('version'), license: value('license'), kind: value('kind') || 'image',
+    if (!fileList.value) return;
+    const input = { fileId: fileList.value, label: value('label'), version: value('version'), license: value('license'), kind: value('kind') || 'image',
       ram_bytes: Number(value('ram')) * 1024 ** 3, vram_bytes: Number(value('vram')) * 1024 ** 3,
       quality: Number(value('quality')), speed: Number(value('speed')) };
     return run(async () => {
@@ -130,6 +152,10 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   };
   const onLocationChange = () => { onPreferencesChange(); updateMove(); };
   form.addEventListener('submit', onSubmit);
+  fileList.addEventListener('change', onFileChange);
+  fileRefresh.addEventListener('click', onFileRefresh);
+  document.addEventListener('media-model-search-changed', onFileRefresh);
+  void loadFiles();
   refresh.addEventListener('click', onRefresh);
   remove.addEventListener('click', onRemove);
   list.addEventListener('change', onChange);
@@ -145,6 +171,9 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   removeLocation.addEventListener('click', onRemoveLocation);
   return { dispose() {
     disposed = true;
+    fileList.removeEventListener('change', onFileChange);
+    fileRefresh.removeEventListener('click', onFileRefresh);
+    document.removeEventListener('media-model-search-changed', onFileRefresh);
     form.removeEventListener('submit', onSubmit);
     refresh.removeEventListener('click', onRefresh);
     remove.removeEventListener('click', onRemove);

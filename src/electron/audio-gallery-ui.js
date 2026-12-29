@@ -1,4 +1,5 @@
 import { readAudioGalleryRecipe } from '../domain/audio-gallery-recipe.js';
+import { loadMediaPages } from './media-page-loading.js';
 
 export function connectAudioGallery({ document, api, format, addToMix, forgetFromMix, onRevoke, reuseRecipe }) {
   const get = name => document.querySelector('#audio-gallery-' + name);
@@ -49,7 +50,7 @@ export function connectAudioGallery({ document, api, format, addToMix, forgetFro
     finally { busy = false; update(); }
   }
   const reload = () => run(async () => {
-    records = await api.list() ?? []; render(); status.textContent = format('gui_audio_gallery_loaded');
+    records = await loadMediaPages(api.list); render(); status.textContent = format('gui_audio_gallery_loaded');
   });
   const importAudio = () => run(async () => {
     const record = await api['import'](kind.value);

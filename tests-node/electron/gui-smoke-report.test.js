@@ -66,7 +66,7 @@ test('端末向けGUI smoke結果は完全なevidenceを残して配列詳細を
     coldStartWindowReadyVerified: false, coldStartRelaunchVerified: false, coldStartSplashVerified: false, coldStartCloseGuardVerified: false, runtime: { platform: undefined, electron: '45.6.1',
     node: '24.23.0', chromium: '156.0.8078.129' }, checkCount: summary.checks.count,
     failedCheckCount: 0, conversationMarkdownRendering: true,
-    messageTokenCount: { passed: true, userMessage: true, roleResult: true, finalAnswer: true, conversationUnchanged: true },
+    messageTokenCount: { passed: true, userMessage: true, finalAnswer: true, conversationUnchanged: true },
     modelConnectionProfile: { passed: false, created: false, edited: false, selectionReadback: false,
       mediaCapabilitiesReadback: false, endpointPathsReadback: false, connectionTest: false,
       deleteCancelled: false, deleted: false },

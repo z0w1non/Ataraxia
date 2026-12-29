@@ -6,6 +6,7 @@ class Element extends EventTarget {
   constructor(document) { super(); this.ownerDocument = document; this.children = []; this.value = ''; }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
+  setAttribute() {}
   get lastElementChild() { return this.children.at(-1); }
   querySelector(tag) {
     for (const child of this.children) {
@@ -31,7 +32,7 @@ test('rule fields update the candidate and validation rejects invalid edits befo
   const { container, json, add, editor } = setup();
   const original = [{ id: 'status', executable: 'git', arguments_regex: '^status$', timeout_seconds: 30 }];
   editor.load(original);
-  const timeout = container.children[0].children[4].children[1];
+  const timeout = container.children[0].children[5].children[1];
   timeout.value = '42';
   timeout.dispatchEvent(new Event('input'));
   assert.equal(editor.read()[0].timeout_seconds, 42);
@@ -41,7 +42,7 @@ test('rule fields update the candidate and validation rejects invalid edits befo
   assert.throws(() => editor.read());
   container.children[1].children.at(-1).dispatchEvent(new Event('click'));
   assert.equal(editor.read().length, 1);
-  const currentTimeout = container.children[0].children[4].children[1];
+  const currentTimeout = container.children[0].children[5].children[1];
   currentTimeout.value = '0';
   currentTimeout.dispatchEvent(new Event('input'));
   assert.throws(() => editor.read());

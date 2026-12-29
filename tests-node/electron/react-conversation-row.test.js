@@ -28,12 +28,12 @@ test('送信中の依頼は操作ボタンを無効にして添付名を表示�
   assert.match(html, /<button[^>]*hidden=""[^>]*disabled=""/u);
 });
 
-test('設定提案の回答には確認と履歴の操作を表示する', () => {
+test('設定提案の回答には確認操作を表示する', () => {
   const html = renderToStaticMarkup(createElement(ConversationRow, { model: {
     index: 2, kind: 'assistant_report', label: '回答', body: '変更案', actions: [], attachments: [],
     settingsProposal: { changes: [{ path: 'gui.font_scale', current: 100, value: 110 }] },
   }, translate: String, reviewSettingsProposal() {}, openSettingsHistory() {} }));
   assert.match(html, /設定変更案を確認/u);
-  assert.match(html, /設定変更履歴を開く/u);
+  assert.doesNotMatch(html, /設定変更履歴を開く/u);
   assert.match(html, /role="status"/u);
 });

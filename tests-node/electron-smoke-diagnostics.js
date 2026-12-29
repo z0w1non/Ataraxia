@@ -66,7 +66,7 @@ export function summarizeGuiSmokeFailure(stderr) {
   }
   const applicationFailure = lines.find((line) => line.includes('Error: Visible project operations did not reach'));
   if (applicationFailure) return applicationFailure.slice(applicationFailure.indexOf('Error: Visible project operations did not reach'), 1200);
-  const smokeFailure = lines.find((line) => line.startsWith('Electron GUI smoke failed:'));
+  const smokeFailure = lines.find((line) => line.startsWith('Electron GUI smoke failed:') || line.startsWith('Error: Electron GUI smoke failed:'));
   if (smokeFailure) return smokeFailure.slice(0, 1200);
   const operationFailureLabels = new Map([
     ['gui-smoke-branch-navigation-failed', 'branch navigation'],

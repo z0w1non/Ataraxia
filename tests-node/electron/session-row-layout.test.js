@@ -47,7 +47,7 @@ test('共有tooltipは通常buttonより丸みを強くして吹き出しとし�
 
 test('同種のコントロールとパネルは共通の角丸を参照する', () => {
   assert.match(styles, /--panel-radius:\s*0\.75rem/u);
-  assert.match(styles, /fieldset\.ui-group\s*\{[^}]*border-radius:\s*var\(--panel-radius\)/su);
+  assert.match(styles, /fieldset,\s*\.settings-group\s*\{[^}]*border-radius:\s*var\(--panel-radius\)/su);
   assert.match(styles, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su);
   assert.match(styles, /\.conversation-workflow-details\s*\{[^}]*border-radius:\s*var\(--panel-radius\)/su);
   assert.match(styles, /button\.ui-button\s*\{[^}]*border-radius:\s*var\(--control-radius\)/su);

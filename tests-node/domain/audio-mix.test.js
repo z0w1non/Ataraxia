@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mixPcmWaves } from '../../src/domain/audio-mix.js';
 import { separateStereoPcm } from '../../src/domain/audio-stem-separation.js';
-import { summarizeAudioWaveform } from '../../src/domain/audio-waveform.js';
+import { summarizeAudioWaveform, inspectAudioOutput } from '../../src/domain/audio-waveform.js';
 
 function wave(samples, rate = 8000) {
   const bytes = new Uint8Array(44 + samples.length * 2), view = new DataView(bytes.buffer);
@@ -19,6 +19,17 @@ function samples(bytes) {
   return Array.from({ length: (bytes.length - 44) / 2 }, (_, index) => view.getInt16(44 + index * 2, true));
 }
 
+test('出力検査は尺・形式・飽和とループ境界の段差を計測する', () => {
+  const bytes = wave([0, 32767, -32768, 8192]);
+  const result = inspectAudioOutput(bytes, { loop: true });
+  assert.equal(result.format, 'PCM16'); assert.equal(result.rate, 8000); assert.equal(result.channels, 1);
+  assert.equal(result.durationMs, 1); assert.equal(result.peak, 1); assert.equal(result.clippedSamples, 2);
+  assert.equal(result.seamStep, 0.25); assert.ok(result.rms > 0.7 && result.rms < 0.8);
+  assert.equal(inspectAudioOutput(bytes).seamStep, null);
+  assert.throws(() => inspectAudioOutput(bytes, { loop: 'yes' }));
+  const invalid = bytes.slice(); invalid[0] = 0; assert.throws(() => inspectAudioOutput(invalid));
+});
+
 test('音声一覧の波形は区間のピークを保持し不正な WAV を拒否する', () => {
   const source = wave([0, 16384, 0, -32768, 0, 0, 8192, 0]);
   assert.deepEqual(summarizeAudioWaveform(source, 8), [0, 0.5, 0, 1, 0, 0, 0.25, 0]);
@@ -33,6 +44,20 @@ test('音素材を指定位置と音量で混合し、ループと正規化を�
   assert.deepEqual(samples(output), [1000, -1000, 1000, -1000, 1000, -1000, 1000, -1000, 500, -500]);
   assert.deepEqual(samples(mixPcmWaves([{ bytes: wave([30000]) }, { bytes: wave([30000]) }], { normalize: true })), [32767]);
   assert.deepEqual(samples(mixPcmWaves([{ bytes: wave([30000]), gain: 2 }])), [32767]);
+});
+
+test('音声ループは反復境界を重ね合わせて不連続を抑え、指定尺を保つ', () => {
+  const original = [...Array(40).fill(12000), ...Array(40).fill(-12000)];
+  const source = wave(original);
+  assert.deepEqual(samples(mixPcmWaves([{ bytes: source }])), original);
+  const output = samples(mixPcmWaves([{ bytes: source, loopMs: 30 }]));
+  assert.equal(output.length, 240);
+  assert.ok(output.slice(61, 86).every((value, index) => Math.abs(value - output[index + 60]) < 24000));
+  assert.ok(output.every(value => Math.abs(value) <= 12000));
+  const stereo = wave(original.flatMap(value => [value, -value])), view = new DataView(stereo.buffer);
+  view.setUint16(22, 2, true); view.setUint32(28, 32000, true); view.setUint16(32, 4, true);
+  const paired = samples(mixPcmWaves([{ bytes: stereo, loopMs: 30 }]));
+  assert.ok(paired.every((value, index) => index % 2 === 0 || value === -paired[index - 1]));
 });
 
 test('不正な音素材・形式の違い・過大な処理を拒否する', () => {

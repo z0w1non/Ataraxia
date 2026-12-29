@@ -30,6 +30,7 @@ import { createManagedImageGeneration } from '../../src/composition/managed-imag
 import { createQueuedImageGeneration } from '../../src/composition/queued-image-generation.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 import { createComfyImageRuntime } from '../../src/composition/comfy-image-runtime.js';
+import { createComfyImageGeneration } from '../../src/application/comfy-image-generation.js';
 import { createComfyImageWorkflow } from '../../src/domain/comfy-image-workflow.js';
 import { createSdxlEditEvaluationWorkflows } from '../../scripts/sdxl-edit-evaluation-workflows.js';
 import { decodeEvaluationPng, measureSdxlEditPixels } from '../../scripts/measure-sdxl-edit-pixels.js';
@@ -108,6 +109,36 @@ const request = { modelId: 'sample', prompt: 'synthetic landscape', negative: ''
 const id = '12345678-1234-1234-1234-123456789abc';
 const prefix = 'ataraxia-' + id;
 
+test('管理画像生成は未許可の生成元で資産選択を開始しない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const runtime = createManagedImageGeneration({ directory: isolated.root,
+      catalog: { select: async () => assert.fail(), markUsed: async () => assert.fail() },
+      installer: { inspect: async () => assert.fail() }, authorizeBackend: async () => assert.fail(),
+      authorizeOrigin: async () => false, checkCapacity: async () => assert.fail() });
+    await assert.rejects(runtime.generate({ ...request, originSession: { project: 'test', session: 'session-test' } }), /origin/u);
+  } finally { isolated.cleanup(); }
+});
+
+test('画像生成は保存直前に生成元の取消を確認する', async () => {
+  let authorized = true, saved = 0, submitted = 0;
+  const generate = createComfyImageGeneration({
+    resolveModel: async () => ({ id: 'sample', sha256: 'a'.repeat(64), checkpoint: 'sample.safetensors' }),
+    planCapacity: async () => ({}), executePhase: async ({ operation }) => operation(),
+    createId: () => id, validateImage: async () => ({ format: 'png', width: 64, height: 64 }),
+    authorizeOrigin: async () => authorized,
+    backend: { ensure: async () => ({}), submit: async () => { submitted++; return id; },
+      wait: async () => ({ filename: prefix + '_00001_.png', type: 'output', subfolder: '' }),
+      read: async () => png(64, 64), cancelOwned: async () => {} },
+    artifacts: { save: async () => { saved++; return {}; } },
+  });
+  const input = { ...request, originSession: { project: 'test', session: 'session-test' } };
+  await assert.rejects(generate(input, { reportStage: async stage => { if (stage === 'saving') authorized = false; } }), /origin/u);
+  assert.equal(submitted, 1); assert.equal(saved, 0);
+  await assert.rejects(generate(input), /origin/u);
+  assert.equal(submitted, 1);
+});
+
 test('LoRA指定時は検証済みの対応資産がなければ生成前に停止する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd()), selections = [];
   try {
@@ -156,6 +187,27 @@ test('退避後の容量再確認に失敗した場合も資源を返却する',
     });
     await assert.rejects(runtime.generate(request), { code: 'MEDIA_CAPACITY_UNAVAILABLE' });
     assert.equal(checks, 2); assert.equal(released, 1);
+  } finally { isolated.cleanup(); }
+});
+
+test('RAM不足は会話退避を試すが保存先不足では退避しない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  const model = { id: 'sample', bytes: 1, ram_bytes: 1, vram_bytes: 1, locations: [{ ref: 'synthetic' }] };
+  try {
+    for (const kind of ['ram', 'destination']) {
+      let checks = 0, acquired = 0, released = 0;
+      const runtime = createManagedImageGeneration({ directory: isolated.root,
+        catalog: { select: async () => ({ model, requiresAcquisition: false }), markUsed: async () => assert.fail() },
+        installer: { inspect: async () => ({}) }, authorizeBackend: async () => true,
+        checkCapacity: async () => { checks++; return { status: 'insufficient', checks: [
+          { kind, status: 'insufficient' }, { kind: kind === 'ram' ? 'destination' : 'ram', status: 'available' },
+          { kind: 'vram', status: 'available' }] }; },
+        resourceCoordinator: { acquireMedia: async () => { acquired++; return { offloaded: true, release: async () => { released++; } }; } }
+      });
+      await assert.rejects(runtime.generate(request), { code: 'MEDIA_CAPACITY_UNAVAILABLE' });
+      assert.equal(acquired, kind === 'ram' ? 1 : 0);
+      assert.equal(released, acquired); assert.equal(checks, 1 + acquired);
+    }
   } finally { isolated.cleanup(); }
 });
 

@@ -19,6 +19,8 @@ test('ロールプレイ一覧は種別ごとの追加・編集・削除を表�
   assert.match(html, /data-roleplay-duplicate=""/);
   assert.match(html, /data-icon="edit-last"[^>]*>編集</u);
   assert.match(html, /data-icon="copy"[^>]*>複製</u);
+  const persona = html.split('data-roleplay-kind="persona"')[1].split('</fieldset>')[0];
+  assert.ok(persona.indexOf('data-roleplay-id="p1"') < persona.indexOf('data-roleplay-add=""'));
 });
 
 test('設定画面の編集と複製はそれぞれの SVG を参照する', async () => {

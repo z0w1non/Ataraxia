@@ -72,7 +72,8 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
           if (transform && (await readVideoFrame(transform.source, { signal, verifyOnly: true })).sha256 !== transform.source.sha256) throw new Error('Video guide changed.');
           if (lipSync && (await readAudio(lipSync.audio, { signal })).sha256 !== lipSync.audio.sha256) throw new Error('Audio reference changed.');
           return save({ file: operation.file, metadata, originSession, ...(continuation || transform ? { parent: continuation ?? transform.source } : {}), generation: {
-            modelId: model.id, modelSha256: model.sha256, encoderSha256: model.encoderSha256, settings,
+            modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}),
+            encoderSha256: model.encoderSha256, settings,
             ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}),
             ...(lipSync ? { lipSync } : {}),
             ...(image ? { image } : {}), ...(endImage ? { endImage } : {})

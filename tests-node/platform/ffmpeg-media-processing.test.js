@@ -139,3 +139,44 @@ test('字幕の表示区間はローカルの固定引数で取得し過大な�
     await assert.rejects(processing.readSubtitlePackets('https://example.com/video.mp4'));
   } finally { isolated.cleanup(); }
 });
+
+test('動画の音声活動は固定PCM形式で取得し不正な出力を拒否する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = isolated.root, ffmpeg = path.join(root, 'ffmpeg.exe'), ffprobe = path.join(root, 'ffprobe.exe');
+    const input = path.join(root, 'input.mp4');
+    for (const file of [ffmpeg, ffprobe, input]) await writeFile(file, 'synthetic');
+    let command, size = 16000;
+    const processing = createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot: root, run: async (exe, args, options) => {
+      assert.equal(exe, ffmpeg); command = args;
+      assert.equal(options.encoding, 'buffer'); assert.equal(options.timeout, 30000);
+      return { stdout: Buffer.alloc(size) };
+    } });
+    assert.equal((await processing.readVideoAudioActivity(input)).length, size);
+    assert.equal(command[command.indexOf('-protocol_whitelist') + 1], 'file,pipe');
+    assert.equal(command[command.indexOf('-ar') + 1], '8000');
+    assert.equal(command[command.indexOf('-t') + 1], '121');
+    size = 1;
+    await assert.rejects(processing.readVideoAudioActivity(input), /sample/u);
+    await assert.rejects(processing.readVideoAudioActivity('https://example.com/video.mp4'));
+  } finally { isolated.cleanup(); }
+});
+
+test('字幕本文は固定のローカル引数で抽出し過大な結果を拒否する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = isolated.root, ffmpeg = path.join(root, 'ffmpeg.exe'), ffprobe = path.join(root, 'ffprobe.exe');
+    const input = path.join(root, 'input.mp4');
+    for (const file of [ffmpeg, ffprobe, input]) await writeFile(file, 'synthetic');
+    let command, stdout = '字幕';
+    const processing = createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot: root, run: async (exe, args, options) => {
+      assert.equal(exe, ffmpeg); command = args; assert.equal(options.timeout, 30000); return { stdout };
+    } });
+    assert.equal(await processing.readSubtitleText(input), '字幕');
+    assert.equal(command[command.indexOf('-map') + 1], '0:s:0');
+    assert.equal(command[command.indexOf('-protocol_whitelist') + 1], 'file,pipe');
+    stdout = 'a'.repeat(16001);
+    await assert.rejects(processing.readSubtitleText(input), /subtitle text/u);
+    await assert.rejects(processing.readSubtitleText('https://example.com/video.mp4'));
+  } finally { isolated.cleanup(); }
+});

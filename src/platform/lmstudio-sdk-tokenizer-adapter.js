@@ -29,12 +29,20 @@ function defaultSdkLoader(sdkRoot, pathApi) {
   };
 }
 
-function withinTimeout(operation, timeoutMs) {
-  let timer;
+function withinTimeout(operation, timeoutMs, signal) {
+  let timer, onAbort;
   const timeout = new Promise((resolve, reject) => {
     timer = setTimeout(() => reject(new Error('LM Studio SDK token counting timed out.')), timeoutMs);
+    if (signal) {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) onAbort();
+    }
   });
-  return Promise.race([operation, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([operation, timeout]).finally(() => {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  });
 }
 
 export function createLmStudioSdkTokenizerAdapter({
@@ -114,7 +122,8 @@ export function createLmStudioSdkTokenizerAdapter({
     return entry.disposePromise;
   }
 
-  async function countTokens(profile, value, operationTimeoutMs = timeoutMs) {
+  async function countTokens(profile, value, operationTimeoutMs = timeoutMs, { signal } = {}) {
+    signal?.throwIfAborted();
     if (!Number.isSafeInteger(operationTimeoutMs) || operationTimeoutMs < 1 || operationTimeoutMs > 60_000) {
       throw new RangeError('LM Studio token count timeout must be 1 to 60000 ms.');
     }
@@ -138,16 +147,19 @@ export function createLmStudioSdkTokenizerAdapter({
     try {
       return await withinTimeout((async () => {
         const model = await getModel(entry, profile.model_id);
+        signal?.throwIfAborted();
         const text = chatInput ? await model.applyPromptTemplate(entry.Chat.from(value)) : value;
+        signal?.throwIfAborted();
         if (typeof text !== 'string' || !text.trim()) throw new TypeError('LM Studio prompt template returned invalid text.');
         const count = await model.countTokens(text);
+        signal?.throwIfAborted();
         if (!Number.isSafeInteger(count) || count < 0 || count > 2_147_483_647) {
           throw new TypeError('LM Studio SDK returned an invalid token count.');
         }
         return count;
-      })(), operationTimeoutMs);
+      })(), operationTimeoutMs, signal);
     } catch (error) {
-      if (error?.message === 'LM Studio SDK token counting timed out.') {
+      if (!signal?.aborted && error?.message === 'LM Studio SDK token counting timed out.') {
         if (clients.get(baseUrl) === entry) clients.delete(baseUrl);
         entry.models.clear();
         await disposeEntry(entry);

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+test('Core生成方針は対応する値だけを保存する', async () => {
+  const defaults = { core_generation_policy: 'structured' };
+  const settings = createConfigurationSettings({ initial: defaults, defaults, save: async () => {} });
+  await settings.set('core_generation_policy', 'configured');
+  await assert.rejects(settings.set('core_generation_policy', 'unknown'));
+  assert.equal(settings.get().core_generation_policy, 'configured');
+});
+
 test('既定プロジェクト参照の改名は最新設定を保ち、無関係な設定を書き込まない', async () => {
   const saves = [];
   const settings = createConfigurationSettings({ initial: { project_name: 'Alpha', gui: { theme: 'dark' } },
@@ -210,4 +218,12 @@ test('管理モデル保存先は絶対パスと件数を検証して保存す�
   for (const value of [['relative'], ['C:\\..\\other'], ['C:\\a', 'c:\\a'], Array(8).fill('C:\\x'), 'bad']) {
     await assert.rejects(settings.set('media_model_directories', value));
   }
+});
+
+test('媒体モデル探索先は管理保存先と独立して検証する', async () => {
+  const defaults = { media_model_directories: [], media_model_search_directories: [] };
+  const settings = createConfigurationSettings({ initial: defaults, defaults, save: async () => {} });
+  await settings.set('media_model_search_directories', ['C:\\models']);
+  assert.deepEqual(settings.get().media_model_directories, []);
+  await assert.rejects(settings.set('media_model_search_directories', ['relative']));
 });

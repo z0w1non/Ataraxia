@@ -1,4 +1,4 @@
-const settingsPages = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation', 'mcp', 'command-policy', 'openapi', 'web-search'];
+const settingsPages = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
 
 export function shouldRunFullSettingsLayoutAudit(environment) {
   return environment?.ATARAXIA_FULL_LAYOUT_AUDIT === '1';
@@ -219,4 +219,73 @@ export async function inspectSettingsTabLayout(overlaps) {
   return { pages, restored: original.getAttribute('aria-selected') === 'true'
     && disclosures.every(({ detail, open }) => detail.open === open)
     && Math.abs(scrollport.scrollTop - scrollTop) <= 1 && Math.abs(scrollport.scrollLeft - scrollLeft) <= 1 };
+}
+
+export async function inspectPlanSettings() {
+  const find = selector => document.querySelector(selector);
+  const wait = async predicate => {
+    const deadline = Date.now() + 5000;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error('Settings feature state timed out.');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  };
+  const original = find('#settings-navigation [role="tab"][aria-selected="true"]');
+  try {
+    find('#settings-tab-model-connection').click();
+    const child = find('#settings-navigation .settings-subpage');
+    const modelButton = find('#text-model-install');
+    const navigationTextOnly = Boolean(child && ['none', 'normal'].includes(getComputedStyle(child, '::before').content));
+    const modelActionIcon = Boolean(modelButton && getComputedStyle(modelButton, '::before').maskImage !== 'none');
+    find('[data-settings-subpage-button="runtime"]').click();
+    await wait(() => !find('#startup-parameter-add').disabled);
+    const parameterJson = find('#koboldcpp-startup-parameters'), originalParameters = parameterJson.value;
+    const parameterRows = find('#startup-parameter-rows'), initialRows = parameterRows.children.length;
+    find('#startup-parameter-add').click();
+    const parameterRow = parameterRows.lastElementChild;
+    const fields = [...parameterRow.querySelectorAll('input, select')];
+    const header = find('.startup-parameter-header');
+    const parameterLayout = parameterRows.children.length === initialRows + 1
+      && header && !header.hidden && fields.length === 2
+      && Math.abs(fields[0].getBoundingClientRect().top - fields[1].getBoundingClientRect().top) < 2
+      && parameterRow.querySelector('[data-icon="trash"]')?.getAttribute('aria-label');
+    parameterRow.querySelector('[data-icon="trash"]').click();
+    parameterJson.value = originalParameters;
+    find('#settings-tab-roleplay').click();
+    await wait(() => document.querySelectorAll('#roleplay-profiles [data-roleplay-kind]').length === 2);
+    const roleplay = [...document.querySelectorAll('#roleplay-profiles [data-roleplay-kind]')];
+    const roleplayGap = roleplay.length === 2 && roleplay[0].parentElement === roleplay[1].parentElement
+      && parseFloat(getComputedStyle(roleplay[0].parentElement).rowGap) > 0;
+    const roleplayAddLast = roleplay.every(group => group.lastElementChild?.matches('[data-roleplay-add]'));
+    find('#settings-tab-openapi').click();
+    const scheme = find('#openapi-credential-scheme');
+    const oldScheme = scheme.value;
+    scheme.value = '';
+    scheme.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(() => find('#openapi-credential-save').disabled && find('#openapi-credential-delete').disabled);
+    const emptyCredentialDisabled = !find('#openapi-credential-status').textContent.trim();
+    scheme.value = oldScheme;
+    scheme.dispatchEvent(new Event('input', { bubbles: true }));
+    find('#settings-tab-lan-web').click();
+    await wait(() => find('#lan-web-status').textContent.trim().length > 0);
+    const stopped = find('#lan-web-stop').disabled;
+    const rows = find('#lan-web-addresses');
+    const before = rows.children.length;
+    find('#lan-web-add').click();
+    const added = rows.children.length === before + 1;
+    const first = rows.lastElementChild;
+    find('#lan-web-add').click();
+    const second = rows.lastElementChild;
+    const transfer = new DataTransfer();
+    first.querySelector('.settings-reorder-handle').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
+    second.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    const dragTargetHighlighted = second.classList.contains('settings-reorder-over');
+    second.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    const reordered = rows.lastElementChild === first;
+    rows.lastElementChild.querySelector('button:not(.settings-reorder-handle)').click();
+    rows.lastElementChild.querySelector('button:not(.settings-reorder-handle)').click();
+    const removed = rows.children.length === before;
+    return { roleplayGap, emptyCredentialDisabled, stopped, added, reordered, removed,
+      navigationTextOnly, modelActionIcon, dragTargetHighlighted, parameterLayout: Boolean(parameterLayout), roleplayAddLast };
+  } finally { original?.click(); }
 }

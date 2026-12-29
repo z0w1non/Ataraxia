@@ -10,6 +10,7 @@ import { waitForChildOutputMarker } from './support/wait-for-child-output.js';
 import { createKoboldCppProcessApplication } from '../src/application/koboldcpp-process-application.js';
 import { createRoleExecutionApplication } from '../src/application/role-execution-application.js';
 import { createCompletionHttpAdapter } from '../src/platform/completion-http-adapter.js';
+import { createLocalModelTokenCountAdapter } from '../src/platform/local-model-token-count-adapter.js';
 import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-port.js';
 import { createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp-port-ownership.js';
 import { waitForClose } from '../src/platform/process-tree-termination.js';
@@ -37,12 +38,24 @@ const server=http.createServer(async(req,res)=>{
     const result=process.argv[2]==='unready'?'':'synthetic-smoke-model';
     res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result}));return;
   }
-  if(req.url!=='/v1/chat/completions'||req.method!=='POST'){res.writeHead(404).end();return}
+  if(req.method!=='POST'||!['/v1/chat/completions','/apply-template','/tokenize','/api/extra/tokencount'].includes(req.url)){res.writeHead(404).end();return}
   let raw='';
   for await(const chunk of req){raw+=chunk;if(raw.length>1048576){res.writeHead(413).end();return}}
   const body=JSON.parse(raw);
+  if(req.url!=='/v1/chat/completions'){
+    const result=req.url==='/apply-template'?{prompt:'<user>'+body.messages?.[0]?.content}
+      :req.url==='/tokenize'?{tokens:[1,2,3]}:{value:4};
+    if(req.url==='/tokenize' && (body.content!=='<user>synthetic' || !body.add_special || !body.parse_special)) {res.writeHead(400).end();return}
+    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(result));return;
+  }
   completionRequests.push({model:body.model,stream:body.stream,response_format:body.response_format?.type,
-    authorization_header_present:Object.hasOwn(req.headers,'authorization'),message:body.messages?.find(item=>item.role==='user')?.content});
+    authorization_header_present:Object.hasOwn(req.headers,'authorization'),message:body.messages?.find(item=>item.role==='user')?.content,stop:body.stop});
+  if(body.stream){
+    res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8'});
+    res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content:'合成'}}]})+'\\n\\n');
+    res.write('data: '+JSON.stringify({choices:[{index:0,delta:{content:'応答'},finish_reason:'stop'}]})+'\\n\\n');
+    res.end('data: [DONE]\\n\\n');return;
+  }
   const user=JSON.parse(completionRequests.at(-1).message??'{}');
   const content=JSON.stringify({result:'synthetic-process:'+user.goal,role_text:'実KoboldCpp processが返しました。'});
   res.writeHead(200,{'content-type':'application/json; charset=utf-8'});
@@ -89,6 +102,8 @@ let windowsLauncherResolved = false;
 let startupOutputVerified = false;
 let startupDiagnostics = null;
 let startupChild;
+let portConflictRecovered = false;
+let wireContractsVerified = false;
 
 async function fetchLoopback(...args) {
   try {
@@ -122,7 +137,6 @@ try {
   const address = probe.address();
   assert.equal(address.address, '127.0.0.1');
   portNumber = address.port;
-  await new Promise((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
 
   const processPort = createKoboldCppProcessPort({ fetchImpl: fetchLoopback,
     spawnImpl: createPlatformBackgroundSpawn({ platform: process.platform, reportChildPid: true,
@@ -149,6 +163,7 @@ try {
     getSettings: async () => ({ server: { port: portNumber }, paths: { model_file: 'synthetic.gguf' },
       request_parameters: { context_size: 128 }, startup_parameters: [] }),
     getModelDirectory: async () => os.tmpdir(),
+    ensurePortAvailable: process.platform === 'win32' ? processPort.ensurePortAvailable : undefined,
     startProcess: async (plan) => {
       assert.equal(plan.executablePath, process.execPath);
       assert.equal(plan.host, '127.0.0.1');
@@ -161,7 +176,16 @@ try {
     writeLog: async (entry) => logs.push(entry),
   });
 
+  if (process.platform === 'win32') {
+    await assert.rejects(application.start(), error => error.startupFailure?.reason === 'address_in_use');
+    assert.equal(probe.listening, true, 'the occupied listener must remain untouched');
+    assert.equal(child, undefined, 'no child may start while the port is occupied');
+    assert.equal(logs.at(-1)?.startupFailure?.reason, 'address_in_use');
+    logs.length = 0;
+  }
+  await new Promise((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
   const start = await application.start();
+  portConflictRecovered = process.platform === 'win32' && start.state === 'running';
   assert.equal(windowsLauncherResolved, process.platform === 'win32', 'launch strategy must match the platform');
   started = start.state === 'running' && start.pid === child?.pid && start.port === portNumber;
   assert.equal(started, true, 'application must report ready only after the child process responds');
@@ -206,6 +230,24 @@ try {
     && typeof completionRequests[0].message === 'string'
     && JSON.parse(completionRequests[0].message).goal === 'verify process completion';
   assert.equal(completionRequestVerified, true, 'the spawned process must receive one schema-constrained, credential-free request');
+
+  const apiServer = `http://127.0.0.1:${portNumber}`;
+  const streamed = [];
+  const streamResult = await createCompletionHttpAdapter({ timeoutMs: 3000 })({ api_server: apiServer,
+    generate_path: '/v1/chat/completions', protocol: 'openai-chat-completions' },
+  { messages: [{ role: 'user', content: 'synthetic' }], stream: true, stop: ['END'] },
+  { onText: text => streamed.push(text) });
+  assert.deepEqual(streamed, ['合成', '合成応答']);
+  assert.equal(streamResult.choices[0].finish_reason, 'stop');
+  assert.equal(streamResult.choices[0].message.content, '合成応答');
+  const count = createLocalModelTokenCountAdapter({ timeoutMs: 3000 });
+  const profile = { api_server: apiServer, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp',
+    token_count_path: '/tokenize', token_count_response_field: 'tokens' };
+  assert.equal(await count(profile, [{ role: 'user', content: 'synthetic' }]), 3);
+  assert.equal(await count({ api_server: apiServer, protocol: 'koboldcpp' }, 'synthetic'), 4);
+  const observed = await (await fetchLoopback(`${apiServer}/api/v1/requests`, { signal: AbortSignal.timeout(2000) })).json();
+  assert.deepEqual(observed.at(-1).stop, ['END']);
+  wireContractsVerified = true;
   const processTreeResponse = await fetchLoopback(`http://127.0.0.1:${portNumber}/api/v1/process-tree`, {
     method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(2000),
   });
@@ -290,6 +332,7 @@ try {
 } catch (error) {
   failure = error;
 } finally {
+  if (probe.listening) await new Promise(resolve => probe.close(resolve));
   if (startupChild && startupChild.raw.exitCode === null && startupChild.raw.signalCode === null) {
     try { await createKoboldCppProcessPort().stopProcess(startupChild); } catch (error) { failure ??= error; }
   }
@@ -340,6 +383,8 @@ const evidence = {
   readiness_timeout_elapsed_ms: readinessTimeoutElapsedMs,
   startup_failure_logged: startupFailureLogged,
   startup_output_verified: startupOutputVerified,
+  port_conflict_recovered: portConflictRecovered,
+  synthetic_wire_contracts_verified: wireContractsVerified,
   startup_diagnostics: startupDiagnostics,
   failure_child_stopped: failureChildStopped,
   failure_descendant_stopped: failureDescendantStopped,

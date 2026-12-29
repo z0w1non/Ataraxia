@@ -4,9 +4,9 @@ const digest = (value) => createHash('sha256').update(value).digest();
 const response = (status, body = { error: 'Request unavailable.' }) => ({ status, body });
 
 // 待受先とデータ取得Portは起動時に固定し、要求から作業領域のパスを受け取らない。
-export function createLocalWebReadApi({ origin, token, listProjects, listSessions, getConversation, getLocale, requestsEnabled = false }) {
+export function createLocalWebReadApi({ origin, token, listProjects, listSessions, getConversation, getLocale, requestsEnabled = false, secureLan = false }) {
   const address = new URL(origin);
-  if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1' || !address.port
+  if (!(secureLan === true ? address.protocol === 'https:' : address.protocol === 'http:' && address.hostname === '127.0.0.1') || !address.port
       || address.origin !== origin || typeof token !== 'string' || !token
       || [listProjects, listSessions, getConversation, getLocale].some((port) => typeof port !== 'function')) {
     throw new TypeError('ローカル閲覧APIの構成が不正です。');

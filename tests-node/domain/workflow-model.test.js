@@ -77,7 +77,21 @@ import {
   nextWorkflowState,
   resolveWorkflowTransition,
   shouldReplanAfterVerification,
+  withAnswerContract,
 } from '../../src/domain/workflow-model.js';
+import { directAnswerPurpose, directAnswerQualityInstruction } from '../../src/domain/direct-answer-instructions.js';
+
+test('直接回答契約は品質指示を一度だけ適用し、独自の契約を保持する', () => {
+  const task = { roles: [] };
+  const updated = withAnswerContract(task);
+  assert.equal(updated.roles[0].purpose, directAnswerPurpose + directAnswerQualityInstruction);
+  assert.equal(withAnswerContract(updated), updated);
+  const legacy = { roles: [{ ...updated.roles[0], purpose: directAnswerPurpose }] };
+  assert.equal(withAnswerContract(legacy).roles[0].purpose, updated.roles[0].purpose);
+  assert.equal(legacy.roles[0].purpose, directAnswerPurpose);
+  const custom = { roles: [{ ...updated.roles[0], purpose: 'Custom answer purpose.' }] };
+  assert.equal(withAnswerContract(custom), custom);
+});
 
 function taskFixture() {
   return {

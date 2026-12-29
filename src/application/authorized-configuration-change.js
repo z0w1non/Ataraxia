@@ -36,8 +36,10 @@ export function createAuthorizedConfigurationChange({ permissions, changes, refe
       for (const id of grants) await permissions.revokeApproval(id).catch(() => {});
     }
   }
+  const sourceOf = context => ({ project: context.project, session: context.session,
+    ...(typeof context.answerId === 'string' && context.answerId ? { answerId: context.answerId } : {}) });
   return Object.freeze({
-    applyReviewed: (proposals, context) => authorize(proposals, context, snapshot => changes.apply(snapshot)),
+    applyReviewed: (proposals, context) => authorize(proposals, context, snapshot => changes.apply(snapshot, sourceOf(context))),
     async applyExplicit(instruction, context) {
       const request = parseExplicitDisplaySettingRequest(instruction);
       if (!request || typeof references?.search !== 'function' || !await verifyContext(context)) throw denied();
@@ -57,16 +59,17 @@ export function createAuthorizedConfigurationChange({ permissions, changes, refe
         signal.throwIfAborted();
         if (!await verifyContext(context)) throw denied();
         signal.throwIfAborted();
-        return changes.apply([{ path: change.path, current: change.current, value: change.value, reason: change.reason }]);
+        return changes.apply([{ path: change.path, current: change.current, value: change.value, reason: change.reason }], sourceOf(context));
       });
       return { status: 'applied', entry };
     },
     async restoreReviewed(id, context) {
       const entry = (await changes.list()).find(item => item.id === id);
-      if (!entry) throw denied();
+      if (!entry?.source || entry.source.project !== context?.project || entry.source.session !== context?.session
+          || entry.source.answerId !== context?.answerId) throw denied();
       const proposals = entry.changes.map(({ path, before, after }) => ({ path, current: after, value: before,
         reason: 'Restore previous setting.' }));
-      return authorize(proposals, context, () => changes.restore(id));
+      return authorize(proposals, context, () => changes.restore(id, sourceOf(context)));
     },
   });
 }

@@ -1,4 +1,16 @@
+import { observeSpeechPitch } from './speech-pitch-observation.js';
+
 const bounds = Object.freeze({ speed: [0.5, 2], pitch: [-0.15, 0.15], intonation: [0, 2], volume: [0, 2] });
+
+// 話者一覧の文化名を表示用の言語タグに揃える。
+export function speechSpeakerLanguage(speaker, backend) {
+  if (backend === 'voicevox') return 'ja-JP';
+  if (backend !== 'windows' || typeof speaker?.culture !== 'string' || speaker.culture.length > 32) return null;
+  try {
+    const locale = new Intl.Locale(speaker.culture);
+    return locale.language && locale.language !== 'und' ? locale.baseName : null;
+  } catch { return null; }
+}
 
 function validateSegments(segments, maxSegmentLength) {
   if (!Array.isArray(segments) || !segments.length || segments.length > 64) throw new TypeError('Invalid speech segments.');
@@ -112,7 +124,34 @@ export function joinSpeechWaves(segments) {
   return result;
 }
 
-// 信号の有無と飽和を検査する。発音や自然さの判定は行わない。
+// 20 ms ごとの平均二乗値から内部の低信号区間を観測する。
+// 冒頭と末尾の無音は内部の間に含めない。
+function speechPauseObservation(view, length) {
+  const channels = view.getUint16(22, true), rate = view.getUint32(24, true);
+  const windowFrames = Math.max(1, Math.round(rate * 0.02));
+  const frames = (length - 44) / (channels * 2);
+  let heard = false, pending = 0, longest = 0;
+  for (let first = 0; first < frames; first += windowFrames) {
+    const count = Math.min(windowFrames, frames - first);
+    let energy = 0;
+    for (let frame = first; frame < first + count; frame++) {
+      for (let channel = 0; channel < channels; channel++) {
+        const sample = view.getInt16(44 + (frame * channels + channel) * 2, true);
+        energy += sample * sample;
+      }
+    }
+    if (energy / (count * channels) <= 184 ** 2) {
+      if (heard) pending += count;
+    } else {
+      if (heard) longest = Math.max(longest, pending);
+      heard = true;
+      pending = 0;
+    }
+  }
+  return Math.round(longest / rate * 1000) / 1000;
+}
+
+// 信号の有無と飽和を検査する。間の観測から発音や自然さは判定しない。
 export function inspectSpeechSignal(bytes) {
   let wave;
   try { wave = joinSpeechWaves([{ bytes, pauseMs: 0 }]); }
@@ -127,8 +166,13 @@ export function inspectSpeechSignal(bytes) {
   }
   if (peak <= 184) return { outcome: 'failed', evidence: '音声に十分な信号がありません。' };
   const fraction = clipped / samples;
-  if (fraction >= 0.001) return { outcome: 'improve', evidence: '飽和に近いサンプルが ' + (fraction * 100).toFixed(2) + '% あります。' };
-  return { outcome: 'pass', evidence: 'PCM WAVの形式、信号の存在、飽和率を確認しました。' };
+  const pause = speechPauseObservation(view, wave.length);
+  const pitch = observeSpeechPitch(view);
+  const pitchEvidence = pitch ? ` 周期性のある${pitch.count}区間の推定音高中央値は${pitch.medianHz} Hz、10〜90百分位の幅は${pitch.rangeSemitones}半音です。`
+    : ' 音高は十分に推定できませんでした。';
+  const timing = ' 内部の低信号区間の最長は約 ' + pause + ' 秒です。' + pitchEvidence + ' 自然さは未判定です。';
+  if (fraction >= 0.001) return { outcome: 'improve', evidence: '飽和に近いサンプルが ' + (fraction * 100).toFixed(2) + '% あります。' + timing };
+  return { outcome: 'pass', evidence: 'PCM WAVの形式、信号の存在、飽和率を確認しました。' + timing };
 }
 
 export function validateSpeechProcessing(options = {}) {
@@ -177,3 +221,6 @@ export function processSpeechWave(bytes, options = {}) {
   }
   return output;
 }
+// Unicode のコードポイント数を累積生成量として数える。
+export const speechResourceUnits = segments => segments.reduce((sum, segment) => sum + [...segment.text].length, 0);
+

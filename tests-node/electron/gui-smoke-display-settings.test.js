@@ -18,6 +18,9 @@ test('表示設定の変更と復元は実コントロールのイベントを�
   ]) {
     const control = { value: String(state[key]), checked: state[key], dispatchEvent(event) {
       events.push([id, event.type]);
+      if (event.type === 'input' && id === 'gui-font-scale') {
+        previewProperties.set('--preview-font-size', Math.round(Number(control.value) * 0.14 * 10) / 10 + 'px');
+      }
       if (event.type !== 'change') return;
       state[key] = checkbox ? control.checked : Number(control.value);
       list.style.fontSize = `${Math.round(state.fontScalePercent * 0.14 * 10) / 10}px`;
@@ -30,6 +33,9 @@ test('表示設定の変更と復元は実コントロールのイベントを�
     controls.set(`#${id}`, control);
   }
   controls.set('#conversation-entries', list);
+  const previewProperties = new Map();
+  controls.set('#display-settings-preview', { style: { getPropertyValue: key => previewProperties.get(key) },
+    querySelector: () => ({}) });
   controls.set('#gui-density', { value: 'standard', dispatchEvent(event) {
     if (event.type === 'change') { state.density = this.value; globalThis.document.documentElement.dataset.density = this.value; }
   } });

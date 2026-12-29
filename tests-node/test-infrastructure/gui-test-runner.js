@@ -70,22 +70,34 @@ export function selectGuiChangeImpact(changedPaths, { deletedPaths = [], sources
   return { kind: 'none' };
 }
 
-export function selectGuiSmokeFeatures(changedPaths, { deletedPaths = [] } = {}) {
-  const rules = {
+const guiSmokeFeatureRules = Object.freeze({
     'src/electron/model-parameter-fields.js': 'settings',
     'src/electron/gui-smoke-display-settings.js': 'settings',
     'src/electron/gui-smoke-command-policy.js': 'settings',
-    'src/electron/gui-smoke-settings-drawers.js': 'settings',
+    'src/electron/gui-smoke-settings-drawers.js': 'settings-layout',
     'src/electron/gui-smoke-model-parameters.js': 'settings',
     'src/electron/gui-smoke-model-presets.js': 'settings',
     'src/electron/gui-smoke-model-profiles.js': 'settings',
+    'src/electron/gui-smoke-text-model-acquisition.js': 'settings',
+    'src/electron/gui-smoke-media-model-acquisition.js': 'settings',
+    'src/electron/media-model-acquisition-ui.js': 'settings',
     'src/electron/gui-smoke-media.js': 'media',
     'src/electron/gui-smoke-mcp-tools.js': 'mcp',
-  };
+});
+
+export function selectGuiSmokeFeatures(changedPaths, { deletedPaths = [] } = {}) {
+  const rules = guiSmokeFeatureRules;
   if (!Array.isArray(deletedPaths) || deletedPaths.length || !Array.isArray(changedPaths) || !changedPaths.length
       || changedPaths.some((file) => !Object.hasOwn(rules, file))) return null;
-  return ['settings', 'project', 'conversation', 'media', 'mcp'].filter((feature) =>
+  const selected = ['settings', 'settings-layout', 'project', 'conversation', 'media', 'mcp'].filter((feature) =>
     changedPaths.some((file) => rules[file] === feature));
+  return selected.includes('settings') ? selected.filter((feature) => feature !== 'settings-layout') : selected;
+}
+
+// スモーク専用補助だけの変更では通常のGUI全体を実行し、製品コードの変更は従来の逆依存検査へ渡す。
+export function isGuiSmokeOnlyChange(paths) {
+  return Array.isArray(paths) && paths.length > 0 && paths.every((file) =>
+    typeof file === 'string' && file.startsWith('src/electron/gui-smoke-') && Object.hasOwn(guiSmokeFeatureRules, file));
 }
 
 export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(), onMeasurement = () => {}, features = null, combined = false, changedPaths = [], impact = 'unknown' } = {}) {
@@ -110,7 +122,7 @@ export function runGuiTestCommands(suiteIds, run, { now = () => performance.now(
   try {
     const focused = Boolean(features?.length && changedPaths.length);
     const commands = [
-      ...(focused ? [['tests-node/run-test-and-prune.js', ...changedPaths.flatMap((file) => ['--changed-path', file]), '--defer-prune']]
+      ...(focused && !isGuiSmokeOnlyChange(changedPaths) ? [['tests-node/run-test-and-prune.js', ...changedPaths.flatMap((file) => ['--changed-path', file]), '--defer-prune']]
         : (combined && suiteIds.length ? ['gui-combined'] : suiteIds).map((id) => ['tests-node/run-test-and-prune.js', '--suite', id, '--partition', 'regular', '--defer-prune'])),
       ...(features?.length ? features.map((feature) => ['tests-node/run-electron-hidden-ui-smoke.js', feature])
         : [['tests-node/run-electron-hidden-ui-smoke.js']]),

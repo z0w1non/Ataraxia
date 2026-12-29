@@ -18,6 +18,8 @@ const [html, ui, styles, main, preload, projectIpc] = await Promise.all([
 
 test('設定の親ごとに子を選択し、最後の選択を復元する', () => {
   assert.equal(resolveSettingsSubpage('model-connection'), 'connection');
+  assert.equal(resolveSettingsSubpage('media-generation', 'video', 'audio'), 'video');
+  assert.equal(resolveSettingsSubpage('media-generation', 'models', 'audio'), 'audio');
   assert.equal(resolveSettingsSubpage('generation', undefined, 'scope'), 'scope');
   assert.equal(resolveSettingsSubpage('generation', 'diagnostics', 'scope'), 'diagnostics');
   assert.equal(resolveSettingsSubpage('generation', 'models', 'scope'), 'scope');
@@ -207,7 +209,7 @@ test('設定表示はプロジェクト欄を隠し、WPF風の同列設定ナ�
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['display-settings', 'landscape', 'roleplay', 'structured-state', 'application', 'model-connection', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-search'];
+  const tabIcons = ['display-settings', 'landscape', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));
@@ -300,13 +302,12 @@ test('設定の子項目はラベル長に依存せず親アイコン幅と間�
   const tab = rule('#settings-navigation [role="tab"]');
   const icon = rule('#settings-navigation [role="tab"][data-icon]::before');
   const child = rule('.settings-subpages .settings-subpage');
-  const childIcon = rule('.settings-subpages .settings-subpage::before');
   const axis = rule('.settings-subpages::before');
   assert.match(tab, /gap:\s*var\(--settings-nav-icon-gap\)/u);
   assert.match(icon, /width:\s*var\(--settings-nav-icon-size\)/u);
   assert.match(child, /justify-content:\s*flex-start/u);
   assert.match(child, /padding-inline-start:\s*calc\(var\(--control-padding-inline\) \+ var\(--settings-nav-icon-size\) \+ var\(--settings-nav-icon-gap\)\)/u);
-  assert.match(childIcon, /width:\s*var\(--settings-nav-icon-size\)/u);
+  assert.doesNotMatch(styles, /\.settings-subpages \.settings-subpage::before\s*\{/u);
   assert.match(axis, /inset-inline-start:\s*calc\(var\(--control-padding-inline\) \+ var\(--settings-nav-icon-size\) \/ 2\)/u);
   assert.match(styles, /#settings-panel button\.ui-button:not\(\.icon-button\):not\(\.background-image-choice\):not\(\.settings-subpage\):not\(\[role="tab"\]\):not\(\[hidden\]\)/u,
     '一般の設定ボタンの中央揃えを子項目へ適用しない');

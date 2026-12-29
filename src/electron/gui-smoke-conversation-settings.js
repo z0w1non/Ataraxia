@@ -1,5 +1,8 @@
 // 実際の会話、確認ダイアログ、履歴の操作と永続値を確認する。
 export async function inspectConversationSettings(waitForDom) {
+  const previousManualReview = window.__ataraxiaGuiSmokeManualSettingsReview;
+  window.__ataraxiaGuiSmokeManualSettingsReview = true;
+  try {
   const wait = predicate => waitForDom(predicate, { timeoutMs: 15000, characterData: false });
   const byId = id => document.getElementById(id);
   const review = byId('settings-change-review');
@@ -38,17 +41,18 @@ export async function inspectConversationSettings(waitForDom) {
   field('edit').dispatchEvent(new Event('input', { bubbles: true }));
   field('save').click();
   if (!await wait(() => !review.open)) return { passed: false, phase: 'save' };
-  const saved = await wait(() => button()?.disabled) && await waitConfig(initial + 20);
-  const historyButton = document.querySelectorAll('.conversation-settings-proposal button')[1];
-  historyButton.click();
-  const history = byId('settings-change-history');
-  if (!await wait(() => history.open)) return { passed: false, phase: 'history' };
-  const hasHistory = byId('settings-change-history-list').options.length > 0;
-  byId('settings-change-history-restore').click();
+  const undo = byId('operation-toast-undo');
+  if (!await wait(() => { if (undo.hidden) return false; undo.click(); return true; })) return { passed: false, phase: 'history' };
   if (!await wait(() => review.open)) return { passed: false, phase: 'restore-review' };
+  const saved = await wait(() => button()?.disabled) && await waitConfig(initial + 20);
+  if (!saved) return { passed: false, phase: 'save', buttonDisabled: button()?.disabled === true,
+    status: document.querySelector('.conversation-settings-proposal [role="status"]')?.textContent ?? '' };
+  const history = await window.ataraxia.configuration.changeHistory();
+  const hasHistory = history.some(entry => entry.source && entry.changes.some(change => change.path === 'gui.font_scale'));
   field('save').click();
   if (!await wait(() => !review.open)) return { passed: false, phase: 'restore-save' };
   const restored = await waitConfig(initial);
   return { passed: Boolean(notAutomaticallySaved && values && reset && cancelled && saved && hasHistory && restored),
     notAutomaticallySaved, values: Boolean(values), reset, cancelled, saved, hasHistory, restored };
+  } finally { window.__ataraxiaGuiSmokeManualSettingsReview = previousManualReview; }
 }

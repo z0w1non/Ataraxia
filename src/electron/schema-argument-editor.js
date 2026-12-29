@@ -1,4 +1,5 @@
 import { assertJsonSchema } from '../domain/json-schema-validation.js';
+import { createSettingsListReordering, moveSettingsListItem } from './settings-list-reordering.js';
 
 const complex = ['$ref', 'allOf', 'anyOf', 'oneOf', 'not', 'patternProperties', 'if', 'then', 'else'];
 function supported(schema, depth = 0) {
@@ -21,6 +22,19 @@ function initial(schema) {
   return '';
 }
 
+// 必須項目の未入力はフォームで補える。型が異なる値や未定義の項目は詳細編集へ残す。
+function canEditValue(value, schema) {
+  if (value === undefined) return true;
+  if (schema.enum) return schema.enum.some(entry => Object.is(entry, value));
+  if (schema.type === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).every(key => Object.hasOwn(schema.properties ?? {}, key)
+      && canEditValue(value[key], schema.properties[key]));
+  if (schema.type === 'array') return Array.isArray(value) && value.every(item => canEditValue(item, schema.items));
+  if (schema.type === 'null') return value === null;
+  if (schema.type === 'integer') return Number.isSafeInteger(value);
+  return typeof value === schema.type;
+}
+
 export function connectSchemaArgumentEditor(options) {
   let editor;
   function getEditor() { return editor ??= createSchemaArgumentEditor(options); }
@@ -41,6 +55,7 @@ function createSchemaArgumentEditor({ input, translate, onChange = () => {} }) {
   (input.closest('details') ?? input.parentElement).before(container, note);
   let schema;
   let value = {};
+  const orderLists = new WeakMap();
   function write() { input.value = JSON.stringify(value, null, 2); onChange(value); }
   function render() {
     container.replaceChildren();
@@ -78,12 +93,20 @@ function createSchemaArgumentEditor({ input, translate, onChange = () => {} }) {
           }, key, needed);
         }
       } else if (definition.type === 'array' && !definition.enum) {
+        const list = document.createElement('div');
+        orderLists.set(current, list);
+        row.append(list);
+        const order = createSettingsListReordering({ rows: list, document, getRows: () => orderLists.get(current), translate, move(from, to) {
+          if (moveSettingsListItem(current, from, to)) { write(); render(); }
+        } });
         current.forEach((item, index) => {
-          draw(row, definition.items, item, next => { current[index] = next; }, String(index + 1), true);
+          const itemRow = document.createElement('div');
+          list.append(itemRow); itemRow.append(order.decorate(itemRow));
+          draw(itemRow, definition.items, item, next => { current[index] = next; }, String(index + 1), true);
           const remove = document.createElement('button');
           remove.type = 'button'; remove.className = 'ui-button'; remove.textContent = translate('項目を削除');
           remove.addEventListener('click', () => { current.splice(index, 1); write(); render(); });
-          row.append(remove);
+          itemRow.append(remove);
         });
         const add = document.createElement('button');
         add.type = 'button'; add.className = 'ui-button'; add.textContent = translate('項目を追加');
@@ -130,8 +153,7 @@ function createSchemaArgumentEditor({ input, translate, onChange = () => {} }) {
   function refresh() {
     try {
       value = JSON.parse(input.value || '{}');
-      if (!supported(schema) || schema.type !== 'object' || !value || Array.isArray(value)
-          || Object.keys(value).some(key => !Object.hasOwn(schema.properties, key))) throw new TypeError();
+      if (!supported(schema) || schema.type !== 'object' || !canEditValue(value, schema)) throw new TypeError();
       container.hidden = false; note.textContent = ''; render();
     } catch {
       container.hidden = true;
@@ -142,14 +164,6 @@ function createSchemaArgumentEditor({ input, translate, onChange = () => {} }) {
   return {
     load(next, initialValue) {
       schema = next; input.value = JSON.stringify(initialValue ?? {}, null, 2);
-      if (next && initialValue !== undefined) {
-        try { assertJsonSchema(initialValue, next); }
-        catch {
-          container.hidden = true;
-          note.textContent = translate('この形式はフォームで編集できません。詳細編集を使用してください。');
-          return;
-        }
-      }
       if (next) refresh(); else { container.hidden = true; note.textContent = ''; }
     },
     read() { const parsed = JSON.parse(input.value); assertJsonSchema(parsed, schema); return parsed; },

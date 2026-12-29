@@ -38,12 +38,12 @@ export function createWindowsSpeechPort({ spawn, resolveExecutable, platform = p
         || !v.name || v.name.length > 256 || typeof v.culture !== 'string' || v.culture.length > 32)) {
       throw new Error('Invalid Windows speech voices.');
     }
-    const result = voices.map(v => ({ id: voiceId(v.name), name: v.name + ' / ' + v.culture, voice: v.name }));
+    const result = voices.map(v => ({ id: voiceId(v.name), name: v.name + ' / ' + v.culture, voice: v.name, culture: v.culture }));
     if (new Set(result.map(v => v.id)).size !== result.length) throw new Error('Windows speech voice IDs conflict.');
     return result;
   }
   return Object.freeze({
-    async list(options) { return (await speakers(options)).map(({ id, name }) => ({ id, name })); },
+    async list(options) { return (await speakers(options)).map(({ id, name, culture }) => ({ id, name, culture })); },
     async synthesize(segment, options) {
       const request = validateSpeechPlan([segment])[0];
       if (request.morph || (request.settings.pitch ?? 0) !== 0 || (request.settings.intonation ?? 1) !== 1

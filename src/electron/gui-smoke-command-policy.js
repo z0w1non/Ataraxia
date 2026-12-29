@@ -12,6 +12,15 @@ export async function inspectCommandPolicy(waitForDom) {
   const save = document.querySelector('#command-policy-save');
   const status = document.querySelector('#command-policy-status');
   await waitFor(() => input.value && !save.disabled, 'load');
+  const ruleGroup = document.querySelector('#command-policy-rules fieldset');
+  const referenceGroup = document.querySelector('fieldset.settings-group.ui-group');
+  if (!ruleGroup || !referenceGroup) throw new Error('Group frame is missing.');
+  const ruleStyle = getComputedStyle(ruleGroup), referenceStyle = getComputedStyle(referenceGroup);
+  if (ruleStyle.borderTopLeftRadius === '0px' || ruleStyle.borderTopLeftRadius !== referenceStyle.borderTopLeftRadius
+      || ruleStyle.borderTopStyle !== referenceStyle.borderTopStyle
+      || ruleStyle.borderTopWidth !== referenceStyle.borderTopWidth) {
+    throw new Error('Command policy group frames must use the shared rounded style.');
+  }
   if (!details.open) details.querySelector(':scope > summary')?.click();
   const original = JSON.parse(input.value);
   const candidate = structuredClone(original);

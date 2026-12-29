@@ -20,6 +20,10 @@ export async function inspectWindowsAccessibility(window, accessibilityApp, ids,
     requestId, handle: window.getNativeWindowHandle().toString('base64'), expected,
   })).toString('base64');
   const observeSearch = ids.includes('settings-search');
+  const observeNavigation = ids.includes('settings-view-toggle');
+  if (observeNavigation) await window.webContents.executeJavaScript(`(() => {
+    if (!document.querySelector('#settings-panel')?.hidden) throw new Error('設定画面の初期状態が不正です。');
+  })()`, true);
   if (observeSearch) await window.webContents.executeJavaScript(`(() => {
     const input = document.querySelector('#settings-search');
     const status = document.querySelector('#settings-search-status');
@@ -44,6 +48,25 @@ export async function inspectWindowsAccessibility(window, accessibilityApp, ids,
       if (text !== undefined) {
         const response = JSON.parse(text);
         if (response.error || !response.result) throw new Error(response.error ?? '照会結果がありません。');
+        if (observeNavigation) {
+          if (!response.result.navigation?.invoked) throw new Error('UI Automation の設定操作を確認できません。');
+          const evidence = await window.webContents.executeJavaScript(`(async () => {
+            const panel = document.querySelector('#settings-panel'), close = document.querySelector('#settings-close');
+            const wait = async hidden => {
+              const deadline = Date.now() + 3000;
+              while (Date.now() < deadline) {
+                if (panel.hidden === hidden) return true;
+                await new Promise(resolve => setTimeout(resolve, 50));
+              }
+              return false;
+            };
+            const opened = await wait(false);
+            if (!panel.hidden) close.click();
+            return { opened, restored: await wait(true) };
+          })()`, true);
+          if (!evidence.opened || !evidence.restored) throw new Error('UI Automation の設定画面操作を確認できませんでした。');
+          return { ...response.result, navigation: { ...response.result.navigation, ...evidence } };
+        }
         if (observeSearch) {
           const evidence = await window.webContents.executeJavaScript('window.__ataraxiaWindowsSearchProbe.evidence', true);
           if (!evidence.searched || !evidence.cleared) throw new Error('UI Automation の入力が設定検索へ反映されませんでした。');
@@ -56,6 +79,9 @@ export async function inspectWindowsAccessibility(window, accessibilityApp, ids,
     throw new Error('Windows UI Automation の照会が期限を超えました。');
   } finally {
     try {
+      if (observeNavigation) await window.webContents.executeJavaScript(`(() => {
+        if (!document.querySelector('#settings-panel').hidden) document.querySelector('#settings-close').click();
+      })()`, true);
       if (observeSearch) await window.webContents.executeJavaScript(`(() => {
         window.__ataraxiaWindowsSearchProbe?.remove();
         delete window.__ataraxiaWindowsSearchProbe;
@@ -70,6 +96,8 @@ export function assessWindowsAccessibility(views) {
     && view.named > 0 && Array.isArray(view.matched) && ids.every((id) => view.matched.includes(id));
   return Boolean(matches(views?.mainView, ['settings-view-toggle', 'conversation-request'])
     && views.mainView.buttons > 0 && views.mainView.edits > 0
+    && views.mainView.navigation?.id === 'settings-view-toggle' && views.mainView.navigation.opened === true
+    && views.mainView.navigation.restored === true
     && matches(views?.settingsView, ['settings-search']) && views.settingsView.edits > 0
     && views.settingsView.action?.id === 'settings-search' && views.settingsView.action.changed === true
     && views.settingsView.action.restored === true && views.settingsView.action.searched === true

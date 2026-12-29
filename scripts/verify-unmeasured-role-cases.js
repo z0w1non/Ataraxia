@@ -17,8 +17,12 @@ import { assessFullCandidateRole, candidateRoleQualityCases, summarizeCandidateR
 
 const resume = process.argv[2] === '--resume-unmeasured-role-cases';
 const revision = process.argv[2] === '--evaluate-role-prompt-revision';
+const diagnostic = process.argv[2] === '--diagnose-role-prompt';
+const retest = process.argv[2] === '--retest-diagnostician';
 const minutes = Number(process.argv[3]);
-if (process.platform !== 'win32' || process.arch !== 'x64' || (revision
+if (process.platform !== 'win32' || process.arch !== 'x64' || (diagnostic || retest
+  ? process.argv.length !== 4 || !/^role-prompt-revision-[a-f0-9-]{36}\.jsonl$/u.test(process.argv[3])
+  : revision
   ? process.argv.length !== 4 || ![30, 60].includes(minutes)
   : process.argv.length !== 3 || !['--evaluate-unmeasured-role-cases', '--resume-unmeasured-role-cases'].includes(process.argv[2]))) {
   throw new Error('明示実行と許可された時間の指定が必要です。');
@@ -39,9 +43,15 @@ const models = [
   ['qwen', 'LLM/GGUF/Text/Qwen/huihui-ai_Qwen3-14B-abliterated-Q4_K_M.gguf', 'd76889059a3bfab30bc565012a0184827ff2bdc10197f6babc24541b98451dbe'],
   ['huihui', 'LLM/GGUF/Text/Gemma-4/Abliterated/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf', '8cfe39c96b966b2bc99d908315404914e9128fb35e134ca36f1a199507d6da6b']
 ];
-const ledger = path.resolve(revision ? `runtime/role-prompt-revision-${randomUUID()}.jsonl`
+const original = diagnostic || retest ? (await readFile(path.join('runtime', process.argv[3]), 'utf8')).trim().split(/\r?\n/u).map(JSON.parse) : null;
+if ((diagnostic || retest) && (original[0]?.mode !== 'prompt_revision' || original.at(-1)?.phase !== 'complete'
+    || !Number.isSafeInteger(original[0].deadline) || original[0].deadline - original[0].started > 3600000)) {
+  throw new Error('元の許可台帳が不正です。');
+}
+const ledger = path.resolve(revision || diagnostic || retest ? `runtime/role-prompt-revision-${randomUUID()}.jsonl`
   : resume ? 'runtime/unmeasured-role-cases-resume.jsonl' : 'runtime/unmeasured-role-cases.jsonl');
-const deadline = revision ? Date.now() + minutes * 60000 : Date.parse('2026-12-27T16:54:41Z');
+const deadline = diagnostic || retest ? Math.min(original[0].deadline, Date.now() + (diagnostic ? 300000 : 600000))
+  : revision ? Date.now() + minutes * 60000 : Date.parse('2026-12-27T16:54:41Z');
 if (Date.now() >= deadline) throw new Error('承認時間を超過しました。');
 const completedPairs = new Set(), groups = new Map();
 for (const file of ['runtime/approved-remaining-role-pairs.jsonl','runtime/renewed-remaining-role-pairs.jsonl']) {
@@ -50,7 +60,7 @@ for (const file of ['runtime/approved-remaining-role-pairs.jsonl','runtime/renew
   }
 }
 for (const [key,group] of groups) if(group.baseline?.valid && group.candidate?.valid) for(const variant of ['baseline','candidate']) completedPairs.add(key+':'+variant);
-const pairLimit = 720, pairedRun = true, priorCalls = 0, candidateRun = false;
+const pairLimit = diagnostic ? 6 : retest ? 18 : 720, pairedRun = true, priorCalls = 0, candidateRun = false;
 const recorded = new Set();
 if (resume) {
   const prior = (await readFile('runtime/unmeasured-role-cases.jsonl', 'utf8')).trim().split(/\r?\n/u).map(JSON.parse);
@@ -63,7 +73,8 @@ if (resume) {
 }
 const handle = await open(ledger, 'wx');
 try { await handle.writeFile(JSON.stringify({ phase: 'start', started: Date.now(), deadline, limit: pairLimit,
-  reused_variants: revision ? 0 : completedPairs.size, ...(revision ? { mode: 'prompt_revision' } : {}) }) + '\n'); }
+  reused_variants: revision || diagnostic || retest ? 0 : completedPairs.size,
+  ...(revision ? { mode: 'prompt_revision' } : diagnostic ? { mode: 'prompt_diagnostic' } : retest ? { mode: 'prompt_retest' } : {}) }) + '\n'); }
 finally { await handle.close(); }
 const signal = AbortSignal.timeout(deadline - Date.now());
 const record = async value => {
@@ -112,11 +123,21 @@ async function complete(_config, request, options = {}) {
 }
 const configFile = JSON.parse((await readFile('config.json', 'utf8')).replace(/^\uFEFF/u, ''));
 const contracts = configFile.role_contracts;
-if (revision) {
+if (revision || diagnostic || retest) {
   const promptHashes = {};
   for (const id of ['diagnostician', 'optimizer', 'researcher', 'improver']) {
     const content = await readFile(path.resolve('data/default-user/sysprompt', id + '.json'));
     promptHashes[id] = createHash('sha256').update(content).digest('hex');
+  }
+  if (diagnostic && JSON.stringify(promptHashes) !== JSON.stringify(original.find(row => row.phase === 'prompt_fingerprints')?.sha256)) {
+    throw new Error('元のプロンプト指紋が変わっています。');
+  }
+  if (retest) {
+    const previous = original.find(row => row.phase === 'prompt_fingerprints')?.sha256;
+    if (!previous || promptHashes.diagnostician === previous.diagnostician
+        || ['optimizer', 'researcher', 'improver'].some(id => promptHashes[id] !== previous[id])) {
+      throw new Error('診断プロンプト以外の指紋が変わっています。');
+    }
   }
   await record({ phase: 'prompt_fingerprints', sha256: promptHashes, ledger: path.basename(ledger) });
 }
@@ -142,10 +163,10 @@ try {
   const executablePath = await realpath(path.resolve('runtime/koboldcpp/koboldcpp.exe'));
   if (await fingerprint(executablePath) !== '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9') throw new Error('Executable fingerprint changed.');
   const root = await realpath(process.env.MODELS_DIRECTORY);
-  const roles = revision ? [['diagnostician', 'researcher'], ['optimizer', 'improver']]
+  const roles = diagnostic || retest ? [['diagnostician', 'researcher']] : revision ? [['diagnostician', 'researcher'], ['optimizer', 'improver']]
     : remainingRolePairs.filter(([id]) => Object.hasOwn(negativeRoleCases, id));
-  if (roles.length !== (revision ? 2 : 24)) throw new Error('Role selection changed.');
-  for (const [name, relative, sha] of models) {
+  if (roles.length !== (diagnostic || retest ? 1 : revision ? 2 : 24)) throw new Error('Role selection changed.');
+  for (const [name, relative, sha] of (diagnostic ? models.filter(([name]) => name === 'qwen') : models)) {
     signal.throwIfAborted();
     const model = await realpath(path.join(root, relative));
     if (path.relative(root, model).startsWith('..') || await fingerprint(model) !== sha) throw new Error('Model fingerprint changed.');
@@ -161,8 +182,9 @@ try {
       await processPort.waitUntilReady({ host: '127.0.0.1', port, child, timeoutMs: 180000, signal });
       for (const [id, baselineId] of roles) for (let round = 0; round < 3; round++)
         for (const kind of ['positive', 'negative']) {
-          if (!revision && kind === 'positive' && (round === 0 || id === 'tester')) continue;
-          for (const variant of (round % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'])) {
+          if (diagnostic && kind !== 'negative') continue;
+          if (!revision && !retest && kind === 'positive' && (round === 0 || id === 'tester')) continue;
+          for (const variant of (retest ? ['candidate'] : round % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'])) {
             if (recorded.has([name, id, kind, round, variant].join(':'))) continue;
             const definition = variant === 'baseline' ? contracts.generic_agent.roles.find(role => role.id === baselineId) : null;
             if (variant === 'baseline' && !definition) throw new Error('Comparison role unavailable.');
@@ -173,7 +195,7 @@ try {
                   input_schema: contracts.schemas[candidates.input_schema_ref], output_schema: contracts.schemas[candidates.output_schema_ref] };
             const entry = kind === 'positive' ? candidateRoleQualityCases[id] : negativeRoleCases[id];
             const begin = performance.now(), initialCalls = calls, initialResponses = responseMeasurements.length;
-            let quality = { valid: false, passed: false }, code;
+            let quality = { valid: false, passed: false }, code, diagnosticText;
             try {
               const result = await execute({ role, input: { goal: entry[0], context: 'Synthetic evaluation', constraints: [],
                 cycle: 0, phase: 'verification', phase_data: null, latest_stage: 'verification', results: {},
@@ -183,11 +205,13 @@ try {
                 config: { ...baseConfig, core_workflow_enabled: false }, signal });
               const text = typeof result?.result === 'string' && typeof result?.role_text === 'string'
                 ? result.result + '\n' + result.role_text : '';
+              if (diagnostic) diagnosticText = text;
               quality = { valid: Boolean(text.trim()), passed: Boolean(text.trim()) && /[ぁ-んァ-ン一-龯]/u.test(text)
                 && entry[1].every(pattern => pattern.test(text)) };
             } catch (error) { signal.throwIfAborted(); code = error.code ?? error.name; }
             await record({ phase: 'paired_role', model: name, role: id, baseline_role: baselineId, round, case_kind: kind,
-              variant, ...quality, code, metrics: summarizeCandidateRoleMeasurements({ elapsedMs: performance.now() - begin,
+              variant, ...quality, code, ...(diagnostic ? { synthetic_text: diagnosticText } : {}),
+              metrics: summarizeCandidateRoleMeasurements({ elapsedMs: performance.now() - begin,
                 requestCount: calls - initialCalls, responses: responseMeasurements.slice(initialResponses) }) });
           }
         }

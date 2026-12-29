@@ -4,6 +4,7 @@ import { copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, 
 import path from 'node:path';
 import { extractVerifiedZip, safeAssetRelativePath } from './verified-zip-extraction.js';
 import { createWindows7zExtractor } from './windows-7z-extraction.js';
+import { createWindowsZipInventoryExtractor } from './windows-zip-inventory-extraction.js';
 
 const owner = 'ataraxia-managed-assets-v1';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -41,12 +42,13 @@ function trustedUrl(value, hosts) {
   return url;
 }
 
-export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, extract7z = createWindows7zExtractor() } = {}) {
+export function createManagedAssetStorage({ root, createParent = false, fetchImpl = globalThis.fetch, extract7z = createWindows7zExtractor(), extractZipInventory = createWindowsZipInventoryExtractor() } = {}) {
   if (typeof root !== 'string' || !path.isAbsolute(root) || typeof fetchImpl !== 'function'
-      || typeof extract7z !== 'function') throw new TypeError('Invalid asset storage.');
+      || typeof extract7z !== 'function' || typeof extractZipInventory !== 'function') throw new TypeError('Invalid asset storage.');
   root = path.resolve(root);
   const stages = new WeakSet();
   async function ensureRoot() {
+    if (createParent) await mkdir(path.dirname(root), { recursive: true });
     try { await mkdir(root); await writeFile(path.join(root, '.owner'), owner, { flag: 'wx' }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     await realDirectory(root);
@@ -62,7 +64,7 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
     if (marker.owner !== owner || marker.id !== stage.id || marker.sha256 !== stage.sha256) throw integrity();
   }
   const filesFor = asset => {
-    if (asset.format === '7z') {
+    if (['7z', 'zip-inventory'].includes(asset.format)) {
       if (!Array.isArray(asset.requiredFiles) || !asset.requiredFiles.length
           || asset.requiredFiles.some(file => !safeAssetRelativePath(file))) throw integrity();
       return [];
@@ -193,7 +195,7 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
           || !uuid.test(current.directory.slice(prefix.length))) throw integrity();
       const directory = path.join(root, current.directory);
       try {
-        if (asset.format === '7z') {
+        if (['7z', 'zip-inventory'].includes(asset.format)) {
           if (!/^[a-f0-9]{64}$/u.test(current.inventorySha256)) throw integrity();
           await verifyInventory(directory, asset, signal, current.inventorySha256);
         } else await verifyContent(directory, asset, signal);
@@ -250,6 +252,15 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
         if (!location || count === 5) throw integrity();
         url = trustedUrl(new URL(location, url).href, asset.hosts);
       }
+      // 一時障害や Range 非対応では既存の部分ファイルへ書かず、再開可能な状態を保つ。
+      if ([408, 425, 429].includes(response.status) || response.status >= 500) {
+        await response.body?.cancel();
+        throw Object.assign(new Error('Managed asset HTTP service is unavailable.'), { code: 'ASSET_HTTP_UNAVAILABLE' });
+      }
+      if (offset && response.status === 200) {
+        await response.body?.cancel();
+        throw Object.assign(new Error('Managed asset range requests are unavailable.'), { code: 'ASSET_RANGE_UNAVAILABLE' });
+      }
       if (!response.ok || !response.body?.getReader || (offset && (response.status !== 206
           || response.headers.get('content-range') !== `bytes ${offset}-${asset.bytes - 1}/${asset.bytes}`))
           || (!offset && response.status !== 200)) { await response.body?.cancel(); throw integrity(); }
@@ -304,7 +315,7 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
         }
       } else {
         const content = path.join(stage.directory, 'content');
-        if (asset.format === '7z') await verifyInventory(content, asset, signal);
+        if (['7z', 'zip-inventory'].includes(asset.format)) await verifyInventory(content, asset, signal);
         else await verifyContent(content, asset, signal);
       }
     },
@@ -313,8 +324,8 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
       const content = path.join(stage.directory, 'content');
       await mkdir(content);
       const payload = path.join(stage.directory, 'payload');
-      if (asset.format === '7z') {
-        await extract7z(payload, content, asset.expandedBytes, { signal });
+      if (['7z', 'zip-inventory'].includes(asset.format)) {
+        await (asset.format === '7z' ? extract7z : extractZipInventory)(payload, content, asset.expandedBytes, { signal });
         await inventory(content, asset, signal);
       } else if (asset.format === 'zip') await extractVerifiedZip(payload, content, filesFor(asset), { signal });
       else {
@@ -333,7 +344,7 @@ export function createManagedAssetStorage({ root, fetchImpl = globalThis.fetch, 
         if (old.owner !== owner || old.id !== asset.id) throw integrity();
       } catch (error) { if (!absent(error)) throw error; }
       const temporary = path.join(stage.directory, 'pointer');
-      const inventorySha256 = asset.format === '7z'
+      const inventorySha256 = ['7z', 'zip-inventory'].includes(asset.format)
         ? (await hashFile(path.join(stage.directory, 'content', inventoryName), signal)).sha256 : undefined;
       await writeFile(temporary, JSON.stringify({ owner, id: asset.id, version: asset.version, sha256: asset.sha256,
         directory: path.basename(version), inventorySha256 }), { flag: 'wx' });

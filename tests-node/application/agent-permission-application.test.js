@@ -53,6 +53,23 @@ function fixture() {
   return { app, events, setPolicy: (value) => { policy = value; }, setTime: (value) => { time = value; } };
 }
 
+test('明示許可を要求した操作は許可済み方針でも承認まで実行しない', async () => {
+  const { app, setPolicy } = fixture();
+  setPolicy([{ rules: [{ operation: 'file.edit', decision: 'allow' }] }]);
+  const explicit = { ...request, requireExplicitConfirmation: true };
+  let effects = 0;
+  await assert.rejects(app.run(explicit, async () => { effects++; }), { code: 'AGENT_PERMISSION_CONFIRM' });
+  assert.equal(effects, 0);
+  const pending = app.listApprovals().pending[0];
+  await assert.rejects(app.approvePending(pending.id, { scope: 'session', expiresAt: 200 }), { code: 'AGENT_PERMISSION_DENIED' });
+  await app.approvePending(pending.id, { scope: 'request', expiresAt: 200 });
+  await app.run(explicit, async () => { effects++; });
+  assert.equal(effects, 1);
+  setPolicy([{ rules: [{ operation: 'file.edit', decision: 'deny' }] }]);
+  await assert.rejects(app.run(explicit, async () => { effects++; }), { code: 'AGENT_PERMISSION_DENIED' });
+  assert.equal(effects, 1);
+});
+
 test('approval is bound to target, session, request and policy revision', async () => {
   const f = fixture();
   await assert.rejects(f.app.run(request, async () => assert.fail()), { code: 'AGENT_PERMISSION_CONFIRM' });

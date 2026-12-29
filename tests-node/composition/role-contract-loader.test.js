@@ -6,8 +6,8 @@ import { mergeApplicationConfig } from '../../src/application/configuration-sett
 
 test('既定Core指示は不足情報の質問を構造化確認へ渡す', async () => {
   const prompt = JSON.parse((await readFile(new URL('../../data/default-user/sysprompt/core.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '')).content;
-  assert.match(prompt, /put the question directly in clarification_questions and leave workflow\.roles empty/u);
-  assert.match(prompt, /Do not assign a work role to ask the user/u);
+  assert.match(prompt, /clarification only for essential missing information/u);
+  assert.match(prompt, /return an empty roles array and unique clarification_questions/u);
 });
 
 test('Node runtimeは設定済みロール定義をSession Storeへ渡す', async () => {

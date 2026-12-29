@@ -60,13 +60,27 @@ export async function inspectContextMenuLayout(inspectText) {
       for (const [edge, x, y] of [['top-left', 1, 1], ['top-right', innerWidth - 1, 1],
         ['bottom-left', 1, innerHeight - 1], ['bottom-right', innerWidth - 1, innerHeight - 1]]) {
         // 他のメニューの開閉で React が一覧を再描画するため操作直前に取得する。
-        const trigger = visibleTrigger(`#project-list [data-${kind}-actions-trigger]`);
-        const target = kind === 'project' ? trigger?.closest('[data-project-row]') : trigger?.parentElement;
-        const menu = document.getElementById(trigger?.getAttribute('popovertarget'));
+        const selector = `#project-list [data-${kind}-actions-trigger]`;
+        let trigger = visibleTrigger(selector);
+        let target = kind === 'project' ? trigger?.closest('[data-project-row]') : trigger?.parentElement;
+        let menu = document.getElementById(trigger?.getAttribute('popovertarget'));
         if (!target || !menu) throw new Error('Menu fixture disappeared: ' + kind);
-        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
-        await waitFor(() => menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0
-          && (kind !== 'session' || (trigger.getAttribute('aria-expanded') === 'true' && Boolean(menu.style.left))), kind + '-' + edge);
+        const open = () => target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+        open();
+        let replacements = 0;
+        await waitFor(() => {
+          // 一覧が再描画された場合だけ、新しい実要素に同じ操作を再送する。
+          if (!target.isConnected || !menu.isConnected) {
+            if (++replacements > 2) throw new Error('Menu fixture repeatedly replaced: ' + kind);
+            trigger = visibleTrigger(selector);
+            target = kind === 'project' ? trigger?.closest('[data-project-row]') : trigger?.parentElement;
+            menu = document.getElementById(trigger?.getAttribute('popovertarget'));
+            if (!target || !menu) throw new Error('Menu fixture disappeared: ' + kind);
+            open();
+          }
+          return menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0
+            && (kind !== 'session' || (trigger.getAttribute('aria-expanded') === 'true' && Boolean(menu.style.left)));
+        }, kind + '-' + edge);
         const opened = menu.matches(':popover-open');
         const rect = opened ? menu.getBoundingClientRect() : null;
         const horizontalGap = rect && (edge.endsWith('left') ? rect.left : innerWidth - rect.right);

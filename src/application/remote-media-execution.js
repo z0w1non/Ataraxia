@@ -5,6 +5,15 @@ function endpoint(value) {
   return url.origin;
 }
 
+export function validateRemoteMediaJournalState(state, id = state?.id) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(id ?? '')
+      || !state || state.id !== id || endpoint(state.origin) !== state.origin || !Number.isSafeInteger(state.maxCostMinor)
+      || state.maxCostMinor < 0 || !/^[A-Z]{3}$/u.test(state.currency ?? '') || !/^[a-f0-9]{64}$/u.test(state.fingerprint ?? '')) {
+    throw new Error('Unknown remote media request.');
+  }
+  return state;
+}
+
 // 外部送信は明示された接続先・内容・費用の許可後に限る。切断時は同じ識別子を照合する。
 export function createRemoteMediaExecution({ authorize, transport, journal, createId, fingerprintText } = {}) {
   if (![authorize, transport?.submit, transport?.lookup, transport?.cancel, journal?.save, journal?.read, createId, fingerprintText]
@@ -57,11 +66,7 @@ export function createRemoteMediaExecution({ authorize, transport, journal, crea
   }
   return Object.freeze({ start, async resume(id) {
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(id ?? '')) throw new TypeError('Invalid remote request ID.');
-    const state = await journal.read(id);
-    if (!state || state.id !== id || endpoint(state.origin) !== state.origin || !Number.isSafeInteger(state.maxCostMinor)
-        || state.maxCostMinor < 0 || !/^[A-Z]{3}$/u.test(state.currency ?? '') || !/^[a-f0-9]{64}$/u.test(state.fingerprint ?? '')) {
-      throw new Error('Unknown remote media request.');
-    }
+    const state = validateRemoteMediaJournalState(await journal.read(id), id);
     const handle = Object.freeze({ id, origin: state.origin }); owned.set(handle, state); return handle;
   }, async reconcile(handle, { signal } = {}) {
     const state = stateFor(handle); signal?.throwIfAborted();

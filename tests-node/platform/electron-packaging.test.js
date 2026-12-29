@@ -4,7 +4,26 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
+import { NtExecutable, NtExecutableResource, Resource } from 'resedit';
+import { clearWindowsCompanyName } from '../../scripts/windows-version-metadata.js';
 import { createElectronPackagingOptions, getElectronPackagedAsarPath, shouldIgnoreElectronPackagePath } from '../../src/platform/electron-packaging.js';
+
+test('Windows配布情報は会社名だけを全言語で空欄にする', () => {
+  const executable = NtExecutable.createEmpty(), resources = NtExecutableResource.from(executable);
+  const version = Resource.VersionInfo.create({ lang: 1033, fixedInfo: {}, strings: [
+    { lang: 1033, codepage: 1200, values: { CompanyName: 'Synthetic', ProductName: 'Ataraxia' } },
+    { lang: 1041, codepage: 1200, values: { CompanyName: '合成', ProductName: 'Ataraxia' } }
+  ] });
+  version.outputToResourceEntries(resources.entries); resources.outputResource(executable);
+  const changed = NtExecutableResource.from(NtExecutable.from(clearWindowsCompanyName(executable.generate())));
+  const result = Resource.VersionInfo.fromEntries(changed.entries)[0];
+  for (const language of result.getAllLanguagesForStringValues()) {
+    assert.equal(result.getStringValues(language).CompanyName, '');
+    assert.equal(result.getStringValues(language).ProductName, 'Ataraxia');
+  }
+  assert.equal(result.getAllLanguagesForStringValues().length, 2);
+  assert.throws(() => clearWindowsCompanyName(new Uint8Array([1, 2])));
+});
 
 test('同梱フォントは台帳の指紋とライセンスを保持し配布対象になる', async () => {
   const root = path.resolve('.'), fonts = path.join(root, 'assets', 'fonts');
@@ -59,6 +78,14 @@ test('Electron downloads use a workspace cache and the installed package checksu
     { version: '45.6.1', checksums: { [file]: 'bad' } }]) {
     assert.throws(() => createElectronPackagingOptions({ ...base, electronDownload }), TypeError);
   }
+});
+
+test('配布版の著作権表示はLICENSEの著作者と一致する', async () => {
+  const root = path.resolve('ataraxia-root');
+  const options = createElectronPackagingOptions({ root, outputDirectory: path.join(root, 'dist', 'bundle'),
+    platform: 'win32', arch: 'x64' });
+  const license = await readFile(new URL('../../LICENSE', import.meta.url), 'utf8');
+  assert.ok(license.split(/\r?\n/u).includes(options.appCopyright));
 });
 
 test('配布物は依存キャッシュの検証複製を除外し実行依存を維持する', () => {

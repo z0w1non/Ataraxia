@@ -37,10 +37,12 @@ function spectrum(source, start, channel) {
 }
 
 // 参照音の平均スペクトルに基づくマスクで抽出し、残差との和を元の PCM に保つ。
-export function* separateReferencePcm(mixtureBytes, referenceBytes, stem) {
+export function* separateReferencePcm(mixtureBytes, referenceBytes, stem, competingBytes = null) {
   if (!['reference', 'residual'].includes(stem)) throw new TypeError('Invalid stem.');
   const mixture = pcm(mixtureBytes), reference = pcm(referenceBytes);
   if (mixture.rate !== reference.rate) throw new TypeError('WAV rates differ.');
+  const competing = competingBytes === null ? null : pcm(competingBytes);
+  if (competing && competing.rate !== mixture.rate) throw new TypeError('WAV rates differ.');
   const bins = size / 2 + 1;
   function* profile(source) {
     const power = new Float64Array(bins);
@@ -55,6 +57,15 @@ export function* separateReferencePcm(mixtureBytes, referenceBytes, stem) {
   }
   const target = yield* profile(reference), original = yield* profile(mixture);
   const mask = target.map((value, k) => original[k] > 1e-15 ? Math.min(1, value / original[k]) : 0);
+  let templates;
+  if (competing) {
+    const other = yield* profile(competing);
+    const first = target.map(Math.sqrt), second = other.map(Math.sqrt);
+    const correlation = first.reduce((sum, value, k) => sum + value * second[k], 0);
+    const determinant = 1 - correlation * correlation;
+    if (determinant < 0.001) throw new TypeError('Reference sounds are indistinguishable.');
+    templates = { first, second, correlation, determinant };
+  }
   const output = new Uint8Array(44 + mixture.frames * 4), out = new DataView(output.buffer);
   const put = (offset, text) => output.set([...text].map(char => char.charCodeAt(0)), offset);
   put(0, 'RIFF'); out.setUint32(4, output.length - 8, true); put(8, 'WAVEfmt '); out.setUint32(16, 16, true);
@@ -64,8 +75,29 @@ export function* separateReferencePcm(mixtureBytes, referenceBytes, stem) {
   const sums = [new Float64Array(size), new Float64Array(size)], weights = new Float64Array(size);
   for (let index = 0; index <= Math.ceil(mixture.frames / hop); index++) {
     const start = (index - 1) * hop;
+    const channels = [0, 1].map(ch => spectrum(mixture, start, ch));
+    if (templates) {
+      const { first, second, correlation, determinant } = templates;
+      const magnitude = new Float64Array(bins);
+      let dotFirst = 0, dotSecond = 0;
+      for (let k = 0; k < bins; k++) {
+        magnitude[k] = Math.hypot(channels[0].real[k], channels[0].imaginary[k], channels[1].real[k], channels[1].imaginary[k]);
+        dotFirst += magnitude[k] * first[k]; dotSecond += magnitude[k] * second[k];
+      }
+      let a = (dotFirst - correlation * dotSecond) / determinant;
+      let b = (dotSecond - correlation * dotFirst) / determinant;
+      // 非負制約の境界上では、残差が小さい単一成分を選ぶ。
+      if (a < 0 || b < 0) {
+        if (dotFirst >= dotSecond) { a = dotFirst; b = 0; }
+        else { a = 0; b = dotSecond; }
+      }
+      for (let k = 0; k < bins; k++) {
+        const desired = a * first[k], competing = b * second[k];
+        mask[k] = desired + competing > 1e-12 ? desired / (desired + competing) : 0;
+      }
+    }
     for (let ch = 0; ch < 2; ch++) {
-      const { real, imaginary } = spectrum(mixture, start, ch);
+      const { real, imaginary } = channels[ch];
       for (let k = 0; k < size; k++) { const gain = mask[Math.min(k, size - k)]; real[k] *= gain; imaginary[k] *= gain; }
       transform(real, imaginary, true);
       for (let i = 0; i < size; i++) {

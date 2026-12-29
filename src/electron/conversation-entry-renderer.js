@@ -173,7 +173,7 @@ export function projectConversationRows(options) {
     const label = kind === 'user_query' ? translate('依頼') : kind === 'assistant_report' ? translate('回答') : translate(kind);
     const actions = projectConversationActions({ entry, index, entries, latestRequestIndex, latestAnswerIndex, lastMessageIndex,
       workflowActive: options.workflowActive, narratingEntryIndex: options.narratingEntryIndex, translate, formatUi });
-    rows.push({ index, kind, label: label + ' ' + (index + 1), body: entry.body,
+    rows.push({ index, entryId: entry.entry_id, kind, label: label + ' ' + (index + 1), body: entry.body, generating: entry.workflow_generating === true,
       ...(kind === 'user_query' && entry.metadata?.request_origin === 'goal'
         && Number.isSafeInteger(entry.metadata.goal_revision) && entry.metadata.goal_revision >= 0
         ? { goalRequest: { revision: entry.metadata.goal_revision } } : {}),

@@ -355,6 +355,7 @@ test('persists base and completed manifests with verified task, state, and works
     }, {
       id: completed.manifest.response_candidate_id,
       manifest: completed.manifest_name,
+      snapshot_revision: completed.snapshot_revision,
       response_text: completed.manifest.response_text,
       role_text: completed.manifest.role_text,
     }];
@@ -430,11 +431,42 @@ test('persists base and completed manifests with verified task, state, and works
     assert.equal(retainedDuringAuditFailure.cleanup_completed, false);
     assert.equal((await readdir(path.join(sessionPath, 'turn-snapshots'))).filter((name) => name.startsWith('snapshot-base-')).length, 3);
     await adapter.deleteFile(invalidManifestPath);
+    const originalTaskBlob = await readFile(selectedCompleted.task_path);
     await adapter.writeBytesAtomically(selectedCompleted.task_path, Buffer.from('tampered', 'utf8'));
     await assert.rejects(store.getTurnSnapshot({
       sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: completed.manifest.response_candidate_id,
     }), /hash\/size verification/i);
     assert.equal((await readdir(path.join(sessionPath, 'turn-snapshots'))).filter((name) => name.endsWith('.json')).length, 4);
+    await adapter.writeBytesAtomically(selectedCompleted.task_path, originalTaskBlob);
+
+    // 依頼と回答を編集した後も、明示的に参照された候補の復帰点を選択できる。
+    const edited = structuredClone(candidateConversation);
+    edited.entries[0].body = 'edited request';
+    edited.entries[0].response_candidates[1].response_text = 'edited answer';
+    await adapter.writeJsonAtomically(conversationPath, edited);
+    assert.equal(await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed' }), null);
+    const invalidRevision = structuredClone(edited);
+    invalidRevision.entries[0].response_candidates[1].snapshot_revision += 1;
+    await adapter.writeJsonAtomically(conversationPath, invalidRevision);
+    await assert.rejects(store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed',
+      candidateId: completed.manifest.response_candidate_id }), { code: 'SNAPSHOT_CANDIDATE_MISMATCH' });
+    await adapter.writeJsonAtomically(conversationPath, edited);
+    await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed',
+      candidateId: completed.manifest.response_candidate_id });
+    const afterEdit = await adapter.readJson(conversationPath);
+    assert.equal(afterEdit.entries[0].body, 'edited request');
+    assert.equal(afterEdit.entries[1].body, 'edited answer');
+    const newCandidateId = String(123).padStart(32, '0');
+    const newSnapshot = await store.saveTurnSnapshot({ sessionPath, stage: 'completed', responseCandidateId: newCandidateId });
+    const latest = await store.getTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: newCandidateId });
+    assert.equal(latest.manifest_name, newSnapshot.manifest_name);
+    afterEdit.entries[0].response_candidates.push({ id: newCandidateId, manifest: newSnapshot.manifest_name,
+      snapshot_revision: newSnapshot.snapshot_revision, response_text: newSnapshot.manifest.response_text });
+    await adapter.writeJsonAtomically(conversationPath, afterEdit);
+    for (const id of [newCandidateId, completed.manifest.response_candidate_id, newCandidateId]) {
+      await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: id });
+      assert.equal((await adapter.readJson(conversationPath)).entries[0].active_candidate_id, id);
+    }
   } finally {
     const actualTempRoot = await realpath(tmpdir());
     const actualDirectory = await realpath(directory);

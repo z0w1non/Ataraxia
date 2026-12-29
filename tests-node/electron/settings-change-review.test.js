@@ -3,6 +3,36 @@ import assert from 'node:assert/strict';
 import { connectSettingsChangeReview, createSettingsChangeReview, formatSettingsReviewValue } from '../../src/electron/settings-change-review.js';
 import { isModelPresetReviewCurrent } from '../../src/electron/model-parameter-preset-review.js';
 
+test('連続する設定確認は前のダイアログの終了イベントを待つ', async () => {
+  class Control extends EventTarget { textContent = ''; disabled = false; }
+  class Dialog extends EventTarget {
+    controls = Object.fromEntries(['label', 'current', 'next', 'default', 'scope', 'reset', 'cancel', 'save']
+      .map(key => [key, new Control()]));
+    open = false;
+    querySelector(selector) { return this.controls[selector.match(/"([^"]+)"/u)[1]] ?? null; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    deliverClose() { this.dispatchEvent(new Event('close')); }
+  }
+  const dialog = new Dialog();
+  const review = connectSettingsChangeReview({ dialog, getDefault: async () => false, translateKey: String });
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const first = review('gui.reduce_motion', false, true);
+  const second = review('gui.reduce_motion', true, false);
+  await flush();
+  assert.equal(dialog.open, true);
+  dialog.controls.save.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(dialog.open, false, '次の確認は終了イベントまで開かない');
+  dialog.deliverClose();
+  assert.deepEqual(await first, { accepted: true, value: true });
+  await flush();
+  assert.equal(dialog.open, true);
+  dialog.controls.save.dispatchEvent(new Event('click'));
+  dialog.deliverClose();
+  assert.deepEqual(await second, { accepted: true, value: false });
+});
+
 test('生成プリセットの確認後は共有値、選択、対象の変更と削除を拒否する', () => {
   const expected = { activePresetId: 'old', selectedId: 'new', requestParameters: { temperature: 0.5 },
     selectedParameters: { temperature: 0.8 } };

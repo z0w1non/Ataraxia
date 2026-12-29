@@ -281,19 +281,24 @@ test('設定タブは同じ日本語を持つ別のキーに影響されず、�
   const read = async (file) => (await readFile(new URL(`../../${file}`, import.meta.url), 'utf8')).replace(/^\uFEFF/u, '');
   const [html, jaSource, enSource] = await Promise.all(['src/electron/index.html', 'locales/ja.json', 'locales/en.json'].map(read));
   const ja = JSON.parse(jaSource), en = JSON.parse(enSource);
+  const main = await read('src/electron/main.js');
+  const smokeKeys = main.match(/const expectedSettingsTabLabels = resolveUiTranslationKeys\(englishUiMessages, \[([\s\S]*?)\]\);/u);
+  assert.ok(smokeKeys, '設定タブの英語スモーク期待値が見つからない');
   const tabs = [...html.matchAll(/<button\b[^>]*id="settings-tab-([^"]+)"[^>]*>([^<]+)<\/button>/gu)]
     .map(([, id, text]) => ({ id, textContent: text, dataset: {}, getAttribute: () => null }));
   for (const tab of tabs) {
     const tag = html.match(new RegExp(`<button\\b[^>]*id="settings-tab-${tab.id}"[^>]*>`, 'u'))[0];
     tab.dataset.i18n = tag.match(/data-i18n="([^"]+)"/u)?.[1];
   }
+  assert.deepEqual([...smokeKeys[1].matchAll(/'(gui_settings_tab_[a-z_]+)'/gu)].map((match) => match[1]),
+    tabs.map((tab) => tab.dataset.i18n), '設定タブの英語スモーク期待値は画面の順序と一致する');
   const document = { documentElement: {}, body: {}, createTreeWalker: () => ({ nextNode: () => null }),
     querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
   localizeStaticDocument(document, 'en', ja, en);
   assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
-    ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['application', 'Application'], ['model-connection', 'Model connection'],
+    ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['application', 'Application'], ['model-connection', 'Model connection'], ['media-generation', 'Media generation'],
     ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
-    ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['web-search', 'Web search settings'],
+    ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['lan-web', 'Web access'], ['web-search', 'Web search settings'],
   ]);
   assert.ok(tabs.every(({ dataset }) => dataset.i18n && typeof ja[dataset.i18n] === 'string'));
 });

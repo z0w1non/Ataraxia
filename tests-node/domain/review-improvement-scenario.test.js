@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { evaluateReviewImprovement, evaluateReviewImprovementDetailed, improvementFixture } from '../support/review-improvement-scenario.js';
-import { getExpectedCoreWorkflowRoles } from '../../src/domain/core-workflow-intent.js';
 
 const artifact = (path, content) => ({ path, content, sha256: createHash('sha256').update(content).digest('hex') });
 const original = artifact(improvementFixture.path, improvementFixture.content);
@@ -144,8 +143,3 @@ test('中間変数を使う計算と回帰アサーションを静的に検査�
   assert.equal(evaluateReviewImprovement({ ...run, after: [fixed, artifact(regression.path, regression.content.replace('expected = 180', 'expected = 181'))] }), false);
 });
 
-test('複合レビューの依頼が期待するロール列に正規化される', async () => {
-  const data = JSON.parse(await readFile(new URL('../../tests/data/review-improvement-benchmark.json', import.meta.url), 'utf8'));
-  const roles = ['researcher', 'planner', 'impact_reviewer', 'reviewer', 'security_reviewer', 'verifier', 'executor', 'improver'];
-  for (const item of data.cases) assert.deepEqual(getExpectedCoreWorkflowRoles(item.goal, roles), item.expected_roles, item.id);
-});

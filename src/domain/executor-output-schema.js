@@ -1,5 +1,5 @@
 import { requiresFailureHandling } from './verification-criteria.js';
-import { canComposeAllArtifactSections, isRecoverySectionHeading } from './workspace-artifact-contract.js';
+import { canComposeAllArtifactSections } from './workspace-artifact-contract.js';
 
 const commandIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const maximumTaskCommands = 64;
@@ -65,18 +65,15 @@ export function createExecutorOutputSchema(outputSchema, allowedCommands, artifa
     }
     candidate.required = candidate.required.filter((key) => key !== 'file_changes');
     delete candidate.properties.file_changes;
-    const independentRecoveryHeadings = artifactContract.headings.filter(isRecoverySectionHeading);
-    const hasOtherSubstantiveHeading = artifactContract.headings.some((heading) => heading !== artifactContract.structuredUnknownsHeading
-      && !isRecoverySectionHeading(heading));
-    const separateRecovery = independentRecoveryHeadings.length > 0 && hasOtherSubstantiveHeading;
-    const composeAllSections = canComposeAllArtifactSections(artifactContract, evaluationItems) && !separateRecovery;
+    const independentHeadings = artifactContract.independentHeadings ?? [];
+    const composeAllSections = canComposeAllArtifactSections(artifactContract, evaluationItems) && !independentHeadings.length;
     if (!composeAllSections) candidate.required.push('artifact_sections');
     const sectionHeadings = artifactContract.headings.filter((heading) => heading !== artifactContract.structuredUnknownsHeading);
     const canComposeSections = evaluationItems.length > 0 && !artifactContract.bulletLabels?.length
       && !artifactContract.bulletCount && (!artifactContract.bulletsPerHeading || artifactContract.bulletsPerHeading === 1);
     if (!composeAllSections) candidate.properties.artifact_sections = {
       type: 'object',
-      required: canComposeSections ? (separateRecovery ? independentRecoveryHeadings : []) : sectionHeadings,
+      required: canComposeSections ? (independentHeadings) : sectionHeadings,
       properties: Object.fromEntries(sectionHeadings.map((heading) => [heading, {
         type: 'string', ...(canComposeSections ? {} : { minLength: 1 }),
         description: canComposeSections
@@ -91,30 +88,29 @@ export function createExecutorOutputSchema(outputSchema, allowedCommands, artifa
         type: 'object', required: ['heading', 'missing_evidence', 'unverified_detail'], additionalProperties: false,
         properties: {
           heading: { type: 'string', enum: [artifactContract.structuredUnknownsHeading] },
-          missing_evidence: { type: 'string', enum: ['implementation_evidence_not_provided'] },
-          unverified_detail: { type: 'string', minLength: 8, description: 'Name the specific implementation detail that remains unverified, on one line.' },
+          missing_evidence: { type: 'string', minLength: 8, description: 'Describe the missing evidence in the requested language.' },
+          unverified_detail: { type: 'string', minLength: 8, description: 'Name the specific detail that remains unverified, on one line.' },
         },
       };
     }
-    const substantiveHeadings = artifactContract.headings.filter((heading) => !/未確認|unknowns|assumptions/iu.test(heading));
+    const substantiveHeadings = sectionHeadings.filter(heading => !independentHeadings.includes(heading));
     if (evaluationItems.length && substantiveHeadings.length) {
       candidate.required.push('artifact_evaluations');
       candidate.properties.artifact_evaluations = {
         type: 'object', required: [...evaluationItems], additionalProperties: false,
         properties: Object.fromEntries(evaluationItems.map((item) => [item, {
-          type: 'object', required: ['heading', 'assessment', 'conclusion', ...(requiresFailureHandling(item) ? ['failure_handling'] : [])], additionalProperties: false,
+          type: 'object', required: ['heading', 'assessment', 'conclusion', ...(requiresFailureHandling(item, { failure_handling_items: artifactContract.failureHandlingItems }) ? ['failure_handling'] : [])], additionalProperties: false,
           properties: {
-            heading: { type: 'string', enum: separateRecovery && !/復旧|切り戻し|recovery|rollback/iu.test(item)
-              ? substantiveHeadings.filter((heading) => !isRecoverySectionHeading(heading)) : substantiveHeadings },
+            heading: { type: 'string', enum: substantiveHeadings },
             assessment: { type: 'string', minLength: 8, description: 'A concrete check, impact or action for this item, on one line.' },
             conclusion: { type: 'string', minLength: 8, description: 'State the resulting decision or impact. If evidence is unavailable, name the specific missing evidence and the decision it prevents. Do not promise a future evaluation.' },
-            ...(requiresFailureHandling(item) ? { failure_handling: { type: 'string', minLength: 8,
+            ...(requiresFailureHandling(item, { failure_handling_items: artifactContract.failureHandlingItems }) ? { failure_handling: { type: 'string', minLength: 8,
               description: 'Specify what happens when this individual check fails, or what evidence is needed to decide. Label proposals as proposals.' } } : {}),
           },
         }])),
       };
       if (canComposeSections && !composeAllSections) {
-        // 評価と直接対応しない復旧手順などの見出しには独立した本文を記載できる。
+        // 独立した本文が必要な見出しは artifact_sections に残す。
         const sections = candidate.properties.artifact_sections;
         delete candidate.properties.artifact_sections;
         candidate.properties.artifact_sections = sections;

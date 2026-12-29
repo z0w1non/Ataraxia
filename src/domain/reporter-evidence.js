@@ -15,26 +15,21 @@ function normalizeReporterRiskLabel(output, language) {
 
 function reject(code, message) { throw Object.assign(new Error(message), { code }); }
 
+// 依頼全体の単純な反復を検出する。明示された逐語回答は許可する。
+function repeatsRequest(response, goal) {
+  const normalized = (value) => value.normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+  const request = normalized(goal);
+  return [...request].length >= 24 && normalized(response) === request;
+}
+
 function hasBlanketClaim(text) {
   return text.split(/[。！？\r\n]|(?<=[.!?])\s+/u).some((sentence) => blanketClaim.test(sentence)
     && !/\bnot all\b|\b(?:are|were|have been|has been) not\b|(?:していません|していない|満たしていません|満たしていない|未確認|未検証|未達成|未完了|未充足)/iu.test(sentence));
 }
 
-function taskText(task) {
-  return [task?.goal, task?.context, ...(Array.isArray(task?.constraints) ? task.constraints : [])]
-    .filter((value) => typeof value === 'string').join('\n');
-}
-
 export function resolveReporterLanguage(task, configured = 'Japanese') {
-  const text = taskText(task);
-  const directives = [
-    ['English', /\b(?:answer|respond|write|final response|final answer|response)\b[^\r\n.!?。！？]{0,60}?\b(?:in|using)\s+English\b/giu],
-    ['Japanese', /\b(?:answer|respond|write|final response|final answer|response)\b[^\r\n.!?。！？]{0,60}?\b(?:in|using)\s+Japanese\b|(?:最終)?回答(?:は|を)[^\r\n。！？]{0,24}?日本語(?:で|に)|日本語で(?:回答|返答|記述|作成|書く)/giu],
-  ];
-  const matches = directives.flatMap(([language, pattern]) => [...text.matchAll(pattern)]
-    .filter((match) => !/(?:\b(?:do not|don't|must not|never)\s*|(?:しないで|するな|避けて)\s*)$/iu.test(text.slice(Math.max(0, match.index - 24), match.index)))
-    .map((match) => ({ language, index: match.index })));
-  return matches.sort((a, b) => a.index - b.index).at(-1)?.language ?? configured;
+  return typeof task?.interpretation?.output_language === 'string' && task.interpretation.output_language.trim()
+    ? task.interpretation.output_language : configured;
 }
 
 export function createReporterEvidenceFallback(state, language = 'Japanese') {
@@ -87,13 +82,6 @@ export function createReporterEvidenceFallback(state, language = 'Japanese') {
   return { response_text: lines.join('\n'), role_text: summary, result: summary };
 }
 
-export function normalizeReporterUnitTerminology(output, task, language) {
-  if (!/^(?:ja|japanese|日本語)$/iu.test(language) || !/\bcents?\b|セント/iu.test(taskText(task))
-      || typeof output?.response_text !== 'string') return output;
-  const response_text = output.response_text.replace(/(\d+(?:[.,]\d+)?)\s*センター/gu, '$1セント');
-  return response_text === output.response_text ? output : { ...output, response_text };
-}
-
 function assertVerifiedCommandResult(response, current, task) {
   const successful = current.some((entry) => entry.role === 'executor' && Array.isArray(entry.commands_run)
     && entry.commands_run.some((command) => command?.exit_code === 0 && command.timed_out === false));
@@ -102,8 +90,8 @@ function assertVerifiedCommandResult(response, current, task) {
   const numbers = (text) => [...new Set(text.match(/(?<![\p{N}_])\d+(?:[.,]\d+)?(?![\p{N}_])/gu) ?? [])];
   const evidence = [...(Array.isArray(verifier.result.findings) ? verifier.result.findings : []),
     ...(Array.isArray(verifier.result.evidence) ? verifier.result.evidence : [])].filter((value) => typeof value === 'string').join(' ');
-  const requestedAnswer = taskText(task).match(/(?:最終回答(?:は|に|で|を)|\b(?:in (?:the|your) final (?:answer|response)|final (?:answer|response) (?:must|should|to)))[^。！？\r\n.!?]*/iu)?.[0];
-  const verified = numbers(requestedAnswer ?? taskText(task)).filter((number) => numbers(evidence).includes(number));
+  const requested = Array.isArray(task?.interpretation?.answer_numbers) ? task.interpretation.answer_numbers : [];
+  const verified = requested.filter((number) => numbers(evidence).includes(number));
   const missing = verified.filter((number) => !numbers(response).includes(number));
   if (verified.length > 0 && verified.length <= 5 && missing.length) {
     throw Object.assign(new Error('Include the verified numeric results from the task and verifier evidence in the final answer.'),
@@ -111,19 +99,7 @@ function assertVerifiedCommandResult(response, current, task) {
   }
 }
 
-function asksAboutRoles(goal) { return /\b(?:roles?|workflow|agent)\b|ロール|役割|ワークフロー|エージェント/iu.test(goal); }
-
-function isRoleRecap(text) {
-  return /(?:この質問|ユーザーの質問|ユーザーは).{0,240}(?:調査|researcher|planner|reviewer|executor|verifier|役割|ロール).{0,160}(?:必要|適切|最も|担当)/iu.test(text.replace(/\s/gu, ''))
-    || /(?:this|the).{0,80}question.{0,180}(?:researcher|planner|reviewer|executor|verifier).{0,120}(?:role|appropriate|most suitable|best suited)/iu.test(text);
-}
-
-export function normalizeReporterRoleRecap(output, goal) {
-  if (asksAboutRoles(goal) || typeof output?.response_text !== 'string') return output;
-  const match = output.response_text.trim().match(/^(.*[。！？.!?])\s*([^。！？.!?]+[。！？.!?])$/su);
-  if (!match || !match[1].trim() || !isRoleRecap(match[2])) return output;
-  return { ...output, response_text: match[1].trim() };
-}
+export function normalizeReporterRoleRecap(output) { return output; }
 
 export function normalizeReporterImprovementSummary(output, state) {
   const history = Array.isArray(state?.history) ? state.history : [];
@@ -174,11 +150,14 @@ export function assertReporterEvidence(output, state, language = 'Japanese', tas
   const original = output;
   if (typeof task === 'string') task = { goal: task };
   const goal = typeof task?.goal === 'string' ? task.goal : '';
-  output = normalizeReporterRiskLabel(normalizeReporterRoleRecap(normalizeReporterUnitTerminology(output, task, language), goal), language);
+  output = normalizeReporterRiskLabel(normalizeReporterRoleRecap(output, goal), language);
   const history = Array.isArray(state?.history) ? state.history : [];
   const lastCore = history.findLastIndex((entry) => entry?.role === 'core');
   const current = history.slice(Math.max(0, lastCore)).filter((entry) => entry?.status !== 'failed');
   const response = typeof output?.response_text === 'string' ? output.response_text : '';
+  if (task?.interpretation?.allow_verbatim_response !== true && repeatsRequest(response, goal)) {
+    reject('REPORTER_ANSWER_PLACEHOLDER', 'The response repeats the request. Provide the requested answer directly.');
+  }
   const compact = response.trim().replace(/\s+/gu, ' ');
   const statusOnly = /^(?:(?:the )?user(?:'s)? question (?:was|has been) answered (?:correctly|accurately)|(?:the )?(?:correct|accurate) answer (?:was|has been) provided|(?:answer|response) (?:pending|unavailable)|unanswered|(?:the )?answer (?:will be|is to be) (?:provided|checked) later)[.!]?$/iu;
   const japaneseStatusOnly = /^(?:(?:ユーザーの)?質問に(?:対して[、,]?)?(?:正しく|正確に)(?:答えました|回答しました|お答えしました)|(?:正確な)?回答を(?:提示|報告|提供|作成)しました|後で(?:確認|回答|報告)します|未回答|回答待ち)[。.!！]?$/u;
@@ -187,7 +166,7 @@ export function assertReporterEvidence(output, state, language = 'Japanese', tas
     || /^この(?:質問|依頼).{0,240}(?:求めているのではない|求めていません|必要はない).{0,160}(?:ユーザー|依頼者).{0,220}(?:求めているので|求めているため).{0,100}(?:新しい|実装|計画|手順).{0,120}$/u.test(compactJapanese)
     || /^the user is asking for .{0,240},? not a new (?:implementation|plan).{0,60}$/iu.test(compact)
     || /^(?:the )?user (?:asked|wanted) .{0,240}(?:the )?(?:model|workflow).{0,180}(?:understood|recognized|selected)[.?!]?$/iu.test(compact);
-  const roleRecap = !asksAboutRoles(goal) && isRoleRecap(compact);
+  const roleRecap = false;
   const circular = /because (?:it is )?(?:a )?(?:fact|truth)\b|(?:数学的な)?(?:真理|事実)に基づいています|それが真理だからです|事実だからです/iu.test(compact);
   if (statusOnly.test(compact) || japaneseStatusOnly.test(compactJapanese) || processRecap || roleRecap || circular) {
     reject('REPORTER_ANSWER_PLACEHOLDER', 'Provide the concrete answer to the user instead of reporting answer status only.');
@@ -224,7 +203,7 @@ export function assertReporterEvidence(output, state, language = 'Japanese', tas
     if (texts.some(hasBlanketClaim) || (!commandsRun && texts.some((value) => executionClaim.test(withoutDenials(value))))) {
       reject('REPORTER_VERIFICATION_SCOPE', 'Describe only the criteria supported by verifier evidence; do not claim all requirements or unexecuted tests passed.');
     }
-    const requestedDisclosure = /(?:describe|report|disclose).{0,100}(?:not as a test command|no tests? (?:were|was) (?:run|executed))|テスト.{0,30}(?:実行していない|未実行).{0,20}(?:明記|説明|報告)/iu.test(taskText(task));
+    const requestedDisclosure = task?.interpretation?.disclose_unexecuted_tests === true;
     const disclosed = /\b(?:no tests? (?:were|was) (?:run|executed)|tests? (?:were|was) not (?:run|executed))\b|テスト[^。！？\r\n]{0,30}(?:実行していません|実行されていません|未実行)/iu.test(response);
     if (!commandsRun && requestedDisclosure && !disclosed) {
       reject('REPORTER_TEST_DISCLOSURE', 'State explicitly that test commands were not run, as requested.');

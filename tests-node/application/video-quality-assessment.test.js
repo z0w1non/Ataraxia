@@ -2,6 +2,86 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVideoQualityAssessment, inspectVideoStreamTiming, inspectVideoSubtitleTiming, inspectVideoSubtitleCues } from '../../src/application/video-quality-assessment.js';
 
+test('動きの追加評価は中央の順序付き標本だけを使い、失効・欠測を合格にしない', async () => {
+  const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  const times = []; let calls = 0, allowed = true, fail = false;
+  const assess = createVideoQualityAssessment({ readAuthorized: async () => {
+    if (!allowed) throw Error('revoked');
+    return { path: 'verified.mp4', sha256: source.sha256 };
+  }, probe: async () => ({ streams: [{ codec_type: 'video', width: 640, height: 480, start_time: '0', duration: '10' }] }),
+  readFrame: async (_path, seconds) => { times.push(seconds); if (fail && times.length === 5) throw Error('missing'); return Buffer.from([1]); },
+  checkVision: async () => {}, evaluateFrame: async () => ({ outcome: 'pass', evidence: 'frame' }),
+  evaluateSequence: async () => ({ outcome: 'pass', evidence: 'scene' }),
+  evaluateMotion: async (frames, request, { verify }) => {
+    calls++; assert.equal(frames.length, 3); assert.equal(request.prompt, 'walking'); await verify();
+    return { outcome: 'improve', evidence: 'No visible displacement.' };
+  } });
+  assert.equal((await assess({ source, description: 'walking' })).motionAssessment, null); assert.equal(calls, 0);
+  times.length = 0;
+  const result = await assess({ source, description: 'walking', compareMotion: true });
+  assert.equal(result.status, 'improve'); assert.equal(result.motionAssessment.outcome, 'improve');
+  assert.deepEqual(times.slice(-3), [4.88, 5, 5.12]); assert.equal(calls, 1);
+  fail = true; times.length = 0;
+  assert.equal((await assess({ source, description: 'walking', compareMotion: true })).motionAssessment.outcome, 'indeterminate');
+  assert.equal(calls, 1); allowed = false;
+  await assert.rejects(assess({ source, description: 'walking', compareMotion: true }), /revoked/u);
+  await assert.rejects(assess({ source, description: 'walking', compareMotion: 'yes' }), TypeError);
+});
+
+test('動画の場面間評価は単独フレームの合格と分けて扱う', async () => {
+  const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  let index = 0, allowed = true, outcome = 'improve';
+  const assess = createVideoQualityAssessment({ readAuthorized: async () => {
+    if (!allowed) throw Error('revoked');
+    return { path: 'verified.mp4', sha256: source.sha256 };
+  }, probe: async () => ({ streams: [{ codec_type: 'video', width: 640, height: 480, duration: '10' }] }),
+  readFrame: async () => Buffer.alloc(12, ++index), checkVision: async () => {},
+  evaluateFrame: async () => ({ outcome: 'pass', evidence: 'frame' }),
+  evaluateSequence: async (frames, request, { verify }) => {
+    assert.deepEqual(frames.map(frame => frame[0]), [1, 2, 3]);
+    assert.equal(request.prompt, 'scene');
+    if (!allowed) await verify();
+    return { outcome, evidence: 'sampled continuity' };
+  } });
+  assert.equal((await assess({ source, description: 'scene' })).status, 'improve');
+  index = 0; outcome = 'pass';
+  assert.equal((await assess({ source, description: 'scene' })).sequence.outcome, 'pass');
+  index = 0; allowed = false;
+  await assert.rejects(assess({ source, description: 'scene' }), /revoked/u);
+});
+
+test('字幕区間の音声活動は同期判定と分離し参照取消を再確認する', async () => {
+  const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  let allowed = true, revoke = false, frames = 0;
+  const assess = createVideoQualityAssessment({
+    readAuthorized: async () => {
+      if (!allowed) throw Error('revoked');
+      return { path: 'verified.mp4', sha256: source.sha256 };
+    },
+    probe: async () => ({ streams: [
+      { codec_type: 'video', width: 640, height: 480, start_time: '0', duration: '2' },
+      { codec_type: 'audio', start_time: '0', duration: '2' },
+      { codec_type: 'subtitle', index: 2, codec_name: 'mov_text', start_time: '0', duration: '2' }
+    ] }),
+    readSubtitlePackets: async () => [{ stream_index: 2, pts_time: '0', duration_time: '2', size: 8 }],
+    readAudioActivity: async () => {
+      if (revoke) allowed = false;
+      const pcm = Buffer.alloc(32000);
+      for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(1000, i);
+      return pcm;
+    },
+    readFrame: async () => { frames++; return Buffer.alloc(1); }, checkVision: async () => {},
+    evaluateFrame: async () => ({ outcome: 'pass', evidence: 'synthetic' })
+  });
+  const result = await assess({ source, description: 'scene' });
+  assert.equal(result.audioActivity.overlapping, 1);
+  assert.equal(result.subtitleSync, 'indeterminate');
+  assert.equal(result.status, 'indeterminate');
+  frames = 0; revoke = true;
+  await assert.rejects(assess({ source, description: 'scene' }), /revoked/u);
+  assert.equal(frames, 0);
+});
+
 test('字幕表示区間は空パケット、重複、範囲外と欠測を区別する', async () => {
   const streams = [{ codec_type: 'video', start_time: '0', duration: '10', width: 640, height: 480 },
     { index: 2, codec_type: 'subtitle', codec_name: 'mov_text' }];
@@ -16,7 +96,7 @@ test('字幕表示区間は空パケット、重複、範囲外と欠測を区�
   const assess = createVideoQualityAssessment({ readAuthorized: async () => ({ path: 'verified.mp4', sha256: source.sha256 }),
     probe: async () => ({ streams }), readSubtitlePackets: async () => packets, readFrame: async () => Buffer.alloc(1),
     checkVision: async () => {}, evaluateFrame: async () => ({ outcome: 'pass', evidence: 'synthetic' }) });
-  assert.equal((await assess({ source, description: 'scene' })).status, 'pass');
+  assert.equal((await assess({ source, description: 'scene' })).status, 'indeterminate');
 });
 
 test('字幕の時刻範囲は映像外と欠測を区別し発話同期を断定しない', async () => {
@@ -45,7 +125,40 @@ test('動画の輝度変化は欠測を区別し動作の意味や口唇同期�
     checkVision: async () => {}, evaluateFrame: async () => ({ outcome: 'pass', evidence: 'synthetic' }) });
   const result = await assess({ source, description: 'scene' });
   assert.equal(result.motion.status, 'observed');
+  assert.equal(result.lipSync, 'not_present');
+});
+
+test('動画品質は音声の時刻一致だけで口唇同期を合格にしない', async () => {
+  const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  const assess = createVideoQualityAssessment({
+    readAuthorized: async () => ({ path: 'verified.mp4', sha256: source.sha256 }),
+    probe: async () => ({ streams: [
+      { codec_type: 'video', width: 640, height: 480, start_time: '0', duration: '10' },
+      { codec_type: 'audio', start_time: '0', duration: '10' }
+    ] }),
+    readFrame: async () => Buffer.alloc(1), checkVision: async () => {},
+    evaluateFrame: async () => ({ outcome: 'pass', evidence: 'synthetic' })
+  });
+  const result = await assess({ source, description: 'scene' });
+  assert.equal(result.timing.status, 'pass');
   assert.equal(result.lipSync, 'indeterminate');
+  assert.equal(result.status, 'indeterminate');
+});
+
+test('動画品質は同期が未判定でも明確な時刻差を改善候補として返す', async () => {
+  const source = { kind: 'video', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  const assess = createVideoQualityAssessment({
+    readAuthorized: async () => ({ path: 'verified.mp4', sha256: source.sha256 }),
+    probe: async () => ({ streams: [
+      { codec_type: 'video', width: 640, height: 480, start_time: '0', duration: '10' },
+      { codec_type: 'audio', start_time: '1', duration: '9' }
+    ] }),
+    readFrame: async () => Buffer.alloc(1), checkVision: async () => {},
+    evaluateFrame: async () => ({ outcome: 'pass', evidence: 'synthetic' })
+  });
+  const result = await assess({ source, description: 'scene' });
+  assert.equal(result.lipSync, 'indeterminate');
+  assert.equal(result.status, 'improve');
 });
 
 test('動画と音声の時刻境界は欠測と差を区別する', () => {

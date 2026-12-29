@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from '../../src/electron/managed-media-assets-ipc.js';
 
+test('取得済み音声認識と埋め込みだけを信頼済みの保存先で登録する', async () => {
+  const handlers = new Map(), registrations = [];
+  const window = { webContents: { id: 1, getURL: () => 'file:///app' } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const dispose = registerManagedMediaAssetsIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window, confirm: async () => false,
+    createInstaller: () => Object.assign(async () => {}, { inspect: async id => id === 'kobold-whisper-small-q5' ? { directory: '/verified' } : null }),
+    registerModel: async (...args) => { registrations.push(args); return { status: 'added' }; }
+  });
+  const register = handlers.get('ataraxia:media-assets:register');
+  await assert.rejects(register(event, 'sdxl-base-1'));
+  await assert.rejects(register(event, 'nomic-embed-text-v15-q8'));
+  await assert.rejects(register({ ...event, sender: { id: 2 } }, 'kobold-whisper-small-q5'));
+  assert.deepEqual(await register(event, 'kobold-whisper-small-q5'), { status: 'added' });
+  assert.deepEqual(registrations, [['transcription', '/verified']]);
+  dispose(); assert.equal(handlers.size, 0);
+});
+
 test('固定資産の IPC は信頼済み画面、許可、取消と再開 ID を検証する', async () => {
   const handlers = new Map(), messages = [];
   const window = { isDestroyed: () => false, webContents: { id: 4, getURL: () => 'file:///app',

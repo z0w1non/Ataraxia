@@ -8,6 +8,16 @@ const security = { role: 'security_reviewer', result: { risk_level: 'high', find
 ], required_actions: [{ action_type: 'mitigate', action: 'Validate the resolved path.' }] } };
 const answer = (response_text) => ({ response_text, result: response_text, role_text: response_text });
 
+test('依頼全体の反復を拒否し、明示的な逐語回答と短い応答を許可する', () => {
+  const goal = '新しい趣味を始めたけれど、まだ慣れなくて少し緊張しています。気軽に話し相手になってください。';
+  assert.throws(() => assertReporterEvidence(answer(goal + '😊'), { history: [] }, 'Japanese', { goal }),
+    { code: 'REPORTER_ANSWER_PLACEHOLDER' });
+  assert.doesNotThrow(() => assertReporterEvidence(answer(goal), { history: [] }, 'Japanese',
+    { goal, interpretation: { allow_verbatim_response: true } }));
+  assert.doesNotThrow(() => assertReporterEvidence(answer('こんにちは'), { history: [] }, 'Japanese', { goal: 'こんにちは' }));
+  assert.doesNotThrow(() => assertReporterEvidence(answer('何の趣味ですか？'), { history: [] }, 'Japanese', { goal }));
+});
+
 test('証拠限定の代替回答は検証済み成果物の見出し順と監査水準を保持する', () => {
   const state = { history: [
     { role: 'verifier', result: { verified: true, evidence: [
@@ -34,16 +44,16 @@ test('報告の代替回答は具体的なパス内包対処を優先する', ()
   assert.match(response, /Confirm process permissions/u);
 });
 
-test('Reporterは確認済みの数値を要求し、依頼にある通貨単位の誤訳だけを補正する', () => {
+test('Reporterは構造化された回答要件にある確認済みの数値を要求する', () => {
   const state = { history: [{ role: 'executor', files_changed: ['pricing.js'], commands_run: [
     { command: 'node test.js', exit_code: 0, timed_out: false, stdout: 'Passed 3 pricing cases.' },
   ] }, { role: 'verifier', result: { verified: true, findings: ['200 cents at 10% yields 180 cents.'], evidence: [] } }] };
-  const task = { goal: '小計200セントに10%割引を適用すると180セントになることを確認する。', context: '', constraints: [] };
+  const task = { goal: '小計200セントに10%割引を適用すると180セントになることを確認する。', context: '', constraints: [],
+    interpretation: { answer_numbers: ['200', '10', '180'] } };
   assert.throws(() => assertReporterEvidence(answer('pricing.js を修正しました。'), state, 'Japanese', task),
     (error) => error.code === 'REPORTER_VERIFIED_RESULT_MISSING'
       && ['200', '10', '180'].every((number) => error.missingVerifiedNumbers.includes(number)));
-  const result = assertReporterEvidence(answer('200 センターの10%割引後は180 センターです。'), state, 'Japanese', task);
-  assert.match(result.normalizedResult.response_text, /200\s*セント.*180\s*セント/u);
+  assert.doesNotThrow(() => assertReporterEvidence(answer('200 セントの10%割引後は180 セントです。'), state, 'Japanese', task));
   const unrelated = assertReporterEvidence(answer('駅のセンターに到着しました。'), { history: [] }, 'Japanese', { goal: '駅を説明する。' });
   assert.equal(unrelated, true);
 });
@@ -51,7 +61,8 @@ test('Reporterは確認済みの数値を要求し、依頼にある通貨単位
 test('最終回答の数値検査は修正前の値や修正手順の数値を要求しない', () => {
   const state = { history: [{ role: 'executor', commands_run: [{ command: 'node test.js', exit_code: 0, timed_out: false }] },
     { role: 'verifier', result: { verified: true, evidence: ['Initial 1, corrected to 100. 200 yields 180.'] } }] };
-  const task = { goal: '誤った値1を100に修正してください。最終回答は200の割引後が180になることを示してください。' };
+  const task = { goal: '誤った値1を100に修正してください。最終回答は200の割引後が180になることを示してください。',
+    interpretation: { answer_numbers: ['200', '180'] } };
   assert.doesNotThrow(() => assertReporterEvidence(answer('200の割引後は180です。'), state, 'Japanese', task));
   assert.throws(() => assertReporterEvidence(answer('200の割引後を確認しました。'), state, 'Japanese', task),
     (error) => error.code === 'REPORTER_VERIFIED_RESULT_MISSING' && error.missingVerifiedNumbers.includes('180'));
@@ -59,12 +70,14 @@ test('最終回答の数値検査は修正前の値や修正手順の数値を�
 
 test('Reporterは明示された未実行の説明を要求し、実行していないテストの成功主張を拒否する', () => {
   const state = { history: [{ role: 'verifier', result: { verified: true, evidence: ['source inspected'] } }] };
-  const task = { goal: 'Inspect the source.', constraints: ['Describe this as source review, not as a test command being executed.'] };
+  const task = { goal: 'Inspect the source.', constraints: ['Describe this as source review, not as a test command being executed.'],
+    interpretation: { disclose_unexecuted_tests: true } };
   assert.throws(() => assertReporterEvidence(answer('The source was inspected.'), state, 'English', task),
     { code: 'REPORTER_TEST_DISCLOSURE' });
   assert.doesNotThrow(() => assertReporterEvidence(answer('The source was inspected. No tests were run.'), state, 'English', task));
   assert.doesNotThrow(() => assertReporterEvidence(answer('テストコマンドは実行していません。'), state, 'Japanese',
-    { goal: 'ソースを確認する。', constraints: ['テストは実行していないと明記する。'] }));
+    { goal: 'ソースを確認する。', constraints: ['テストは実行していないと明記する。'],
+      interpretation: { disclose_unexecuted_tests: true } }));
 });
 
 test('Reporterは未適用のImprover要約を引き継ぎ、後続Executorがある場合は保持する', () => {
@@ -89,31 +102,16 @@ test('Reporterの回答状態だけの文を拒否し、具体的な回答を許
   }
 });
 
-test('Reporterの依頼要約と役割選択だけの回答を拒否し、役割質問への回答は許可する', () => {
-  const goal = 'なぜ 2 足す 2 が 4 になるのか説明してください。';
-  for (const text of ['ユーザーは、なぜ 2 足す 2 が 4 になるのかについて説明を求めていました。モデルは質問内容を理解しました。',
-    'The user is asking for an explanation based on facts and evidence, not a new implementation or a plan.',
-    'この質問は、仕組みの説明や改善の計画を求めているのではない。ユーザーは、既にある答えを求めているので、新しい実装や計画を求めているのではない。',
-    'この質問は事実に基づいた質問であるため、調査 researcher が最も適切です。',
-    'This factual calculation question needs no implementation, so the researcher role is most suitable.',
-    '2足す2が4になるのは数学的な真理に基づいています。']) {
-    assert.throws(() => assertReporterEvidence(answer(text), { history: [] }, 'Japanese', goal),
-      { code: 'REPORTER_ANSWER_PLACEHOLDER' }, text);
-  }
-  assert.doesNotThrow(() => assertReporterEvidence(answer('The researcher role is most suitable.'),
-    { history: [] }, 'English', 'Which role is best suited to answer a factual question?'));
+test('Reporterは回答状態だけの出力を拒否する', () => {
+  assert.throws(() => assertReporterEvidence(answer('The answer is to be provided later.'), { history: [] }, 'English'),
+    { code: 'REPORTER_ANSWER_PLACEHOLDER' });
+  assert.doesNotThrow(() => assertReporterEvidence(answer('2 + 2 = 4.'), { history: [] }, 'English'));
 });
 
-test('具体的回答に付いた不要な役割選択の説明だけを除去する', () => {
-  const output = answer('2 + 2 = 4. 足し算は、2つの数量をまとめて合計を作ります。この質問は、新しい機能の実装を求めていないため、調査 (researcher) が最も適しています。');
-  const result = assertReporterEvidence(output, { history: [] }, 'Japanese', '足し算を説明してください。');
-  assert.equal(result.normalizedResult.response_text, '2 + 2 = 4. 足し算は、2つの数量をまとめて合計を作ります。');
-  assert.equal(result.normalizedResult.result, output.result);
-  const spaced = answer('2足す 2 が 4 になるのは、2つの数を足し合わせた結果です。この 質問 は、調査 researcher が 最も 適した 役割 です。');
-  assert.equal(assertReporterEvidence(spaced, { history: [] }, 'Japanese', '足し算を説明してください。').normalizedResult.response_text,
-    '2足す 2 が 4 になるのは、2つの数を足し合わせた結果です。');
-  assert.throws(() => assertReporterEvidence(answer('この質問は、計算の質問であるため、調査 (researcher) が最も適しています。'),
-    { history: [] }, 'Japanese', '足し算を説明してください。'), { code: 'REPORTER_ANSWER_PLACEHOLDER' });
+test('Reporterの回答本文は依頼語句による置換を行わない', () => {
+  const output = answer('The researcher role is most suitable for this role question.');
+  const result = assertReporterEvidence(output, { history: [] }, 'English', 'Which role is suitable?');
+  assert.equal(result?.normalizedResult?.response_text ?? output.response_text, output.response_text);
 });
 
 test('Reporterは現実のExecutor記録だけを言語別に一度だけ追記する', () => {
@@ -172,12 +170,10 @@ test('Security Reviewerの旧文字列所見と所見なしの結果を正しく
     { code: 'REPORTER_SECURITY_EVIDENCE' });
 });
 
-test('Reporterの明示的な回答言語は設定より優先する', () => {
-  assert.equal(resolveReporterLanguage({ goal: 'Answer in English.' }, 'Japanese'), 'English');
-  assert.equal(resolveReporterLanguage({ goal: '英語の内容でも、最終回答は日本語にしてください。' }, 'English'), 'Japanese');
-  assert.equal(resolveReporterLanguage({ goal: 'Create report.md.', constraints: ['The final response must be in English.'] }, 'Japanese'), 'English');
-  assert.equal(resolveReporterLanguage({ goal: 'Do not answer in English.' }, 'Japanese'), 'Japanese');
-  assert.equal(resolveReporterLanguage({ goal: 'Compare English and Japanese.' }, 'Japanese'), 'Japanese');
+test('Reporterの明示的な回答言語は構造化解釈から取得する', () => {
+  assert.equal(resolveReporterLanguage({ goal: 'Answer in English.' }, 'Japanese'), 'Japanese');
+  assert.equal(resolveReporterLanguage({ interpretation: { output_language: 'English' } }, 'Japanese'), 'English');
+  assert.equal(resolveReporterLanguage({ interpretation: { output_language: 'Japanese' } }, 'English'), 'Japanese');
 });
 
 test('日本語回答の明示リスク欄にある英語水準を記録値と照合して表示する', () => {

@@ -42,6 +42,19 @@ test('所有補助の準備通知後だけ再起動を予約し、不正な通�
   await assert.rejects(rejected, { code: 'PROCESS_OWNERSHIP_UNAVAILABLE' });
 });
 
+test('所有補助の通知が期限内に届かなければ起動を拒否し、作成した補助だけを回収する', async () => {
+  const helper = new EventEmitter();
+  helper.stdout = new EventEmitter();
+  let killed = 0;
+  helper.kill = () => { killed++; };
+  const ready = establishWindowsProcessOwnership({ launcherPath: 'C:\\app\\launcher.exe',
+    executable: 'C:\\app\\app.exe', startupTimeoutMs: 20, spawnProcess: () => helper });
+  await assert.rejects(ready, { code: 'PROCESS_OWNERSHIP_UNAVAILABLE' });
+  helper.stdout.emit('data', Buffer.from('ATARAXIA_OWNER_READY\n'));
+  helper.emit('exit', 1);
+  assert.equal(killed, 1);
+});
+
 test('待受PID通知は起動補助の先頭行だけを受け取り不正な通知を拒否する', async () => {
   for (const [line, expected] of [['ATARAXIA_CHILD_PID:123\n', 123], ['untrusted\nATARAXIA_CHILD_PID:123\n', null],
     ['ATARAXIA_CHILD_PID:0\n', null]]) {

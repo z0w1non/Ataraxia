@@ -34,9 +34,13 @@ export function registerVideoGenerationIpc({ ipcMain, getMainWindow, listImages,
     return (await getRuntime(canRead, canReadVideo, canReadAudio)).generate(validated, { signal, ...(reportStage ? { reportStage } : {}) });
   };
   const queue = createQueue?.({ execute, authorize });
-  function rememberReferences(records, kind, target, limit) {
-    target.clear();
-    return records.slice(0, limit).map(record => {
+  function pageOffset(value = 0) {
+    if (!Number.isSafeInteger(value) || value < 0 || value > 100000) throw new TypeError('Invalid media page offset.');
+    return value;
+  }
+  function rememberReferences(records, kind, target, limit, offset = 0) {
+    if (!offset) target.clear();
+    return records.slice(offset, offset + limit).map(record => {
       const ref = validateMediaCheckpoint(kind, { kind, id: record.id, sha256: record.sha256 });
       target.set(ref.id, ref.sha256);
       return ref;
@@ -57,27 +61,30 @@ export function registerVideoGenerationIpc({ ipcMain, getMainWindow, listImages,
     catch (error) { if (controller.signal.aborted) return null; throw error; }
     finally { if (active === controller) active = null; finish(); }
   }
-  ipcMain.handle('ataraxia:video-generation:images', event => {
-    trusted(event);
+  ipcMain.handle('ataraxia:video-generation:images', (event, requestedOffset) => {
+    trusted(event); const offset = pageOffset(requestedOffset);
     return run(async signal => {
-      const records = await listImages({ signal }); images.clear();
-      return records.slice(0, 100).map(record => {
-        const ref = validateMediaCheckpoint('image', { kind: 'image', id: record.id, sha256: record.sha256 });
-        images.set(ref.id, ref.sha256); return ref;
-      });
+      const records = await listImages({ signal });
+      return rememberReferences(records, 'image', images, 100, offset);
     });
   });
-  ipcMain.handle('ataraxia:video-generation:videos', event => {
-    trusted(event);
+  ipcMain.handle('ataraxia:video-generation:videos', (event, requestedOffset) => {
+    trusted(event); const offset = pageOffset(requestedOffset);
     return run(async signal => {
       const [records, imageRecords, audioRecords] = await Promise.all([
-        listVideos({ signal, includeRecipeSources: true }), listImages({ signal }), listAudio({ signal })
+        listVideos({ signal, includeRecipeSources: true, limit: 100001 }), listImages({ signal }), listAudio({ signal, limit: 100001 })
       ]);
       signal.throwIfAborted();
-      rememberReferences(imageRecords, 'image', images, 100);
-      rememberReferences(audioRecords, 'audio', audios, 100);
-      const refs = rememberReferences(records, 'video', videos, 50);
-      return records.slice(0, 50).map((record, index) => {
+      // レシピの派生元は表示ページより古い場合もある。
+      for (const [items, kind, target] of [[imageRecords, 'image', images], [audioRecords, 'audio', audios], [records, 'video', videos]]) {
+        target.clear();
+        for (const item of items) {
+          const ref = validateMediaCheckpoint(kind, { kind, id: item.id, sha256: item.sha256 });
+          target.set(ref.id, ref.sha256);
+        }
+      }
+      const refs = records.slice(offset, offset + 50).map(record => validateMediaCheckpoint('video', { kind: 'video', id: record.id, sha256: record.sha256 }));
+      return records.slice(offset, offset + 50).map((record, index) => {
         const sources = record.recipeSources ?? {};
         const available = (!sources.image || canRead(sources.image)) && (!sources.endImage || canRead(sources.endImage))
           && (!sources.audio || canReadAudio(sources.audio)) && (!sources.video || canReadVideo(sources.video))
@@ -90,10 +97,10 @@ export function registerVideoGenerationIpc({ ipcMain, getMainWindow, listImages,
       });
     });
   });
-  ipcMain.handle('ataraxia:video-generation:audios', event => {
-    trusted(event);
+  ipcMain.handle('ataraxia:video-generation:audios', (event, requestedOffset) => {
+    trusted(event); const offset = pageOffset(requestedOffset);
     return run(async signal => {
-      const records = await listAudio({ signal }); audios.clear();
+      const records = await listAudio({ signal, offset, limit: 100 }); if (!offset) audios.clear();
       return records.slice(0, 100).map(record => {
         const ref = validateMediaCheckpoint('audio', { kind: 'audio', id: record.id, sha256: record.sha256 });
         audios.set(ref.id, ref.sha256); return { ...ref, label: String(record.metadata?.label ?? ref.id).slice(0, 200) };

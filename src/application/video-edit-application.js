@@ -19,6 +19,10 @@ export function createVideoEditApplication({ readAuthorized, editVideo, save, re
     const result = await editVideo(input.path, structuredClone(settings), { signal });
     try {
       signal?.throwIfAborted();
+      // 編集中に参照が取り消された場合や内容が変わった場合は公開しない。
+      const current = await readAuthorized(reference, { signal });
+      if (current?.sha256 !== reference.sha256) throw new Error('Video source changed.');
+      signal?.throwIfAborted();
       const saved = validateMediaCheckpoint('result', await save({ file: result.operation.file,
         metadata: result.metadata, parent: reference, edit: structuredClone(settings), originSession }, { signal }));
       if (saved.kind !== 'video') throw new Error('Video output reference is invalid.');

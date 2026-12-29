@@ -37,8 +37,13 @@ export async function inspectMediaTools(smokeName, sessionId, mediaStatusTransla
     selectedSession: document.querySelector('#selected-session')?.textContent ?? '', activeStableSamples };
   document.querySelector('#media-tools-open').click();
   if (!mediaDialog?.open) throw new Error('Media dialog is closed.');
+  const conversationContent = () => {
+    const entries = document.querySelector('#conversation-entries')?.cloneNode(true);
+    entries?.querySelectorAll('.conversation-entry-times').forEach((time) => time.remove());
+    return entries?.textContent ?? '';
+  };
   const composerBefore = composer.value;
-  const conversationBefore = document.querySelector('#conversation-entries')?.textContent ?? '';
+  const conversationBefore = conversationContent();
   const captionPrompt = document.querySelector('#media-caption-prompt');
   captionPrompt.value = 'Synthetic GUI caption instruction';
   captionPrompt.dispatchEvent(new Event('input', { bubbles: true }));
@@ -68,7 +73,7 @@ export async function inspectMediaTools(smokeName, sessionId, mediaStatusTransla
   const imageWasNotInserted = composer.value === composerBefore;
   document.querySelector('#media-tool-insert').click();
   const imageInserted = composer.value.includes('合成画像caption（smoke編集）');
-  const imageDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
+  const imageDidNotSend = conversationBefore === conversationContent();
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   const transcriptionLanguage = document.querySelector('#media-transcription-language');
   const transcriptionSearch = document.querySelector('#media-transcription-language-search');
@@ -98,7 +103,7 @@ export async function inspectMediaTools(smokeName, sessionId, mediaStatusTransla
   const audioWasNotInserted = composer.value === composerBefore;
   document.querySelector('#media-tool-insert').click();
   const audioInserted = composer.value.includes('合成音声文字起こし');
-  const audioDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
+  const audioDidNotSend = conversationBefore === conversationContent();
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#media-microphone-start').click();
   const microphoneStarted = await waitFor(() => !document.querySelector('#media-microphone-stop').disabled);
@@ -120,12 +125,24 @@ export async function inspectMediaTools(smokeName, sessionId, mediaStatusTransla
   const microphoneTranscriptNotInserted = composer.value === composerBefore;
   document.querySelector('#media-tool-insert').click();
   const microphoneTranscriptInserted = composer.value.includes('合成音声文字起こし');
-  const microphoneTranscriptDidNotSend = conversationBefore === (document.querySelector('#conversation-entries')?.textContent ?? '');
+  const microphoneTranscriptDidNotSend = conversationBefore === conversationContent();
   composer.value = composerBefore; composer.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#media-tool-discard').click();
   const mediaResultDiscarded = document.querySelector('#media-tool-result').value === ''
     && document.querySelector('#media-tool-insert').disabled;
   document.querySelector('#media-tools-close').click();
+  const storyboardFields = ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-backend', 'manuscript-speaker']
+    .map(name => document.querySelector('#media-composition-' + name));
+  const savedStoryboardValues = storyboardFields.map(field => field.value);
+  try {
+    const [storyboard, manuscript, seconds, backend, speaker] = storyboardFields;
+    storyboard.value = '{"width":640,"height":360,"scenes":[]}';
+    manuscript.value = 'Synthetic narration.'; seconds.value = '5'; backend.value = 'windows'; speaker.value = '123';
+    backend.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#media-composition-draft').click();
+    const narration = JSON.parse(storyboard.value).scenes[0]?.narration;
+    if (narration?.backend !== 'windows' || narration.speaker !== 123) throw new Error('Storyboard speech backend was not retained.');
+  } finally { storyboardFields.forEach((field, index) => { field.value = savedStoryboardValues[index]; }); }
   return { active, imageShown, imageStatus, captionEditable, imageWasNotInserted, imageInserted, imageDidNotSend,
     audioShown, audioWasNotInserted, audioInserted, audioDidNotSend, microphoneStarted, recordingReady,
     microphoneNotInserted, microphoneTranscriptShown, microphoneTranscriptNotInserted,

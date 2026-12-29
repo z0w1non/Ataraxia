@@ -141,15 +141,25 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         const namer = task.roles.find((role) => role.id === 'session_namer');
         if (!namingState.title_generated && namer) {
           namingBudget = createWorkflowRequestBudget(executionConfig.workflow_budget, workflowDependencies.monotonicNow, goalBudget?.initialBudgetUsage);
-          const named = await workflowDependencies.executeRole({ role: structuredClone(namer),
-            availableRoles: structuredClone(task.roles), input: { first_prompt: request },
-            config: structuredClone(executionConfig), ...(namingBudget ? { modelBudget: namingBudget } : {}),
-            ...(signal ? { signal } : {}) });
+          let named, namingSkipped = false;
+          try {
+            named = await workflowDependencies.executeRole({ role: structuredClone(namer),
+              availableRoles: structuredClone(task.roles), input: { first_prompt: request },
+              config: structuredClone(executionConfig), ...(namingBudget ? { modelBudget: namingBudget } : {}),
+              ...(signal ? { signal } : {}) });
+          } catch (error) {
+            signal?.throwIfAborted();
+            // 題名は補助情報。表示言語の不一致では依頼本体を中断しない。
+            if (error?.code !== 'ROLE_OUTPUT_LANGUAGE_MISMATCH') throw error;
+            namingSkipped = true;
+          }
           signal?.throwIfAborted();
-          const saved = await workflowDependencies.setGeneratedSessionTitle(projectName, sessionId, named?.title);
-          if (saved !== true) throw Object.assign(new Error('Generated Session title could not be committed.'), {
-            code: 'SESSION_TITLE_COMMIT_REJECTED',
-          });
+          if (!namingSkipped) {
+            const saved = await workflowDependencies.setGeneratedSessionTitle(projectName, sessionId, named?.title);
+            if (saved !== true) throw Object.assign(new Error('Generated Session title could not be committed.'), {
+              code: 'SESSION_TITLE_COMMIT_REJECTED',
+            });
+          }
         }
       }
       const sessionTitle = workflowDependencies.getSessionTitle

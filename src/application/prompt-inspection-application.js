@@ -29,7 +29,8 @@ export function createPromptInspectionTokenCounter({ countTokens, onPromptInspec
     if (!onPromptInspectionEvent) return;
     try { onPromptInspectionEvent(structuredClone(event)); } catch { /* Inspection is observational only. */ }
   };
-  return async function countTokensWithInspection(config, value, { phase, role } = {}) {
+  return async function countTokensWithInspection(config, value, { phase, role, signal } = {}) {
+    signal?.throwIfAborted();
     if (!config || typeof config !== 'object' || typeof phase !== 'string' || !phase.trim()
         || typeof role !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(role)) {
       throw new TypeError('Inspected token counting requires configuration, phase, and role context.');
@@ -45,7 +46,8 @@ export function createPromptInspectionTokenCounter({ countTokens, onPromptInspec
         : sdk ? { model_id: typeof config.model_id === 'string' ? config.model_id : '', input: value }
         : createTokenizerHttpBody(value) });
     const startedAt = now();
-    const tokenCount = await countTokens(config, value);
+    const tokenCount = await countTokens(config, value, { signal });
+    signal?.throwIfAborted();
     if (endpoint) emit({ schema_version: 1, event_kind: 'tokenizer_result', phase, role, kind,
       token_count: tokenCount, duration_ms: Math.max(0, Math.round(now() - startedAt)) });
     return tokenCount;

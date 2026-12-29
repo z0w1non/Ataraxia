@@ -9,19 +9,19 @@ test('プロジェクト操作は分類順と既存の操作識別子を維持�
   const html = renderToStaticMarkup(createElement(ProjectMenuItems, { groups }));
   assert.deepEqual(groups.map((group) => group.map((action) => action.id)), [
     ['open-directory', 'rename', 'create'], ['archived', 'import'], ['common', 'edit-prompt', 'import-prompt', 'versions'],
-    ['permissions', 'profile', 'rag', 'msty', 'knowledge', 'import-knowledge', 'quick', 'refinement'], ['delete'],
+    ['permissions', 'profile', 'rag', 'knowledge', 'import-knowledge', 'quick', 'refinement'], ['delete'],
   ]);
   for (const attribute of ['data-rename-project', 'data-create-session', 'data-edit-common-prompt',
     'data-project-agent-permissions', 'data-project-agent-profile', 'data-project-rag-settings', 'data-delete-project']) {
     assert.ok(html.includes(attribute), attribute);
   }
-  assert.equal((html.match(/role="group"/gu) ?? []).length, 5);
+  assert.equal((html.match(/role="group"/gu) ?? []).length, 7);
 });
 
 test('プロジェクト操作は第1階層を短縮し全操作を一度ずつ保持する', () => {
   const groups = projectMenuGroups(key => key, 'sample');
   const menu = organizeProjectMenu(groups, { sessions: 'セッション管理', library: 'ライブラリ', settings: '設定' });
-  assert.deepEqual(menu.map(item => item.id), ['create', 'rename', 'open-directory', 'sessions', 'import', 'library', 'settings', 'delete']);
+  assert.deepEqual(menu.map(item => item.id), ['create', 'import', 'archived', 'rename', 'open-directory', 'prompts', 'knowledge', 'quick', 'refinement', 'settings', 'delete']);
   assert.deepEqual(menu.flatMap(item => item.actions ?? [item]).map(item => item.id).sort(),
     groups.flat().map(item => item.id).sort());
 });

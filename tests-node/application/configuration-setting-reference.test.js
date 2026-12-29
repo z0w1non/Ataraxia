@@ -93,7 +93,7 @@ test('日本語・英語の参照定義は同じ安全な設定パスだけを�
   }
   const applicationConfigKeys = ['api_type', 'project_name', 'resources_root', 'resources_user', 'json_retry_limit', 'streaming_enabled',
     'workflow_budget', 'context_compression', 'llm_input_format', 'json_pretty', 'json_indent', 'interface_language', 'gui',
-    'integrations', 'user_output_language', 'core_workflow_enabled', 'koboldcpp', 'workflow_settings', 'media_resource_policy'];
+    'integrations', 'user_output_language', 'core_workflow_enabled', 'koboldcpp', 'llama_cpp', 'workflow_settings', 'media_resource_policy'];
   const excludedConfigPaths = [
     'api_type', 'project_name', 'resources_root', 'resources_user', 'context_compression.role',
     'integrations.web_search.endpoint', 'integrations.mcp_servers', 'integrations.openapi_servers', 'user_output_language',

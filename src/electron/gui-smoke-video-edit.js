@@ -10,7 +10,7 @@ export async function inspectVideoEditing() {
   const subpage = find('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
   if (!wasOpen) find('#settings-view-toggle').click();
   try {
-    find('#settings-tab-model-connection').click(); find('[data-settings-subpage-button="media"]')?.click();
+    find('#settings-tab-media-generation').click(); find('[data-settings-subpage-button="video"]')?.click();
     if (!await wait(() => find('#video-edit-form').checkVisibility())) return false;
     const generationRestore = find('#video-generation-reuse');
     const restoreInitiallyDisabled = Boolean(generationRestore?.checkVisibility() && generationRestore.disabled);
@@ -78,7 +78,7 @@ export async function inspectVideoEditing() {
       const scene = JSON.parse(storyboard.value).scenes[0];
       find('#media-composition-story-prompt').click();
       drafted = scene?.source === null && scene.narration?.text === '船が出ます。' && imagePrompt.value === '合成の港'
-        && !find('#media-composition-generate-scene').disabled;
+        && !find('#media-composition-generate-scene').disabled && !find('#media-composition-generate-remaining').disabled;
     } finally {
       [manuscript.value, storyboard.value, imagePrompt.value] = original;
       imagePrompt.dispatchEvent(new Event('input', { bubbles: true }));

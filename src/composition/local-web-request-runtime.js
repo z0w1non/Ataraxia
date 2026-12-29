@@ -20,7 +20,7 @@ export async function createLocalWebRequestRuntime({ userDataRoot, repositoryRoo
   const runtime = await createRuntime({ userDataRoot, repositoryRoot, configurationPath, applicationConfig,
     fileSystem: createNodeFileSystemAdapter({ platform }), paths: createNodePathAdapter({ platform }),
     logger, workflowLogger: logger, platform, restrictedLocalWeb: true });
-  const application = createLocalWebRequestApplication({ now: Date.now,
+  const createApplication = () => createLocalWebRequestApplication({ now: Date.now,
     authorize: async ({ project, session }) => {
       checkLocalWebModel(runtime.getCompletionConfig());
       if (!(await runtime.projectStore.listProjectNames()).includes(project)) return false;
@@ -28,5 +28,6 @@ export async function createLocalWebRequestRuntime({ userDataRoot, repositoryRoo
     },
     run: (input) => runtime.conversationWorkflowApplication(input),
   });
-  return { application, dispose: async () => { await application.dispose(); await runtime.dispose(); } };
+  const application = createApplication();
+  return { application, createApplication, dispose: async () => { await application.dispose(); await runtime.dispose(); } };
 }

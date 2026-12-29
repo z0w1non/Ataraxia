@@ -25,3 +25,9 @@ test('メディアの編集・挿入・マイク取得を表示版と非表示�
   assert.match(main, /result\.mediaTools = await mainWindow\.webContents\.executeJavaScript/u);
   assert.match(main, /!result\.mediaTools\?\.passed/u);
 });
+
+test('メディア検査は非同期の日時・トークン数表示を会話送信の判定から除外する', () => {
+  const source = inspectMediaTools.toString();
+  assert.match(source, /querySelectorAll\('\.conversation-entry-times'\)/u);
+  assert.match(source, /microphoneTranscriptDidNotSend = conversationBefore === conversationContent\(\)/u);
+});

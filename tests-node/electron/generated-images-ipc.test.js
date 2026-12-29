@@ -42,6 +42,7 @@ test('画像 IPC は送信元と条件を検証し、確認拒否時に生成し
   const qualityInput = { request: input, policy: { maxAttempts: 2, maxElapsedMs: 1000 } };
   await assert.rejects(quality({ ...event, sender: { id: 2 } }, qualityInput));
   await assert.rejects(quality(event, { ...qualityInput, policy: { maxAttempts: 5, maxElapsedMs: 1000 } }));
+  await assert.rejects(quality(event, { ...qualityInput, policy: { ...qualityInput.policy, maxResourceUnits: 0 } }));
   await assert.rejects(quality(event, { ...qualityInput, request: { ...input, count: 2 } }));
   assert.equal((await quality(event, qualityInput)).cancelled, true);
   assert.equal(calls.length, 0);
@@ -57,6 +58,8 @@ test('画像 IPC は送信元と条件を検証し、確認拒否時に生成し
   const evaluated = await quality(event, qualityInput);
   assert.equal(evaluated.result.status, 'pass');
   assert.equal(evaluated.result.policy.maxResourceUnits, 768 * 768 * 20 * 2);
+  assert.equal((await quality(event, { ...qualityInput, policy: { ...qualityInput.policy, maxResourceUnits: 123 } }))
+    .result.policy.maxResourceUnits, 123);
   const upscale = handlers.get('ataraxia:generated-images:upscale');
   const upscaleInput = { imageId: '12345678-1234-4234-8234-123456789abc', modelId: 'upscaler', scale: 2 };
   await assert.rejects(upscale({ ...event, sender: { id: 2 } }, upscaleInput));

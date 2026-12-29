@@ -38,17 +38,17 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   const manager = document.querySelector('#model-profile-manager');
   const settingsPanel = document.querySelector('#settings-panel');
   if (settingsPanel.hidden) document.querySelector('#settings-view-toggle')?.click();
-  document.querySelector('#settings-tab-model-connection')?.click();
-  document.querySelector('[data-settings-subpage-button="media"]')?.click();
+  document.querySelector('#settings-tab-media-generation')?.click();
+  document.querySelector('[data-settings-subpage-button="environment"]')?.click();
   const modelSettingsDetails = document.querySelector('#model-settings-details');
   const capacityButton = document.querySelector('#media-capacity-check');
   const capacityResults = document.querySelector('#media-capacity-results');
   if (!capacityButton || !capacityResults || !capacityButton.checkVisibility()) throw new Error('Capacity diagnostics are unavailable: '
     + JSON.stringify({ selected: document.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton,
-      modelTab: document.querySelector('#settings-tab-model-connection')?.getAttribute('aria-selected'),
+      modelTab: document.querySelector('#settings-tab-media-generation')?.getAttribute('aria-selected'),
       groupHidden: document.querySelector('#managed-media-assets')?.hidden,
-      panelHidden: document.querySelector('#settings-page-model-connection')?.hidden,
-      buttonFound: Boolean(document.querySelector('[data-settings-subpage-button="media"]')) }));
+      panelHidden: document.querySelector('#settings-page-media-generation')?.hidden,
+      buttonFound: Boolean(document.querySelector('[data-settings-subpage-button="environment"]')) }));
   capacityButton.click();
   await waitUntil(() => !capacityButton.disabled && capacityResults.children.length >= 3, Date.now() + 5000);
   const capacityText = capacityResults.textContent;
@@ -58,6 +58,7 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
       || !capacityText.includes(targetLocale.gui_capacity_temporary.split('{0}')[0])) {
     throw new Error('Capacity diagnostics did not display the expected observations.');
   }
+  document.querySelector('#settings-tab-model-connection')?.click();
   document.querySelector('[data-settings-subpage-button="profiles"]')?.click();
   const editorForm = document.querySelector('#model-profile-editor-form');
   const managerSelect = document.querySelector('#model-profile-manage-select');

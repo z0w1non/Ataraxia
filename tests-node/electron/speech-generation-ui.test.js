@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSyntheticSpeechWave } from '../../src/electron/gui-smoke-speech.js';
-import { joinSpeechWaves } from '../../src/domain/speech-plan.js';
+import { joinSpeechWaves, speechSpeakerLanguage } from '../../src/domain/speech-plan.js';
 import { connectSpeechGeneration } from '../../src/electron/speech-generation-ui.js';
+
+test('話者の文化情報を言語タグに揃え、不明な文化は分類しない', () => {
+  assert.equal(speechSpeakerLanguage({}, 'voicevox'), 'ja-JP');
+  assert.equal(speechSpeakerLanguage({ culture: 'en-US' }, 'windows'), 'en-US');
+  assert.equal(speechSpeakerLanguage({ culture: 'ja-JP' }, 'windows'), 'ja-JP');
+  for (const culture of ['', 'invalid culture', undefined, 'und']) assert.equal(speechSpeakerLanguage({ culture }, 'windows'), null);
+});
 
 test('音声画面は初期区間を作り、破棄時に操作を解除する', () => {
   const listeners = new Map();

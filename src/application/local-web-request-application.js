@@ -31,8 +31,8 @@ export function createLocalWebRequestApplication({ now, authorize, run, maxEntri
       if (entry.status !== 'running' && time - entry.finishedAt > retention) entries.delete(id);
     }
   }
-  async function submit(input) {
-    if (closed) fail();
+  async function submit(input, { isAuthorized = () => true } = {}) {
+    if (closed || typeof isAuthorized !== 'function' || !isAuthorized()) fail();
     const owner = identity(input);
     if (typeof input.request !== 'string' || !input.request.trim() || input.request.length > 100_000
         || !Number.isSafeInteger(input.issuedAt)) fail();
@@ -42,7 +42,7 @@ export function createLocalWebRequestApplication({ now, authorize, run, maxEntri
     };
     fresh();
     if (!await authorize({ project: input.project, session: input.session })) fail();
-    if (closed) fail();
+    if (closed || !isAuthorized()) fail();
     fresh();
     prune(now());
     const existing = entries.get(input.id);
@@ -55,8 +55,17 @@ export function createLocalWebRequestApplication({ now, authorize, run, maxEntri
     const entry = { id: input.id, owner, request: input.request, issuedAt: input.issuedAt,
       status: 'running', progress: null, controller };
     entries.set(input.id, entry);
+    const checkAuthorization = () => {
+      if (controller.signal.aborted) return false;
+      let allowed = false;
+      try { allowed = isAuthorized() === true; } catch { /* 確認できない場合は停止する。 */ }
+      if (!allowed) controller.abort(new Error('端末の依頼実行権限が失効しました。'));
+      return allowed;
+    };
+    const authorizationTimer = setInterval(checkAuthorization, 1000);
+    authorizationTimer.unref?.();
     const onWorkflowProgress = (event) => {
-      if (entry.status !== 'running' || !event || typeof event !== 'object') return;
+      if (entry.status !== 'running' || !checkAuthorization() || !event || typeof event !== 'object') return;
       const safe = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/u.test(value) ? value : undefined;
       entry.progress = { phase: safe(event.phase), role: safe(event.role), status: safe(event.status) };
     };
@@ -65,8 +74,10 @@ export function createLocalWebRequestApplication({ now, authorize, run, maxEntri
       signal: controller.signal, onWorkflowProgress }); }
     catch { execution = Promise.reject(); }
     entry.done = Promise.resolve(execution).then((result) => {
+      checkAuthorization();
       entry.status = controller.signal.aborted ? 'cancelled' : result?.complete === false ? 'paused' : 'completed';
     }, () => { entry.status = controller.signal.aborted ? 'cancelled' : 'failed'; }).finally(() => {
+      clearInterval(authorizationTimer);
       entry.finishedAt = now();
       delete entry.controller;
     });

@@ -1,6 +1,23 @@
 import { validateLtxVideoRequest } from '../domain/comfy-video-workflow.js';
+import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
 
-export function connectVideoGeneration({ document, api, format, getOriginSession = () => null }) {
+export async function loadVideoSourcePages(readPage, pageSize) {
+  if (typeof readPage !== 'function' || ![50, 100].includes(pageSize)) throw new TypeError('Invalid media page size.');
+  const records = [], ids = new Set();
+  for (let offset = 0; offset <= 100000; offset += pageSize) {
+    const page = await (offset ? readPage(offset) : readPage());
+    if (!Array.isArray(page) || page.length > pageSize) throw new Error('Invalid media source page.');
+    for (const record of page) {
+      if (!record?.id || ids.has(record.id)) throw new Error('Media source list changed.');
+      ids.add(record.id); records.push(record);
+    }
+    if (page.length < pageSize) return records;
+  }
+  throw new Error('Media source list exceeds the supported size.');
+}
+
+export function connectVideoGeneration({ document, api, format, getOriginSession = () => null,
+  scheduleInterval = setInterval, cancelInterval = clearInterval }) {
   const controls = {
     'form': document.querySelector('#video-generation-form'),
     'prompt': document.querySelector('#video-generation-prompt'),
@@ -30,7 +47,7 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
   const reuse = document.querySelector('#video-generation-reuse');
   const jobList = document.querySelector('#video-generation-jobs');
   const retry = document.querySelector('#video-generation-retry');
-  let jobs = new Map(), jobRevision = 0, jobPoll = null;
+  let jobs = new Map(), jobRevision = 0, jobPoll = null, pollingJobs = false;
   const images = new Map(), videos = new Map(), audios = new Map(), recipes = new Map(), transforms = new Map(), sources = new Map(), lipSyncRecipes = new Set();
   let busy = false, disposed = false;
   const update = () => {
@@ -60,16 +77,24 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
     jobs = new Map(records.map(job => [job.id, job]));
     jobList.replaceChildren(...records.map(job => {
       const option = document.createElement('option'); option.value = job.id;
+      const timing = getMediaJobTiming(job);
       option.textContent = [job.id, format('gui_generated_job_' + job.status),
         job.stage && format('gui_generated_stage_' + job.stage),
-        Number.isSafeInteger(job.progress) ? job.progress + '%' : ''].filter(Boolean).join(' / '); return option;
+        job.status === 'failed' && format(getMediaJobFailureKey(job.error)),
+        Number.isSafeInteger(job.progress) ? job.progress + '%' : '',
+        timing && format('gui_generated_job_elapsed') + ' ' + timing.elapsed + ' s',
+        timing?.remaining != null && format('gui_generated_job_remaining') + ' ' + timing.remaining + ' s'].filter(Boolean).join(' / '); return option;
     }));
     if (jobs.has(selected)) jobList.value = selected;
     const pending = records.some(job => ['queued', 'running', 'cancelling'].includes(job.status));
-    if (pending && jobPoll === null) jobPoll = setInterval(() => {
-      void refreshJobs().then(() => { if (!disposed) update(); }).catch(() => {});
+    if (pending && jobPoll === null) jobPoll = scheduleInterval(async () => {
+      if (pollingJobs || disposed) return;
+      pollingJobs = true;
+      try { await refreshJobs(); if (!disposed) update(); }
+      catch { /* 次の周期で再試行する。 */ }
+      finally { pollingJobs = false; }
     }, 1500);
-    if (!pending && jobPoll !== null) { clearInterval(jobPoll); jobPoll = null; }
+    if (!pending && jobPoll !== null) { cancelInterval(jobPoll); jobPoll = null; }
   }
   const perform = action => async () => {
     if (busy) return;
@@ -81,7 +106,7 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
     }
   };
   const load = perform(async () => {
-    const records = await api.images(); images.clear();
+    const records = await loadVideoSourcePages(api.images, 100); images.clear();
     for (const ref of records) images.set(ref.id, ref);
     for (const select of [elements.image, elements['end-image']]) {
       const option = document.createElement('option'); option.value = ''; option.textContent = format('gui_video_generate_none');
@@ -90,14 +115,14 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
       }));
     }
     if (typeof api.audios === 'function') {
-      const records = await api.audios(); audios.clear();
+      const records = await loadVideoSourcePages(api.audios, 100); audios.clear();
       const none = document.createElement('option'); none.value = ''; none.textContent = format('gui_video_generate_none');
       elements.audio.replaceChildren(none, ...records.map(ref => {
         audios.set(ref.id, { kind: 'audio', id: ref.id, sha256: ref.sha256 });
         const item = document.createElement('option'); item.value = ref.id; item.textContent = ref.label; return item;
       }));
     }
-    const clips = await api.videos(); videos.clear(); recipes.clear(); transforms.clear(); sources.clear(); lipSyncRecipes.clear();
+    const clips = await loadVideoSourcePages(api.videos, 50); videos.clear(); recipes.clear(); transforms.clear(); sources.clear(); lipSyncRecipes.clear();
     for (const ref of clips) videos.set(ref.id, { kind: 'video', id: ref.id, sha256: ref.sha256 });
     const none = document.createElement('option'); none.value = ''; none.textContent = format('gui_video_generate_none');
     elements.video.replaceChildren(none, ...clips.map(ref => {
@@ -186,7 +211,7 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
   update();
   return () => {
     disposed = true;
-    if (jobPoll !== null) clearInterval(jobPoll);
+    if (jobPoll !== null) cancelInterval(jobPoll);
     reuse?.removeEventListener('click', restore);
     jobList?.removeEventListener('change', update);
     retry?.removeEventListener('click', retryJob);

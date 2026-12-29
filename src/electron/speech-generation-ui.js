@@ -1,3 +1,6 @@
+import { createSpeechDialogueDraft } from '../domain/speech-dialogue-draft.js';
+import { speechSpeakerLanguage } from '../domain/speech-plan.js';
+
 export function connectSpeechGeneration({ document, api, format, getOriginSession = () => null } = {}) {
   const form = document.querySelector('#speech-generation-form');
   const rows = document.querySelector('#speech-generation-rows');
@@ -7,11 +10,29 @@ export function connectSpeechGeneration({ document, api, format, getOriginSessio
   const refresh = document.querySelector('#speech-generation-refresh');
   const speakers = document.querySelector('#speech-generation-speakers');
   const backend = document.querySelector('#speech-backend');
+  const language = document.querySelector('#speech-language');
   const status = document.querySelector('#speech-generation-status');
   const quality = document.querySelector('#speech-quality');
   const gallery = document.querySelector('#speech-gallery');
   const attempts = document.querySelector('#speech-quality-attempts'), seconds = document.querySelector('#speech-quality-seconds');
-  let busy = false, loading = false, sequence = 0;
+  const resources = document.querySelector('#speech-quality-resources');
+  const draftApply = document.querySelector('#speech-draft-apply');
+  let busy = false, loading = false, sequence = 0, speakerRecords = [];
+  const renderSpeakers = () => {
+    const selected = language?.value ?? '';
+    speakers.replaceChildren(...speakerRecords.filter(speaker => !selected || speechSpeakerLanguage(speaker, backend.value) === selected).map(speaker => {
+      const option = document.createElement('option'); option.value = String(speaker.id); option.label = speaker.name; return option;
+    }));
+  };
+  const renderLanguages = () => {
+    if (!language) return;
+    const previous = language.value;
+    const tags = [...new Set(speakerRecords.map(speaker => speechSpeakerLanguage(speaker, backend.value)).filter(Boolean))].sort();
+    const names = new Intl.DisplayNames([document.documentElement?.lang || 'ja'], { type: 'language' });
+    const option = (value, label) => { const item = document.createElement('option'); item.value = value; item.textContent = label; return item; };
+    language.replaceChildren(option('', format('gui_speech_language_all')), ...tags.map(tag => option(tag, names.of(tag) ?? tag)));
+    language.value = tags.includes(previous) ? previous : '';
+  };
   function update() {
     for (const control of form.querySelectorAll('input, textarea, select, button')) control.disabled = busy || loading;
     if (backend.value === 'windows') for (const row of rows.children) {
@@ -63,7 +84,8 @@ export function connectSpeechGeneration({ document, api, format, getOriginSessio
       const originSession = gallery?.checked ? getOriginSession() : null;
       const galleryChoice = gallery?.checked ? { saveToGallery: true, ...(originSession ? { originSession } : {}) } : {};
       const result = evaluate ? await api.quality({ segments, processing, ...galleryChoice, policy: {
-        maxAttempts: Number(attempts.value), maxElapsedMs: Number(seconds.value) * 1000
+        maxAttempts: Number(attempts.value), maxElapsedMs: Number(seconds.value) * 1000,
+        ...(resources?.value ? { maxResourceUnits: Number(resources.value) } : {})
       } }) : await api.generate({ segments, processing, ...galleryChoice });
       status.textContent = result.cancelled ? format('gui_speech_cancelled') : [
         ...(evaluate ? [format('gui_image_quality_' + result.status)] : []),
@@ -83,9 +105,7 @@ export function connectSpeechGeneration({ document, api, format, getOriginSessio
     loading = true; update();
     try {
       const list = await api.speakers(backend.value);
-      speakers.replaceChildren(...list.map(speaker => {
-        const option = document.createElement('option'); option.value = String(speaker.id); option.label = speaker.name; return option;
-      }));
+      speakerRecords = list; renderLanguages(); renderSpeakers();
       if (list.length) for (const input of rows.querySelectorAll('[data-speech-field="speaker"]')) {
         if (!list.some(speaker => String(speaker.id) === input.value)) input.value = String(list[0].id);
       }
@@ -94,10 +114,30 @@ export function connectSpeechGeneration({ document, api, format, getOriginSessio
     finally { loading = false; update(); }
   };
   const onAdd = () => append();
+  const onDraft = () => {
+    if (busy || loading) return;
+    const text = document.querySelector('#speech-draft-text');
+    const narration = document.querySelector('#speech-draft-narration'), dialogue = document.querySelector('#speech-draft-dialogue');
+    try {
+      if (!narration.value || !dialogue.value) throw new TypeError('Speaker is required.');
+      const segments = createSpeechDialogueDraft(text.value, { narration: Number(narration.value), dialogue: Number(dialogue.value) });
+      const existing = [...rows.children].map(row => row.querySelector('[data-speech-field="text"]').value.trim());
+      const replaceEmpty = existing.length === 1 && !existing[0];
+      if (existing.length - Number(replaceEmpty) + segments.length > 64
+          || existing.reduce((sum, value) => sum + value.length, 0) + segments.reduce((sum, item) => sum + item.text.length, 0) > 20000) {
+        throw new RangeError('Speech draft exceeds limits.');
+      }
+      if (replaceEmpty) rows.children[0].remove();
+      for (const segment of segments) append(segment);
+      text.value = ''; status.textContent = format('gui_speech_draft_added'); update();
+    } catch { status.textContent = format('gui_speech_draft_invalid'); }
+  };
   add.addEventListener('click', onAdd); form.addEventListener('submit', onGenerate); if (quality) quality.addEventListener('click', onQuality); cancel.addEventListener('click', onCancel);
+  if (draftApply) draftApply.addEventListener('click', onDraft);
   refresh.addEventListener('click', onRefresh);
   const onBackend = () => {
-    speakers.replaceChildren();
+    speakerRecords = []; speakers.replaceChildren();
+    if (language) { language.value = ''; renderLanguages(); }
     for (const row of rows.children) {
       row.querySelector('[data-speech-field="target"]').value = '';
       row.querySelector('[data-speech-field="pitch"]').value = '0';
@@ -107,17 +147,20 @@ export function connectSpeechGeneration({ document, api, format, getOriginSessio
     void onRefresh();
   };
   backend.addEventListener('change', onBackend);
+  language?.addEventListener('change', renderSpeakers);
   append();
   return { restoreRecipe({ segments, processing }) {
     if (busy || loading) throw new Error('Speech is busy.');
     backend.value = segments[0]?.backend ?? 'voicevox';
-    speakers.replaceChildren();
+    speakerRecords = []; speakers.replaceChildren();
+    if (language) { language.value = ''; renderLanguages(); }
     rows.replaceChildren(); for (const segment of segments) append(segment);
     for (const key of ['trimSilence', 'noiseGate', 'normalize']) {
       document.querySelector(`[data-speech-processing="${key}"]`).checked = processing[key] === true;
     }
     rows.querySelector('textarea')?.focus();
   }, dispose() { add.removeEventListener('click', onAdd); form.removeEventListener('submit', onGenerate); quality?.removeEventListener('click', onQuality);
+    draftApply?.removeEventListener('click', onDraft);
     cancel.removeEventListener('click', onCancel); refresh.removeEventListener('click', onRefresh);
-    backend.removeEventListener('change', onBackend); if (busy) void api.cancel(); } };
+    backend.removeEventListener('change', onBackend); language?.removeEventListener('change', renderSpeakers); if (busy) void api.cancel(); } };
 }

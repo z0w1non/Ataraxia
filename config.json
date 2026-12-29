@@ -3,9 +3,12 @@
   "project_name": "MyProject",
   "resources_root": "",
   "media_model_directories": [],
+  "media_model_search_directories": [],
   "media_resource_policy": "automatic",
   "resources_user": "default-user",
   "json_retry_limit": 3,
+  "core_generation_policy": "structured",
+  "generation_profiles": { "enabled": true, "roles": {}, "models": {} },
   "streaming_enabled": true,
   "workflow_budget": {
     "enabled": false,
@@ -65,6 +68,10 @@
   },
   "user_output_language": "Japanese",
   "core_workflow_enabled": true,
+  "llama_cpp": {
+    "managed": false,
+    "build": "cpu"
+  },
   "koboldcpp": {
     "server": {
       "host": "127.0.0.1",
@@ -270,7 +277,6 @@
           "workspace_files",
           "workspace_media",
           "available_roles",
-          "required_workflow_roles",
           "user_output_language",
           "internal_language"
         ],
@@ -362,12 +368,6 @@
               "additionalProperties": false
             }
           },
-          "required_workflow_roles": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "user_output_language": {
             "type": "string"
           },
@@ -393,7 +393,7 @@
             "properties": {
               "roles": {
                 "type": "array",
-                "minItems": 1,
+                "minItems": 0,
                 "items": {
                   "type": "object",
                   "properties": {

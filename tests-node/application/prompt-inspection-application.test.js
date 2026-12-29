@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPromptInspectionTokenCounter } from '../../src/application/prompt-inspection-application.js';
 
+test('計数の取消信号をポートへ渡し、取消後の結果を通知しない', async () => {
+  const controller = new AbortController(), events = [];
+  const counter = createPromptInspectionTokenCounter({ now: () => 0, onPromptInspectionEvent: event => events.push(event),
+    countTokens: async (_config, _value, { signal }) => {
+      assert.equal(signal, controller.signal); controller.abort(new Error('cancelled')); return 3;
+    } });
+  await assert.rejects(counter({ api_server: 'http://127.0.0.1:5001' }, 'synthetic',
+    { phase: 'Research', role: 'researcher', signal: controller.signal }), /cancelled/u);
+  assert.deepEqual(events.map(event => event.event_kind), ['tokenizer_request']);
+});
+
 test('wraps token counting with request and measured result events while sanitizing endpoint details', async () => {
   const events = [];
   const ticks = [100, 117];

@@ -138,6 +138,22 @@ test('子プロセス境界の静的・動的importとrequireを抽出する', (
   assert.throws(() => collectChildProcessImports(null), TypeError);
 });
 
+test('画像派生比較の実測入口は明示実行と期限付き所有領域を要求する', async () => {
+  const source = await readFile(path.join(repositoryRoot, 'scripts/verify-approved-image-lineage.js'), 'utf8');
+  assert.match(source, /process\.argv\[2\] !== '--approved-15-minutes'/u);
+  assert.match(source, /AbortSignal\.timeout\(/u);
+  assert.match(source, /createTestUserDataEnvironment\(process\.cwd\(\)\)/u);
+  assert.match(source, /finally \{ isolated\.cleanup\(\); \}/u);
+});
+
+test('CPU媒体比較の入口は明示した実行物と期限付き所有領域を要求する', async () => {
+  const source = await readFile(path.join(repositoryRoot, 'scripts/compare-cpu-media-processing.js'), 'utf8');
+  assert.match(source, /mode !== '--compare-cpu-media'/u);
+  assert.match(source, /path\.isAbsolute\(ffmpeg/u);
+  assert.match(source, /AbortSignal\.timeout\(/u);
+  assert.match(source, /finally \{ isolated\.cleanup\(\); \}/u);
+});
+
 test('製品と配布スクリプトの子プロセス境界は検証先を明示する', async () => {
   const files = auditInventory({ prefixes: ['src', 'scripts'] })
     .filter((file) => /\.(?:js|cjs|mjs)$/u.test(file) && existsSync(path.join(repositoryRoot, file)));
@@ -146,8 +162,15 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   const owners = [
+    ['src/platform/windows-zip-inventory-extraction.js', 'tests-node/application/llama-cpp-backend.test.js', 'Windows ZIP extraction rejects unsupported platforms before accessing files'],
+    ['scripts/compare-cpu-media-processing.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', 'CPU媒体比較の入口は明示した実行物と期限付き所有領域を要求する'],
+    ['scripts/verify-approved-image-lineage.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', '画像派生比較の実測入口は明示実行と期限付き所有領域を要求する'],
+
+    ['scripts/verify-local-speech-segments.js', 'tests-node/platform/media-composition-adapters.test.js', '複数話者実測入口は明示実行と期限付き所有領域を要求する'],
+    ['scripts/evaluate-core-multiseed.js', 'tests-node/platform/local-backend-comparison-verification.test.js', 'Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する'],
     ['scripts/verify-managed-gpu-service.js', 'tests-node/application/media-gpu-leases.test.js', 'GPU管理実測入口は明示許可、期限、所有領域と接続解放を要求する'],
     ['scripts/verify-approved-openpose.js', 'tests-node/platform/media-runtime-adapters.test.js', '姿勢制御実測入口は固定資産と所有領域、期限を要求する'],
+    ['scripts/verify-approved-lip-sync.js', 'tests-node/platform/media-runtime-adapters.test.js', '口唇同期実測入口は固定資産と所有領域、期限を要求する'],
     ['scripts/verify-approved-trailer-integration.js', 'tests-node/platform/media-composition-adapters.test.js', '実動画と音声の統合入口は固定資産と期限付き所有領域を要求する'],
     ['scripts/verify-approved-birefnet.js', 'tests-node/platform/media-runtime-adapters.test.js', '背景除去実測入口は固定資産と期限付きの所有領域を要求する'],
     ['scripts/verify-approved-video-transform.js', 'tests-node/platform/media-composition-adapters.test.js', '動画変換実測入口は一件の期限付き実行と所有領域を要求する'],
@@ -210,6 +233,17 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['src/platform/windows-zip-inventory-extraction.js', 'application/llama-cpp-backend', 'Windows ZIP extraction rejects unsupported platforms before accessing files'],
+    ['scripts/compare-cpu-media-processing.js', 'test-infrastructure/legacy-source-classification', 'CPU媒体比較の入口は明示した実行物と期限付き所有領域を要求する'],
+    ['src/platform/lan-web-tls-material.js', 'platform/lan-web-tls-material', '生成した証明書と鍵は新規の専用領域にだけ保存する'],
+    ['scripts/score-roleplay-format.js', 'domain/core-roleplay-format-cases', '書式採点は台詞と地の文の区切りを検査する'],
+    ['scripts/compare-core-answer-quality.js', 'domain/core-general-cases', '回答比較は完全な対応試行と同一条件を要求する'],
+    ['scripts/compare-core-work-design.js', 'domain/core-work-design-comparison', '工程比較は完全な同条件の試行だけを集計する'],
+    ['scripts/compare-adaptive-workflow.js', 'domain/core-multiseed-cases', '用途別比較は対応する完全な試行だけを集計し条件差を拒否する'],
+    ['scripts/analyze-core-consensus.js', 'domain/core-multiseed-cases', 'Coreの過半数分析は欠測と三者不一致を成功に含めない'],
+    ['scripts/evaluate-core-multiseed.js', 'platform/local-backend-comparison-verification', 'Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する'],
+    ['scripts/audit-core-multiseed.js', 'platform/local-backend-comparison-verification', 'Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する'],
+    ['scripts/evaluate-common-prompt-contract.js', 'platform/local-backend-comparison-verification', '共通指示実測は固定資産と承認期限、依頼上限、所有接続を照合する'],
     ['scripts/verify-managed-gpu-service.js', 'application/media-gpu-leases', 'GPU管理実測入口は明示許可、期限、所有領域と接続解放を要求する'],
     ['scripts/verify-media-memory-comparison.js', 'platform/local-backend-comparison-verification', '省メモリ実測入口は期限、所有台帳、資源照会と清掃を要求する'],
     ['scripts/verify-approved-video-transform.js', 'platform/media-composition-adapters', '動画変換実測入口は一件の期限付き実行と所有領域を要求する'],
@@ -247,6 +281,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/media-job-storage.js', 'platform/media-job-storage', '媒体ジョブ台帳は版競合と不正状態を拒否する'],
     ['src/platform/generated-image-storage.js', 'platform/generated-image-storage', '生成画像は検証して保存し、再読込と書出しで内容を照合する'],
     ['src/platform/generated-video-storage.js', 'platform/generated-video-storage', '派生動画は指紋と参照権限を照合し、拒否と改変を検出する'],
+    ['src/platform/text-model-storage-capacity.js', 'platform/text-model-storage-capacity', '保存容量の確認は相対パスと不正な必要量を拒否する'],
     ['src/platform/selected-audio-files.js', 'platform/selected-audio-files', '選択WAVは制限内で読み、既存の保存先を上書きしない'],
     ['src/platform/read-image-workflow-file.js', 'platform/generated-image-storage', '工程ファイルの取込はサイズと構造を検査し、元ファイルを保持する'],
     ['src/platform/image-workflow-storage.js', 'platform/media-job-storage', '画像工程台帳は版を保持し競合を拒否する'],
@@ -293,6 +328,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/summarize-remaining-role-pairs.js', 'platform/paired-role-evaluation', '残候補の途中記録を完了した対と区別し重複を拒否する'],
     ['scripts/setup-default-models.js', 'application/default-model-setup', '既定モデルの取得は選択済み設定を変更せず各ファイルを検証付きで依頼する'],
     ['src/platform/default-model-download.js', 'platform/default-model-download', 'モデル取得は検証後だけ確定し一時領域を片付ける'],
+    ['src/platform/resumable-text-model-stage.js', 'platform/default-model-download', '所有する部分取得は取消後に範囲取得で再開し、検証後だけ確定する'],
     ['scripts/report-test-performance.js', 'test-infrastructure/test-performance-observation', '継続報告は失敗を数え、条件別に分け、観測不足を明示する'],
     ['scripts/compare-test-profiles.js', 'test-infrastructure/test-time-regression', '時間回帰は同条件の中央値を使い、条件不足や失敗では判定を保留する'],
     ['scripts/development-progress.js', 'test-infrastructure/development-progress', '現行の正本から計画と移行の集計を生成する'],
@@ -310,7 +346,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/evaluate-test-selection.js', 'test-infrastructure/changed-module-dependencies', '変更選択の比較は期待テストの欠落と全件に対する選択数を報告する'],
     ['scripts/evaluate-dependency-graph.js', 'test-infrastructure/dependency-graph-cache', '依存グラフの保存と再読取りは同じグラフを復元する'],
     ['scripts/generate-application-icon.js', 'platform/electron-packaging', '配布アイコンは暗い背景でも識別できる明るい下地と複数サイズを持つ'],
-    ['scripts/measure-core-workflow-benchmark.js', 'domain/core-workflow-benchmark-cli', 'Node Core benchmark CLIは監査可能な86ケースJSONを出力する'],
+    ['scripts/measure-core-workflow-benchmark.js', 'domain/core-workflow-benchmark-cli', '成果採点CLIは固定採点票を使い成功宣言の誤りと欠測を区別する'],
     ['scripts/prepare-core-workflow-review.js', 'domain/core-workflow-review-packet', '独立レビュー候補は開発集合と分離され、未承認のまま内容ハッシュを生成できる'],
     ['scripts/measure-security-review-benchmark.js', 'domain/security-review-benchmark-cli', 'セキュリティ採点CLIは欠落ケースと不正JSONを失敗として報告する'],
     ['scripts/package-electron.js', 'platform/electron-packaging', 'the desktop package command checks its release target before filesystem changes and CI marks ephemeral builds'],
@@ -319,6 +355,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/check-hypothesis-source-cost.js', 'domain/hypothesis-source-cost', '仮説比較の取得費用と結論差を同じ資料で記録する'],
     ['scripts/check-observed-source-actions.js', 'domain/observed-source-actions', '観測結果で追加読取を選び書込みは承認へ戻す'],
     ['scripts/profile-test-resources.js', 'test-infrastructure/test-performance-observation', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
+    ['scripts/summarize-role-prompt-revision.js', 'domain/role-prompt-revision-summary', 'プロンプト比較は全反復を集計し候補を自動有効化しない'],
     ['src/composition/node-agent-runtime.js', 'composition/agent-workflow-runtime', 'composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics'],
     ['src/electron/bootstrap.js', 'electron/bootstrap-runtime', 'records an uncaught Main exception without installing a handler that suppresses Node termination'],
     ['src/electron/gui-smoke-mcp-bearer.js', 'electron/gui-smoke-mcp-bearer', 'MCP認証情報の保存と削除は表示版と非表示版で共有し暗号化も確認する'],
@@ -359,7 +396,13 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   assert.deepEqual(found.filter(([file]) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationは通信Portを経由する');
   const owners = [
+    ['llama-cpp-release-http', ['fetch'], 'release lookup is restricted to official metadata and bounded selection'],
+    ['lan-web-access-policy', ['net'], '許可IPと端末認証、期限、失効を独立に確認する'],
+    ['lan-web-server', ['https'], 'LAN HTTPS待受は不正設定を起動前に拒否する', 'lan-web-access-policy'],
+    ['bounded-range-fetch', ['fetch'], '範囲取得は並列数を制限し、再開位置から順序通りに返す'],
     ['remote-media-http-port', ['fetch'], '媒体アダプターは所有領域と版を照合し、不正操作を拒否して清掃する', 'media-composition-adapters'],
+    ['evaluate-core-multiseed', ['net', 'fetch'], 'Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する', 'local-backend-comparison-verification'],
+    ['evaluate-common-prompt-contract', ['net', 'fetch'], '共通指示実測は固定資産と承認期限、依頼上限、所有接続を照合する', 'local-backend-comparison-verification'],
     ['verify-local-goal-and-settings', ['net', 'fetch'], '目標実測入口は残り回数と構造化応答の検証を要求する', 'local-backend-comparison-verification'],
     ['verify-approved-text-evaluation', ['net', 'fetch'], '承認済み実測入口は固定資産、所有接続、永続台帳と回数制限を要求する', 'local-backend-comparison-verification'],
     ['verify-approved-direct-report', ['net', 'fetch'], '直接回答実測入口は指定モデルと所有接続、時間と依頼数の上限を要求する', 'core-settings-verification'],
@@ -367,6 +410,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['verify-retry-invalid-role-pairs', ['net', 'fetch'], '追加実測入口は承認上限と所有資産を照合する', 'local-backend-comparison-verification'],
     ['verify-unmeasured-role-cases', ['net', 'fetch'], '未測定課題の実測は固定資産と期限と所有接続を照合する', 'local-backend-comparison-verification'],
     ['verify-local-backend-comparison', ['net', 'fetch'], '実測入口は承認済み固定資産、直列実行、回数と時間の上限を要求する', 'local-backend-comparison-verification'],
+    ['verify-text-model-catalog-metadata', ['fetch'], '公開情報から固定版と LFS 指紋を取得し認証要求と欠損を拒否する', 'huggingface-text-model-metadata'],
     ['comfy-image-http-port', ['fetch'], '画像生成は固定工程、所有接続、容量判定と実 PNG 検証を通して保存する', '../application/comfy-image-generation'],
     ['voicevox-process-port', ['net', 'fetch'], '所有 VOICEVOX だけを起動し、待受先を検証して停止する', '../application/voicevox-runtime'],
     ['verify-approved-core-settings', ['net', 'fetch'], 'Core実測入口は固定モデルと期限、所有接続を要求する', 'core-settings-verification'],
@@ -376,6 +420,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['audio-transcription-http-port', ['fetch'], 'rejects remote endpoints, redirects, invalid JSON and oversized responses before accepting a transcript'],
     ['voicevox-http-port', ['fetch'], 'VOICEVOXはループバックだけに問い合わせ、調整値と話者を合成へ渡す'],
     ['completion-http-adapter', ['fetch'], 'rejects unsafe server and endpoint values before invoking fetch'],
+    ['huggingface-text-model-metadata', ['fetch'], '公開情報から固定版と LFS 指紋を取得し認証要求と欠損を拒否する'],
     ['koboldcpp-download-port', ['fetch'], 'follows only bounded HTTPS GitHub release redirects and rejects unsafe destinations before I/O'],
     ['koboldcpp-external-backend-port', ['fetch'], 'rejects redirect, oversized response and non-HTTPS remote endpoint'],
     ['koboldcpp-process-port', ['fetch'], 'KoboldCpp process adapter uses executable plus argument array with no shell'],
@@ -383,6 +428,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
     ['local-model-diagnostic-adapter', ['fetch'], 'rejects remote hosts and invalid or excessive diagnostic responses'],
     ['local-model-availability-adapter', ['fetch'], '接続確認は生成せず、ロード済みモデルと選択モデルを確認する', 'local-model-availability'],
     ['local-model-token-count-adapter', ['fetch'], 'counts message prompts with the configured local tokenizer contract'],
+    ['koboldcpp-chat-template', ['fetch'], '非対応または不明な接続では元の契約を保持し、外部へ検査を送らない'],
     ['local-web-server', ['http'], 'ローカルWeb待受は不正なポートを起動前に拒否する', 'local-web-read-api'],
     ['local-web-entry', ['fetch'], 'Web閲覧は同一オリジンの読取APIだけを使用する', 'local-web-read-api'],
     ['local-web-request-panel', ['fetch'], 'Web依頼操作は同一オリジンの固定APIだけを使用する', 'local-web-read-api'],
@@ -395,7 +441,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   ];
   assert.deepEqual(found.sort(([left], [right]) => left.localeCompare(right)),
     owners.map(([name, boundaries]) => [name.startsWith('local-web-') && ['local-web-entry', 'local-web-request-panel'].includes(name)
-      ? `src/web/${name}.js` : name.startsWith('verify-') ? `scripts/${name}.js` : `src/platform/${name}.js`, boundaries])
+      ? `src/web/${name}.js` : (name.startsWith('verify-') || name.startsWith('evaluate-')) ? `scripts/${name}.js` : `src/platform/${name}.js`, boundaries])
       .sort(([left], [right]) => left.localeCompare(right)), '新しい通信境界は検証先を分類する');
   for (const [name, , title, testName = name] of owners) {
     const source = await readFile(path.join(repositoryRoot, `tests-node/platform/${testName}.test.js`), 'utf8');

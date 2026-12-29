@@ -11,7 +11,9 @@ const maxBytes = 512 * 1024 ** 2;
 function validateGeneration(value) {
   if (value == null) return null;
   if (!['ltxv-2b-098-fp8', 'ltx-23-distilled-fp8'].includes(value.modelId)
-      || ![value.modelSha256, value.encoderSha256].every(hash => /^[a-f0-9]{64}$/u.test(hash))) {
+      || ![value.modelSha256, value.encoderSha256].every(hash => /^[a-f0-9]{64}$/u.test(hash))
+      || (value.modelVersion !== undefined && (typeof value.modelVersion !== 'string' || !value.modelVersion.trim()
+        || value.modelVersion.length > 160))) {
     throw new TypeError('Invalid video generation model.');
   }
   if (value.settings?.transform != null || value.settings?.lipSync != null) throw new TypeError('Invalid stored video settings.');
@@ -25,7 +27,8 @@ function validateGeneration(value) {
         || value.settings.steps !== 8 || value.settings.cfg !== 1))) throw new TypeError('Invalid stored lip sync.');
   if (transform != null && (typeof transform !== 'object' || !Number.isFinite(transform.start) || transform.start < 0 || transform.start > 86400
       || !Number.isFinite(transform.strength) || transform.strength < 0.1 || transform.strength > 0.95)) throw new TypeError('Invalid video transformation.');
-  return { modelId: value.modelId, modelSha256: value.modelSha256, encoderSha256: value.encoderSha256,
+  return { modelId: value.modelId, modelSha256: value.modelSha256, ...(value.modelVersion ? { modelVersion: value.modelVersion } : {}),
+    encoderSha256: value.encoderSha256,
     settings: validateLtxVideoRequest(value.settings), ...(image ? { image } : {}), ...(endImage ? { endImage } : {}),
     ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}), ...(lipSync ? { lipSync } : {}) };
 }
@@ -64,6 +67,16 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
     throw new TypeError('Video storage ports are required.');
   }
   root = path.resolve(root);
+  let updates = Promise.resolve();
+  function mutate(ref, patch, signal) {
+    const operation = updates.then(async () => {
+      signal?.throwIfAborted();
+      await storage.read(ref, { signal });
+      await updateManifest(ref, patch, signal);
+    });
+    updates = operation.catch(() => {});
+    return operation;
+  }
   async function prepare() {
     await regular(path.dirname(root), true);
     try { await mkdir(root); await writeFile(path.join(root, '.owner'), owner, { flag: 'wx' }); }
@@ -85,7 +98,10 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
     return data.revoked === true;
   }
   const storage = Object.freeze({
-    async list({ signal, includeRecipeSources = false } = {}) {
+    async list({ signal, includeRecipeSources = false, offset = 0, limit = 50, withNextOffset = false } = {}) {
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100001) {
+        throw new TypeError('Invalid video list page.');
+      }
       signal?.throwIfAborted();
       await prepare();
       const records = [];
@@ -113,6 +129,7 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
               ...(parent ? { video: parent } : {})
             } } : {}),
             ...(generation ? { generation: { modelId: generation.modelId, modelSha256: generation.modelSha256,
+              ...(generation.modelVersion ? { modelVersion: generation.modelVersion } : {}),
               encoderSha256: generation.encoderSha256, settings: generation.settings,
               ...(generation.lipSync ? { lipSync: true } : {}),
               ...(generation.transform ? { transform: generation.transform } : {}) } } : {}),
@@ -124,18 +141,19 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
       }
       records.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || a.id.localeCompare(b.id));
       const verified = [];
-      for (const record of records.slice(0, 50)) {
+      for (const record of records.slice(offset, offset + limit)) {
         signal?.throwIfAborted();
         try {
           if (await fingerprint(path.join(root, record.id + '.mp4'), { signal }) === record.sha256) verified.push(record);
         } catch (error) { if (signal?.aborted) throw error; }
       }
-      return Promise.all(verified.map(async record => {
+      const result = await Promise.all(verified.map(async record => {
         if (record.parent) {
           try { if (await isRevoked(record.parent)) record.parent = null; } catch { record.parent = null; }
         }
         return record;
       }));
+      return withNextOffset ? { records: result, nextOffset: offset + limit < records.length ? offset + limit : null } : result;
     },
     async read(ref, { signal } = {}) {
       const requested = reference(ref?.id, ref?.sha256);
@@ -152,13 +170,11 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
     },
     async setFavorite(ref, favorite, { signal } = {}) {
       if (typeof favorite !== 'boolean') throw new TypeError('Invalid video favorite.');
-      await storage.read(ref, { signal });
-      await updateManifest(ref, { favorite }, signal);
+      await mutate(ref, { favorite }, signal);
       return favorite;
     },
     async revoke(ref, { signal } = {}) {
-      await storage.read(ref, { signal });
-      await updateManifest(ref, { revoked: true }, signal);
+      await mutate(ref, { revoked: true }, signal);
       return true;
     },
     async save({ file, metadata, parent, edit, originSession, generation }, { signal } = {}) {
@@ -181,15 +197,22 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
       await prepare();
       const target = path.join(root, id + '.mp4'), manifest = path.join(root, id + '.json');
       let copied = false, written = false;
+      const recheckParent = async () => {
+        signal?.throwIfAborted();
+        if (!parentRef) return;
+        if (!await canRead(parentRef)) throw new Error('Video reference is not authorized.');
+        if (await isRevoked(parentRef)) throw new Error('Video parent is revoked.');
+      };
       try {
         signal?.throwIfAborted();
         await copyFile(file, target, constants.COPYFILE_EXCL); copied = true;
         if (await fingerprint(target) !== sha256) throw new Error('Video copy integrity failed.');
-        signal?.throwIfAborted();
+        await recheckParent();
         await writeFile(manifest, JSON.stringify({ owner, ...ref, created: now(), parent: parentRef, edit: edit ?? null,
           ...(generated ? { generation: generated } : {}),
           streams: metadata?.streams ?? [], ...(origin ? { originSession: origin } : {}) }), { flag: 'wx' });
         written = true;
+        await recheckParent();
         return ref;
       } catch (error) {
         if (written) await unlink(manifest);

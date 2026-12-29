@@ -45,12 +45,16 @@ export function registerVideoEditIpc({ ipcMain, getMainWindow, getRuntime, choos
     catch (error) { if (controller.signal.aborted) return null; throw error; }
     finally { if (active === controller) active = null; }
   }
-  ipcMain.handle('ataraxia:video-edit:list', event => {
+  ipcMain.handle('ataraxia:video-edit:list', (event, offset) => {
     trusted(event);
+    if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)) throw new TypeError('Invalid video page.');
     return run(async signal => {
       const runtime = await getRuntime(ref => references.get(ref.id)?.sha256 === ref.sha256, { storageOnly: true });
-      const records = await runtime.storage.list({ signal });
-      return records.map(record => remember(record, record.created + ' · ' + record.id.slice(0, 8)));
+      const page = offset === undefined ? null : await runtime.storage.list({ signal, offset, limit: 50, withNextOffset: true });
+      const records = page ? page.records : await runtime.storage.list({ signal });
+      if (offset === undefined || offset === 0) { references.clear(); origins.clear(); }
+      const result = records.map(record => remember(record, record.created + ' · ' + record.id.slice(0, 8)));
+      return page ? { records: result, nextOffset: page.nextOffset } : result;
     });
   });
   async function checkedOrigin(value) {
@@ -85,11 +89,13 @@ export function registerVideoEditIpc({ ipcMain, getMainWindow, getRuntime, choos
     if (typeof request.description !== 'string' || !request.description.trim() || request.description.length > 2000
         || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(request.description)) throw new TypeError('Invalid video description.');
     return run(async signal => {
-      if (!await confirmQuality(window)) return null;
+      const choice = await confirmQuality(window);
+      if (!choice) return null;
       signal.throwIfAborted();
       const runtime = await getRuntime(ref => references.get(ref.id)?.sha256 === ref.sha256);
       if (typeof runtime.assess !== 'function') throw new Error('Video quality is unavailable.');
-      return runtime.assess({ source, description: request.description }, { signal });
+      return runtime.assess({ source, description: request.description, compareSubtitles: ['subtitles', 'both'].includes(choice),
+        compareMotion: ['motion', 'both'].includes(choice) }, { signal });
     });
   });
   ipcMain.handle('ataraxia:video-edit:favorite', (event, request) => {

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { createRemoteMediaExecution } from '../application/remote-media-execution.js';
+import { createRemoteMediaExecution, validateRemoteMediaJournalState } from '../application/remote-media-execution.js';
 import { createRemoteMediaHttpPort } from '../platform/remote-media-http-port.js';
 import { createRemoteMediaJournal } from '../platform/remote-media-journal.js';
 
@@ -14,6 +14,14 @@ export function createRemoteMediaRuntime({ directory, authorize, fetchImpl, save
       transport: createRemoteMediaHttpPort({ allowedOrigins: [origin], ...(fetchImpl ? { fetchImpl } : {}) }) });
   }
   return Object.freeze({
+    async list(after = null) {
+      const page = await journal.list(after);
+      const records = page.records.map(record => {
+        const { id, origin, maxCostMinor, currency } = validateRemoteMediaJournalState(record);
+        return { id, origin, maxCostMinor, currency };
+      });
+      return { records, next: page.next };
+    },
     async start(request, options) {
       const result = await service(request?.origin).start(request, options);
       return { id: result.handle.id, origin: result.handle.origin, receipt: result.receipt, uncertain: result.uncertain === true };

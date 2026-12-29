@@ -318,6 +318,20 @@ test('題名生成と再試行を依頼予算に含め、上限後のCore要求�
   assert.deepEqual(requests, ['session_namer']);
 });
 
+test('任意の題名生成が表示言語の検証に失敗しても依頼の処理を続ける', async () => {
+  const calls = [];
+  const stop = new Error('synthetic core stop');
+  const { run } = setup(async ({ role }) => {
+    calls.push(role.id);
+    if (role.id === 'session_namer') throw Object.assign(new TypeError('synthetic language mismatch'),
+      { code: 'ROLE_OUTPUT_LANGUAGE_MISMATCH' });
+    throw stop;
+  }, { getSessionNamingState: async () => ({ title_generated: false }),
+    setGeneratedSessionTitle: async () => { throw new Error('Invalid title must not be saved'); } });
+  await assert.rejects(run({ projectName: 'Research', sessionId: 'session-a', request: '合成依頼' }), error => error === stop);
+  assert.deepEqual(calls.slice(0, 2), ['session_namer', 'core']);
+});
+
 test('実ロール実行器の題名再試行も後続段階の予算を消費する', async () => {
   let requests = 0;
   const executeRole = createRoleExecutionApplication({ resolveSystemPrompt: async () => '合成指示',
@@ -416,7 +430,7 @@ test('Reporter continuation reaches Completion once after selected history and e
           ? { result: 'first', role_text: '回答', response_text: '先の回答は 42 です。' }
           : { result: 'continued', role_text: '継続', response_text: '続きの回答は 42 です。' };
       } else value = { result: 'research', role_text: 'researched', findings: ['The requested value is 42.'] };
-      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], ...value } : value) } }] };
+      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced', criteria: [] }, ...value } : value) } }] };
     },
   });
   const priorAnswer = '先の回答は 42 です。';
@@ -433,6 +447,8 @@ test('Reporter continuation reaches Completion once after selected history and e
   const config = { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
     model_id: 'synthetic', user_output_language: 'Japanese', json_retry_limit: 0 };
   await run({ projectName: 'Research', sessionId: 'session-a', request: 'Original request', config });
+  const coreRequest = sent.find(request => request.response_format.json_schema.name === 'core_response');
+  assert.ok(coreRequest.response_format.json_schema.schema.properties.interpretation.required.includes('criteria'));
   Object.assign(conversation.entries.at(-1), { entry_id: 'original', turn_status: 'completed' });
   conversation.entries.push({ kind: 'assistant_report', parent_entry_id: 'original', body: priorAnswer, timestamp: '2026-01-01T00:00:04Z' });
   conversation.entries.push({ kind: 'user_query', body: 'Continue the last answer', turn_status: 'running', timestamp: '2026-01-01T00:00:05Z', response_candidates: [] });
@@ -481,7 +497,7 @@ test('expands workflow macro values into real Completion messages without callin
         ? { result: 'plan', role_text: 'planned', workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } }
         : roleId === 'answer' ? { result: 'summary', role_text: '回答', response_text: '完了' }
           : { result: 'research', role_text: 'researched', findings: ['The change was reviewed.'] };
-      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], ...value } : value) } }] };
+      return { choices: [{ message: { content: JSON.stringify(value.workflow ? { clarification_questions: [], interpretation: { modes: ['work'], generation_style: 'balanced' }, ...value } : value) } }] };
     },
   });
   const component = { id: 'research-macro', name: 'Research', content: 'Use {{date}} for {{request}}.', order: 0, enabled: true, roles: ['researcher'] };

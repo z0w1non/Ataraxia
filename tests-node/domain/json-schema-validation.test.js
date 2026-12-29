@@ -48,8 +48,9 @@ test('role contractの全output schemaは共通resultを要求しCoreはworkflow
 
   const promptSource = await readFile(new URL('../../data/default-user/sysprompt/core.json', import.meta.url), 'utf8');
   const corePrompt = JSON.parse(promptSource.replace(/^\uFEFF/u, '')).content;
-  assert.match(corePrompt, /Do not emit stage IDs, transition fields, result keys/u);
-  assert.match(corePrompt, /Return only a JSON object with `result`, `role_text`, and `workflow` containing `roles`/u);
+  assert.equal(coreOutput.properties.workflow.properties.roles.minItems, 0);
+  assert.match(corePrompt, /Return only the required JSON/u);
+  assert.match(corePrompt, /Copy role IDs from available_roles/u);
 });
 
 test('validates nested required properties, arrays, values and rejects additional properties', () => {

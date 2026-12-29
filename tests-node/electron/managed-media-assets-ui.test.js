@@ -44,6 +44,13 @@ test('媒体導入画面は進捗、停止、再開と破棄を反映する', as
   const cancelledAgain = item('install').listeners.get('click')();
   resolve({ ok: false, code: 'CANCELLED', resumeId: 'id' });
   await cancelledAgain;
+  for (const [code, message] of [['ASSET_HTTP_UNAVAILABLE', 'http_unavailable'], ['ASSET_RANGE_UNAVAILABLE', 'range_unavailable']]) {
+    const failed = item('install').listeners.get('click')();
+    resolve({ ok: false, code, resumeId: 'id' });
+    await failed;
+    assert.match(item('status').textContent, new RegExp(message, 'u'));
+    assert.match(item('install').textContent, /resume/u);
+  }
   const resumed = item('install').listeners.get('click')();
   assert.equal(received, 'id');
   resolve({ ok: true, version: '1' });

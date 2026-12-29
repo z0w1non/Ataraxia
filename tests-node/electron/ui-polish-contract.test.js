@@ -275,7 +275,7 @@ test('メディア操作とコードコピーに用途の合う既存SVGを使�
 
 test('作業プロフィールの管理と取込は設定画面に置く', () => {
   const sidebar = html.match(/<nav id="project-panel"[\s\S]*?<\/nav>/u)?.[0] ?? '';
-  const displaySettings = html.match(/<section id="settings-page-display"[\s\S]*?<\/section>/u)?.[0] ?? '';
+  const displaySettings = html.match(/<section id="settings-page-display"[\s\S]*?(?=<section id="settings-page-structured-state")/u)?.[0] ?? '';
   assert.doesNotMatch(sidebar, /agent-profile-tools-details/u);
   assert.match(displaySettings, /id="agent-profile-tools-details"/u);
 });

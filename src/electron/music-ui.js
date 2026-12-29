@@ -1,3 +1,6 @@
+import { formatAudioOutputObservation } from './audio-output-observation.js';
+import { refreshStructuredJsonForm } from './structured-json-form.js';
+
 export function connectMusic({ document, api, format, getOriginSession = () => null }) {
   const form = document.querySelector('#music-form'), status = document.querySelector('#music-status');
   const controls = {
@@ -5,7 +8,7 @@ export function connectMusic({ document, api, format, getOriginSession = () => n
     bpm: document.querySelector('#music-bpm'), key: document.querySelector('#music-key'),
     mode: document.querySelector('#music-mode'), style: document.querySelector('#music-style'),
     seed: document.querySelector('#music-seed'), volume: document.querySelector('#music-volume'),
-    loop: document.querySelector('#music-loop'), stems: document.querySelector('#music-stems'),
+    loop: document.querySelector('#music-loop'), stems: document.querySelector('#music-stems'), part: document.querySelector('#music-part'),
     vocal: document.querySelector('#music-vocal'), score: document.querySelector('#music-score'),
     singer: document.querySelector('#music-singer'), decoder: document.querySelector('#music-decoder'),
     styles: document.querySelector('#music-styles'), cancel: document.querySelector('#music-cancel'),
@@ -13,19 +16,24 @@ export function connectMusic({ document, api, format, getOriginSession = () => n
   };
   if (!form || !status || Object.values(controls).some(x => !x) || !api) return () => {};
   let busy = false, restoredVocal = null;
-  const update = () => { controls.submit.disabled = busy; controls.cancel.disabled = !busy; };
+  const update = () => { controls.submit.disabled = busy; controls.cancel.disabled = !busy;
+    controls.vocal.disabled = controls.part.value !== 'mix'; };
+  const changePart = () => { if (controls.part.value !== 'mix') controls.vocal.checked = false; update(); };
   const run = async event => {
     event.preventDefault(); if (busy) return;
     busy = true; update();
     try {
+      const part = controls.part.value;
       const music = { prompt: controls.prompt.value, mode: controls.mode.value, style: controls.style.value,
         loop: controls.loop.checked };
       for (const key of ['duration', 'bpm', 'key', 'seed', 'volume']) music[key] = Number(controls[key].value);
       const vocal = controls.vocal.checked ? { singer: Number(controls.singer.value), decoder: Number(controls.decoder.value),
         notes: JSON.parse(controls.score.value) } : null;
-      const result = await api.generate({ music, vocal, saveStems: controls.stems.checked, originSession: getOriginSession() });
+      const saveStems = controls.stems.checked;
+      const result = await api.generate({ music, vocal, part, saveStems, originSession: getOriginSession() });
       status.textContent = format(result.cancelled ? 'gui_audio_mix_cancelled' : 'gui_audio_mix_saved');
-      if (controls.stems.checked && !result.cancelled) status.textContent += ' / ' + format(result.gallerySaved && result.stemsSaved === 3 ? 'gui_audio_gallery_saved' : 'gui_audio_gallery_failed');
+      if (result.observation) status.textContent += ' / ' + formatAudioOutputObservation(result.observation, format);
+      if (saveStems && !result.cancelled) status.textContent += ' / ' + format(result.gallerySaved && (part !== 'mix' || result.stemsSaved === 3) ? 'gui_audio_gallery_saved' : 'gui_audio_gallery_failed');
     } catch { status.textContent = format('gui_audio_mix_failed'); }
     finally { busy = false; update(); }
   };
@@ -42,18 +50,22 @@ export function connectMusic({ document, api, format, getOriginSession = () => n
   };
   const cancel = () => { void api.cancel(); };
   form.addEventListener('submit', run); controls.styles.addEventListener('click', styles); controls.cancel.addEventListener('click', cancel);
+  controls.part.addEventListener('change', changePart);
   update();
   const dispose = () => {
     form.removeEventListener('submit', run); controls.styles.removeEventListener('click', styles); controls.cancel.removeEventListener('click', cancel);
+    controls.part.removeEventListener('change', changePart);
     if (busy) cancel();
   };
   dispose.restoreRecipe = recipe => {
     if (busy) throw new Error('Music generation is busy.');
-    const { vocal, ...music } = recipe;
+    const { settings: { vocal, ...music }, stem } = recipe;
     for (const key of ['prompt', 'duration', 'bpm', 'key', 'mode', 'style', 'seed', 'volume']) controls[key].value = String(music[key]);
     controls.loop.checked = music.loop; controls.vocal.checked = Boolean(vocal);
+    controls.part.value = stem ?? 'mix'; controls.stems.checked = true; changePart();
     restoredVocal = vocal;
-    if (vocal) { controls.score.value = JSON.stringify(vocal.notes); controls.singer.value = String(vocal.singer); controls.decoder.value = String(vocal.decoder); }
+    if (vocal) { controls.score.value = JSON.stringify(vocal.notes); refreshStructuredJsonForm(controls.score);
+      controls.singer.value = String(vocal.singer); controls.decoder.value = String(vocal.decoder); }
     controls.prompt.focus();
   };
   return dispose;

@@ -8,8 +8,8 @@ import {
   selectDirectReporterStage,
   shouldReplanAfterVerification,
 } from '../domain/workflow-model.js';
-import { assertCoreWorkflowMatchesRequest, getRequiredCoreWorkflowRoles, explicitlyRequestsRoleplayFiles, isDeclaredSubstitute } from '../domain/core-workflow-intent.js';
 import { assertRoleDefinition } from '../domain/role-contract.js';
+import { requestInterpretationSchema, validateRequestInterpretation } from '../domain/request-interpretation.js';
 import { createExecutorOutputSchema } from '../domain/executor-output-schema.js';
 import { createVerifierOutputSchema } from '../domain/verifier-output-schema.js';
 import { isFinalAnswerRole, withAnswerContract } from '../domain/workflow-model.js';
@@ -20,7 +20,6 @@ import { getVerificationCriteria, checkVerificationEvidence, getRequestedEvaluat
 import { getCurrentWorkspaceChanges } from '../domain/workspace-change-evidence.js';
 import { assertReporterEvidence, resolveReporterLanguage, createReporterEvidenceFallback } from '../domain/reporter-evidence.js';
 import { addWorkspaceCitationCatalog, getWorkspaceCitationCatalog, resolveWorkspaceCitations } from '../domain/workspace-reference-citations.js';
-import { normalizeReadOnlyReviewReport, normalizeReviewImprovementReport } from '../domain/read-only-review-report.js';
 import { normalizeIncompleteReporter } from '../domain/incomplete-reporter.js';
 import { createStructuredStateReportSchema, readStructuredStateProposal } from '../domain/structured-state-workflow.js';
 import { createConfigurationChangeReportSchema, readConfigurationChangeProposal } from '../domain/configuration-change-proposal.js';
@@ -209,6 +208,7 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
       ? withWorkflowEvidenceProvenance(task.context, getWorkflowEvidenceProvenance(state.history, state.results,
         state.core_replan_history_start)) : task.context ?? '',
     constraints: Array.isArray(task.constraints) ? structuredClone(task.constraints) : [],
+    ...(roleId !== 'core' && task.interpretation ? { interpretation: structuredClone(task.interpretation) } : {}),
     cycle: state.cycle,
     phase,
     phase_data: phaseData,
@@ -234,13 +234,14 @@ function getPhaseInput(task, state, phase, roleId, workspaceMedia = []) {
     allowed_commands: [],
     context_summary: state.context_summary ? (({ source_fingerprint, ...summary }) => summary)(state.context_summary) : null,
     ...(phase === 'Core' ? {
+      // 保存済みの旧Core契約が要求する項目には、強制ロールを指定せず空配列を渡す。
+      ...(task.roles.find(role => role.id === 'core')?.input_schema?.required?.includes('required_workflow_roles')
+        ? { required_workflow_roles: [] } : {}),
       available_roles: task.roles
         .filter((role) => !internalRoleIds.has(role.id))
         .map(({ id, system_prompt, purpose, after_if_selected, substitutes_for }) => ({ id, system_prompt, purpose,
           ...(substitutes_for?.length ? { substitutes_for } : {}),
           ...(after_if_selected?.length ? { after_if_selected } : {}) })),
-      required_workflow_roles: state.core_replans_this_query > 0 ? [] : getRequiredCoreWorkflowRoles(task.goal,
-        task.roles.filter((role) => !internalRoleIds.has(role.id))),
     } : {}),
   };
 }
@@ -390,7 +391,12 @@ export function createWorkflowExecutionApplication(dependencies) {
         });
       },
     }),
-      { role: args.role.id, ...(args.phase ? { phase: args.phase } : {}) });
+      { role: args.role.id, ...(args.phase ? { phase: args.phase } : {}) }).catch(error => {
+        if (error && typeof error === 'object' && Object.isExtensible(error)) {
+          error.workflowStage = 'role_execution'; error.workflowRole = args.role.id;
+        }
+        throw error;
+      });
     try {
       const saveContext = Object.freeze({ projectName, sessionId });
       let currentTask = withAnswerContract(structuredClone(task));
@@ -482,9 +488,6 @@ export function createWorkflowExecutionApplication(dependencies) {
         const stage = getWorkflowStage(currentTask.workflow, currentState.phase);
         if (!stage) throw new Error(`Workflow stage '${currentState.phase}' is not defined.`);
         assertWorkflowStageTransitions(currentTask.workflow, stage);
-        if (stage.role === 'executor' && config.roleplay?.character && !explicitlyRequestsRoleplayFiles(currentTask.goal)) {
-          throw Object.assign(new Error('Roleplay requires an explicit workspace file request.'), { code: 'ROLEPLAY_WORKSPACE_WRITE_NOT_REQUESTED' });
-        }
         if (stage.role === 'executor'
             && (typeof dependencies.validateStageResult !== 'function' || typeof commitStageResult !== 'function')) {
           throw Object.assign(new Error('Executor stage requires workspace validation and change adapters.'), {
@@ -542,6 +545,37 @@ export function createWorkflowExecutionApplication(dependencies) {
           }
           const citationCatalog = isFinalAnswerRole(stage.role) ? getWorkspaceCitationCatalog(roleState.history) : [];
           if (citationCatalog.length) input = addWorkspaceCitationCatalog(input, citationCatalog);
+          const validateCoreOutput = stage.role === 'core' ? async candidate => {
+            if (candidate?.interpretation !== undefined) validateRequestInterpretation(candidate.interpretation);
+            const roles = candidate?.workflow?.roles;
+            const questions = candidate?.clarification_questions;
+            if (Array.isArray(questions) && questions.length) {
+              if (!Array.isArray(roles) || roles.length) throw Object.assign(
+                new Error('When clarification is required, return questions and an empty workflow.roles array.'), { code: 'WORKFLOW_INVALID' });
+              return;
+            }
+            if (!Array.isArray(roles) || roles.length > effectiveMaxWorkflowRoles) {
+              throw Object.assign(new Error('Return an array of available work roles within the configured limit.'),
+                { code: 'WORKFLOW_INVALID' });
+            }
+            const workRoles = currentTask.roles.filter(role => !internalRoleIds.has(role.id));
+            if (roles.some(item => !workRoles.some(role => role.id === item?.role)
+                || typeof item.display_name !== 'string' || !item.display_name.trim())) {
+              throw Object.assign(new Error('Use only available work role IDs and nonempty display names.'), { code: 'WORKFLOW_INVALID' });
+            }
+            const selected = new Set(roles.map(item => item.role));
+            const completed = new Set();
+            for (const item of roles) {
+              const after = workRoles.find(role => role.id === item.role)?.after_if_selected ?? [];
+              if (!Array.isArray(after) || after.some(id => selected.has(id) && !completed.has(id))) {
+                throw Object.assign(new Error('Follow the selected roles’ declared ordering dependencies.'), { code: 'WORKFLOW_INVALID' });
+              }
+              completed.add(item.role);
+            }
+            if (currentState.core_replans_this_query && roles.some(item => item.role === 'executor')) {
+              throw Object.assign(new Error('A verification replan cannot start an Executor stage.'), { code: 'WORKFLOW_REPLAN_EFFECT_FORBIDDEN' });
+            }
+          } : undefined;
           const validateExecutorOutput = stage.role === 'executor'
             ? async (candidate) => dependencies.validateStageResult({ projectName, sessionId, workflowRunId, permissionRequestId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(candidate),
@@ -571,9 +605,7 @@ export function createWorkflowExecutionApplication(dependencies) {
               readStructuredStateProposal(config.structured_state, candidate.structured_state_changes, workflowRunId);
             }
             const bounded = normalizeIncompleteReporter(candidate, currentTask, roleState, reporterLanguage);
-            let report = bounded === candidate
-              ? normalizeReviewImprovementReport(normalizeReadOnlyReviewReport(bounded, currentTask, roleState, input.workspace_files, reporterLanguage),
-                currentTask, roleState, input.workspace_files, reporterLanguage) : bounded;
+            let report = bounded;
             if (typeof report?.response_text === 'string') {
               const response_text = resolveWorkspaceCitations(report.response_text, citationCatalog);
               if (response_text !== report.response_text) report = { ...report, response_text };
@@ -647,21 +679,14 @@ export function createWorkflowExecutionApplication(dependencies) {
                     ? { criterion_ids: criterionIds.slice(0, 32) } : {}) });
               }
             },
-            ...(stage.role === 'core' && config.roleplay?.character && !explicitlyRequestsRoleplayFiles(currentTask.goal)
-              ? { validateResult: async candidate => {
-                if (candidate?.workflow?.roles?.some(item => item.role === 'executor')) {
-                  throw Object.assign(new Error('Do not select executor for roleplay without an explicit file request. Select a non-writing role.'),
-                    { code: 'ROLEPLAY_WORKSPACE_WRITE_NOT_REQUESTED' });
-                }
-              } } : validateExecutorOutput || validateVerifierOutput || validateReporterOutput
-              ? { validateResult: validateExecutorOutput ?? validateVerifierOutput ?? validateReporterOutput } : {}),
+            ...(validateCoreOutput || validateExecutorOutput || validateVerifierOutput || validateReporterOutput
+              ? { validateResult: validateCoreOutput ?? validateExecutorOutput ?? validateVerifierOutput ?? validateReporterOutput } : {}),
             ...(isFinalAnswerRole(stage.role) ? { createFallbackResult: () => createReporterEvidenceFallback(roleState, reporterLanguage) } : {}),
             ...(stage.role === 'executor' ? { outputSchema: createExecutorOutputSchema(role.output_schema, allowedCommands,
               getRequiredArtifactContract(currentTask), input.workspace_files ?? [], getRequestedEvaluationItems(currentTask)) } : {}),
             ...(stage.role === 'verifier' ? { outputSchema: createVerifierOutputSchema(role.output_schema,
               getVerificationCriteria(currentState.history, currentTask)) } : {}),
-            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles,
-              input.required_workflow_roles, input.available_roles) } : {}),
+            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles, conversationMessages.length > 0) } : {}),
             ...(isFinalAnswerRole(stage.role) && (config.structured_state?.definitions?.length || config.configuration_setting_references?.length)
               ? { outputSchema: createConfigurationChangeReportSchema(
               createStructuredStateReportSchema(role.output_schema, config.structured_state),
@@ -692,10 +717,6 @@ export function createWorkflowExecutionApplication(dependencies) {
           let stageCommit = { files_changed: [], file_operations: [], commands_run: [] };
           if (stage.role === 'core' && !pendingCoreClarification) {
             const isReplan = currentState.core_replans_this_query > 0;
-            if (!isReplan) {
-              const workRoles = currentTask.roles.filter(candidate => !internalRoleIds.has(candidate.id));
-              assertCoreWorkflowMatchesRequest(currentTask.goal, result, workRoles.map(candidate => candidate.id), workRoles);
-            }
             if (isReplan && result?.workflow?.roles?.some((item) => item.role === 'executor')) {
               throw Object.assign(new Error('A verification replan cannot start an Executor stage.'), { code: 'WORKFLOW_REPLAN_EFFECT_FORBIDDEN' });
             }
@@ -730,7 +751,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             resolveWorkflowTransition(currentTask.workflow, stage, result);
             const validation = await measure('validation', () => dependencies.validateStageResult({ projectName, sessionId, workflowRunId, permissionRequestId,
               task: structuredClone(currentTask), stage: structuredClone(stage), result: structuredClone(result),
-              state: structuredClone(currentState) }));
+              state: structuredClone(currentState), requireExplicitConfirmation: Boolean(config.roleplay?.character) }));
             signal?.throwIfAborted();
             if (validation?.changeReview) entry.change_review = structuredClone(validation.changeReview);
             entry.effect_state = 'pending';
@@ -830,7 +851,7 @@ export function createWorkflowExecutionApplication(dependencies) {
   };
 }
 
-function coreOutputSchema(source, maximum, requiredRoles = [], availableRoles = []) {
+function coreOutputSchema(source, maximum, includeHistoryCriteria = false) {
   const schema = structuredClone(source);
   const roles = schema?.properties?.workflow?.properties?.roles;
   if (!roles || roles.type !== 'array') throw new TypeError('Core output schema must define workflow.roles as an array.');
@@ -842,22 +863,24 @@ function coreOutputSchema(source, maximum, requiredRoles = [], availableRoles = 
       question: { type: 'string', minLength: 1, maxLength: 4096 },
     },
   } };
-  if (!Array.isArray(requiredRoles) || requiredRoles.some((role) => typeof role !== 'string' || !role.trim())
-      || new Set(requiredRoles).size !== requiredRoles.length) {
-    throw new TypeError('Core required workflow roles must be unique nonempty IDs.');
+  // 制約付き生成では要約を先に生成し、その判断に続いて工程を出力できるようにする。
+  schema.properties.interpretation = structuredClone(requestInterpretationSchema);
+  if (includeHistoryCriteria) {
+    const interpretation = schema.properties.interpretation;
+    interpretation.required = [...new Set([...interpretation.required, 'criteria'])];
   }
-  roles.maxItems = requiredRoles.length > 0 && requiredRoles.length <= maximum ? requiredRoles.length : maximum;
-  if (requiredRoles.length > 0) {
-    const roleSchema = roles.items?.properties?.role;
-    if (!roleSchema || roleSchema.type !== 'string') {
-      throw new TypeError('Core output schema must define workflow.roles[].role as a string.');
-    }
-    const substitutes = availableRoles.filter(role => requiredRoles.some(expected =>
-      isDeclaredSubstitute(role.id, expected, availableRoles))).map(role => role.id);
-    roleSchema.enum = [...new Set([...requiredRoles, ...substitutes])];
-    if (requiredRoles.length <= maximum) roles.minItems = requiredRoles.length;
+  const { result, role_text, clarification_questions, interpretation, ...remaining } = schema.properties;
+  schema.properties = { result, role_text, clarification_questions, interpretation, ...remaining };
+  schema.required = ['result', 'role_text', 'clarification_questions', 'interpretation', ...schema.required.filter(key =>
+    !['result', 'role_text', 'clarification_questions', 'interpretation'].includes(key))];
+  const roleSchema = roles.items?.properties?.role;
+  if (!roleSchema || roleSchema.type !== 'string') {
+    throw new TypeError('Core output schema must define workflow.roles[].role as a string.');
   }
-  // 質問中は役割をまだ選択できない。通常計画はインストール時に必須役割を検査する。
+  roles.maxItems = maximum;
+  // 返されたIDをカタログと照合し、選択順はモデルに委ねる。
+  roleSchema.description = 'Copy the exact id of a selected role from available_roles.';
+  // 質問中は役割をまだ選択できない。工程の選択はCoreに任せる。
   roles.minItems = 0;
   return schema;
 }

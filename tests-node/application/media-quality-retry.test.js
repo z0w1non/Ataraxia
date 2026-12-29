@@ -43,3 +43,19 @@ test('期限で処理を中断した場合は確認済み候補を返し、利�
   user.abort();
   await assert.rejects(run(1, policy, { signal: user.signal, deadline: deadline.signal }));
 });
+
+test('時間予算は進行中の生成にも取消を通知する', async () => {
+  let aborted = false;
+  const run = createMediaQualityRetry({ now: () => 0, validateRequest: value => value,
+    generate: async (_value, { signal }) => {
+      await new Promise((resolve, reject) => {
+        const guard = setTimeout(() => reject(new Error('時間予算が通知されませんでした。')), 1000);
+        signal.addEventListener('abort', () => { clearTimeout(guard); aborted = true; resolve(); }, { once: true });
+      });
+      signal.throwIfAborted();
+    }, inspect: async () => check('pass'), evaluate: async () => check('pass'), revise: async value => value });
+  const result = await run(1, { ...policy, maxElapsedMs: 25 });
+  assert.equal(aborted, true);
+  assert.equal(result.status, 'limit');
+  assert.equal(result.best, null);
+});

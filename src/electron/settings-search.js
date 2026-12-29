@@ -5,6 +5,9 @@ const settingsGroups = [
   { id: 'application', terms: ['application and resources', 'application', 'resources', 'resource root path', 'resource user id', 'interface language',
     'default response language', 'configuration file paths', 'default project name', 'リソース', 'アプリケーション', '既定のプロジェクト名',
     'リソースのルートパス', 'リソース利用者ID', '画面の言語', '生成する回答の既定言語', '設定ファイルの場所'] },
+  { id: 'media', terms: ['media generation', '媒体生成', '実行環境', '画像生成', 'image generation',
+    '動画生成', '動画の編集', 'video generation', 'video editing', '音声合成', 'speech synthesis',
+    'VOICEVOX', 'ComfyUI', 'FFmpeg', 'メディア一覧', '音素材', '楽曲', '効果音', '媒体目標', 'リモート媒体生成'] },
   { id: 'model-profile', parents: ['model'], terms: ['connection profile', 'display name', 'model id', 'completion API path',
     'embedding model id', 'embedding API path', 'connection test', 'test connection', 'tokenizer API path', 'tokenizer API', 'tokenizer path',
     'tokenizer', 'loopback host', 'port', 'protocol', '表示名', 'Model ID', 'Completion API path', 'Embedding Model ID', 'Embedding API path',
@@ -49,6 +52,13 @@ export function resolveSettingsSearchGroup(query) {
 }
 
 const settingsSearchTargets = [
+  ['音声合成', 'speech-generation-add'], ['speech synthesis', 'speech-generation-add'], ['voicevox', 'speech-generation-add'],
+  ['画像生成', 'generated-image-jobs'], ['image generation', 'generated-image-jobs'],
+  ['動画の編集', 'video-edit-refresh'], ['video editing', 'video-edit-refresh'],
+  ['動画生成', 'video-generation-run'], ['video generation', 'video-generation-run'],
+  ['メディア一覧', 'media-gallery-list'], ['音素材の一覧', 'audio-gallery-list'],
+  ['媒体目標', 'mixed-goal-example'], ['リモート媒体生成', 'remote-media-list'],
+  ['ffmpeg', 'managed-media-asset'], ['comfyui', 'managed-media-asset'],
   ['voicevox', 'speech-generation-add'], ['speech synthesis', 'speech-generation-add'], ['音声合成', 'speech-generation-add'],
   ['display density', 'gui-density'], ['表示密度', 'gui-density'],
   ['display font', 'gui-font-family'], ['表示フォント', 'gui-font-family'], ['BIZ UD Gothic', 'gui-font-family'], ['UDEV Gothic', 'gui-font-family'],

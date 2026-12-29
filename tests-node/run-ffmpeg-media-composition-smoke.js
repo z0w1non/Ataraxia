@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { freemem } from 'node:os';
 import { createTestUserDataEnvironment } from './test-infrastructure/test-user-data-environment.js';
 import { createGeneratedImageStorage } from '../src/platform/generated-image-storage.js';
 import { createAudioGalleryStorage } from '../src/platform/audio-gallery-storage.js';
@@ -15,6 +16,7 @@ import { inspectVideoSubtitleCues } from '../src/application/video-quality-asses
 import { createMusicGeneration } from '../src/application/music-generation.js';
 import { createSpeechGeneration } from '../src/application/speech-generation.js';
 import { synthesizeSoundEffect } from '../src/domain/sound-effect.js';
+import { replaceCompositionAudio } from '../src/domain/media-composition.js';
 import { createManagedAssetRuntime } from '../src/composition/managed-asset-runtime.js';
 import { createManagedVoicevoxRuntime } from '../src/composition/voicevox-runtime.js';
 import { createVoicevoxHttpPort, createVoicevoxSpeakerListPort } from '../src/platform/voicevox-http-port.js';
@@ -32,6 +34,11 @@ try {
   await generate(['-f', 'lavfi', '-i', 'color=c=blue:s=320x240', '-frames:v', '1', '-threads', '1', png]);
   await generate(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000', '-t', '2', '-c:a', 'pcm_s16le', wav]);
   await generate(['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-t', '2', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', mp4]);
+  // CPU 枠を一つに制限し、並行する実プローブが順番に完了することを確認する。
+  const singleCpu = createCpuMediaProcessRunner({ observe: () => ({ freeRam: freemem(), cpuSlots: 1, gpus: [] }) });
+  const probes = await Promise.all(Array.from({ length: 3 }, () => singleCpu(ffprobe,
+    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', mp4], { signal, timeout: 30000 })));
+  for (const probe of probes) assert.ok(Number(JSON.parse(probe.stdout).format.duration) > 1);
   const canRead = () => true;
   const imageStore = createGeneratedImageStorage({ root: path.join(isolated.root, 'generated-images') });
   const audioStore = createAudioGalleryStorage({ root: path.join(isolated.root, 'audio-gallery'), canRead });
@@ -59,9 +66,10 @@ try {
   const runtime = createMediaCompositionRuntime({ directory: isolated.root, canRead, ffmpeg, ffprobe,
     run: createCpuMediaProcessRunner() });
   const ref = { kind: 'image', id: image.id, sha256: image.sha256 };
-  const result = await runtime.render({ width: 640, height: 360, scenes: [
+  const composition = { width: 640, height: 360, scenes: [
     { source: ref, duration: 1 }, { source: video, start: 0.5, duration: 1 }
-  ], audio: [{ source: audio, start: 0.2, gain: 0.5 }], subtitles: [{ start: 0.2, end: 1.5, text: '合成確認' }] }, { signal });
+  ], audio: [{ source: audio, start: 0.2, gain: 0.5 }], subtitles: [{ start: 0.2, end: 1.5, text: '合成確認' }] };
+  const result = await runtime.render(composition, { signal });
   const saved = await videoStore.read(result);
   const metadata = await createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot: isolated.root }).probe(saved.path);
   assert.equal(metadata.streams.find(item => item.codec_type === 'video').width, 640);
@@ -71,6 +79,16 @@ try {
   const save = (bytes, details, options) => audioStore.save(bytes, details, options);
   const effect = await save(synthesizeSoundEffect({ kind: 'sweep', durationMs: 800, volume: 0.3, seed: 1, loop: false }),
     { kind: 'audio', label: 'synthetic effect', source: 'effect' });
+  const replacement = replaceCompositionAudio(composition, 0, effect);
+  const replacedFile = await videoStore.read(await runtime.render(replacement, { signal }));
+  const processing = createFfmpegMediaProcessing({ ffmpeg, ffprobe, outputRoot: isolated.root });
+  const replacedInfo = await processing.probe(replacedFile.path, { signal });
+  assert.equal(replacedInfo.streams.find(item => item.codec_type === 'video').width, 640);
+  assert.match(await processing.readSubtitleText(replacedFile.path, { signal }), /合成確認/u);
+  const decodeAudio = file => run(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', file,
+    '-map', '0:a:0', '-f', 'f32le', '-ac', '1', '-ar', '24000', 'pipe:1'],
+  { signal, windowsHide: true, encoding: 'buffer', maxBuffer: 1024 * 1024, timeout: 30000 });
+  assert.notDeepEqual((await decodeAudio(saved.path)).stdout, (await decodeAudio(replacedFile.path)).stdout);
   let synthesize = async () => wave, speakers = [1, 2];
   if (mode === '--approved-voicevox') {
     const installer = createManagedAssetRuntime({ root: path.resolve('runtime/managed-media-evaluation-assets'),
@@ -129,7 +147,29 @@ try {
   const shortFile = await videoStore.read(shortRef);
   const shortInfo = await trailerProcessing.probe(shortFile.path, { signal });
   assert.ok(Math.abs(Number(shortInfo.format.duration) - 0.96) <= 0.04);
+  // 動画の開始位置を変えた場面と静止画の切替を実出力から照合する。
+  const montage = await runtime.render({ width: 640, height: 360, scenes: [
+    { source: video, start: 0, duration: 0.8 }, { source: video, start: 0.8, duration: 0.8 },
+    { source: ref, duration: 0.8 }
+  ] }, { signal });
+  const montageFile = await videoStore.read(montage);
+  const sample = async (file, time, scale = false) => (await run(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error',
+    '-ss', String(time), '-i', file, '-frames:v', '1', '-vf',
+    (scale ? 'scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,' : '') + 'scale=32:18',
+    '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'],
+  { signal, windowsHide: true, encoding: 'buffer', maxBuffer: 1024 * 1024 })).stdout;
+  const distance = (a, b) => {
+    assert.equal(a.length, 32 * 18 * 3); assert.equal(b.length, a.length);
+    return a.reduce((sum, value, index) => sum + Math.abs(value - b[index]), 0) / a.length;
+  };
+  const actual = await Promise.all([0.12, 0.92, 1.72].map(time => sample(montageFile.path, time)));
+  const expected = await Promise.all([sample(mp4, 0.12, true), sample(mp4, 0.92, true), sample(png, 0, true)]);
+  for (let index = 0; index < actual.length; index++) assert.ok(distance(actual[index], expected[index]) < 15);
+  assert.ok(distance(actual[0], expected[0]) < distance(actual[0], expected[1]));
+  assert.ok(distance(actual[1], expected[1]) < distance(actual[1], expected[0]));
+  assert.ok(distance(actual[0], actual[2]) > 20 && distance(actual[1], actual[2]) > 20);
   console.log(JSON.stringify({ result: 'pass', scenes: 4, trailerSeconds: 30, audio: true, subtitles: true, subtitleCues: cueEvidence.count,
-    mixedAudioPeak: peak, shortSceneSeconds: Number(shortInfo.format.duration), approvedImage: mode === '--approved-image',
+    mixedAudioPeak: peak, audioReplacement: true, videoMontage: true, cpuQueuedProbes: probes.length,
+    shortSceneSeconds: Number(shortInfo.format.duration), approvedImage: mode === '--approved-image',
     narration: voiceRuntime ? 'voicevox' : 'synthetic-wave', music: 'procedural' }));
 } finally { try { await voiceRuntime?.close(); } finally { isolated.cleanup(); } }

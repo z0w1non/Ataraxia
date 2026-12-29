@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { normalizeArtifactVerifierSummary } from '../../src/domain/artifact-verifier-summary.js';
 
 test('成果物の検証要約は確認範囲を限定し失敗時の完了主張を除く', () => {
-  const task = { goal: 'Create brief.md with headings "Scope" and "Risks" in this order.', constraints: ['At most 4 lines.'] };
+  const task = { interpretation: { artifact: { headings: ['Scope', 'Risks'], require_order: true, max_lines: 4, actions: [{ path: 'brief.md', action: 'create' }] } } };
   const result = { verified: true, result: 'All requirements satisfied.', role_text: 'Complete',
     findings: [], evidence: ['brief.md contains Scope and Risks.'] };
   const normalized = normalizeArtifactVerifierSummary(result, task, 'English');

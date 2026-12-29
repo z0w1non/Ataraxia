@@ -1,4 +1,5 @@
 import { validateCommandPolicy } from '../domain/command-policy.js';
+import { createSettingsListReordering, moveSettingsListItem } from './settings-list-reordering.js';
 
 const fields = [
   ['id', '規則ID', 'text'],
@@ -11,6 +12,9 @@ export function connectCommandPolicyEditor({ container, json, add, translate }) 
   const document = container.ownerDocument;
   let rules = [];
   let invalid = false;
+  const order = createSettingsListReordering({ rows: container, document, translate, move(from, to) {
+    if (moveSettingsListItem(rules, from, to)) { writeJson(); render(); }
+  } });
   function readJson() {
     try {
       const value = JSON.parse(json.value);
@@ -35,10 +39,10 @@ export function connectCommandPolicyEditor({ container, json, add, translate }) 
     add.disabled = rules.length >= 256;
     rules.forEach((rule, index) => {
       const group = document.createElement('fieldset');
-      group.className = 'ui-disclosure';
+      group.className = 'settings-group ui-group';
       const legend = document.createElement('legend');
       legend.textContent = String(index + 1);
-      group.append(legend);
+      group.append(legend, order.decorate(group));
       for (const [name, label, type] of fields) {
         const field = document.createElement('label');
         field.className = 'ui-field';

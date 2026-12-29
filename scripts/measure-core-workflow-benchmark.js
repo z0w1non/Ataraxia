@@ -11,8 +11,19 @@ try {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const contracts = JSON.parse((await readFile(new URL('../config.json', import.meta.url), 'utf8')).replace(/^\uFEFF/u, '')).role_contracts;
   const availableRoles = contracts.generic_agent.roles.map(({ id }) => id).filter(isWorkflowWorkRoleId);
+  if (!options.decisionsStdin) throw new Error('実モデルの記録を --decisions-stdin で指定してください。');
+  let input = '';
+  for await (const chunk of process.stdin) input += chunk;
+  const decisions = JSON.parse(input);
+  if (!Array.isArray(decisions)) throw new TypeError('モデルの記録は配列で指定してください。');
+  const byGoal = new Map(decisions.map(item => [item.goal, item.roles]));
+  if (byGoal.size !== decisions.length) throw new TypeError('モデルの記録に重複があります。');
+  const classifyRoles = goal => {
+    if (!byGoal.has(goal)) throw new Error('モデルの記録が不足しています。');
+    return byGoal.get(goal);
+  };
   let report;
-  if (options.all) report = measureCoreWorkflowCorpus(await loadCoreWorkflowCorpus(), { availableRoles });
+  if (options.all) report = measureCoreWorkflowCorpus(await loadCoreWorkflowCorpus(), { availableRoles, classifyRoles });
   else {
     const benchmarkPath = resolveBenchmarkFilePath(repositoryRoot, options.benchmarkFile);
     const source = await readFile(benchmarkPath, 'utf8');
@@ -23,7 +34,7 @@ try {
         throw new TypeError('保留集合は登録済みCore評価集合に含めてください。');
       }
     }
-    report = measureCoreWorkflowBenchmark(benchmark, { availableRoles });
+    report = measureCoreWorkflowBenchmark(benchmark, { availableRoles, classifyRoles });
   }
   if (options.json) console.log(JSON.stringify(report, null, 2));
   else {

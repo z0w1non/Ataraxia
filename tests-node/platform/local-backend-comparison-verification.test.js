@@ -101,3 +101,19 @@ test('省メモリ実測入口は期限、所有台帳、資源照会と清掃�
   assert.match(source, /finally[\s\S]+manager\.close[\s\S]+cleanOwned/u);
   assert.match(source, /realpath\(file\)/u);
 });
+
+test('共通指示実測は固定資産と承認期限、依頼上限、所有接続を照合する', async () => {
+  const source = await readFile(new URL('../../scripts/evaluate-common-prompt-contract.js', import.meta.url), 'utf8');
+  for (const pattern of [/approved-20min-12/u, /deadline/u, /inspect\(\{ port, pid:/u, /stopProcess/u, /fingerprint/u]) {
+    assert.match(source, pattern);
+  }
+  assert.match(source, /calls >= 12/u);
+});
+
+test('Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する', async () => {
+  const [evaluate, audit] = await Promise.all(['evaluate-core-multiseed', 'audit-core-multiseed'].map(name =>
+    readFile(new URL('../../scripts/' + name + '.js', import.meta.url), 'utf8')));
+  for (const pattern of [/CORE_EVALUATION_DEADLINE_MS/u, /CORE_EVALUATION_MAX_CALLS/u, /totalCalls >= maxCalls/u,
+    /setTimeout\(scheduleDeadline,/u, /remaining <= 0\) \{ abort\(\)/u, /inspect\(\{ port, pid:/u, /stopProcess/u, /fingerprint/u]) assert.match(evaluate, pattern);
+  assert.match(audit, /auditCoreMultiseed/u); assert.match(audit, /expected - rows.length/u);
+});

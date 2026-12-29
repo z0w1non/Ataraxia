@@ -7,6 +7,27 @@ const profile = { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/
 const bytes = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4);
 const request = { modelId: 'image-model', prompt: 'a blue square', seed: 1 };
 
+test('動画の意味評価は三時点を順序付きで送り取消と不正応答を区別する', async () => {
+  let allowed = true, sends = 0, answer = '{"outcome":"improve","score":0.4,"evidence":"Subject changes color."}';
+  const assessment = createLocalImageQualityAssessment({ getProfile: () => profile, readImage: async () => assert.fail(),
+    sendCompletion: async (_, body) => {
+      sends++;
+      assert.equal(body.messages[0].content.filter(part => part.type === 'image_url').length, 3);
+      assert.match(body.messages[0].content[0].text, /chronological/u);
+      if (sends === 2) assert.match(body.messages[0].content[0].text, /short interval near the middle/u);
+      return { choices: [{ finish_reason: 'stop', message: { content: answer } }] };
+    } });
+  const verify = async () => { if (!allowed) throw Error('revoked'); };
+  assert.equal((await assessment.evaluateSequence([bytes, bytes, bytes], request, { verify })).outcome, 'improve');
+  assert.equal((await assessment.evaluateSequence([bytes, bytes, bytes], request, { verify, motion: true })).outcome, 'improve');
+  answer = '{}';
+  assert.equal((await assessment.evaluateSequence([bytes, bytes, bytes], request, { verify })).outcome, 'indeterminate');
+  allowed = false;
+  await assert.rejects(assessment.evaluateSequence([bytes, bytes, bytes], request, { verify }), /revoked/u);
+  await assert.rejects(assessment.evaluateSequence([bytes], request));
+  assert.equal(sends, 3);
+});
+
 test('外見比較は二つの許可済み画像を順序付きで送り取消と不正応答を区別する', async () => {
   let revoked = false, sends = 0, answer = '{"outcome":"pass","score":0.9,"evidence":"Same colors."}';
   const assessment = createLocalImageQualityAssessment({ getProfile: () => profile,

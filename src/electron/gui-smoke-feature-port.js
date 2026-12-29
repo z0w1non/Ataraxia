@@ -13,13 +13,16 @@ import { inspectMcpToolApproval } from './gui-smoke-mcp-tools.js';
 import { inspectModelParameterMirror } from './gui-smoke-model-parameters.js';
 import { inspectModelPresetManagement, inspectModelPresetImport } from './gui-smoke-model-presets.js';
 import { inspectModelProfileManagement } from './gui-smoke-model-profiles.js';
+import { inspectTextModelAcquisition } from './gui-smoke-text-model-acquisition.js';
+import { inspectMediaModelAcquisition } from './gui-smoke-media-model-acquisition.js';
+import { inspectMediaModelSearch } from './gui-smoke-mixed-media-goal.js';
 import { inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
 import { inspectProjectAccordion, inspectProjectDuplicateRejection, assessProjectDuplicateRejection,
   inspectProjectRename, inspectLongProjectLabel, assessLongProjectLabel, inspectProjectDeletion,
   inspectKnowledgeNoteRoundTrip } from './gui-smoke-project-accordion.js';
 import { inspectFocusedSettingsSearch } from './gui-smoke-settings-search.js';
 import { inspectSettingsDrawers, assessSettingsDrawerStates } from './gui-smoke-settings-drawers.js';
-import { inspectGuiSettingsNavigation, assessGuiSettingsNavigation } from './gui-smoke-supplemental-operations.js';
+import { inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectSettingsSpacing } from './gui-smoke-supplemental-operations.js';
 import { createGuiObservedWait, waitForGuiDomState, waitForGuiSmokeState } from './gui-smoke-state-wait.js';
 import { installGuiSmokeOperationAudit } from './gui-smoke-operation-audit.js';
 
@@ -102,6 +105,39 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
     async perform(stage, { projectName, sessionId }) {
       if (!ready) { await call(waitForSmokeWindow, waitForGuiDomState); ready = true; }
       switch (stage) {
+        case 'lan-web-certificate': {
+          await execute("document.querySelector('#settings-view-toggle').click(); document.querySelector('#settings-tab-lan-web').click(); true");
+          settingsOpened = true;
+          return { passed: await execute(`(async () => {
+            const find = id => document.querySelector('#lan-web-' + id);
+            const wait = async predicate => {
+              const deadline = Date.now() + 15000;
+              while (Date.now() < deadline) {
+                if (await predicate()) return true;
+                await new Promise(resolve => setTimeout(resolve, 25));
+              }
+              return false;
+            };
+            if (!await wait(() => find('create-cert') && find('address').options.length > 1)) return false;
+            find('address').value = '192.0.2.1';
+            find('address').dispatchEvent(new Event('input', { bubbles: true }));
+            find('save').click();
+            if (!await wait(async () => (await window.ataraxia.lanWeb('status')).address === '192.0.2.1'
+                && !find('create-cert').disabled)) return false;
+            find('create-cert').click();
+            return wait(async () => {
+              const state = await window.ataraxia.lanWeb('status');
+              return Boolean(state.certificateSelected && state.keySelected && !state.running
+                && state.generatedCertificate?.fingerprint && find('fingerprint').textContent.includes(state.generatedCertificate.fingerprint)
+                && !find('export-cert').disabled);
+            });
+          })()`) === true };
+        }
+        case 'media-model-search': {
+          await execute("document.querySelector('#settings-view-toggle').click(); true");
+          settingsOpened = true;
+          return { passed: await call(inspectMediaModelSearch) === true };
+        }
         case 'settings-search': {
           await execute(`(async () => {
             document.querySelector('#settings-view-toggle').click();
@@ -154,10 +190,22 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: result.passed && persisted, failedChecks: Object.keys(checks).filter((key) => checks[key] !== true) };
         }
         case 'settings-drawers': {
+          if (!settingsOpened) {
+            await execute(`(async () => {
+              document.querySelector('#settings-view-toggle').click();
+              const wait = (${waitForGuiDomState.toString()});
+              if (!await wait(() => !document.querySelector('#settings-panel').hidden, { timeoutMs: 8000, characterData: false }))
+                throw new Error('設定画面が開きませんでした。');
+            })()`);
+            settingsOpened = true;
+          }
           const result = await call(inspectSettingsDrawers, assessSettingsDrawerStates, waitForGuiDomState);
           return { passed: result.settingsDrawersOperated };
         }
-        case 'settings-navigation': return { passed: assessGuiSettingsNavigation(await call(inspectGuiSettingsNavigation)) };
+        case 'settings-navigation': {
+          const navigation = assessGuiSettingsNavigation(await call(inspectGuiSettingsNavigation));
+          return { passed: navigation && await call(inspectSettingsSpacing) };
+        }
         case 'command-policy':
           await selectTab('command-policy');
           return { passed: (await call(inspectCommandPolicy, waitForGuiDomState)).passed };
@@ -176,6 +224,12 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           await selectTab('model-connection');
           await call(inspectMissingModelSelection, waitForGuiDomState);
           return { passed: (await call(inspectModelProfileManagement, waitForGuiDomState, profileMessages)).passed };
+        case 'text-model-acquisition': {
+          await selectTab('model-connection');
+          const text = await call(inspectTextModelAcquisition, waitForGuiDomState);
+          const media = await call(inspectMediaModelAcquisition, waitForGuiDomState);
+          return { passed: text.passed && media.passed };
+        }
         case 'create-project': return call(createSmokeProject, waitForGuiSmokeState);
         case 'create-session': return call(createSmokeSession, projectName, waitForGuiSmokeState);
         case 'session-goal': {
@@ -202,6 +256,8 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         case 'conversation-exchange': return call(submitSmokeConversation, projectName, sessionId, inspectConversationExchange, waitForGuiSmokeState);
         case 'conversation-settings-change': {
           const result = await call(inspectConversationSettings, waitForGuiDomState);
+          if (result.phase === 'restore-review') console.log('GUI_SETTINGS_RESTORE_STATE:' + JSON.stringify({
+            sourcePresent: result.sourcePresent, selectedMatches: result.selectedMatches, undoHidden: result.undoHidden }));
           const checks = ['proposal', 'review', 'cancel', 'review-again', 'save', 'history', 'restore-review', 'restore-save',
             'notAutomaticallySaved', 'values', 'reset', 'cancelled', 'saved', 'hasHistory', 'restored'];
           return { passed: result.passed, failedChecks: checks.filter(key => result.phase === key || result[key] === false)
@@ -246,6 +302,7 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           return { passed: result.branchCreated && result.originalSelectionRestored && Boolean(result.branchSessionId) };
         }
         case 'media-tools': {
+          if (!await execute('window.__ataraxiaGuiSmokeConversationPreview()')) return { passed: false };
           const result = await call(inspectMediaTools, projectName, sessionId, mediaStatusTranslations);
           const evidence = getMediaEvidence();
           const checks = ['active', 'imageShown', 'captionEditable', 'imageWasNotInserted', 'imageInserted', 'imageDidNotSend',

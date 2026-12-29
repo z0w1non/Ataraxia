@@ -65,7 +65,7 @@ function classifyWindowsStartupExit(platform, exitCode) {
 }
 
 export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = globalThis.fetch, now = () => performance.now(), delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  stopGraceMs = 5000, platform = process.platform, terminateProcessTree = createProcessTreeTerminator({ platform, spawnProcess: spawnImpl }),
+  stopGraceMs = 5000, platform = process.platform, backend = 'koboldcpp', terminateProcessTree = createProcessTreeTerminator({ platform, spawnProcess: spawnImpl }),
   inspectPortOwnership = createKoboldCppPortOwnershipInspector({ platform }) } = {}) {
   if (!['win32', 'darwin', 'linux'].includes(platform)) {
     throw new TypeError(`KoboldCpp process adapter requires a supported platform. (platform: ${platform})`);
@@ -223,7 +223,12 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
             method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
             signal: requestSignal,
           };
-          if (await probe('/api/extra/version', options, (body) => typeof body?.version === 'string' && Boolean(body.version.trim()))) {
+          if (backend === 'llama-cpp') {
+            if (await probe('/health', options, body => body?.status === 'ok')) {
+              ready = await probe('/v1/models', options, body => Array.isArray(body?.data)
+                && body.data.some(item => typeof item?.id === 'string' && item.id.trim()));
+            }
+          } else if (await probe('/api/extra/version', options, (body) => typeof body?.version === 'string' && Boolean(body.version.trim()))) {
             ready = await probe('/api/v1/model', options, (body) => body !== null && typeof body === 'object' && !Array.isArray(body)
               && typeof body.result === 'string' && body.result.trim().length > 0 && body.result.trim() !== 'koboldcpp/protected-model');
           }
@@ -238,7 +243,7 @@ export function createKoboldCppProcessPort({ spawnImpl = spawn, fetchImpl = glob
         }
         if (ready && child.raw.exitCode === null && child.raw.signalCode === null
             && await inspect(port, listenerPid, signal, child.ownsPid) === 'owned'
-            && child.raw.exitCode === null && child.raw.signalCode === null) return { probes };
+            && child.raw.exitCode === null && child.raw.signalCode === null) return { probes: backend === 'llama-cpp' ? [] : probes };
         if (signal?.aborted) signal.throwIfAborted();
         const remaining = end - now();
         if (remaining > 0) await delay(Math.min(250, remaining));

@@ -39,7 +39,7 @@ test('Workflow完了・失敗statusは送信元Sessionが表示中のときだ�
   const submit = renderer.match(/conversationForm\.addEventListener\('submit',[\s\S]*?\n\}\);/u)?.[0] ?? '';
   assert.match(submit, /if \(isSelectedSession\(submittedSession\)\) workflowStatus\.textContent = translate\('Workflowが完了しました。'\)/u,
     '完了後のstatusを現在選択中のSessionへ誤表示しないでください');
-  assert.ok(/if \(isSelectedSession\(submittedSession\)\)\s*\{[\s\S]*?setPersistentOperationFeedback\(workflowStatus, formatSnapshotCapacityFailure\(error\)\s*\?\? translate\('Workflowを完了できませんでした。接続設定と会話状態を確認してください。'\)\)/u.test(submit),
+  assert.ok(/if \(isSelectedSession\(submittedSession\)\)\s*\{[\s\S]*?showWorkflowFailure\(error.workflowFailure, submittedSession\)/u.test(submit),
     '失敗statusと書式引数を送信元Sessionへ関連付けてください');
   assert.match(smoke, /workflowProgressDuringSessionSwitch/u,
     '完了後のstatus分離を可視GUI smokeの合否へ含めてください');

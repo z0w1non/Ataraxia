@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createModelCompletionConfig } from '../../src/platform/model-completion-config.js';
 
+test('Core専用生成方針を検証してモデル実行設定へ渡す', () => {
+  const settings = { server: { host: '127.0.0.1', port: 5001, protocol: 'koboldcpp', generate_path: '/v1/chat/completions' } };
+  assert.equal(createModelCompletionConfig({ core_generation_policy: 'structured' }, settings).core_generation_policy, 'structured');
+  assert.equal(createModelCompletionConfig({ core_generation_policy: 'configured' }, settings).core_generation_policy, 'configured');
+  assert.throws(() => createModelCompletionConfig({ core_generation_policy: 'unknown' }, settings), /Core/u);
+});
+
 const appConfig = { json_retry_limit: 3, llm_input_format: 'json', user_output_language: 'Japanese' };
 const settings = {
   server: { host: '127.0.0.1', port: 5001, generate_path: '/v1/chat/completions', protocol: 'koboldcpp' },

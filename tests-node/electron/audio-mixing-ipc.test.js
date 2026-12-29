@@ -24,10 +24,12 @@ test('音声混合IPCは選択済み素材だけを読み、取消時に保存�
   assert.equal(reads, 0); assert.equal(writes, 0);
   destination = path.resolve('mix.wav');
   assert.deepEqual(await run(event, request), { cancelled: false, name: 'mix.wav' });
-  assert.equal(reads, 1); assert.equal(writes, 1);
+  assert.equal(reads, 2); assert.equal(writes, 1);
   const effect = handlers.get('ataraxia:audio-mix:effect');
-  assert.deepEqual(await effect(event, { kind: 'noise', durationMs: 100, volume: 0.5, seed: 1, loop: true }),
-    { cancelled: false, name: 'mix.wav' });
+  const generated = await effect(event, { kind: 'noise', durationMs: 100, volume: 0.5, seed: 1, loop: true });
+  assert.equal(generated.cancelled, false); assert.equal(generated.name, 'mix.wav');
+  assert.equal(generated.observation.durationMs, 100); assert.equal(generated.observation.format, 'PCM16');
+  assert.equal(typeof generated.observation.seamStep, 'number');
   await assert.rejects(effect(event, { kind: 'invalid' }));
   assert.equal(writes, 2);
   assert.throws(() => handlers.get('ataraxia:audio-mix:cancel')({ ...event, senderFrame: { parent: {}, url: 'file:///app' } }), /Untrusted/u);
@@ -73,7 +75,7 @@ test('ステレオ分離は選択済み素材と明示保存先だけを使用�
   assert.deepEqual(await call('separate', { id: 'one', stem: 'center' }), { cancelled: false, name: 'center.wav' });
   assert.deepEqual(await call('separate', { id: 'one', stem: 'percussive' }), { cancelled: false, name: 'center.wav' });
   await assert.rejects(call('separate', { id: 'one', stem: 'vocals' }));
-  assert.equal(reads, 2); assert.equal(writes, 2); dispose();
+  assert.equal(reads, 4); assert.equal(writes, 2); dispose();
 });
 
 test('参照音による分離は異なる選択済み素材だけを読み直して保存する', async () => {
@@ -90,6 +92,8 @@ test('参照音による分離は異なる選択済み素材だけを読み直�
     await call('select');
     await assert.rejects(call('separate', { id: 'track1', referenceId: 'track1', stem: 'reference' }));
     await assert.rejects(call('separate', { id: 'track1', referenceId: 'unknown', stem: 'reference' }));
+    await assert.rejects(call('separate', { id: 'track1', referenceId: 'track2', interferenceId: 'unknown', stem: 'reference' }));
+    await assert.rejects(call('separate', { id: 'track1', referenceId: 'track2', interferenceId: 'track2', stem: 'reference' }));
     assert.deepEqual(await call('separate', { id: 'track1', referenceId: 'track2', stem: 'reference' }),
       { cancelled: false, name: 'out.wav' });
     assert.equal(reads, 4); assert.equal(writes, 1);

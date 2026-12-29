@@ -52,9 +52,10 @@ export function createConfigurationChangeApplication({ settings, references, loa
     }
     return result;
   }
-  async function commit(changes, restoredFrom = null) {
+  async function commit(changes, restoredFrom = null, source) {
     const journal = await history();
-    const entry = { id: createId(), timestamp: now(), changes: await validate(changes), restoredFrom };
+    const entry = { id: createId(), timestamp: now(), changes: await validate(changes), restoredFrom,
+      ...(source ? { source: structuredClone(source) } : {}) };
     journal.pending = entry;
     await saveHistory(journal);
     try {
@@ -77,14 +78,14 @@ export function createConfigurationChangeApplication({ settings, references, loa
     return structuredClone(entry);
   }
   return Object.freeze({
-    apply: changes => serial(() => commit(changes)),
+    apply: (changes, source) => serial(() => commit(changes, null, source)),
     list: () => serial(async () => structuredClone((await history()).entries)),
-    restore: id => serial(async () => {
+    restore: (id, source) => serial(async () => {
       const journal = await history(), entry = journal.entries.find(item => item.id === id);
       if (!entry) throw invalid();
       return commit(entry.changes.map(({ path, before, after }) => ({
         path, current: after, value: before, reason: 'Restore previous setting.',
-      })), id);
+      })), id, source);
     }),
   });
 }

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crc32, deflateSync } from 'node:zlib';
 import { readFile, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createComfyImageReferenceStage } from '../../src/platform/comfy-image-reference-stage.js';
 import { createGeneratedImageStorage, readSelectedReferencePng } from '../../src/platform/generated-image-storage.js';
@@ -41,6 +43,44 @@ function png(width = 1, height = 1) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
     chunk('IDAT', deflateSync(Buffer.alloc((width * 3 + 1) * height))), chunk('IEND', Buffer.alloc(0))]);
 }
+
+test('画像の派生保存開始後に参照が取り消された場合は成果を残さない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = path.join(isolated.root, 'images');
+    let revokeId = null;
+    const store = createGeneratedImageStorage({ root, now: () => {
+      if (revokeId) writeFileSync(path.join(root, revokeId + '.revoked'), 'ataraxia-generated-images-v1:' + revokeId, { flag: 'wx' });
+      return new Date().toISOString();
+    } });
+    const input = { bytes: png(), width: 1, height: 1, modelId: 'sdxl-base-1', modelSha256: 'a'.repeat(64),
+      seed: 5, prompt: 'synthetic', negative: '', steps: 20, cfg: 6 };
+    const parent = await store.save(input);
+    const before = (await readdir(root)).sort();
+    revokeId = parent.id;
+    await assert.rejects(store.save({ ...input, parentId: parent.id }), /revoked/u);
+    assert.deepEqual((await readdir(root)).sort(), [...before, parent.id + '.revoked'].sort());
+  } finally { isolated.cleanup(); }
+});
+
+test('画像一覧は破損や取消で短いページになっても後続位置を返す', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = path.join(isolated.root, 'images'), store = createGeneratedImageStorage({ root });
+    const input = { bytes: png(), width: 1, height: 1, modelId: 'sdxl-base-1', modelSha256: 'a'.repeat(64),
+      seed: 5, prompt: 'synthetic', negative: '', steps: 20, cfg: 6 };
+    for (let i = 0; i < 3; i++) await store.save(input);
+    const all = await store.list();
+    await writeFile(path.join(root, all[0].id + '.png'), Buffer.from('corrupt'));
+    await store.revoke(all[1].id);
+    const first = await store.list({ offset: 0, limit: 2, withNextOffset: true });
+    assert.deepEqual(first.records, []); assert.equal(first.nextOffset, 2);
+    const last = await store.list({ offset: first.nextOffset, limit: 2, withNextOffset: true });
+    assert.deepEqual(last.records.map(record => record.id), [all[2].id]); assert.equal(last.nextOffset, null);
+    await assert.rejects(store.list({ offset: -1, withNextOffset: true }));
+    await assert.rejects(store.list({ signal: AbortSignal.abort(), withNextOffset: true }), { name: 'AbortError' });
+  } finally { isolated.cleanup(); }
+});
 
 test('画像変換は BGRA の色と透明度を扱い、検証済み PNG だけを返す', () => {
   const bytes = png(3, 3), bitmap = Buffer.alloc(36, 255);
@@ -123,7 +163,7 @@ test('生成画像は検証して保存し、再読込と書出しで内容を�
   try {
     const root = path.join(isolated.root, 'images'), store = createGeneratedImageStorage({ root });
     assert.deepEqual(await store.list(), []);
-    const input = { bytes: png(), width: 1, height: 1, modelId: 'sdxl-base-1', modelSha256: 'a'.repeat(64),
+    const input = { bytes: png(), width: 1, height: 1, modelId: 'sdxl-base-1', modelVersion: '1.0', modelSha256: 'a'.repeat(64),
       seed: 5, prompt: 'synthetic', negative: '', steps: 20, cfg: 6 };
     const stage = createComfyImageReferenceStage(path.join(isolated.root, 'workspace'));
     const reference = await stage(input.bytes);
@@ -132,6 +172,8 @@ test('生成画像は検証して保存し、再読込と書出しで内容を�
     await reference.release(); await reference.release();
     await assert.rejects(readFile(stagedFile), { code: 'ENOENT' });
     const saved = await store.save(input);
+    assert.equal((await store.read(saved.id)).metadata.modelVersion, '1.0');
+    await assert.rejects(store.save({ ...input, modelVersion: ' ' }), /version/u);
     assert.equal((await store.list())[0].id, saved.id);
     await store.setFavorite(saved.id, true);
     assert.equal((await createGeneratedImageStorage({ root }).list())[0].favorite, true);

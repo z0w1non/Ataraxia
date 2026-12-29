@@ -4,9 +4,9 @@ const digest = (text) => createHash('sha256').update(text).digest();
 const result = (status, body = { error: 'Request unavailable.' }) => ({ status, body });
 
 // 更新要求にはOriginと認証の両方を必須とする。認証前に本文を取得しない。
-export function createLocalWebRequestApi({ origin, token, application }) {
+export function createLocalWebRequestApi({ origin, token, application, secureLan = false }) {
   const address = new URL(origin);
-  if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1' || !address.port
+  if (!(secureLan === true ? address.protocol === 'https:' : address.protocol === 'http:' && address.hostname === '127.0.0.1') || !address.port
       || address.origin !== origin || typeof token !== 'string' || !token
       || ['submit', 'get', 'cancel'].some((key) => typeof application?.[key] !== 'function')) {
     throw new TypeError('ローカル依頼APIの構成が不正です。');

@@ -14,17 +14,17 @@ export function createLocalSpeechQualityTranscription({ getProfile, transcribe }
   }
   return Object.freeze({
     async check() { profile(await getProfile()); },
-    async transcribe(bytes, { signal } = {}) {
+    async transcribe(bytes, { signal, timestamps = false } = {}) {
       const selected = profile(await getProfile());
       if (!(bytes instanceof Uint8Array) || bytes.length > 10_485_760) throw new RangeError('Speech exceeds transcription input limits.');
       let binary = '';
       for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
       const media = { path: 'speech.wav', mime_type: 'audio/wav', byte_length: bytes.length, data_base64: btoa(binary) };
-      const result = await transcribe(selected, media, { language: 'auto', signal });
+      const result = await transcribe(selected, media, { language: 'auto', signal, ...(timestamps ? { timestamps: true } : {}) });
       if (typeof result?.text !== 'string' || result.text.length > 65536 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(result.text)) {
         throw new TypeError('Invalid transcription result.');
       }
-      return result.text;
+      return timestamps ? { text: result.text, segments: result.segments } : result.text;
     }
   });
 }

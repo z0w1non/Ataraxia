@@ -200,6 +200,7 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     const [{ selection }, profiles] = await Promise.all([api.getSession(project, session), api.list()]);
     const modal = dialog('セッションのロールプレイ設定');
     const form = make('form');
+    form.className = 'roleplay-selection-form';
     const selects = {};
     const views = [];
     modal.addEventListener('close', () => { for (const view of views) view.dispose(); }, { once: true });

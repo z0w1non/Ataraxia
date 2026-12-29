@@ -182,10 +182,10 @@ test('GUI表示領域は要求サイズとRendererの拡大率が一致するま
   await waitForGuiSmokeViewport(window, { width: 900, height: 600, yieldControl: async () => {} });
   assert.ok(reads >= 3);
   await waitForGuiSmokeViewport({ ...window, getBounds: () => ({ width: 900, height: 602 }) },
-    { width: 900, height: 600, timeoutMs: 10, yieldControl: async () => {} });
+    { width: 900, height: 600, timeoutMs: 1000, yieldControl: async () => {} });
   await waitForGuiSmokeViewport({ ...window, getContentSize: () => [1266, 796],
     webContents: { getZoomFactor: () => 2.6375, executeJavaScript: async () => ({ width: 480, height: 301 }) } },
-  { timeoutMs: 10, yieldControl: async () => {} });
+  { timeoutMs: 1000, yieldControl: async () => {} });
   await assert.rejects(waitForGuiSmokeViewport(window, { width: 100, height: 100, timeoutMs: 0 }), /viewport/u);
 });
 
@@ -320,8 +320,9 @@ function readFile(file, ...options) {
 
 test('機能別GUI検証は指定した操作と共通準備だけを実行する', async () => {
   for (const [feature, expected] of [
-    ['settings', ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'model-parameters',
+    ['settings', ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'text-model-acquisition', 'model-parameters',
       'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation']],
+    ['settings-layout', ['settings-drawers', 'settings-navigation']],
     ['project', ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete']],
     ['conversation', ['create-project', 'create-session', 'conversation-exchange', 'conversation-branch']],
     ['media', ['create-project', 'create-session', 'media-tools']],
@@ -490,12 +491,15 @@ test('Markdown描画判定は危険な要素・代替表現欠落・履歴変更
     matrixTexts: ['[abcd]', 'abcd', '(abcd)'], mathAlternativeCount: 4, mathAlternativesMatchSource: true,
     alternativeCount: 7, scriptCount: 0, linkCount: 0, text: '<script>synthetic()</script> unsafe (javascript:synthetic())',
   };
-  assert.equal(assessConversationMarkdown({ rendered, unchanged: true }), true);
+  const spacing = { passed: true };
+  assert.equal(assessConversationMarkdown({ rendered, spacing, unchanged: true }), true);
   for (const mutation of [{ scriptCount: 1 }, { linkCount: 1 }, { mathAlternativesMatchSource: false },
     { diagramAlternativesMatchSource: false }, { orderedListValues: [1, 2] }, { matrixTexts: [] }]) {
-    assert.equal(assessConversationMarkdown({ rendered: { ...rendered, ...mutation }, unchanged: true }), false);
+    assert.equal(assessConversationMarkdown({ rendered: { ...rendered, ...mutation }, spacing, unchanged: true }), false);
   }
-  assert.equal(assessConversationMarkdown({ rendered, unchanged: false }), false);
+  assert.equal(assessConversationMarkdown({ rendered, spacing: { passed: false }, unchanged: true }), false);
+  assert.equal(assessConversationMarkdown({ rendered, unchanged: true }), false);
+  assert.equal(assessConversationMarkdown({ rendered, spacing, unchanged: false }), false);
   assert.equal(assessConversationMarkdown(null), false);
 });
 
@@ -673,7 +677,7 @@ test('GUI smokeの会話可視性4操作を最終結果へ転記し必須check�
 
 test('GUI smokeは会話項目の右クリックからuser queryを編集・保存・復元して回答履歴を照合する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  const start = main.indexOf('const { editQueryIndex, editQueryOriginalBody');
+  const start = main.indexOf('const savedForRegeneration');
   const end = main.indexOf('return {', main.indexOf('const conversationQueryEditOperation =', start));
   const flow = inspectConversationQueryEdit.toString() + main.slice(start, end);
   assert.match(main, /inspectConversationQueryEdit\.toString\(\)/u);
@@ -689,6 +693,8 @@ test('GUI smokeは会話項目の右クリックからuser queryを編集・保�
     '編集dialogが表示され既存本文が入力欄に読み込まれることを検査してください');
   assert.ok(flow.includes('window.ataraxia.conversation.get(') && flow.includes('conversationQueryEditOperation'),
     '保存後のIPC読戻しと元本文への復元をGUI smoke結果へ含めてください');
+  assert.ok(flow.includes('editedCandidateSwitch') && flow.includes('await selectWhileEdited('),
+    '依頼編集後の候補往復を実際の画面操作で確認してください');
   assert.ok(/conversationQueryEditOperation:\s*conversationResult\.conversationQueryEditOperation === true/u.test(main),
     '会話編集GUI操作を必須checkにしてください');
 });

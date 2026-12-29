@@ -68,8 +68,8 @@ test('設定の機能別検査は左メニュー順に従い、共通検査を�
   assert.ok(navigation);
   const tabs = [...navigation.matchAll(/data-settings-page="([^"]+)"/gu)].map((match) => match[1]);
   const stagesByTab = { display: ['display-settings'], background: [], roleplay: [], 'structured-state': [], application: ['configuration'],
-    'model-connection': ['model-profiles'], generation: ['model-parameters', 'model-presets', 'model-preset-import'],
-    mcp: [], 'command-policy': ['command-policy'], openapi: [], 'web-search': [] };
+    'model-connection': ['model-profiles', 'text-model-acquisition'], 'media-generation': [], generation: ['model-parameters', 'model-presets', 'model-preset-import'],
+    mcp: [], 'command-policy': ['command-policy'], openapi: [], 'lan-web': [], 'web-search': [] };
   assert.deepEqual(tabs, Object.keys(stagesByTab), 'タブ変更時は機能別検査の割当を見直す');
   const stages = [];
   await runFocusedGuiSmoke('settings', { async perform(stage) { stages.push(stage); return { passed: true }; }, async close() {} });

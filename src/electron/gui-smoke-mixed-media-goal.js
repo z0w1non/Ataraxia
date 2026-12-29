@@ -1,6 +1,44 @@
+// 探索先の設定確認とファイル選択を合成データで検証する。
+export async function inspectMediaModelSearch() {
+  const find = selector => document.querySelector(selector);
+  const failed = stage => { throw new Error('MEDIA_GOAL_SMOKE_FAILED:' + stage); };
+  const wait = async predicate => {
+    const deadline = Date.now() + 7000;
+    while (Date.now() < deadline) { if (await predicate()) return true; await new Promise(resolve => setTimeout(resolve, 25)); }
+    return false;
+  };
+    find('#settings-tab-media-generation').click();
+    find('[data-settings-subpage-button="media-models"]')?.click();
+    const searchField = find('#media-model-search-directories')?.closest('.ui-field');
+    const addDirectory = searchField?.querySelector('fieldset button');
+    if (!addDirectory) return failed('search-directory-control');
+    addDirectory.click();
+    if (!await wait(() => find('#settings-change-review').open)) return failed('add-review'
+      + ':disabled=' + addDirectory.disabled + ':inert=' + Boolean(addDirectory.closest('[inert]'))
+      + ':status=' + Boolean(searchField.querySelector('[role="status"]')?.textContent)
+      + ':configStatus=' + Boolean(find('#application-config-status')?.textContent)
+      + ':controlDisabled=' + find('#media-model-search-directories').disabled
+      + ':inputChanged=' + (find('#media-model-search-directories').value !== '[]'));
+    find('[data-settings-review="save"]').click();
+    if (!await wait(async () => (await window.ataraxia.configuration.get()).media_model_search_directories.length === 1
+        && !find('#media-model-file-list').disabled)) return failed('add-save');
+    const files = find('#media-model-file-list');
+    if (files.options.length < 2) return failed('file-list');
+    files.value = files.options[1].value; files.dispatchEvent(new Event('change', { bubbles: true }));
+    const removeDirectory = searchField.querySelector('li button');
+    if (!removeDirectory || !files.value) return failed('selection');
+    removeDirectory.click();
+    if (!await wait(() => find('#settings-change-review').open)) return failed('remove-review');
+    find('[data-settings-review="save"]').click();
+    if (!await wait(async () => (await window.ataraxia.configuration.get()).media_model_search_directories.length === 0
+        && !find('#media-model-file-list').disabled)) return failed('remove-save');
+    return true;
+}
+
 // 非表示 GUI 検証では合成例から効果音一件だけを実行する。
 export async function inspectMixedMediaGoal() {
   const find = selector => document.querySelector(selector);
+  const failed = stage => { throw new Error('MEDIA_GOAL_SMOKE_FAILED:' + stage); };
   const wait = async predicate => {
     const deadline = Date.now() + 7000;
     while (Date.now() < deadline) { if (await predicate()) return true; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -11,22 +49,31 @@ export async function inspectMixedMediaGoal() {
   const subpage = find('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
   if (!wasOpen) find('#settings-view-toggle').click();
   try {
-    find('#settings-tab-model-connection').click();
-    find('[data-settings-subpage-button="media"]')?.click();
-    if (!await wait(() => find('#mixed-goal-example').checkVisibility())) return false;
+    find('#settings-tab-media-generation').click();
+    find('[data-settings-subpage-button="automation"]')?.click();
+    if (!await wait(() => find('#mixed-goal-example').checkVisibility())) return failed('automation-page');
+    // 保存済み一覧の取得はローカル IPC のみで、外部照合を開始しない。
+    find('#remote-media-list').click();
+    if (!await wait(() => find('#remote-media-record').options.length > 0
+        && /\/ \d+$/u.test(find('#remote-media-status').textContent))) return failed('remote-list');
     find('#mixed-goal-example').click();
     const editor = find('#mixed-goal-plan');
-    if (!await wait(() => { try { return JSON.parse(editor.value).items.length === 65; } catch { return false; } })) return false;
+    if (!await wait(() => { try { return JSON.parse(editor.value).items.length === 65; } catch { return false; } })) return failed('example');
     const example = JSON.parse(editor.value);
+    const form = editor.closest('.ui-field')?.querySelector('.structured-json-form');
+    const budget = form?.querySelector('input[type="number"]');
+    if (!budget || !form.querySelector('select')) return failed('structured-form');
+    budget.value = '64'; budget.dispatchEvent(new Event('input', { bubbles: true }));
+    if (JSON.parse(editor.value).maxJobs !== 64 || JSON.parse(editor.value).items.length !== 65) return failed('budget');
     editor.value = JSON.stringify({ mode: 'active', maxJobs: 1, items: [example.items[35]] });
     find('#mixed-goal-save').click();
     if (!await wait(async () => (await window.ataraxia.mixedMediaGoal.read())?.plan.items.length === 1
-        && !find('#mixed-goal-run').disabled)) return false;
+        && !find('#mixed-goal-run').disabled)) return failed('goal-save');
     find('#mixed-goal-run').click();
     if (!await wait(async () => {
       const state = await window.ataraxia.mixedMediaGoal.read();
       return state?.plan.items[0].jobId && (await window.ataraxia.mixedMediaGoal.check(state.plan)).complete;
-    })) return false;
+    })) return failed('goal-run');
     return true;
   } finally {
     if (!wasOpen) find('#settings-close').click();
