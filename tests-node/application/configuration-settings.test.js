@@ -1,5 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { isValidLlamaCppStartupParameters } from '../../src/domain/llama-cpp-startup-parameters.js';
+
+test('複数設定は全項目を検証して一度だけ保存し、失敗時は変更しない', async () => {
+  const defaults = { context_compression: { trigger_tokens: 100, target_tokens: 50 } };
+  const saves = [];
+  const settings = createConfigurationSettings({ initial: defaults, defaults, save: async value => saves.push(value) });
+  await assert.rejects(settings.setMany([{ path: 'context_compression.trigger_tokens', value: 200 },
+    { path: 'context_compression.target_tokens', value: 0 }]));
+  await assert.rejects(settings.setMany([{ path: 'context_compression.target_tokens', value: 60 },
+    { path: 'context_compression.target_tokens', value: 70 }]));
+  assert.equal(saves.length, 0);
+  assert.deepEqual(settings.get(), defaults);
+  await settings.setMany([{ path: 'context_compression.trigger_tokens', value: 200 },
+    { path: 'context_compression.target_tokens', value: 80 }]);
+  assert.equal(saves.length, 1);
+  assert.deepEqual(settings.get().context_compression, { trigger_tokens: 200, target_tokens: 80 });
+});
+
+test('llama.cpp実行設定の初期化は自動ビルドと引数の自動調整を復元する', async () => {
+  const defaults = JSON.parse(await readFile(new URL('../../config.json', import.meta.url), 'utf8'));
+  const initial = structuredClone(defaults);
+  initial.llama_cpp = { build: 'vulkan', executable: 'custom.exe', startup_parameters: [{ name: 'threads', value: 4 }] };
+  const settings = createConfigurationSettings({ initial, defaults, save: async () => {} });
+  await settings.resetBackendExecution('llama-cpp');
+  const parameters = settings.get().llama_cpp.startup_parameters;
+  assert.deepEqual(parameters, []);
+  assert.equal(isValidLlamaCppStartupParameters(parameters), true);
+  assert.equal(settings.get().llama_cpp.build, 'auto');
+  assert.deepEqual(settings.get().connection_profiles, initial.connection_profiles);
+});
 
 test('Core生成方針は対応する値だけを保存する', async () => {
   const defaults = { core_generation_policy: 'structured' };
@@ -22,6 +53,29 @@ test('既定プロジェクト参照の改名は最新設定を保ち、無関�
   assert.equal(saves.length, 2);
 });
 import { createConfigurationSettings, mergeApplicationConfig } from '../../src/application/configuration-settings.js';
+
+test('実行設定の初期化は対象バックエンドだけを一度で保存する', async () => {
+  const defaults = {
+    koboldcpp: { paths: { install_directory: 'runtime/koboldcpp', executable: 'runtime/koboldcpp/koboldcpp.exe', model_file: 'default.gguf' }, startup_parameters: [{ name: 'threads', value: 0 }] },
+    llama_cpp: { build: 'cpu', executable: '', startup_parameters: [] },
+  };
+  const initial = structuredClone(defaults);
+  initial.koboldcpp.paths.model_file = 'selected.gguf';
+  initial.koboldcpp.paths.executable = 'custom.exe';
+  initial.koboldcpp.startup_parameters = [{ name: 'threads', value: 4 }];
+  initial.llama_cpp = { build: 'vulkan', executable: 'custom-llama.exe', startup_parameters: [{ name: 'threads', value: 4 }] };
+  const saves = [];
+  const settings = createConfigurationSettings({ initial, defaults, save: async value => saves.push(value) });
+  await assert.rejects(settings.resetBackendExecution('unknown'));
+  await settings.resetBackendExecution('koboldcpp');
+  assert.equal(saves.length, 1);
+  assert.equal(settings.get().koboldcpp.paths.model_file, 'selected.gguf');
+  assert.deepEqual(settings.get().llama_cpp, initial.llama_cpp);
+  assert.deepEqual(settings.get().koboldcpp.startup_parameters, defaults.koboldcpp.startup_parameters);
+  await settings.resetBackendExecution('llama-cpp');
+  assert.deepEqual(settings.get().llama_cpp, defaults.llama_cpp);
+  assert.equal(saves.length, 2);
+});
 
 test('生成表示の設定は範囲と刻みを検証して保存する', async () => {
   const defaults = { gui: { stream_fade_enabled: true, stream_interval_ms: 20, stream_fade_ms: 120 } };

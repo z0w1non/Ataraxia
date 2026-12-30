@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createReadStream } from 'node:fs';
@@ -89,7 +90,7 @@ async function gpu() {
 try {
   const executablePath = await realpath(path.resolve('runtime/koboldcpp/koboldcpp.exe'));
   if (await fingerprint(executablePath) !== '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9') throw new Error('Executable changed.');
-  const root = await realpath(process.env.MODELS_DIRECTORY);
+  const root = await realpath(readModelStorageDirectory());
   for (const [name, relative, sha] of models) {
     const model = await realpath(path.join(root, relative));
     if (path.relative(root, model).startsWith('..') || await fingerprint(model) !== sha) throw new Error('Model changed.');

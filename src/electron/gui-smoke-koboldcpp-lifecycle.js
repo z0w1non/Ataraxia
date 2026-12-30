@@ -18,6 +18,33 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
     const timeoutMs = deadline - Date.now();
     return timeoutMs > 0 ? waitForDom(predicate, { timeoutMs }) : Promise.resolve(Boolean(predicate()));
   };
+  const settings = await window.ataraxia.models.getSettings();
+  const originalId = settings.active_connection_profile_id;
+  const kobold = settings.connection_profiles.find(profile => profile.protocol === 'koboldcpp');
+  const selector = document.querySelector('#model-profile-select');
+  const save = document.querySelector('#model-settings-save-connection');
+  const panel = document.querySelector('[data-local-runtime-backend="koboldcpp"]');
+  const runtimeSelector = document.querySelector('#local-runtime-backend');
+  if (!kobold || !selector || !save || !panel || !runtimeSelector) throw new Error('KoboldCpp connection profile is unavailable.');
+  const originalRuntime = runtimeSelector.value;
+  const switchProfile = async id => {
+    selector.value = id;
+    selector.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!await waitUntil(() => !save.disabled, Date.now() + 5000)) throw new Error('Connection profile use is unavailable.');
+    save.click();
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const active = (await window.ataraxia.models.getSettings()).active_connection_profile_id;
+      if (active === id && await waitUntil(() => save.disabled, deadline)) return;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('Connection profile switch did not complete: ' + JSON.stringify({ requested: id, selected: selector.value, disabled: save.disabled }));
+  };
+  try {
+    if (originalId !== kobold.id) await switchProfile(kobold.id);
+    runtimeSelector.value = 'koboldcpp';
+    runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
+    if (panel.hidden) throw new Error('KoboldCpp runtime panel is unavailable.');
   const notification = document.querySelector('#project-status');
   const processStatus = document.querySelector('#koboldcpp-process-status');
   const processIndicator = document.querySelector('#koboldcpp-connection-indicator');
@@ -116,6 +143,10 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   if (!processStartedVisible || !processUnexpectedExitVisible || !processStartupFailureVisible)
     console.error('KoboldCpp lifecycle diagnostic: ' + JSON.stringify(diagnostics));
   return { processStartedVisible, processStoppedVisible, processStartupStopEnabled, processStartupStoppedVisible, processUnexpectedExitVisible, processStartupFailureVisible };
+  } finally {
+    try { if (originalId !== kobold.id) await switchProfile(originalId); }
+    finally { runtimeSelector.value = originalRuntime; runtimeSelector.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
 }
 
 export async function inspectMissingModelSelection(waitForDom) {

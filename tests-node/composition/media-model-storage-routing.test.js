@@ -22,7 +22,7 @@ test('新規モデルはモデル保存先を使い既存資産と再開先を�
   assert.equal((await router('comfyui-nvidia')).name, 'old');
   assert.equal(await router.partial('sdxl-base-1'), 'old-partial');
   root = null;
-  await assert.rejects(router('sdxl-base-1'), { code: 'MODELS_DIRECTORY_UNSET' });
+  await assert.rejects(router('sdxl-base-1'), { code: 'MODEL_STORAGE_DIRECTORY_UNSET' });
   assert.equal((await router('birefnet')).name, 'old');
 });
 

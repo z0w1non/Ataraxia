@@ -4,6 +4,7 @@ import { createAudioGalleryStorage } from '../platform/audio-gallery-storage.js'
 import { createGeneratedVideoStorage } from '../platform/generated-video-storage.js';
 import { createFfmpegMediaComposition } from '../platform/ffmpeg-media-composition.js';
 import { createMediaCompositionApplication } from '../application/media-composition.js';
+import { createFfmpegMediaExport } from '../platform/ffmpeg-media-export.js';
 
 // 欠損を除いた短いページでも、保存層の次位置があれば読み進める。
 async function listAllPages(store, signal) {
@@ -42,7 +43,12 @@ export function createMediaCompositionRuntime({ directory, canRead, authorizeSou
     if (sha256 !== ref.sha256) throw new Error('Composition source changed.');
     return { sha256, ...(record.path ? { path: record.path } : { bytes: record.bytes }) };
   }
-  return Object.freeze({ async verifySource(ref, options) { await readAuthorized(ref, options); return true; }, async list({ signal } = {}) {
+  return Object.freeze({ async verifySource(ref, options) { await readAuthorized(ref, options); return true; },
+    async exportSource(ref, settings, destination, { signal } = {}) {
+      const source = await readAuthorized(ref, { signal });
+      const exportMedia = createFfmpegMediaExport({ ffmpeg, ffprobe, outputRoot: directory, ...(run ? { run } : {}) });
+      return exportMedia(ref.kind, source, settings, destination, { signal, authorize: () => allowed(ref) });
+    }, async list({ signal } = {}) {
     const result = [];
     for (const [kind, store] of Object.entries(storage)) {
       signal?.throwIfAborted();

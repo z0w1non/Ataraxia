@@ -33,8 +33,13 @@ function normalizeNodeIds(graph) {
   const decode = bind(6, decodeId, 'VAEDecode');
   const sampler = bind(5, link(decode.samples), 'KSampler');
   bind(1, link(decode.vae), 'CheckpointLoaderSimple');
-  const modelId = link(sampler.model);
-  if (graph[modelId]?.class_type === 'LoraLoader') bind(20, modelId, 'LoraLoader');
+  let modelId = link(sampler.model);
+  const chain = [], seen = new Set();
+  while (graph[modelId]?.class_type === 'LoraLoader') {
+    if (seen.has(modelId)) throw new TypeError('Cyclic LoRA chain.');
+    seen.add(modelId); chain.push(modelId); modelId = link(graph[modelId].inputs?.model);
+  }
+  chain.reverse().forEach((id, index) => bind(index === 0 ? 20 : 1000 + index, id, 'LoraLoader'));
   let positive = sampler.positive, negative = sampler.negative;
   const conditioningId = link(positive);
   if (graph[conditioningId]?.class_type === 'ControlNetApplyAdvanced') {
@@ -107,13 +112,21 @@ export function inspectImageWorkflow(graph) {
     }
   }
   const assets = {};
-  let lora, control;
-  if (graph['20']) {
-    const input = graph['20'].inputs, filename = input.lora_name;
+  let control;
+  const loras = [];
+  for (let index = 0; ; index++) {
+    const node = graph[index === 0 ? '20' : String(1000 + index)];
+    if (!node) break;
+    const input = node.inputs, filename = input.lora_name;
     if (typeof filename !== 'string' || !/^[a-f0-9]{64}\.safetensors$/u.test(filename)) throw new TypeError('Invalid workflow LoRA.');
-    assets.lora = { sha256: filename.slice(0, 64), strength: input.strength_model };
-    lora = { id: 'selected', filename, strength: input.strength_model };
-    request.lora = { id: 'selected', strength: input.strength_model };
+    loras.push({ id: 'selected', filename, sha256: filename.slice(0, 64), strength: input.strength_model });
+  }
+  if (loras.length === 1) {
+    const { sha256, strength } = loras[0];
+    assets.lora = { sha256, strength }; request.lora = { id: 'selected', strength };
+  } else if (loras.length) {
+    assets.loras = loras.map(({ sha256, strength }) => ({ sha256, strength }));
+    request.loras = loras.map(({ id, strength }) => ({ id, strength }));
   }
   if (graph['23']) {
     const input = graph['23'].inputs, filename = graph['22'].inputs.control_net_name, referenceName = graph['21'].inputs.image;
@@ -124,7 +137,7 @@ export function inspectImageWorkflow(graph) {
     request.control = { id: control.id, imageId: control.imageId, strength: control.strength, start: control.start, end: control.end };
   }
   const expected = createComfyImageWorkflow(request, { checkpoint, outputPrefix: 'ataraxia-1234567890123456',
-    referenceName: graph?.['8']?.inputs?.image, lora, control });
+    referenceName: graph?.['8']?.inputs?.image, loras, control });
   Object.assign(expected['5'].inputs, { sampler_name: sampling.sampler, scheduler: sampling.scheduler });
   expected['7'].inputs.filename_prefix = prefix;
   if (JSON.stringify(canonical(graph)) !== JSON.stringify(canonical(expected))) throw new TypeError('Unsupported workflow structure.');

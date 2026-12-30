@@ -2,10 +2,10 @@ import { getModelDirectoryKind } from '../domain/koboldcpp-model-directories.js'
 import { resolveKoboldCppRuntimePaths } from '../composition/koboldcpp-runtime-paths.js';
 
 export function createRelatedDirectoryOpener({ pathApi, repositoryRoot, configurationRoot, getConfig,
-  getModelSettings, folderId, listProjects, listSessions, paths, projectRoot, inspectPath, openPath }) {
+  getModelSettings, getModelStorageDirectory, folderId, listProjects, listSessions, paths, projectRoot, inspectPath, openPath }) {
   return async function openRelatedDirectory(target) {
     if (!target || typeof target !== 'object' || Array.isArray(target)) throw new TypeError('Invalid directory target.');
-    const allowed = { resources: ['kind'], koboldcpp: ['kind'], model: ['kind', 'modelKind', 'index', 'directory'],
+    const allowed = { resources: ['kind'], 'model-storage': ['kind'], koboldcpp: ['kind'], model: ['kind', 'modelKind', 'index', 'directory'],
       background: ['kind', 'id'], project: ['kind', 'projectName'], session: ['kind', 'projectName', 'sessionId'] };
     if (!Object.hasOwn(allowed, target.kind) || Object.keys(target).some(key => !allowed[target.kind].includes(key))) {
       throw new TypeError('Invalid directory target.');
@@ -16,6 +16,8 @@ export function createRelatedDirectoryOpener({ pathApi, repositoryRoot, configur
       const user = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(config.resources_user ?? '') ? config.resources_user : 'default-user';
       directory = typeof config.resources_root === 'string' && config.resources_root.trim()
         ? pathApi.resolve(repositoryRoot, config.resources_root) : pathApi.join(repositoryRoot, 'data', user);
+    } else if (target.kind === 'model-storage') {
+      directory = getModelStorageDirectory?.();
     } else if (target.kind === 'koboldcpp') {
       directory = resolveKoboldCppRuntimePaths({ configurationRoot, settings: config.koboldcpp,
         assetName: 'koboldcpp.exe', pathApi }).installDirectory;

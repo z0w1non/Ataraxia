@@ -285,6 +285,36 @@ function hasTextComparisonAdapterBinding(controlId, sources) {
 }
 
 function hasMediaEditorBinding(controlId, sources) {
+  if (['video-generation-lora', 'video-generation-lora-strength', 'video-generation-lora-add'].includes(controlId)) {
+    return sources.some(item => item.name === 'video-generation-ui.js'
+      && item.source.includes("document.querySelector('#video-generation-lora')")
+      && item.source.includes("document.querySelector('#video-generation-lora-strength')")
+      && item.source.includes("document.querySelector('#video-generation-lora-add')")
+      && item.source.includes('connectAdditionalLoras('))
+      && sources.some(item => item.name === 'additional-loras-ui.js' && item.source.includes("add.addEventListener('click', onAdd)"));
+  }
+  if (controlId === 'conversation-generated-media-more') {
+    return sources.some(item => item.name === 'conversation-generated-media.js'
+      && item.source.includes("document.querySelector('#conversation-generated-media-more')")
+      && item.source.includes("more.addEventListener('click', onMore)"));
+  }
+  if (controlId === 'generated-image-lora-add' || controlId === 'agent-media-lora-add') {
+    const owner = controlId.startsWith('generated-image-') ? 'generated-images-ui.js' : 'agent-media-ui.js';
+    const lookup = owner === 'generated-images-ui.js' ? "element('lora-add')" : "find('lora-add')";
+    return sources.some(item => item.name === owner && item.source.includes(lookup)
+      && item.source.includes('connectAdditionalLoras('))
+      && sources.some(item => item.name === 'additional-loras-ui.js'
+        && item.source.includes("add.addEventListener('click', onAdd)"));
+  }
+  if (['agent-media-instruction', 'agent-media-proposal', 'agent-media-propose', 'agent-media-run', 'agent-media-cancel',
+    'agent-media-lora', 'agent-media-lora-strength'].includes(controlId)) {
+    return sources.some(({ name, source }) => name === 'agent-media-ui.js'
+      && source.includes("document.querySelector('#agent-media-' + id)")
+      && ["propose.addEventListener('click', onPropose)", "run.addEventListener('click', onRun)",
+        "cancel.addEventListener('click', onCancel)", "proposal.addEventListener('input', update)", 'api.propose(instruction.value)',
+        'api.run(request, getOriginSession())', "lora.addEventListener('change', applyToProposal)",
+        "strength.addEventListener('input', applyToProposal)"].every(route => source.includes(route)));
+  }
   const groups = [
     ['remote-media-ui.js', 'remote-media', ['origin', 'payload', 'cost', 'currency', 'id', 'record', 'list', 'next', 'submit', 'lookup', 'cancel', 'receive', 'abort'],
       ['[submit, perform(\'submit\')]', '[lookup, perform(\'lookup\')]', '[cancel, perform(\'cancel\')]', '[abort, () =>',
@@ -296,8 +326,8 @@ function hasMediaEditorBinding(controlId, sources) {
       ["form.addEventListener('submit', run)", "controls.styles.addEventListener('click', styles)", "controls.cancel.addEventListener('click', cancel)", "controls.part.addEventListener('change', changePart)", "controls.prompt.value", "controls[key].value"]],
     ['media-goal-ui.js', 'image-goal', ['plan', 'load', 'template', 'save', 'check', 'dispatch'],
       ["[load, onLoad]", "[template, onTemplate]", "[save, onSave]", "[check, onCheck]", "[dispatch, onDispatch]", "editor.value"]],
-    ['video-generation-ui.js', 'video-generation', ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video', 'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'jobs', 'retry'],
-      ["[elements.form, 'submit', submit]", "[elements.load, 'click', load]", "[elements.cancel, 'click', cancel]", "elements.prompt.value", "elements[key].value", "elements.image.value"]],
+    ['video-generation-ui.js', 'video-generation', ['form', 'model', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video', 'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'jobs', 'retry'],
+      ["[elements.form, 'submit', submit]", "[elements.load, 'click', load]", "[elements.cancel, 'click', cancel]", "model?.addEventListener('change', onModel)", "elements.prompt.value", "elements[key].value", "elements.image.value"]],
     ['media-composition-ui.js', 'media-composition', ['storyboard', 'manuscript', 'manuscript-seconds', 'manuscript-backend', 'manuscript-speaker', 'draft', 'story-prompt', 'generate-scene', 'generate-remaining', 'story-scene', 'prepare', 'load', 'source', 'duration', 'start', 'gain', 'scene', 'scene-number', 'replace-scene', 'audio-number', 'replace-audio', 'audio', 'subtitles', 'plan', 'run', 'cancel'],
       ["[storyScene, 'click', onStoryScene]", "[prepare, 'click', onPrepare]", "[load, 'click', onLoad]", "[source, 'change', update]", "[scene, 'click', add('scene')]", "[audio, 'click', add('audio')]", "[run, 'click', onRun]", "[cancel, 'click', onCancel]", "plan.value", "subtitles.value", "duration.value", "start.value", "gain.value"]],
   ];
@@ -645,6 +675,15 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
       'media-gallery-export-audio': ['exportAudio', 'saveSelectedAudio'] }[control.id];
     if (galleryAudioRoute && gallery.includes("document.querySelector('#" + control.id + "')")
         && gallery.includes(`${galleryAudioRoute[0]}?.addEventListener('click', ${galleryAudioRoute[1]})`)) return false;
+    const exportUi = rendererSources.find(({ name }) => name === 'media-export-ui.js')?.source ?? '';
+    const exportField = control.id?.match(/^media-export-(format|quality|width|height|fps|rate|channels|bitrate|depth|run)$/u)?.[1];
+    if (exportField && exportUi.includes("document.querySelector('#media-export-' + name)")
+        && exportUi.includes("'" + exportField + "'") && exportUi.includes("fields.run.addEventListener('click', onRun)")
+        && exportUi.includes("field.addEventListener('change', onChange)")
+        && gallery.includes('connectMediaExport({') && projectUi.includes('connectMediaGallery({')) return false;
+    const runtimeSettings = rendererSources.find(({ name }) => name === 'local-runtime-settings.js')?.source ?? '';
+    if (control.id === 'local-runtime-backend' && runtimeSettings.includes("document.querySelector('#local-runtime-backend')")
+        && runtimeSettings.includes("document.addEventListener('change'") && projectUi.includes('connectLocalRuntimeSettings(document')) return false;
     const lanControls = ['address', 'port', 'auto', 'cert', 'key', 'create-cert', 'export-cert', 'add', 'save', 'start', 'stop',
       'device-name', 'device-address', 'device-requests', 'issue', 'url', 'copy'];
     const lanUi = rendererSources.find(({ name }) => name === 'lan-web-ui.js')?.source ?? '';
@@ -662,6 +701,10 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
     if (control.id === 'media-caption-prompt'
         && /mediaCaptionPrompt\.value/u.test(projectUi)
         && /mediaCaptionRun\.addEventListener\('click'/u.test(projectUi)) return false;
+    const draftGroups = rendererSources.find(({ name }) => name === 'settings-draft-groups.js')?.source ?? '';
+    if (['startup-parameter-save', 'llama-startup-parameter-save'].includes(control.id)
+        && draftGroups.includes("document.querySelector('#" + control.id + "')")
+        && draftGroups.includes("button.addEventListener('click'") && projectUi.includes('createSettingsDraftGroups({')) return false;
     if (settingsTabsAreRouted && control.id.startsWith('settings-tab-')) return false;
     if (applicationConfigFieldsAreRouted && (control.id === 'gui-recent-sessions-max' || control.markup.includes('data-config-path='))) return false;
     const associatedForm = control.markup.match(/\bform="([^"]+)"/u)?.[1];

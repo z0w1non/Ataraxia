@@ -234,6 +234,9 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['src/platform/local-execution-resource-observation.js', 'platform/local-execution-resource-observation', 'GPU observation excludes software devices and tolerates unavailable loaders'],
+    ['scripts/model-storage-directory.js', 'platform/models-directory', '設定されたモデル取得先を読み、未指定と不正な設定を区別する'],
+    ['src/electron/video-edit-ipc.js', 'electron/video-edit-ipc', '動画編集IPCは選択済みの識別子だけを許可し派生元を維持する'],
     ['src/platform/windows-zip-inventory-extraction.js', 'application/llama-cpp-backend', 'Windows ZIP extraction rejects unsupported platforms before accessing files'],
     ['scripts/compare-cpu-media-processing.js', 'test-infrastructure/legacy-source-classification', 'CPUメディア比較の入口は明示した実行物と期限付き所有領域を要求する'],
     ['src/platform/lan-web-tls-material.js', 'platform/lan-web-tls-material', '生成した証明書と鍵は新規の専用領域にだけ保存する'],
@@ -249,6 +252,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/verify-media-memory-comparison.js', 'platform/local-backend-comparison-verification', '省メモリ実測入口は期限、所有台帳、資源照会と清掃を要求する'],
     ['scripts/verify-approved-video-transform.js', 'platform/media-composition-adapters', '動画変換実測入口は一件の期限付き実行と所有領域を要求する'],
     ['src/platform/ffmpeg-media-composition.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
+    ['src/platform/ffmpeg-media-export.js', 'platform/media-composition-adapters', '媒体書き出しは検証後だけ保存し、失敗時も所有領域を清掃する'],
     ['src/platform/ffmpeg-video-frames.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
     ['src/platform/media-goal-storage.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
     ['src/platform/remote-media-journal.js', 'platform/media-composition-adapters', 'メディアアダプターは所有領域と版を照合し、不正操作を拒否して清掃する'],
@@ -372,6 +376,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/legacy-project-copy.js', 'platform/legacy-project-scanner', 'preserves POSIX filenames containing backslashes during scan and copy'],
     ['src/platform/legacy-project-scanner.js', 'platform/legacy-project-scanner', 'scans legacy project trees without changing them and produces deterministic aggregate hashes'],
     ['src/platform/migrate-desktop-data.js', 'platform/migrate-desktop-data', '旧保存先を一度だけ移行し、既存データとリンクを保護する'],
+    ['src/platform/model-structure-inspection.js', 'platform/safetensors-inspection', '静的解析は形式とヘッダーを確認し破損・変更時は候補を返さない'],
     ['src/platform/model-file-system-adapter.js', 'platform/model-file-system-adapter', 'model filesystem adapter lists supported files recursively, sorts paths, and skips symbolic links'],
     ['src/platform/node-file-system-adapter.js', 'platform/node-file-system-adapter', 'session directory deletion is restricted to valid direct children and refuses active markers'],
     ['src/platform/node-media-capacity-adapter.js', 'platform/media-capacity-adapter', 'observes parent volume for missing paths and preserves unknown on access failure'],
@@ -719,7 +724,8 @@ test('追跡中製品JSONのpath項目はローカル参照または設定固有
         'default config paths and executable target are explicitly classified');
       const defaults = JSON.parse(source);
       assert.equal(Object.hasOwn(defaults.koboldcpp.paths, 'model_directory'), false,
-        'model directory is supplied through MODELS_DIRECTORY');
+        'model directory is configured separately from legacy KoboldCpp paths');
+      assert.equal(defaults.model_storage_directory, '');
       assert.equal(path.posix.normalize(defaults.koboldcpp.paths.executable),
         path.posix.join(defaults.koboldcpp.paths.install_directory, 'koboldcpp.exe'),
         'KoboldCpp executable is a runtime-installed target beneath its configured install directory');

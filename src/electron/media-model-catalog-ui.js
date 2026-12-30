@@ -40,6 +40,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     move.disabled = busy || !models.find(item => item.id === list.value)?.locations?.[Number(location.value)]?.owned
       || location.value === '';
   }
+  const hint = analysis => (analysis?.candidates ?? []).map(item => format('model_structure_' + item.kind)).filter(Boolean).join(' / ');
   function show(key) { if (!disposed) status.textContent = format(key); }
   async function loadFiles() {
     const request = ++fileRequest, selected = fileList.value;
@@ -49,13 +50,21 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
       if (disposed || request !== fileRequest) return;
       const empty = document.createElement('option'); empty.value = ''; empty.textContent = '—';
       fileList.replaceChildren(empty, ...files.map(file => {
-        const option = document.createElement('option'); option.value = file.id; option.textContent = file.name; return option;
+        const option = document.createElement('option'); option.value = file.id; option.textContent = file.name + (hint(file.analysis) ? ' · ' + hint(file.analysis) : ''); option.modelAnalysis = file.analysis; return option;
       }));
       if (files.some(file => file.id === selected)) fileList.value = selected;
     } catch { if (!disposed && request === fileRequest) { fileList.replaceChildren(); show('gui_media_catalog_failed'); } }
     finally { if (!disposed && request === fileRequest) { loadingFiles = false; controls(busy); } }
   }
-  const onFileChange = () => { controls(busy); status.textContent = ''; };
+  const onFileChange = () => {
+    controls(busy); status.textContent = '';
+    const candidates = fileList.selectedOptions?.[0]?.modelAnalysis?.candidates ?? [];
+    const kind = candidates.length === 1 ? candidates[0].kind : null;
+    if (candidates[0]?.confidence === 'high' && ['image', 'lora', 'controlnet', 'upscale'].includes(kind)
+        && !(kind === 'lora' && byId('kind').value === 'video-lora')) byId('kind').value = kind;
+    if (candidates.length) status.textContent = format('model_structure_suggestion',
+      hint(fileList.selectedOptions[0].modelAnalysis), format('model_structure_confidence_' + candidates[0].confidence));
+  };
   const onFileRefresh = () => { void loadFiles(); };
   async function load() {
     const selected = list.value;

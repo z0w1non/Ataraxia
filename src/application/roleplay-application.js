@@ -1,6 +1,6 @@
 import { expandRoleplayTags, resolveRoleplaySelection } from '../domain/roleplay.js';
 
-export function createRoleplayApplication({ store, getSelection, setSelection }) {
+export function createRoleplayApplication({ store, getSelection, setSelection, setWorkflowSelection }) {
   const resolve = async (project, session) => {
     const [selection, profiles] = await Promise.all([getSelection(project, session), store.list()]);
     // 削除されたプロフィールは未選択として扱う。
@@ -19,6 +19,11 @@ export function createRoleplayApplication({ store, getSelection, setSelection })
       const profiles = await store.list();
       resolveRoleplaySelection(selection, profiles);
       return setSelection(project, session, { persona: selection.persona || '', character: selection.character || '' });
+    },
+    async setWorkflowSession(project, session, selection) {
+      if (typeof setWorkflowSelection !== 'function') throw new TypeError('Workflow selection port is required.');
+      resolveRoleplaySelection(selection, await store.list());
+      return setWorkflowSelection(project, session, { persona: selection.persona || '', character: selection.character || '' });
     },
     async promptForSession(project, session) {
       const { profiles } = await resolve(project, session);

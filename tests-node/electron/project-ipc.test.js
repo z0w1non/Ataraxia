@@ -46,7 +46,7 @@ test('設定参照IPCは信頼済みRendererから読み取り専用検索だけ
   } finally { dispose(); }
 });
 
-function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, openLogDirectory = async () => '', configurationSettings, configurationSettingReferenceApplication, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
+function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, llamaCppApplication, openLogDirectory = async () => '', configurationSettings, configurationSettingReferenceApplication, restartApplication, modelSettingsApplication: modelSettingsOverride, modelComparisonSaveApplication: modelComparisonOverride, followUpSuggestionsApplication: followUpOverride, relatedConversationSearchApplication: relatedSearchOverride, sessionSummaryApplication: sessionSummaryOverride, followUpConversation, getInterfaceLocale = () => ({ language: 'en', sourceLocale: { gui_ready: '準備完了' }, targetLocale: { gui_ready: 'Ready' } }) } = {}) {
   let modelAvailable = true;
   const handlers = new Map();
   const calls = [];
@@ -104,6 +104,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     getSettings() { modelSettingsCalls.push(['get']); return { thinking_enabled: true }; },
     async updateSettings(value) { modelSettingsCalls.push(['update', value]); return value; },
     async createProfile(value) { modelSettingsCalls.push(['create-profile', value]); return value; },
+    async resetProfiles() { modelSettingsCalls.push(['reset-profiles']); },
     async updateProfile(value) { modelSettingsCalls.push(['update-profile', value]); return value; },
     async deleteProfile(value) { modelSettingsCalls.push(['delete-profile', value]); return value; },
     async testConnection(value) { modelSettingsCalls.push(['test-connection', value]); return { success: true }; },
@@ -349,6 +350,7 @@ function setup(mcpServerApplication, { mcpCredentialVault, mcpOAuthTransactionAp
     koboldcppBuildSelectionApplication,
     koboldcppReleaseApplication,
     koboldcppProcessApplication,
+    llamaCppApplication,
     openLogDirectory,
     getMainWindow: () => window });
   const event = (url = 'file:///app/src/electron/index.html', senderId = 17, parent = null) => ({
@@ -713,7 +715,7 @@ test('routes installed KoboldCpp model inventory through trusted IPC and cleans 
   assert.equal(handlers.has('ataraxia:models:select-installed-koboldcpp-model-file'), false);
 });
 
-test('routes KoboldCpp process lifecycle only through trusted IPC and stops it on disposal', async () => {
+test('routes KoboldCpp process lifecycle only through trusted IPC and leaves process shutdown to the application lifecycle', async () => {
   const calls = [];
   const { handlers, event, dispose } = setup(null, { koboldcppProcessApplication: {
     async start() { calls.push('start'); return { state: 'running', pid: 42 }; },
@@ -725,8 +727,24 @@ test('routes KoboldCpp process lifecycle only through trusted IPC and stops it o
   await assert.rejects(handlers.get('ataraxia:models:stop-koboldcpp')(event('https://untrusted.test/')));
   assert.deepEqual(calls, ['start', 'status']);
   dispose(); await Promise.resolve();
-  assert.deepEqual(calls, ['start', 'status', 'stop']);
+  assert.deepEqual(calls, ['start', 'status']);
   assert.equal(handlers.has('ataraxia:models:start-koboldcpp'), false);
+});
+
+test('ウィンドウのIPC破棄は起動中の別バックエンドを停止しない', async () => {
+  const stops = [];
+  const process = id => ({
+    start: async () => ({}), getStatus: () => ({ state: 'starting' }),
+    stop: async () => { stops.push(id); throw new Error('Another local backend is running.'); },
+  });
+  const { handlers, dispose } = setup(null, {
+    koboldcppProcessApplication: process('koboldcpp'), llamaCppApplication: process('llama-cpp'),
+  });
+  dispose();
+  await Promise.resolve();
+  assert.deepEqual(stops, []);
+  assert.equal(handlers.has('ataraxia:models:stop-llama-cpp'), false);
+  assert.equal(handlers.has('ataraxia:models:stop-koboldcpp'), false);
 });
 
 test('KoboldCppの起動失敗は信頼済みIPCへ構造化診断を返す', async () => {

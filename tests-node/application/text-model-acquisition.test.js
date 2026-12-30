@@ -32,3 +32,44 @@ test('取得取消は実行中の取得へ伝播する', async () => {
   const operation = app.install('id'); await ready; app.cancel();
   await assert.rejects(operation, { name: 'AbortError' });
 });
+
+import { runInitialSetup } from '../../src/application/initial-setup.js';
+import { planSetupAssets, setupFeatures } from '../../src/domain/initial-setup-plan.js';
+
+test('初期セットアップは共有資産を重複させず既存資産を再取得せずに設定する', async () => {
+  const assets = planSetupAssets(['image', 'video', 'transcription', 'embedding']).map(item => item.id);
+  assert.equal(assets.filter(id => id === 'comfyui-nvidia').length, 1);
+  assert.equal(assets.filter(id => id === 'ffmpeg-windows').length, 1);
+  assert.equal(planSetupAssets(setupFeatures.map(item => item.id)).length, 19);
+  assert.throws(() => planSetupAssets(['unknown']), TypeError);
+  const calls = [];
+  const ports = {
+    inspectBackend: async id => { calls.push('inspect:' + id); return { installed: false }; },
+    installBackend: async id => calls.push('install:' + id),
+    previewText: async index => { calls.push('preview:' + index); return { id: 'review', sha256: 'verified' }; },
+    installText: async id => calls.push('text:' + id),
+    selectBackend: async id => calls.push('select:' + id),
+    inspectAsset: async id => ({ installed: id === 'nomic-embed-text-v15-q8' }),
+    installAsset: async id => { calls.push('asset:' + id); return { ok: true }; },
+    registerAsset: async id => calls.push('register:' + id),
+  };
+  await runInitialSetup({ backend: 'koboldcpp', modelIndex: 2,
+    assets: ['ffmpeg-windows', 'nomic-embed-text-v15-q8'] }, ports);
+  assert.deepEqual(calls, ['inspect:koboldcpp', 'install:koboldcpp', 'preview:2', 'text:review',
+    'select:koboldcpp', 'asset:ffmpeg-windows', 'register:nomic-embed-text-v15-q8']);
+  await assert.rejects(runInitialSetup({ backend: 'llama-cpp', modelIndex: 2,
+    assets: ['kobold-whisper-small-q5'] }, ports), TypeError);
+  const abort = new AbortController();
+  await assert.rejects(runInitialSetup({ backend: 'llama-cpp', modelIndex: 2, assets: [] },
+    { ...ports, installBackend: async () => abort.abort() }, { signal: abort.signal }), { name: 'AbortError' });
+});
+
+test('取得後の選択は検証済みファイルだけを対象にし失敗時は実行しない', async () => {
+  const calls = [];
+  const app = createTextModelAcquisition({ catalog: [{ file: 'x.gguf', sha256: 'hash', bytes: 4 }],
+    getDirectory: () => '/models', checkSpace: async () => true, observeResources: async () => ({}),
+    createId: () => 'id', inspect: async () => ({}), download: async () => { calls.push('download'); return 'installed'; } });
+  const preview = app.previewCatalog(0);
+  await app.install(preview.id, { onInstalled: value => calls.push(value) });
+  assert.deepEqual(calls, ['download', { directory: '/models', file: 'x.gguf' }]);
+});

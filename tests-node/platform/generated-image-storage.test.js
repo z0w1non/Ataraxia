@@ -189,5 +189,10 @@ test('生成画像は検証して保存し、再読込と書出しで内容を�
     await assert.rejects(store.read('../outside'));
     await writeFile(path.join(root, saved.id + '.png'), Buffer.from('corrupt'));
     await assert.rejects(store.read(saved.id));
+    const loras = [{ id: 'first', strength: 0.5, sha256: 'b'.repeat(64) },
+      { id: 'second', strength: -0.2, sha256: 'c'.repeat(64) }];
+    const combined = await store.save({ ...input, loras });
+    assert.deepEqual((await store.read(combined.id)).metadata.loras, loras);
+    await assert.rejects(store.save({ ...input, loras: [{ ...loras[0], sha256: '' }] }), /fingerprint/u);
   } finally { isolated.cleanup(); }
 });

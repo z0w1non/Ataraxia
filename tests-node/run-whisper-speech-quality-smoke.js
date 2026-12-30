@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from '../scripts/model-storage-directory.js';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { execFile } from 'node:child_process';
@@ -43,7 +44,7 @@ async function inspectResponseShape(response) {
 }
 
 // 明示指定した既存資産だけを使う。モデル取得と外部接続は行わない。
-const modelRoot = await realpath(process.env.MODELS_DIRECTORY ?? '');
+const modelRoot = await realpath(readModelStorageDirectory());
 const model = await realpath(path.join(modelRoot, 'whisper', 'small-ggml', 'ggml-small.bin'));
 const relative = path.relative(modelRoot, model);
 assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative));

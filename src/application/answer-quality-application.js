@@ -30,13 +30,17 @@ export async function reviewAndRepairAnswer(options) {
   const preservedText = new Set();
   for (let attempt = 0; attempt <= 2; attempt++) {
     signal?.throwIfAborted();
-    const segments = segmentAnswer(current);
+    const attemptOptions = attempt ? { ...common, config: { ...common.config,
+      generation_seed_offset: ((common.config.generation_seed_offset ?? 0) + attempt * 1009) % 2_147_483_648 } } : common;
+    const initialSegments = options.initialSegments;
+    const segments = current === answer && Array.isArray(initialSegments) && initialSegments.length <= 128
+      && initialSegments.map(segment => segment.text).join('') === current ? structuredClone(initialSegments) : segmentAnswer(current);
     const failures = [], protectedSegmentIds = [], outcomes = [];
     // 各項目の判定を独立したモデル呼び出しに分け、他の判定への追従を抑える。
     for (const check of plan.checks) {
       const checks = [check];
       const context = { request, answer: current, segments, evidence, history, checks, roleplay: plan.roleplay, conditions: plan.conditions };
-      const review = await executeRole({ ...common, role: createAnswerQualityRole('review', checks, segments), input: context,
+      const review = await executeRole({ ...attemptOptions, role: createAnswerQualityRole('review', checks, segments), input: context,
         validateResult: value => validateAnswerQualityReview(value, checks, segments) });
       const assessment = validateAnswerQualityReview(review, checks, segments);
       failures.push(...assessment.failures);
@@ -63,9 +67,25 @@ export async function reviewAndRepairAnswer(options) {
     const input = { request, answer: current, segments, evidence, history, checks: selected.map(({ id }) => plan.checks.find(check => check.id === id)),
       roleplay: plan.roleplay, conditions: plan.conditions,
       failures: selected, protected_segment_ids: [...new Set(protectedSegmentIds)] };
-    const repair = await executeRole({ ...common, role: createAnswerQualityRole('repair', selected, segments), input,
-      validateResult: value => applyAnswerQualityPatches(current, value.patches, selected, protectedSegmentIds, segments) });
-    const updated = applyAnswerQualityPatches(current, repair.patches, selected, protectedSegmentIds, segments);
+    let repair, updated;
+    try {
+      repair = await executeRole({ ...attemptOptions, role: createAnswerQualityRole('repair', selected, segments), input,
+        validateResult: value => applyAnswerQualityPatches(current, value.patches, selected, protectedSegmentIds, segments) });
+      updated = applyAnswerQualityPatches(current, repair.patches, selected, protectedSegmentIds, segments);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error?.code !== 'ANSWER_QUALITY_PATCH_INVALID' || !selected.some(item => item.segment_id)) throw error;
+      // 局所置換を作れない場合は原文を保持して不足や訂正を追記し、全項目を再検査する。
+      const additions = selected.map(item => ({ ...item, segment_id: '',
+        feedback: item.feedback + ' Preserve the complete answer and append the needed correction or missing result.' }));
+      const preserved = segments.map(segment => segment.id);
+      const retryOptions = { ...attemptOptions, config: { ...attemptOptions.config,
+        generation_seed_offset: ((attemptOptions.config.generation_seed_offset ?? 0) + 2017) % 2_147_483_648 } };
+      repair = await executeRole({ ...retryOptions, role: createAnswerQualityRole('repair', additions, segments),
+        input: { ...input, failures: additions, protected_segment_ids: preserved },
+        validateResult: value => applyAnswerQualityPatches(current, value.patches, additions, preserved, segments) });
+      updated = applyAnswerQualityPatches(current, repair.patches, additions, preserved, segments);
+    }
     if ([...preservedText].some(text => !updated.includes(text))) {
       throw Object.assign(new Error('Repair changed previously accepted content.'), { code: 'ANSWER_QUALITY_PATCH_INVALID' });
     }

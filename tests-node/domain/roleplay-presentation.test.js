@@ -1,9 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertRoleplayFormat, assertRoleplayFormatEvidence, assertRoleplayFormatPart, compileRoleplayFormat, createRoleplayFormatPartRole, createRoleplayFormatSources, createRoleplayPresentationSchema, matchesRoleplayOrder, normalizeRoleplayPresentation } from '../../src/domain/roleplay-presentation.js';
+import { assertRoleplayFormat, assertRoleplayFormatEvidence, assertRoleplayFormatPart, compileRoleplayFormat, createRoleplayFormatPartRole, createRoleplayFormatSources, createRoleplayPresentationSchema, matchesRoleplayOrder, normalizeRoleplayPresentation, resolveRoleplaySeparator, selectRoleplayFormatSource } from '../../src/domain/roleplay-presentation.js';
 
 const schema = { type: 'object', additionalProperties: false, required: ['result', 'role_text', 'response_text'],
   properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } } };
+
+test('書式の引用は選択元の実在する範囲に限定し区間の区切りと混同しない', () => {
+  const sources = createRoleplayFormatSources({ current: '台詞を「」で囲む。区間は「|」で区切る。' });
+  const selected = { source_id: 'P1', quote: '台詞を「」で囲む。' };
+  assert.equal(selectRoleplayFormatSource(selected, sources)[0].text, selected.quote);
+  assert.throws(() => selectRoleplayFormatSource({ ...selected, quote: '存在しない指定' }, sources));
+  assert.equal(resolveRoleplaySeparator('*', selected, sources), '\n');
+  assert.equal(resolveRoleplaySeparator('|', { source_id: 'P2', quote: '区間は「|」で区切る。' }, sources), '|');
+  assert.equal(resolveRoleplaySeparator('|', { source_id: 'none', quote: '' }, sources), '\n');
+});
 
 test('書式判断は入力の出典IDと区切りを検証する', () => {
   const sources = createRoleplayFormatSources({ current: '案内して。', conditions: [
@@ -90,4 +100,26 @@ test('Coreの提示形式を各段落に適用しモデルに区切りを再生�
   ] } }, schema, dialogueOnly).response_text, '「こちらです。」');
   assert.throws(() => assertRoleplayFormat({ ...format, narration_template: '*' }));
   assert.throws(() => assertRoleplayFormat({ ...format, dialogue_template: '{text}{text}' }));
+});
+
+test('別の区間の囲みを含む文と空の区間を拒否する', () => {
+  const format = { dialogue_template: '「{text}」', narration_template: '*{text}*', separator: '\n',
+    voice: '', dialogue_policy: 'required', narration_policy: 'optional' };
+  const value = text => ({ result: 'ok', role_text: '', presentation: { segments: [{ kind: 'dialogue', text }] } });
+  assert.throws(() => normalizeRoleplayPresentation(value('*桟橋を示す*'), schema, format), { code: 'ROLEPLAY_SEGMENT_INVALID' });
+  assert.throws(() => normalizeRoleplayPresentation(value('   '), schema, format), { code: 'ROLEPLAY_SEGMENT_INVALID' });
+  assert.equal(normalizeRoleplayPresentation(value('「こちらです。」'), schema, format).response_text, '「こちらです。」');
+  assert.equal(normalizeRoleplayPresentation(value('こちらです。'), schema, format).response_text, '「こちらです。」');
+});
+
+test('回答検査には描画した区間と区間種別を欠落なく渡す', () => {
+  const format = { dialogue_template: '「{text}」', narration_template: '*{text}*', separator: '\n',
+    voice: '', dialogue_policy: 'required', narration_policy: 'optional' };
+  const value = { result: 'ok', role_text: '案内', presentation: { segments: [
+    { kind: 'narration', text: '桟橋を示す。手を下ろす。' }, { kind: 'dialogue', text: 'こちらです。お進みください。' }] } };
+  let segments;
+  const result = normalizeRoleplayPresentation(value, schema, format, value => { segments = value; });
+  assert.deepEqual(segments.map(({ kind }) => kind), ['narration', 'dialogue']);
+  assert.equal(segments.map(({ text }) => text).join(''), result.response_text);
+  assert.equal(segments.length, 2);
 });

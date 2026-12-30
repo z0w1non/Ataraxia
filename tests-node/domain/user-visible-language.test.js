@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertUserVisibleLanguage } from '../../src/domain/user-visible-language.js';
 
+test('英語指定では日本語中の英字だけで言語検査を通さない', () => {
+  assert.throws(() => assertUserVisibleLanguage({ response_text: '北行きは桟橋Bから出ます。' }, 'English', 'answer'),
+    { code: 'ROLE_OUTPUT_LANGUAGE_MISMATCH' });
+  assert.doesNotThrow(() => assertUserVisibleLanguage({ response_text: 'Please go to pier B.' }, 'English', 'answer'));
+  assert.doesNotThrow(() => assertUserVisibleLanguage({ response_text: '180' }, 'English', 'answer'));
+});
+
 test('設定言語と異なる要約と回答を拒否する', () => {
   for (const [output, language] of [
     [{ role_text: 'Completed.' }, 'Japanese'],

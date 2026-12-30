@@ -27,6 +27,7 @@ import { isModelRejectionCategory } from '../domain/model-rejection-category.js'
 import { getWorkflowEvidenceProvenance, withWorkflowEvidenceProvenance } from '../domain/workflow-evidence-provenance.js';
 import { createPendingWorkflowClarification, resolvePendingWorkflowClarification } from './workflow-clarification-application.js';
 import { MAX_WORKFLOW_CLARIFICATION_QUESTIONS } from '../domain/workflow-clarification.js';
+import { createConversationSelectorRole, selectConversationContext } from './conversation-context-selection.js';
 
 const sessionIdPattern = /^session-[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const internalRoleIds = new Set(['core', 'router', 'context_compressor', 'session_namer', 'reporter', 'charactor', 'answer']);
@@ -403,6 +404,29 @@ export function createWorkflowExecutionApplication(dependencies) {
       if (resume && currentTask.goal !== request) {
         throw Object.assign(new Error('A resumed workflow must use the request persisted in its task.'), { code: 'WORKFLOW_RESUME_REQUEST_MISMATCH' });
       }
+      const contextSize = config.override?.context_size;
+      const responseTokens = config.override?.max_tokens ?? config.override?.max_completion_tokens;
+      const originalConversationMessages = conversationMessages;
+      if (conversationMessages.length && typeof countTokens === 'function'
+          && Number.isSafeInteger(contextSize) && Number.isSafeInteger(responseTokens)) {
+        // 履歴は検証と回答の入力にも複製されるため、利用可能枠の一部を割り当てる。
+        const tokenBudget = Math.floor((contextSize - responseTokens) / 4);
+        const responseParameter = config.override.max_tokens === undefined ? 'max_completion_tokens' : 'max_tokens';
+        const selectorConfig = { ...structuredClone(config), context_compression: { enabled: false },
+          generation_profiles: { enabled: false }, roleplay: undefined, project_common_prompt: undefined,
+          session_common_prompt: undefined, agent_common_prompt: undefined, agent_profile_prompt: undefined, prompt_components: [],
+          override: { ...structuredClone(config.override), [responseParameter]: Math.min(responseTokens, 512) } };
+        delete selectorConfig.override[responseParameter === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens'];
+        conversationMessages = await selectConversationContext({ messages: conversationMessages, request, tokenBudget, signal,
+          countText: value => countTokens(structuredClone(config), value, { signal }),
+          selectBatch: async (items, goal) => {
+            const result = await timedExecuteRole({ role: createConversationSelectorRole(items.length), availableRoles: structuredClone(currentTask.roles),
+              input: { goal, context: JSON.stringify(items) }, config: selectorConfig, conversationMessages: [],
+              ...(signal ? { signal } : {}) });
+            return [...new Set(result.indices)];
+          } });
+      }
+      const conversationContextReduced = conversationMessages !== originalConversationMessages;
       const legacyMedia = !continueReporter && mediaAttachments === undefined && currentTask.request_media_paths === undefined;
       const selectedMedia = mediaAttachments === undefined
         ? (continueReporter || currentTask.request_media_paths === undefined || currentTask.goal !== request ? [] : currentTask.request_media_paths) : mediaAttachments;
@@ -558,6 +582,11 @@ export function createWorkflowExecutionApplication(dependencies) {
               throw Object.assign(new Error('Return an array of available work roles within the configured limit.'),
                 { code: 'WORKFLOW_INVALID' });
             }
+            if (roles.length && Array.isArray(candidate?.interpretation?.modes)
+                && !candidate.interpretation.modes.includes('work')) {
+              throw Object.assign(new Error('Work roles require a distinct requested work outcome. For conversation or roleplay alone, return no work roles.'),
+                { code: 'WORKFLOW_INVALID' });
+            }
             const workRoles = currentTask.roles.filter(role => !internalRoleIds.has(role.id));
             if (roles.some(item => !workRoles.some(role => role.id === item?.role)
                 || typeof item.display_name !== 'string' || !item.display_name.trim())) {
@@ -625,6 +654,7 @@ export function createWorkflowExecutionApplication(dependencies) {
             ...(isFinalAnswerRole(stage.role) ? { qualityReview: true,
               onAnswerQuality: value => { entry.answer_quality = structuredClone(value); } } : {}),
             conversationMessages: structuredClone(conversationMessages),
+            ...(conversationContextReduced ? { conversationContextReduced: true } : {}),
             config: structuredClone(reporterLanguage ? { ...config, user_output_language: reporterLanguage } : config),
             ...(signal ? { signal } : {}),
             ...(continueReporter ? { trailingUserMessage: request } : {}),

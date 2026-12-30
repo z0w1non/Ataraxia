@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createModelCompletionConfig } from '../../src/platform/model-completion-config.js';
+import { createModelCompletionConfig, withOwnedModelProfile } from '../../src/platform/model-completion-config.js';
+import { completionWireRequest } from '../../src/domain/model-request-parameters.js';
+
+test('管理種別はトークナイザーと独立して生成要求へ反映する', () => {
+  const active = settings.connection_profiles[0];
+  const config = createModelCompletionConfig(appConfig, { ...settings, connection_profiles: [{
+    ...active, protocol: 'openai-chat-completions', local_backend: 'llama-cpp', token_count_request_format: 'messages',
+  }] });
+  assert.equal(config.local_backend, 'llama-cpp');
+  assert.deepEqual(completionWireRequest(config, { repetition_penalty: 1.2 }), { repeat_penalty: 1.2 });
+  assert.deepEqual(completionWireRequest({ ...config, local_backend: 'external', token_count_request_format: 'llama-cpp' },
+    { repetition_penalty: 1.2 }), { repetition_penalty: 1.2 });
+});
+
+test('所有先が一致する場合だけ生成方針に起動モデルを渡す', () => {
+  const config = Object.freeze({ api_server: 'http://127.0.0.1:5001', model_id: 'server-alias' });
+  const identity = { host: '127.0.0.1', port: 5001, model_id: 'model.gguf' };
+  assert.equal(withOwnedModelProfile(config, null), config);
+  assert.equal(withOwnedModelProfile(config, { ...identity, port: 5002 }), config);
+  assert.equal(withOwnedModelProfile(config, { ...identity, host: 'localhost' }), config);
+  assert.deepEqual(withOwnedModelProfile(config, identity), { ...config, generation_profile_model_id: 'model.gguf' });
+});
 
 test('Core専用生成方針を検証してモデル実行設定へ渡す', () => {
   const settings = { server: { host: '127.0.0.1', port: 5001, protocol: 'koboldcpp', generate_path: '/v1/chat/completions' } };

@@ -50,12 +50,12 @@ test('Electron startup follows the legacy automatic KoboldCpp acquire-and-start 
 test('KoboldCpp起動は設定画面と同じ既定設定フォールバックを使う', () => {
   assert.match(main, /const modelSettings = appConfig\.koboldcpp/u,
     '画面初期化はconfig.json内の統合モデル設定を使ってください');
-  assert.match(main, /getSettings:\s*async \(\) => structuredClone\(appConfig\.koboldcpp\)/u,
+  assert.match(main, /getSettings:\s*async \(\) => applyKoboldExecutionResources\(structuredClone\(appConfig\.koboldcpp\)/u,
     '起動処理は画面設定と同じconfig内のモデル設定を使ってください');
   const processStart = main.indexOf('const koboldcppProcessService = createKoboldCppProcessApplication(');
   assert.ok(processStart >= 0);
   const processComposition = main.slice(processStart, processStart + 2600);
-  assert.match(processComposition, /getSettings:\s*async \(\) => structuredClone\(appConfig\.koboldcpp\)/u,
+  assert.match(processComposition, /getSettings:\s*async \(\) => applyKoboldExecutionResources\(structuredClone\(appConfig\.koboldcpp\)/u,
     '起動処理は利用者設定が未作成でも統合済み既定設定を使う必要があります');
   assert.match(processComposition, /resolveApplicationModelsDirectory\(\)/u,
     'モデルdirectoryは一覧と同じ参照元から取得する必要があります');

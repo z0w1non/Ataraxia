@@ -154,7 +154,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     hashText: hashUtf8Sha256, testRegex: createNodeBoundedRegexMatcher(),
   });
 
-  const initialModelsDirectory = resolveModelsDirectory({ pathApi });
+  const initialModelsDirectory = resolveModelsDirectory({ pathApi, defaultDirectory: pathApi.join(userDataRoot, 'models') });
   if (initialModelsDirectory) {
     for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
       defaults.koboldcpp.paths[key] = [initialModelsDirectory];
@@ -467,7 +467,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
       }
       const sessionPreset = await sessionModelParameterPresetApplication.getSnapshot(input.projectName, input.sessionId);
       const { config } = await scopedModelParameters.resolve({ project: input.projectName, session: input.sessionId,
-        config: getCompletionConfig(), sessionPreset, request: input.requestParameters });
+        config: getCompletionConfig(), sessionPreset, request: input.requestParameters, seedOffset: input.generationSeedOffset });
       return (lockHeld ? workflowApplication.withExecutionLockHeld : workflowApplication)({
         ...input, config: { ...config,
           core_workflow_enabled: input.answerOnly ? false : applicationConfig.core_workflow_enabled !== false },

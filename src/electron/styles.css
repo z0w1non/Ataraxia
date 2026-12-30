@@ -434,6 +434,7 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
 .structured-definition-row.settings-reorder-item { min-block-size: 4rem; padding-inline-start: 3.5rem; }
 .schema-array-complex > details > summary { cursor: pointer; }
 .roleplay-icon-preview { width: 5rem; height: 5rem; object-fit: contain; }
+.roleplay-standing-preview { display: block; max-width: 100%; max-height: 45vh; object-fit: contain; }
 #gui-background-status:empty { display: none; }
 
 .session-hover-preview {
@@ -813,6 +814,61 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
 #settings-navigation [role="tab"][data-icon="import"]::before { mask-image: url("../../assets/ui-icons/import.svg"); }
 #settings-navigation [role="tab"][data-icon="search"]::before { mask-image: url("../../assets/ui-icons/search.svg"); }
 #settings-content, #settings-content > section { min-width: 0; }
+
+/* 設定のラベルと単一入力は同じ行に置き、狭い幅では折り返す。 */
+#settings-content :is(.ui-field, .display-setting-control):not(.model-parameter-field):has(> label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)),
+#settings-content label.ui-field:not(.structured-design-field, .model-parameter-field):has(> :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]))) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--field-gap) var(--group-gap);
+}
+#settings-content :is(.ui-field, .display-setting-control):not(.model-parameter-field):has(> label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) > :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control),
+#settings-content label.ui-field:not(.structured-design-field, .model-parameter-field) > :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"])) {
+  flex: 1 1 12rem;
+  min-width: min(12rem, 100%);
+  width: auto;
+}
+#settings-content :is(.ui-field, .display-setting-control):not(.model-parameter-field):has(> label + :is(select, input, .select-file-control)) > :is(p, textarea, .ui-disclosure) {
+  flex-basis: 100%;
+}
+
+/* 同じまとまりのラベル列を共有し、入力の開始位置を揃える。 */
+#settings-content { container: settings-content / inline-size; }
+#settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]):has(> .ui-field > label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) {
+  display: grid;
+  grid-template-columns: fit-content(38%) minmax(0, 1fr);
+  column-gap: var(--group-gap);
+}
+#settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]):has(> .ui-field > label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+#settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]) > .ui-field:not(.structured-design-field, .model-parameter-field):has(> label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: var(--group-gap);
+}
+#settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]) > .ui-field:not(.structured-design-field, .model-parameter-field):has(> label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) > label {
+  grid-column: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]) > .ui-field:not(.structured-design-field, .model-parameter-field):has(> label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) > :not(label) {
+  grid-column: 2;
+  min-width: 0;
+  width: 100%;
+}
+@container settings-content (max-width: 32rem) {
+  #settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]):has(> .ui-field > label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #settings-content :is(.ui-stack, form, fieldset.settings-group, .ui-disclosure[data-static-group]) > .ui-field:not(.structured-design-field, .model-parameter-field):has(> label + :is(select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .select-file-control)) > :not(label) {
+    grid-column: 1;
+  }
+}
+
 /* 設定内の項目間隔は親で管理し、ラベルと入力は ui-field でまとめる。 */
 #settings-content > section,
 #settings-content :where(.ui-disclosure[data-static-group], form:has(> .ui-field), fieldset.settings-group) {
@@ -4106,6 +4162,14 @@ button:disabled, input:disabled, textarea:disabled, select:disabled,
   max-width: min(100%, 32rem);
   max-height: 24rem;
 }
+
+#conversation-generated-media[hidden] { display: none; }
+#conversation-generated-media-items { display: grid; gap: 0.75rem; }
+.conversation-generated-media-card { min-width: 0; }
+.conversation-generated-media-card p { overflow-wrap: anywhere; }
+.conversation-generated-media-card img,
+.conversation-generated-media-card video { max-width: min(100%, 32rem); max-height: 24rem; object-fit: contain; }
+.conversation-generated-media-card audio { max-width: 100%; }
 
 button[data-icon="link-disconnect"] { --ui-action-mask: url("../../assets/ui-icons/link-disconnect.svg"); }
 button[data-icon="translate"] { --ui-action-mask: url("../../assets/ui-icons/translate.svg"); }

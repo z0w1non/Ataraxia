@@ -19,7 +19,7 @@ test('画像ジョブの経過時間と推定残り時間は観測できる場�
 
 test('画像画面は条件を明示して生成し、保存済み条件を再利用できる', async () => {
   const names = ['compare', 'quality', 'quality-attempts', 'quality-seconds', 'quality-resources', 'form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-background-method', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'background-birefnet', 'queue', 'lora', 'lora-strength',
-    'control', 'control-image', 'control-strength', 'control-start', 'control-end',
+    'detailer', 'detailer-confidence', 'detailer-denoise', 'control', 'control-image', 'control-strength', 'control-start', 'control-end',
     'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'attach', 'status', 'jobs', 'retry-job', 'cancel-job'];
   const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
     addEventListener(event, fn) { this.listeners.set(event, fn); },
@@ -137,7 +137,7 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
 
 test('再表示した画像画面は実行中ジョブを一括監視し、読取失敗後も完了を通知する', async () => {
   const names = ['compare', 'form', 'model', 'workflow', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'series-denoise', 'postprocess-background', 'postprocess-background-method', 'postprocess-upscale', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'background-birefnet', 'queue', 'lora', 'lora-strength',
-    'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'attach', 'status', 'jobs', 'retry-job', 'cancel-job'];
+    'detailer', 'detailer-confidence', 'detailer-denoise', 'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'import', 'search', 'favorites', 'favorite', 'thumbnails', 'job-timing', 'list', 'preview', 'export', 'reuse', 'attach', 'status', 'jobs', 'retry-job', 'cancel-job'];
   const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
     addEventListener(event, fn) { this.listeners.set(event, fn); },
     removeEventListener(event) { this.listeners.delete(event); },

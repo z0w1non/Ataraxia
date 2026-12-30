@@ -3,7 +3,24 @@ import { birefnetSha256, createComfyBackgroundWorkflow, findBackgroundPixels, va
 import { validateImagePostprocessing } from '../../src/domain/image-postprocessing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createComfyImageWorkflow, validateComfyImageOutput } from '../../src/domain/comfy-image-workflow.js';
+import { createComfyImageWorkflow, imageLoras, matchesImageGenerationRequest, validateComfyImageOutput, validateImageDetailer } from '../../src/domain/comfy-image-workflow.js';
+
+test('顔補正は検証済み検出器のマスクだけを再生成して元画像へ合成する', () => {
+  const detailer = { id: 'anime-face-detector', confidence: 0.35, denoise: 0.4 };
+  assert.deepEqual(validateImageDetailer(detailer), detailer);
+  for (const invalid of [{ ...detailer, id: '../x' }, { ...detailer, confidence: 0 }, { ...detailer, denoise: 2 }]) {
+    assert.throws(() => validateImageDetailer(invalid));
+  }
+  const request = { prompt: 'portrait', width: 512, height: 512, steps: 20, cfg: 7, seed: 1, detailer };
+  const assets = { checkpoint: 'base.safetensors', outputPrefix: 'ataraxia-1234567890123456' };
+  assert.throws(() => createComfyImageWorkflow(request, assets));
+  const graph = createComfyImageWorkflow(request, { ...assets, detailer: { ...detailer, sha256: 'a'.repeat(64) } });
+  assert.equal(graph['30'].class_type, 'AtaraxiaFaceMask');
+  assert.deepEqual(graph['32'].inputs.mask, ['30', 0]);
+  assert.equal(graph['33'].inputs.denoise, 0.4);
+  assert.deepEqual(graph['35'].inputs.destination, ['6', 0]);
+  assert.deepEqual(graph['7'].inputs.images, ['35', 0]);
+});
 
 test('前景マスクの工程は固定し、背景除去の入力に任意のパスや設定を許可しない', () => {
   const imageId = '12345678-1234-4234-8234-123456789abc';
@@ -158,4 +175,29 @@ test('カスタム工程はLoRAとControlNetの接続と指紋を照合する', 
   assert.throws(() => inspectImageWorkflow(unsafe));
   const disconnected = structuredClone(graph); disconnected['5'].inputs.negative = ['3', 0];
   assert.throws(() => inspectImageWorkflow(disconnected));
+});
+
+test('複数 LoRA は順序と強度を保持して接続し独自工程から復元する', () => {
+  const loras = Array.from({ length: 25 }, (_, index) => ({ id: 'lora-' + index, strength: (index % 5 - 2) / 2,
+    filename: index.toString(16).padStart(64, '0') + '.safetensors' }));
+  const request = { prompt: 'sample', width: 64, height: 64, seed: 1, steps: 2, cfg: 5,
+    loras: loras.map(({ id, strength }) => ({ id, strength })) };
+  const graph = createComfyImageWorkflow(request, { checkpoint: 'model.safetensors',
+    outputPrefix: 'ataraxia-1234567890123456', loras });
+  assert.deepEqual(graph['1001'].inputs.model, ['20', 0]);
+  assert.deepEqual(graph['1001'].inputs.clip, ['20', 1]);
+  assert.deepEqual(graph['5'].inputs.model, ['1024', 0]);
+  assert.deepEqual(graph['2'].inputs.clip, ['1024', 1]);
+  const inspected = inspectImageWorkflow(graph);
+  assert.equal(inspected.assets.loras.length, 25);
+  assert.deepEqual(inspected.assets.loras.map(item => item.strength), request.loras.map(item => item.strength));
+  const metadata = { ...request, modelId: 'base', loras: loras.map(({ id, strength, filename }) => ({ id, strength, sha256: filename.slice(0, 64) })) };
+  assert.equal(matchesImageGenerationRequest(metadata, { ...request, modelId: 'base' }), true);
+  assert.equal(matchesImageGenerationRequest(metadata, { ...request, modelId: 'base', loras: [...request.loras].reverse() }), false);
+  const cyclic = structuredClone(graph); cyclic['1001'].inputs.model = ['1001', 0];
+  assert.throws(() => inspectImageWorkflow(cyclic));
+  assert.throws(() => imageLoras({ lora: request.loras[0], loras: request.loras }));
+  assert.throws(() => imageLoras({ loras: [{ id: 'bad', strength: 3 }] }));
+  assert.throws(() => createComfyImageWorkflow(request, { checkpoint: 'model.safetensors',
+    outputPrefix: 'ataraxia-1234567890123456', loras: loras.slice(1) }));
 });

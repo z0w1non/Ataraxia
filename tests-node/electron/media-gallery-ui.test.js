@@ -2,6 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectMediaGalleryEntries, connectMediaGallery } from '../../src/electron/media-gallery-ui.js';
 import { loadMediaPages } from '../../src/electron/media-page-loading.js';
+import { connectMediaExport } from '../../src/electron/media-export-ui.js';
+
+test('書き出し設定は媒体切替で項目を切り替え、選択素材と設定を渡す', async () => {
+  const names = ['format', 'quality', 'width', 'height', 'fps', 'rate', 'channels', 'bitrate', 'depth', 'run',
+    'quality-row', 'size-row', 'fps-row', 'rate-row', 'channels-row', 'bitrate-row', 'depth-row'];
+  const elements = new Map(names.map(name => [name, { value: '', listeners: new Map(),
+    addEventListener(key, fn) { this.listeners.set(key, fn); }, removeEventListener(key) { this.listeners.delete(key); },
+    replaceChildren() {} }]));
+  const source = { kind: 'image', id: 'image' }, status = {};
+  let entry = { type: 'image', id: 'image' }, request;
+  const ui = connectMediaExport({ document: { querySelector: key => elements.get(key.replace('#media-export-', '')),
+    createElement: () => ({}) }, selected: () => entry, status, format: key => key, isBusy: () => false,
+    api: { list: async () => [source], export: async input => { request = input; return 'out.jpeg'; } } });
+  const field = name => elements.get(name);
+  field('format').value = 'jpeg'; field('quality').value = '72'; field('format').listeners.get('change')();
+  await field('run').listeners.get('click')();
+  assert.equal(request.source, source); assert.equal(request.settings.format, 'jpeg'); assert.equal(request.settings.quality, 72);
+  entry = { type: 'video', id: 'video' }; ui.update();
+  assert.equal(field('fps-row').hidden, false); assert.equal(field('depth-row').hidden, true);
+  entry = { type: 'music', id: 'music' }; ui.update();
+  assert.equal(field('depth-row').hidden, false); assert.equal(field('size-row').hidden, true);
+  entry = { type: 'image', id: 'image' }; ui.update();
+  assert.equal(field('format').value, 'jpeg'); assert.equal(field('quality').value, '72');
+  ui.dispose();
+});
 
 test('メディア一覧は欠損で短いページの後も読み、不正な位置と重複を拒否する', async () => {
   const calls = [];

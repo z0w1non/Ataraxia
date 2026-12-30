@@ -56,7 +56,7 @@ test('プロジェクトと会話はsecondary-viewに属し、settings-panelとp
 });
 
 test('会話と設定の切替後に表示先の主要操作へキーボードfocusを移す', () => {
-  const declaration = projectUi.match(/function setPrimaryView\(view\) \{[\s\S]*?\n\}/u)?.[0];
+  const declaration = projectUi.match(/function setPrimaryView\(view, confirmed = false\) \{[\s\S]*?\n\}/u)?.[0];
   assert.ok(declaration, '画面切替の状態遷移関数を定義してください');
   const createElement = (disabled = false) => ({ hidden: false, disabled, attributes: {}, textContent: '', focusCount: 0,
     focus() { this.focusCount += 1; } });
@@ -76,10 +76,10 @@ test('会話と設定の切替後に表示先の主要操作へキーボードfo
   const conversationLatestAction = { refresh: () => { latestRefreshCount += 1; } };
   const lastInputUsageBySession = { clear: () => { usageClearCount += 1; } };
   const setPrimaryView = new Function('document', 'settingsPanel', 'secondaryView', 'conversationPanel', 'projectPanel', 'settingsSearch', 'conversationRequest',
-    'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'conversationLatestAction', 'translate', 'lastInputUsageBySession', 'renderInputUsage', 'workspacePanels',
+    'projectSessionSearch', 'settingsViewToggle', 'settingsClose', 'conversationLatestAction', 'translate', 'lastInputUsageBySession', 'renderInputUsage', 'workspacePanels', 'guardSettingsNavigation',
     `${declaration}; return setPrimaryView;`)(document, settingsPanel,
     secondaryView, conversationPanel, projectPanel, settingsSearch, conversationRequest, projectSessionSearch, settingsViewToggle, settingsClose,
-    conversationLatestAction, (value) => value, lastInputUsageBySession, () => {}, { revealSidebar() {} });
+    conversationLatestAction, (value) => value, lastInputUsageBySession, () => {}, { revealSidebar() {} }, () => false);
 
   setPrimaryView('settings');
   assert.equal(settingsPanel.hidden, false);

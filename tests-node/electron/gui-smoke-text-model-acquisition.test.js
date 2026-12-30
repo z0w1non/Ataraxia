@@ -9,7 +9,9 @@ test('メディアモデルのスモークは取得を開始せず選択と確�
   }]));
   const select = controls.get('select');
   select.value = 'sdxl-base-1'; select.options = ['sdxl-base-1', 'birefnet', 'controlnet-openpose-sdxl', 'ltxv-2b-098-fp8',
-    'ltx-23-distilled-fp8', 't5xxl-fp16', 'gemma-3-12b-fp4', 'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8'].map(value => ({ value }));
+    'ltx-23-distilled-fp8', 't5xxl-fp16', 'gemma-3-12b-fp4', 'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8',
+    'realesrgan-x4plus', 'anime-face-detector', 'face-yolov8m', 'pixel-art-xl',
+    'wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae'].map(value => ({ value }));
   let previews = 0;
   controls.get('preview').click = () => {
     previews++; controls.get('install').disabled = false; controls.get('details').textContent = 'SHA-256 whisper';

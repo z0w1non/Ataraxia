@@ -118,13 +118,13 @@
     "smokeChecks": ["sessionManagement.deleteCancelFocused", "sessionManagement.deleteCancelled", "sessionManagement.deleted"]
   },
   {
-    "id": "UIOP-015", "surface": "settings", "smokeMode": "hidden", "task": "設定の変更を確認して保存または取消する",
-    "steps": ["設定欄を変更する", "現在値と初期値を確認する", "初期値を選んで取り消す", "変更を保存する"],
-    "expected": ["適用時点を表示し、取消後は元の値へ戻る"],
-    "effects": ["保存を選んだ場合だけ設定を保存し、読み戻す"],
+    "id": "UIOP-015", "surface": "settings", "smokeMode": "hidden", "task": "設定欄を直接変更して保存値を確認する",
+    "steps": ["設定欄を変更する", "確認ダイアログが開かずに保存されることを確認する", "元の値に戻す"],
+    "expected": ["直接操作では変更確認を表示せず、保存失敗時は元の値を表示する"],
+    "effects": ["検証済みの値だけを保存し、読み戻す"],
     "tests": ["electron/settings-change-review.test.js", "electron/application-config-ui-coverage.test.js"],
     "smoke": ["configurationOperations"],
-    "smokeChecks": ["configurationOperations.reviewValues", "configurationOperations.reviewDefaultSelected", "configurationOperations.reviewCancelPreserved", "configurationOperations.reviewScopeShown", "configurationOperations.reviewSaved"]
+    "smokeChecks": ["configurationOperations.directChangeNoDialog", "configurationOperations.directChangeSaved", "configurationOperations.directChangeRestored"]
   },
   {
     "id": "UIOP-016", "surface": "menus", "smokeMode": "hidden", "task": "セッション要約を確認して保存または復元する",
@@ -594,5 +594,14 @@
     "tests": ["electron/gui-smoke-interaction-measurements.test.js"],
     "smoke": [], "smokeChecks": [],
     "interactionOperations": ["conversation-edit-cancel"]
+  },
+  {
+    "id": "UIOP-059", "surface": "settings", "smokeMode": "hidden",
+    "task": "媒体の書き出し設定を変更する",
+    "steps": ["媒体一覧で音声を選択する", "書き出し設定を開く", "形式を MP3 に変更する"],
+    "expected": ["ビットレートが表示され、PCM ビット深度が非表示になる"],
+    "effects": ["元の素材を変更しない"],
+    "tests": ["electron/media-gallery-ui.test.js", "electron/media-composition-ipc.test.js"],
+    "smoke": ["audioMixing"], "smokeChecks": ["audioMixing"]
   }
 ]

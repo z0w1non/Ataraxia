@@ -32,7 +32,7 @@ function validateConfig(value, validateParameters) {
       || (view.autoSelect !== undefined && typeof view.autoSelect !== 'boolean'))) return false;
   try { if (value.workflow_budget !== undefined) validateWorkflowBudgetSettings(value.workflow_budget); }
   catch { return false; }
-  if (value.api_type !== 'koboldcpp' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.project_name)
+  if (!['koboldcpp', 'llama-cpp'].includes(value.api_type) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.project_name)
       || typeof value.interface_language !== 'string' || !value.interface_language.trim()
       || typeof value.user_output_language !== 'string' || !value.user_output_language.trim()) return false;
   if (value.llm_input_format !== 'json' && value.llm_input_format !== 'markdown') return false;

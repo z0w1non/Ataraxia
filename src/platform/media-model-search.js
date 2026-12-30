@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 // 探索結果の識別子だけを画面へ渡す。登録時にも現在の探索先から解決する。
-export function createMediaModelSearch({ getDirectories, listModelFiles }) {
+export function createMediaModelSearch({ getDirectories, listModelFiles, inspectInventory = async files => files }) {
   async function entries() {
     const result = new Map();
     for (const [index, directory] of getDirectories().entries()) {
@@ -19,7 +19,11 @@ export function createMediaModelSearch({ getDirectories, listModelFiles }) {
     return result;
   }
   return Object.freeze({
-    async list() { return [...(await entries()).values()].map(({ id, name }) => ({ id, name })); },
+    async list() {
+      const files = [...(await entries()).values()];
+      const annotated = await inspectInventory(files);
+      return annotated.map(({ id, name, analysis }) => ({ id, name, ...(analysis ? { analysis } : {}) }));
+    },
     async resolve(id) {
       if (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id)) throw new TypeError('Invalid media file ID.');
       const file = (await entries()).get(id);

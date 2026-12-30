@@ -1,7 +1,8 @@
 import { validateMediaCheckpoint, validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { validateMediaComposition } from '../domain/media-composition.js';
+import { validateMediaExportSettings } from '../domain/media-export-settings.js';
 
-export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime, prepareStoryboard, authorizeOrigin = async () => false } = {}) {
+export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime, prepareStoryboard, chooseExport = async () => null, authorizeOrigin = async () => false } = {}) {
   if (![getMainWindow, getRuntime, authorizeOrigin].every(fn => typeof fn === 'function')) throw new TypeError('Composition ports required.');
   const references = new Map();
   let active;
@@ -69,8 +70,22 @@ export function registerMediaCompositionIpc({ ipcMain, getMainWindow, getRuntime
     });
   });
   ipcMain.handle('ataraxia:media-composition:cancel', event => { trusted(event); active?.abort(); });
+  ipcMain.handle('ataraxia:media-composition:export', (event, request) => {
+    trusted(event);
+    const source = validateMediaCheckpoint('source', request?.source);
+    const settings = validateMediaExportSettings(source.kind, request?.settings);
+    if (!canRead(source)) throw new Error('Export source is not authorized.');
+    return run(async signal => {
+      if (!await authorizeSource(source)) throw new Error('Export source is not authorized.');
+      const destination = await chooseExport(getMainWindow(), settings.format);
+      signal.throwIfAborted();
+      if (!destination) return null;
+      const runtime = await getRuntime(canRead, { authorizeSource });
+      return runtime.exportSource(source, settings, destination, { signal });
+    });
+  });
   return () => {
     active?.abort(); references.clear();
-    for (const channel of ['list', 'prepare', 'run', 'cancel']) ipcMain.removeHandler('ataraxia:media-composition:' + channel);
+    for (const channel of ['list', 'prepare', 'run', 'cancel', 'export']) ipcMain.removeHandler('ataraxia:media-composition:' + channel);
   };
 }

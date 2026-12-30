@@ -17,8 +17,9 @@ test('メディア実行物は固定版の配布元とハッシュを返し未�
 });
 
 test('取得可能なメディア資産は固定カタログのモデルと実行環境に限定する', () => {
-  assert.deepEqual(managedMediaAssetIds, [...mediaBackendAssetIds, 'sdxl-base-1', 'ltxv-2b-098-fp8', 't5xxl-fp16',
+  assert.deepEqual(managedMediaAssetIds, [...mediaBackendAssetIds, 'wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae', 'sdxl-base-1', 'ltxv-2b-098-fp8', 't5xxl-fp16',
     'ltx-23-distilled-fp8', 'gemma-3-12b-fp4', 'birefnet', 'controlnet-openpose-sdxl',
+    'realesrgan-x4plus', 'anime-face-detector', 'face-yolov8m', 'pixel-art-xl',
     'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8']);
   for (const model of mediaModelAssets) {
     const asset = resolveManagedMediaAsset(model.id);

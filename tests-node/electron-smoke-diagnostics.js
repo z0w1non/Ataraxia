@@ -80,7 +80,10 @@ export function summarizeGuiSmokeFailure(stderr) {
   const applicationFailure = lines.find((line) => line.includes('Error: Visible project operations did not reach'));
   if (applicationFailure) return applicationFailure.slice(applicationFailure.indexOf('Error: Visible project operations did not reach'), 1200);
   const smokeFailure = lines.find((line) => line.startsWith('Electron GUI smoke failed:') || line.startsWith('Error: Electron GUI smoke failed:'));
-  if (smokeFailure) return smokeFailure.slice(0, 1200);
+  if (smokeFailure) {
+    const navigation = lines.find(line => line.startsWith('GUI settings navigation diagnostic:'));
+    return [smokeFailure.slice(0, 1200), ...(navigation ? [navigation.slice(0, 1200)] : [])].join('\n');
+  }
   const operationFailureLabels = new Map([
     ['gui-smoke-branch-navigation-failed', 'branch navigation'],
     ['gui-smoke-session-snapshot-failed', 'session snapshot'],
@@ -129,6 +132,17 @@ export function formatElectronSmokeFailure({ code, signal, stdout = '', stderr =
   const causePattern = /^(?:Electron GUI smoke failed:|GUI smoke failed checks:|Error: (?!Electron GUI smoke exited))[^\r\n]*/mu;
   const cause = stderr.match(causePattern)?.[0] ?? stdout.match(causePattern)?.[0];
   if (cause) sections.push(cause.slice(0, 1200));
+  const navigation = (stderr + '\n' + stdout).match(/Settings navigation smoke failed: (\{[^\r\n]*\})/u)?.[1];
+  if (navigation) {
+    try {
+      const audit = JSON.parse(navigation);
+      const failed = object => Object.entries(object ?? {}).filter(([, value]) => value === false).map(([key]) => key);
+      sections.push('GUI settings navigation diagnostic: ' + JSON.stringify({
+        failed: failed(audit), model: failed(audit.modelConnectionFields),
+        pages: (audit.pages ?? []).filter(page => failed(page).length).map(page => page.page)
+      }));
+    } catch { /* 不完全な診断は省略する。 */ }
+  }
   const queueDiagnostic = (stderr + '\n' + stdout).match(/^GUI smoke request queue failure: [^\r\n]*/mu)?.[0];
   if (queueDiagnostic) sections.push(queueDiagnostic.slice(0, 1200));
   const switchLine = (stderr + '\n' + stdout).match(/^GUI smoke session switch diagnostics: ([^\r\n]*)/mu)?.[1];

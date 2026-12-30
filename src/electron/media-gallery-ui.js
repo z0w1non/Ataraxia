@@ -1,4 +1,5 @@
 import { loadMediaPages } from './media-page-loading.js';
+import { connectMediaExport } from './media-export-ui.js';
 
 const galleryFields = pairs => pairs.filter(([, value]) => value != null && value !== '')
   .map(([key, value]) => ({ key, value: key === 'session' && value?.project && value?.session
@@ -18,7 +19,7 @@ export function collectMediaGalleryEntries({ images = [], videos = [], audio = [
       ['prompt', item.prompt], ['negative', item.negative], ['model', item.modelId], ['version', item.modelVersion],
       ['fingerprint', item.modelSha256], ['seed', item.seed],
       ['size', item.width && item.height ? item.width + ' × ' + item.height : ''], ['steps', item.steps], ['cfg', item.cfg],
-      ['lora', item.lora], ['control', item.control], ['workflow', item.workflow], ['edit', item.edit],
+      ['lora', item.loras ?? item.lora], ['control', item.control], ['workflow', item.workflow], ['edit', item.edit],
       ['upscale', item.upscale], ['background', item.backgroundRemoval], ['session', item.originSession],
       ['parent', item.parentId], ['artifact', item.sha256] ]));
   }
@@ -47,7 +48,7 @@ export function collectMediaGalleryEntries({ images = [], videos = [], audio = [
   return entries.sort((a, b) => String(b.created).localeCompare(String(a.created)) || a.id.localeCompare(b.id));
 }
 
-export function connectMediaGallery({ document, apis, open, format }) {
+export function connectMediaGallery({ document, apis, open, format, exportApi }) {
   const load = document.querySelector('#media-gallery-load');
   const launch = document.querySelector('#media-gallery-open');
   const favorite = document.querySelector('#media-gallery-favorite');
@@ -69,6 +70,7 @@ export function connectMediaGallery({ document, apis, open, format }) {
     audioPreview.pause(); audioPreview.removeAttribute('src'); audioPreview.load(); audioPreview.hidden = true;
   }
   const selected = () => entries.find(entry => entry.type + ':' + entry.id === list.value);
+  const mediaExport = connectMediaExport({ document, api: exportApi, selected, status, format, isBusy: () => busy });
   function updateThumbnail(entry) {
     const key = entry ? entry.type + ':' + entry.id : '';
     if (key === thumbnailKey) return;
@@ -103,6 +105,7 @@ export function connectMediaGallery({ document, apis, open, format }) {
     }).catch(() => {});
   }
   function update() {
+    mediaExport.update();
     for (const control of [load, search, type, favorites, list]) control.disabled = busy;
     launch.disabled = favorite.disabled = busy || !selected();
     favorite.setAttribute('aria-pressed', String(selected()?.favorite === true));
@@ -209,6 +212,7 @@ export function connectMediaGallery({ document, apis, open, format }) {
     // 取消済みの取得を待っていた場合だけ、明示された新しい要求を読み直す。
     if (staleLoading && revision === requestedRevision) await reload();
   }, dispose() {
+    mediaExport.dispose();
     load.removeEventListener('click', refresh); launch.removeEventListener('click', onOpen); favorite.removeEventListener('click', toggle);
     playAudio?.removeEventListener('click', previewSelectedAudio); exportAudio?.removeEventListener('click', saveSelectedAudio); clearAudioPreview();
     search.removeEventListener('input', filter); type.removeEventListener('change', filter); favorites.removeEventListener('change', filter);

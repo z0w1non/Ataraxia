@@ -135,10 +135,19 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     const form = make('form');
     let icon;
     let iconSource;
+    const artwork = make('details', '', 'roleplay-artwork');
+    artwork.hidden = true;
+    const artworkImage = make('img', '', 'roleplay-standing-preview');
+    artworkImage.alt = translate('キャラクターの立ち絵');
+    artwork.append(make('summary', '立ち絵の元画像'), artworkImage);
+    const showArtwork = source => {
+      if (kind !== 'character' || !source) return;
+      artworkImage.src = source; artwork.hidden = false;
+    };
     const applyCrop = async (source) => {
       if (!source) return;
       const cropped = await cropIcon(source);
-      if (cropped) { icon = cropped; iconSource = source; preview.src = cropped; preview.hidden = false; }
+      if (cropped) { icon = cropped; iconSource = source; preview.src = cropped; preview.hidden = false; showArtwork(source); }
     };
     const view = createReactList(form, reactRuntime);
     view.updateElements([reactRuntime.createElement(reactRuntime.RoleplayEditorFields, {
@@ -148,7 +157,7 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
         try { if (!preview.hidden) await applyCrop(iconSource ?? (profile ? await api.iconSource(kind, profile.id) : preview.src)); }
         catch { failed(status); }
       },
-      onClear: () => { icon = null; iconSource = undefined; preview.hidden = true; },
+      onClear: () => { icon = null; iconSource = undefined; preview.hidden = true; artwork.hidden = true; },
       onCancel: () => modal.close('cancel'),
     })]);
     const name = form.querySelector('[data-roleplay-name]');
@@ -157,6 +166,12 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     const status = form.querySelector('[data-roleplay-status]');
     const save = form.querySelector('[data-roleplay-save]');
     if (profile?.has_icon) void api.icon(kind, profile.id).then((url) => { preview.src = url; }).catch(() => {});
+    if (kind === 'character') {
+      form.append(artwork);
+      if (profile?.has_icon) void api.iconSource(kind, profile.id).then(source => {
+        if (icon === undefined) showArtwork(source);
+      }).catch(() => {});
+    }
     modal.addEventListener('close', () => view.dispose(), { once: true });
     modal.append(form);
     form.addEventListener('submit', async (event) => {
@@ -276,5 +291,5 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     }).dataset.roleplayImportEdit = '';
     modal.append(actions); modal.showModal(); select.focus();
   }
-  return { select, openProfile, importLibrary, conversationIcons, dispose: () => panelView?.dispose() };
+  return { select, openProfile, importLibrary, conversationIcons, refresh, dispose: () => panelView?.dispose() };
 }

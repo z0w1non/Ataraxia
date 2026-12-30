@@ -28,7 +28,7 @@ export async function inspectSettingsDrawers(assessStates, waitForDom) {
         const iconLeft = button.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
         return Math.abs(iconLeft - parentLabelLeft) <= 1 && style.justifyContent === 'flex-start';
       });
-      const expected = pageId === 'model-connection' ? 'models' : pageId === 'media-generation' ? 'environment' : 'parameters';
+      const expected = pageId === 'model-connection' ? 'connection' : pageId === 'media-generation' ? 'environment' : 'parameters';
       const target = buttons.find(button => button.dataset.settingsSubpageButton === expected);
       target?.click();
       await Promise.all([tab, target].flatMap(element => element?.getAnimations?.() ?? [])
@@ -39,21 +39,19 @@ export async function inspectSettingsDrawers(assessStates, waitForDom) {
       const selectedStylesMatch = Boolean(childStyle && parentStyle.transitionDuration === childStyle.transitionDuration
         && (hovered || parentStyle.backgroundColor === childStyle.backgroundColor));
       const groups = [...page.querySelectorAll('[data-settings-subpage]')];
-      subpagesVerified = aligned && selectedStylesMatch && buttons.length === (pageId === 'model-connection' ? 4 : pageId === 'media-generation' ? 7 : 5)
+      subpagesVerified = aligned && selectedStylesMatch && buttons.length === (pageId === 'model-connection' ? 3 : pageId === 'media-generation' ? 7 : 5)
         && target?.getAttribute('aria-current') === 'page'
         && groups.some(group => group.dataset.settingsSubpage === expected && group.getClientRects().length > 0)
         && groups.every(group => group.dataset.settingsSubpage === expected || group.getClientRects().length === 0);
       if (pageId === 'model-connection') {
         const runtime = document.querySelector('[data-settings-subpage-button="runtime"]');
-        const selector = document.querySelector('#local-runtime-backend');
-        const original = selector?.value;
+        const panels = [...document.querySelectorAll('[data-local-runtime-backend]')];
+        const hidden = panels.map(panel => panel.hidden);
         try {
           runtime?.click();
           for (const backend of ['koboldcpp', 'llama-cpp']) {
-            if (!selector) { subpagesVerified = false; break; }
-            selector.value = backend;
-            selector.dispatchEvent(new Event('change', { bubbles: true }));
-            const panels = [...document.querySelectorAll('[data-local-runtime-backend]')];
+            // 非選択側も保存状態を変えずに配置だけ検査する。
+            panels.forEach(panel => { panel.hidden = panel.dataset.localRuntimeBackend !== backend; });
             subpagesVerified &&= panels.length === 2 && panels.every(panel =>
               Boolean(panel.getClientRects().length) === (panel.dataset.localRuntimeBackend === backend));
             const visiblePanel = panels.find(panel => panel.dataset.localRuntimeBackend === backend);
@@ -63,7 +61,7 @@ export async function inspectSettingsDrawers(assessStates, waitForDom) {
               group.getBoundingClientRect().top - groups[index].getBoundingClientRect().bottom >= gap - 1);
           }
         } finally {
-          if (selector) { selector.value = original; selector.dispatchEvent(new Event('change', { bubbles: true })); }
+          panels.forEach((panel, index) => { panel.hidden = hidden[index]; });
           target?.click();
         }
       }
@@ -90,7 +88,7 @@ export async function inspectSettingsDrawers(assessStates, waitForDom) {
     const generationVisible = pageId === 'generation'
       ? document.querySelector('#model-parameter-editor').getClientRects().length > 0
         && document.querySelector('#koboldcpp-model-file-selection').getClientRects().length === 0
-      : pageId !== 'model-connection' || document.querySelector('#koboldcpp-model-file-selection').getClientRects().length > 0;
+      : pageId !== 'model-connection' || document.querySelector('#model-profile-manager').getClientRects().length > 0;
     settingsDrawerStates.push({ pageId, selected: tab.getAttribute('aria-selected') === 'true',
       pageVisible: ready && page?.getClientRects().length > 0,
       searchAlwaysVisible: document.querySelector('#settings-search').getClientRects().length > 0,

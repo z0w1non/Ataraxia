@@ -256,6 +256,39 @@ function setup(runWorkflow, lifecycle = {}) {
   };
 }
 
+test('新規の背景依頼は生成設定の結果を回答とともに保存する', async () => {
+  const events = [];
+  const { execute, calls } = setup(async () => ({ response_text: '処理します', task: {}, state: {} }), {
+    prepareVisualAssets: async ({ request }) => ({ items: request === 'こんにちは' ? [] : [{}], onlyVisual: false }),
+    applyVisualAssets: async input => {
+      events.push(input);
+      return [{ kind: 'background', name: '港', status: 'applied' }];
+    }
+  });
+  const result = await execute({ projectName: 'P', sessionId: 'session-a', request: '背景を生成して設定して' });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].session, 'session-a');
+  assert.match(result.response_text, /港 · 背景に設定済み/u);
+  assert.equal(calls.at(-1)[4], result.response_text);
+  await execute({ projectName: 'P', sessionId: 'session-a', request: 'こんにちは' });
+  assert.equal(events.length, 1);
+});
+
+test('画像設定だけの依頼は通常の文章工程を待たず一度だけ実行する', async () => {
+  let preparations = 0, executions = 0;
+  const { execute, calls } = setup(async () => { throw Error('text workflow must not run'); }, {
+    prepareVisualAssets: async () => { preparations++; return { onlyVisual: true, items: [{}] }; },
+    applyVisualAssets: async ({ plan }) => {
+      executions++; assert.equal(plan.onlyVisual, true);
+      return [{ kind: 'character', name: 'アオ', status: 'selected' }];
+    }
+  });
+  const result = await execute({ projectName: 'P', sessionId: 'session-a', request: 'アオの立ち絵を生成して設定して' });
+  assert.equal(preparations, 1); assert.equal(executions, 1);
+  assert.deepEqual(calls.map(call => call[0]), ['request', 'report']);
+  assert.match(result.response_text, /立ち絵を保存してセッションに選択済み/u);
+});
+
 test('復旧の事前確認は最新依頼と基準一致を照合し副作用を起こさない', async () => {
   const entry = { kind: 'user_query', entry_id: 'r', body: 'private', turn_status: 'failed' };
   let exists = true, matches = true;
@@ -665,6 +698,7 @@ test('regenerates only the latest completed query with its saved attachments and
   assert.deepEqual(calls[1][2].referenceAttachments, ['docs/brief.md']);
   assert.deepEqual(calls[1][2].referenceAttachmentHashes, { 'docs/brief.md': 'a'.repeat(64) });
   assert.notEqual(calls[3][1].answerOnly, true);
+  assert.equal(calls[3][1].generationSeedOffset, 1_000_003);
   assert.deepEqual(calls[3][1].referenceAttachments, { paths: ['docs/brief.md'],
     expectedSourceHashes: { 'docs/brief.md': 'a'.repeat(64) } });
   assert.equal(calls[4][1].previousConversation.entries[0].active_candidate_id, previousCandidate.id);
@@ -958,6 +992,21 @@ test('再試行の基準照合中に停止された依頼を実行中へ戻さ�
   finishCheck(true);
   await assert.rejects(operation, { name: 'AbortError' });
   assert.deepEqual(calls, []);
+});
+
+test('失敗依頼の手動再試行は実行ごとに異なるシード差分を渡す', async () => {
+  const offsets = [];
+  const execute = createConversationWorkflowApplication({ now: () => 0,
+    conversationApplication: {
+      async getConversation() { return { entries: [{ entry_id: 'r', kind: 'user_query', body: 'test', turn_status: 'failed' }] }; },
+      async addRequest() { throw new Error('unexpected'); }, async addAssistantReport() { throw new Error('unexpected'); },
+      async updateRequestStatus() {},
+    }, hasBaseSnapshot: async () => true, isAtBaseSnapshot: async () => true,
+    executeWorkflow: async input => { offsets.push(input.generationSeedOffset); throw new Error('synthetic'); },
+  });
+  for (let i = 0; i < 2; i++) await assert.rejects(execute({ projectName: 'p', sessionId: 's', request: 'test',
+    retryRequest: { entryIndex: 0, requestId: 'r', expectedBody: 'test' } }), /synthetic/u);
+  assert.deepEqual(offsets, [1000003, 2000006]);
 });
 
 test('実行先が停止後に回答を返しても会話へ確定しない', async () => {

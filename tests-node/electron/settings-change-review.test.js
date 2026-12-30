@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectSettingsChangeReview, createSettingsChangeReview, formatSettingsReviewValue } from '../../src/electron/settings-change-review.js';
 import { isModelPresetReviewCurrent } from '../../src/electron/model-parameter-preset-review.js';
+import { settingsDraftGroup } from '../../src/electron/settings-draft-groups.js';
+
+test('独立した選択は即時保存し、関連項目と保存先は明示保存する', () => {
+  assert.equal(settingsDraftGroup('gui.reduce_motion', 'checkbox'), null);
+  assert.equal(settingsDraftGroup('gui.theme', 'select-one'), null);
+  assert.equal(settingsDraftGroup('context_compression.enabled', 'checkbox'), 'context-compression');
+  assert.equal(settingsDraftGroup('context_compression.target_tokens', 'number'), 'context-compression');
+  assert.equal(settingsDraftGroup('workflow_budget.enabled', 'checkbox'), 'workflow-budget');
+  assert.equal(settingsDraftGroup('model_storage_directory', 'text'), 'model_storage_directory');
+  assert.equal(settingsDraftGroup('koboldcpp.startup_parameters', 'textarea'), 'kobold-runtime');
+});
 
 test('連続する設定確認は前のダイアログの終了イベントを待つ', async () => {
   class Control extends EventTarget { textContent = ''; disabled = false; }

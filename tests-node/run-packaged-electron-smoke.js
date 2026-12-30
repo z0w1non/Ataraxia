@@ -75,7 +75,8 @@ function run(executable, args, env, { captureOutput = false, timeoutMs, label } 
     }, timeoutMs);
     if (captureOutput) {
       child.stdout.setEncoding('utf8').on('data', (chunk) => {
-        stdout = (stdout + chunk).slice(-8 * 1024 * 1024);
+        // 全操作の検証結果は大きいため、最終 PASS 行を切り落とさない。
+        stdout = (stdout + chunk).slice(-64 * 1024 * 1024);
       });
       child.stderr.setEncoding('utf8').on('data', (chunk) => {
         stderr = (stderr + chunk).slice(-256 * 1024);
@@ -237,6 +238,8 @@ try {
     ATARAXIA_PACKAGED_SMOKE: '1',
     ATARAXIA_GUI_SMOKE_TRACE: '1',
     ATARAXIA_STREAM_GUI_SMOKE_TRACE: '1',
+    // 大量の Chromium 中間出力で最終結果行が捕捉上限から落ちるのを防ぐ。
+    ATARAXIA_SUPPRESS_GUI_TRACE_OUTPUT: '1',
   }, { captureOutput: true, timeoutMs: PACKAGED_GUI_TIMEOUT_MS, label: 'Packaged Electron GUI smoke' });
   guiProcessEnded = true;
   const failedStages = guiResult.stdout.split(/\r?\n/u)
@@ -268,6 +271,12 @@ try {
     if (failedChecks) process.stderr.write(`${failedChecks}\n`);
     if (failedStages.length > 0) process.stderr.write(`Packaged GUI stage trace:\n${failedStages.join('\n')}\n`);
     throw new Error(`Packaged Electron GUI smoke failed (exit=${guiResult.code}, signal=${guiResult.signal ?? 'none'}).`);
+  }
+  if (!guiResult.stdout.split(/\r?\n/u).some(line => line.startsWith('PASS: '))) {
+    throw new Error('Packaged GUI result capture incomplete. ' + JSON.stringify({
+      stdoutLength: guiResult.stdout.length, stderrLength: guiResult.stderr.length,
+      passMarker: guiResult.stdout.includes('PASS: '), traceMarker: guiResult.stdout.includes('GUI smoke stage:')
+    }));
   }
   const packagedGuiEvidence = summarizePackagedGuiSmokeOutput(guiResult.stdout);
   const standardUserToken = process.env.ATARAXIA_REQUIRE_STANDARD_USER_SMOKE === '1'

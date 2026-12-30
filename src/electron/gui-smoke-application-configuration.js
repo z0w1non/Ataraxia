@@ -28,6 +28,20 @@ export async function inspectApplicationConfiguration(waitForState) {
   });
   const readPath = (config, path) => path.split('.').reduce((value, key) => value?.[key], config);
   const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+  const draftAction = (control, index = 0) => {
+    const group = control.dataset.settingsDraftGroup;
+    if (!group) return;
+    const row = [...document.querySelectorAll('.settings-draft-actions')].find(item => item.dataset.settingsDraftGroup === group);
+    row?.querySelectorAll('button')[index]?.click();
+  };
+  const draftStatus = control => [...document.querySelectorAll('.settings-draft-actions')]
+    .find(item => item.dataset.settingsDraftGroup === control.dataset.settingsDraftGroup)?.querySelector('[role="status"]');
+  const saveDraft = async control => {
+    draftAction(control);
+    if (!control.dataset.settingsDraftGroup) return;
+    await waitFor(() => ![...document.querySelectorAll('.settings-draft-actions')]
+      .find(item => item.dataset.settingsDraftGroup === control.dataset.settingsDraftGroup)?.dataset.busy);
+  };
   const controlValue = (control) => control.type === 'checkbox' ? control.checked
     : control.getAttribute('data-config-format') === 'json' ? JSON.parse(control.value)
     : control.type === 'number' ? Number(control.value) : control.value;
@@ -51,40 +65,89 @@ export async function inspectApplicationConfiguration(waitForState) {
   const opened = new Set();
   let resetCancelledUnchanged = false;
   let apiTypeRejected = false;
-  let reviewValues = false, reviewDefaultSelected = false, reviewCancelPreserved = false, reviewScopeShown = false;
+  let directChangeNoDialog = false, directChangeSaved = false, directChangeRestored = false;
+  let modelStorageVerified = false;
+  let navigationDraftVerified = false;
+  const settingsPanel = document.querySelector('#settings-panel');
+  const settingsWasHidden = settingsPanel.hidden;
+  if (settingsWasHidden) document.querySelector('#settings-view-toggle').click();
   try {
     const initialConfiguration = await window.ataraxia.configuration.get();
+    document.querySelector('#settings-tab-application')?.click();
+    const storageControl = document.querySelector('#config-model-storage-directory');
+    const originalStorage = initialConfiguration.model_storage_directory ?? '';
+    document.querySelector('#model-storage-choose').click();
+    await waitFor(() => Boolean(storageControl.value) && storageControl.value !== originalStorage);
+    await saveDraft(storageControl);
+    await waitFor(async () => (await window.ataraxia.configuration.get()).model_storage_directory === storageControl.value);
+    const selectedStorage = (await window.ataraxia.configuration.get()).model_storage_directory;
+    writeControl(storageControl, originalStorage);
+    await saveDraft(storageControl);
+    await waitFor(async () => !storageControl.disabled
+      && (await window.ataraxia.configuration.get()).model_storage_directory === originalStorage);
+    modelStorageVerified = Boolean(selectedStorage) && storageControl.value === originalStorage
+      && Boolean(document.querySelector('#config-file-location')?.textContent);
     const reviewDialog = document.querySelector('#settings-change-review');
-    const reviewControl = document.querySelector('#config-project-name');
-    const reviewOriginal = initialConfiguration.project_name;
-    const reviewDefault = await window.ataraxia.configuration.getDefault('project_name');
+    const control = document.querySelector('#config-project-name');
+    const original = initialConfiguration.project_name;
+    const candidate = original === 'SyntheticReviewProject' ? 'SyntheticReviewProject2' : 'SyntheticReviewProject';
     window.__ataraxiaGuiSmokeManualSettingsReview = true;
+    let openedReview = false;
+    const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+      if (reviewDialog.open) openedReview = true;
+    });
+    observer?.observe(reviewDialog, { attributes: true, attributeFilter: ['open'] });
     try {
       document.querySelector('#settings-tab-application')?.click();
-      writeControl(reviewControl, 'SyntheticReviewProject');
-      waitPhase = 'review-open';
-      await waitFor(() => reviewDialog.open);
-      reviewValues = reviewDialog.querySelector('[data-settings-review="current"]').textContent === reviewOriginal
-        && reviewDialog.querySelector('[data-settings-review="next"]').textContent === 'SyntheticReviewProject'
-        && reviewDialog.querySelector('[data-settings-review="default"]').textContent === reviewDefault;
-      reviewScopeShown = Boolean(reviewDialog.querySelector('[data-settings-review="scope"]').textContent.trim());
-      if (!reviewValues || !reviewScopeShown) {
-        throw new Error('設定確認の値が一致しません。');
-      }
-      reviewDialog.querySelector('[data-settings-review="reset"]').click();
-      reviewDefaultSelected = reviewDialog.querySelector('[data-settings-review="next"]').textContent === reviewDefault;
-      if (!reviewDefaultSelected) {
-        throw new Error('初期値の選択が反映されません。');
-      }
-      reviewDialog.querySelector('[data-settings-review="cancel"]').click();
-      waitPhase = 'review-cancel';
-      await waitFor(() => !reviewControl.disabled && reviewControl.value === reviewOriginal);
-      reviewCancelPreserved = equal(await window.ataraxia.configuration.get(), initialConfiguration);
-      if (!reviewCancelPreserved) throw new Error('取消後に設定が変わりました。');
+      waitPhase = 'direct-save';
+      writeControl(control, candidate);
+      await saveDraft(control);
+      await waitFor(async () => !control.disabled && (await window.ataraxia.configuration.get()).project_name === candidate);
+      directChangeSaved = true;
+      waitPhase = 'direct-restore';
+      writeControl(control, original);
+      await saveDraft(control);
+      await waitFor(async () => !control.disabled && (await window.ataraxia.configuration.get()).project_name === original);
+      directChangeRestored = control.value === original;
+      directChangeNoDialog = !openedReview && !reviewDialog.open;
     } finally {
+      observer?.disconnect();
       if (reviewDialog.open) reviewDialog.querySelector('[data-settings-review="cancel"]').click();
       window.__ataraxiaGuiSmokeManualSettingsReview = false;
     }
+    const unsaved = document.querySelector('#settings-unsaved-dialog');
+    const appTab = document.querySelector('#settings-tab-application');
+    const displayTab = document.querySelector('#settings-tab-display');
+    const closeUnsaved = async action => {
+      const closed = new Promise(resolve => unsaved.addEventListener('close', resolve, { once: true }));
+      document.querySelector('#settings-unsaved-' + action).click();
+      await closed;
+    };
+    waitPhase = 'navigation-cancel';
+    writeControl(control, candidate);
+    displayTab.click();
+    await waitFor(() => unsaved.open);
+    await closeUnsaved('cancel');
+    await waitFor(() => !unsaved.open && appTab.getAttribute('aria-selected') === 'true');
+    const cancelled = control.value === candidate && (await window.ataraxia.configuration.get()).project_name === original;
+    waitPhase = 'navigation-discard';
+    displayTab.click();
+    await waitFor(() => unsaved.open);
+    await closeUnsaved('discard');
+    await waitFor(() => !unsaved.open && displayTab.getAttribute('aria-selected') === 'true');
+    const discarded = control.value === original;
+    waitPhase = 'navigation-save';
+    appTab.click();
+    writeControl(control, candidate);
+    displayTab.click();
+    await waitFor(() => unsaved.open);
+    await closeUnsaved('save');
+    await waitFor(async () => !unsaved.open && displayTab.getAttribute('aria-selected') === 'true'
+      && (await window.ataraxia.configuration.get()).project_name === candidate);
+    appTab.click();
+    writeControl(control, original);
+    await saveDraft(control);
+    navigationDraftVerified = cancelled && discarded && (await window.ataraxia.configuration.get()).project_name === original;
     for (const [tab, id, change] of fields) {
       document.querySelector('#settings-tab-' + tab)?.click();
       const control = document.getElementById(id);
@@ -119,6 +182,7 @@ export async function inspectApplicationConfiguration(waitForState) {
       try {
         waitPhase = 'field-save-' + fields.findIndex((field) => field[1] === id);
         writeControl(control, candidate);
+        await saveDraft(control);
         await waitFor(async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), candidate));
         saved = true;
       } finally {
@@ -127,6 +191,7 @@ export async function inspectApplicationConfiguration(waitForState) {
         if (!equal(current, original) || !equal(controlValue(control), original)) {
           waitPhase = 'field-restore-' + fields.findIndex((field) => field[1] === id);
           writeControl(control, original);
+          await saveDraft(control);
           await waitFor(async () => !control.disabled && equal(readPath(await window.ataraxia.configuration.get(), path), original));
         }
         restored = equal(controlValue(control), original);
@@ -136,9 +201,11 @@ export async function inspectApplicationConfiguration(waitForState) {
         const beforeInvalid = await window.ataraxia.configuration.get();
         control.value = '../synthetic';
         control.dispatchEvent(new Event('change', { bubbles: true }));
-        await waitFor(() => !control.disabled && control.value === original
-          && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
+        const beforeStatus = draftStatus(control)?.textContent;
+        draftAction(control);
+        await waitFor(() => draftStatus(control)?.textContent !== beforeStatus);
         const invalidIdentifierRejected = equal(await window.ataraxia.configuration.get(), beforeInvalid);
+        draftAction(control, 1);
         rejected = invalidIdentifierRejected;
       }
       if (id === 'config-json-indent' || id === 'config-stream-interval' || id === 'config-stream-fade-duration') {
@@ -146,17 +213,16 @@ export async function inspectApplicationConfiguration(waitForState) {
         const beforeInvalid = await window.ataraxia.configuration.get();
         try {
           writeControl(control, id === 'config-json-indent' ? 9 : id === 'config-stream-interval' ? 11 : 51);
-          await waitFor(() => !control.disabled && controlValue(control) === original
-            && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
+          draftAction(control);
           const afterInvalid = await window.ataraxia.configuration.get();
-          const status = document.querySelector('#application-config-status');
-          const toast = document.querySelector('#operation-toast-container');
           rejected = JSON.stringify(beforeInvalid) === JSON.stringify(afterInvalid)
-            && Boolean(status?.textContent.trim()) && Boolean(toast && !toast.hidden);
+            && !control.validity.valid;
+          draftAction(control, 1);
         } finally {
           if (controlValue(control) !== original) {
             if (control.disabled) await waitFor(() => !control.disabled);
             writeControl(control, original);
+            await saveDraft(control);
             await waitFor(() => !control.disabled);
           }
         }
@@ -186,21 +252,14 @@ export async function inspectApplicationConfiguration(waitForState) {
     }
     document.querySelector('#settings-tab-model-connection')?.click();
     document.querySelector('[data-settings-subpage-button="connection"]')?.click();
-    const apiType = document.querySelector('#config-api-type');
+    const apiType = document.querySelector('#model-profile-protocol');
     if (!apiType || !apiType.getClientRects().length) throw new Error('API方式の設定がありません。');
     const beforeApiType = await window.ataraxia.configuration.get();
-    try {
-      waitPhase = 'api';
-      writeControl(apiType, 'invalid-synthetic-api');
-      await waitFor(() => !apiType.disabled && apiType.value === beforeApiType.api_type);
-      apiTypeRejected = equal(await window.ataraxia.configuration.get(), beforeApiType);
-    } finally {
-      if (apiType.disabled) await waitFor(() => !apiType.disabled);
-      if (apiType.value !== beforeApiType.api_type) {
-        writeControl(apiType, beforeApiType.api_type);
-        await waitFor(() => !apiType.disabled);
-      }
-    }
+    waitPhase = 'api';
+    let rejected = false;
+    try { await window.ataraxia.configuration.set('api_type', 'invalid-synthetic-api'); }
+    catch { rejected = true; }
+    apiTypeRejected = rejected && equal(await window.ataraxia.configuration.get(), beforeApiType);
     // 有効なKoboldCpp設定の保存は再起動を伴うため、この画面では拒否経路を操作する。
     document.querySelector('[data-settings-subpage-button="runtime"]')?.click();
     const parameters = document.getElementById('koboldcpp-startup-parameters');
@@ -217,10 +276,11 @@ export async function inspectApplicationConfiguration(waitForState) {
       waitPhase = 'parameters';
       parameters.value = text;
       parameters.dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('startup-parameter-save').click();
-      await waitFor(() => !parameters.disabled && parameters.value === JSON.stringify(originalParameters, null, 2)
-        && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
-      return equal(await window.ataraxia.configuration.get(), beforeInvalid);
+      await saveDraft(parameters);
+      const rejected = parameters.value === text && equal(await window.ataraxia.configuration.get(), beforeInvalid);
+      draftAction(parameters, 1);
+      await waitFor(() => parameters.value === JSON.stringify(originalParameters, null, 2));
+      return rejected;
     };
     const invalidJsonRejected = await rejectText('{');
     const managedArgumentRejected = await rejectText(JSON.stringify([{ name: 'model', value: 'synthetic' }]));
@@ -229,10 +289,10 @@ export async function inspectApplicationConfiguration(waitForState) {
   } finally {
     for (const disclosure of opened) if (disclosure.open) disclosure.querySelector(':scope > summary').click();
     document.querySelector('#settings-tab-display')?.click();
+    if (settingsWasHidden && !settingsPanel.hidden) document.querySelector('#settings-close').click();
   }
-  const reviewSaved = results.some((result) => result.id === 'config-project-name' && result.saved && result.restored);
-  return { fields: results, resetCancelledUnchanged, apiTypeRejected, reviewValues, reviewDefaultSelected, reviewCancelPreserved, reviewScopeShown, reviewSaved,
-    passed: reviewValues && reviewDefaultSelected && reviewCancelPreserved && reviewScopeShown && reviewSaved
+  return { fields: results, resetCancelledUnchanged, apiTypeRejected, directChangeNoDialog, directChangeSaved, directChangeRestored, modelStorageVerified, navigationDraftVerified,
+    passed: navigationDraftVerified && modelStorageVerified && directChangeNoDialog && directChangeSaved && directChangeRestored
     && resetCancelledUnchanged && apiTypeRejected && results.length === fields.length + 1
     && results.every((result) => (result.saved || result.rejectionOnly) && result.restored && result.rejected !== false) };
 }
@@ -297,4 +357,41 @@ export async function inspectRecentSessionLimit(waitForState) {
       && !document.querySelector('#secondary-view').hidden && !details.hidden;
   }
   return { limited, rejected, restored, passed: limited && rejected && restored };
+}
+
+export async function inspectInitialSetup(waitForDom) {
+  const panel = document.querySelector('#settings-panel');
+  const wasOpen = !panel.hidden;
+  const previousTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
+  const backend = document.querySelector('#initial-setup-backend');
+  const model = document.querySelector('#initial-setup-model');
+  const preview = document.querySelector('#initial-setup-preview');
+  const start = document.querySelector('#initial-setup-start');
+  const details = document.querySelector('#initial-setup-details');
+  const feature = document.querySelector('#initial-setup-features input[value="transcription"]');
+  if (![backend, model, preview, start, details, feature].every(Boolean)) return { passed: false };
+  const originalBackend = backend.value, originalFeature = feature.checked;
+  const changeBackend = value => { backend.value = value; backend.dispatchEvent(new Event('change', { bubbles: true })); };
+  let reviewed = false, incompatibleBlocked = false, invalidated = false;
+  try {
+    if (!wasOpen) document.querySelector('#settings-view-toggle').click();
+    document.querySelector('#settings-tab-application').click();
+    await waitForDom(() => model.options.length > 0 && !preview.disabled, { timeoutMs: 5000 });
+    changeBackend('llama-cpp');
+    if (!feature.checked) feature.click();
+    preview.click();
+    incompatibleBlocked = start.disabled && Boolean(document.querySelector('#initial-setup-status').textContent);
+    changeBackend('koboldcpp');
+    preview.click();
+    await waitForDom(() => !start.disabled && Boolean(details.textContent), { timeoutMs: 5000 });
+    reviewed = !start.disabled && details.textContent.includes('SHA-256');
+    changeBackend(originalBackend);
+    invalidated = start.disabled && !details.textContent;
+  } finally {
+    changeBackend(originalBackend);
+    if (feature.checked !== originalFeature) feature.click();
+    if (wasOpen) previousTab?.click();
+    else document.querySelector('#settings-close').click();
+  }
+  return { reviewed, incompatibleBlocked, invalidated, passed: reviewed && incompatibleBlocked && invalidated };
 }

@@ -9,6 +9,17 @@ function setup() {
   return { app, projects, sessions };
 }
 const config = { override: { context_size: 2048, max_tokens: 512, temperature: 0.7 } };
+
+test('再生成のシード差分は実行設定に限定し保存しない', async () => {
+  const { app, sessions } = setup();
+  await app.set({ project: 'p', session: 's', scope: 'session', expected: {}, value: { seed: 42 } });
+  const resolved = await app.resolve({ project: 'p', session: 's', config, request: { seed: 2147483647 }, seedOffset: 2 });
+  assert.equal(resolved.config.override.seed, 2147483647);
+  assert.equal(resolved.config.generation_seed_offset, 2);
+  assert.equal(resolved.sources.seed, 'request');
+  assert.equal(sessions.p.s.scoped_model_parameters.seed, 42);
+  assert.equal((await app.resolve({ project: 'p', session: 's', config, request: { seed: -1 }, seedOffset: 2 })).config.override.seed, -1);
+});
 test('scopes resolve independently and request values never persist', async () => {
   const { app, projects, sessions } = setup();
   await app.set({ project: 'p', scope: 'project', expected: {}, value: { max_tokens: 256 } });

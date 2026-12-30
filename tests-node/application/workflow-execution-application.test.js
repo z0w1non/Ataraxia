@@ -19,6 +19,34 @@ function serializeRoleFixture(result) {
     interpretation: { modes: ['work'], generation_style: 'balanced', ...result.interpretation, answer_review: result.interpretation?.answer_review ?? 'direct' } } : result);
 }
 
+test('長い会話では関連履歴を一度選び各ロールへ共有し元の履歴を変更しない', async () => {
+  const messages = [{ role: 'user', content: '採用条件は青です。' },
+    ...Array.from({ length: 30 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: '別件'.repeat(35) })),
+    { role: 'user', content: '最新の依頼の背景です。' }];
+  const original = structuredClone(messages);
+  const received = [];
+  let selections = 0;
+  const { app } = setup(async ({ role, input, conversationMessages }) => {
+    if (role.id === 'conversation_context_selector') {
+      selections++;
+      const items = JSON.parse(input.context);
+      return { indices: items.filter(item => item.content.includes('採用条件')).map(item => item.index) };
+    }
+    received.push(conversationMessages);
+    if (role.id === 'core') return { result: 'plan', role_text: '設計', workflow: { roles: [] } };
+    return { result: 'done', role_text: '回答', response_text: '青です。' };
+  }, { countTokens: async (_config, text) => text.length });
+  const result = await app({ sessionId: 'session-a', task: fixture(), request: '採用条件は？',
+    conversationMessages: messages, config: { override: { context_size: 2400, max_tokens: 400 } } });
+  assert.equal(result.response_text, '青です。');
+  assert.ok(selections > 0);
+  assert.equal(received.length, 2);
+  assert.deepEqual(received[0], received[1]);
+  assert.ok(received[0].some(item => item.content.includes('採用条件は青')));
+  assert.ok(received[0].at(-1).content.includes('最新の依頼の背景'));
+  assert.deepEqual(messages, original);
+});
+
 test('作業ロールのない挨拶と直接回答は共通の回答契約を使う', async () => {
   for (const enabled of [true, false]) {
     const task = fixture();
@@ -1096,6 +1124,18 @@ test('Coreはカタログの順序違反を再試行前に拒否する', async (
   const result = await app({ sessionId: 'session-a', task, request: 'Plan and implement a migration.', maxSteps: 1 });
   assert.equal(result.task.workflow.core_configured, true);
   assert.deepEqual(commitCalls, []);
+});
+
+test('Coreは会話と役柄だけの解釈から作業ロールを起動しない', async () => {
+  const { app } = setup(async ({ role, validateResult }) => {
+    assert.equal(role.id, 'core');
+    const candidate = { result: '計画', role_text: '計画', interpretation: { modes: ['roleplay'], generation_style: 'expressive' },
+      workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+    await assert.rejects(validateResult(candidate), { code: 'WORKFLOW_INVALID' });
+    await validateResult({ ...candidate, interpretation: { ...candidate.interpretation, modes: ['roleplay', 'work'] } });
+    return { ...candidate, workflow: { roles: [] } };
+  });
+  await app({ sessionId: 'session-a', task: fixture(), request: '役柄として答えて', maxSteps: 1 });
 });
 
 test('Coreが作業不要と判断した場合は空の工程を受け入れて最終回答へ進む', async () => {

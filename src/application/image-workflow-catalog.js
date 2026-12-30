@@ -1,4 +1,5 @@
 import { inspectImageWorkflow, isWorkflowId } from '../domain/image-workflow-catalog.js';
+import { imageLoras } from '../domain/comfy-image-workflow.js';
 
 export function createImageWorkflowCatalog({ store, createId, now, hasModel, inspectModel = async () => 'unknown', inspectAsset = async () => 'unknown' }) {
   if (![store?.read, store?.save, createId, now, hasModel, inspectModel, inspectAsset].every(port => typeof port === 'function')) throw new TypeError('Workflow catalog ports required.');
@@ -24,10 +25,14 @@ export function createImageWorkflowCatalog({ store, createId, now, hasModel, ins
         try { asset = await inspectModel(input.modelId); } catch { asset = 'unknown'; }
         if (!['available', 'acquisition_required', 'unavailable', 'unknown'].includes(asset)) throw new Error('Invalid model observation.');
         const assets = {};
-        for (const [kind, value] of Object.entries(result.assets)) {
+        async function inspectAssetEntry(kind, value) {
           let status;
           try { status = await inspectAsset(kind, value.sha256); } catch { status = 'unknown'; }
-          assets[kind] = { ...value, status: ['available', 'unavailable', 'unknown'].includes(status) ? status : 'unknown' };
+          return { ...value, status: ['available', 'unavailable', 'unknown'].includes(status) ? status : 'unknown' };
+        }
+        for (const [kind, value] of Object.entries(result.assets)) {
+          if (kind === 'loras') assets.loras = await Promise.all(value.map(item => inspectAssetEntry('lora', item)));
+          else assets[kind] = await inspectAssetEntry(kind, value);
         }
         return { supported: true, mode: result.mode, asset, assets,
           inputs: ['prompt', 'negative', 'width', 'height', 'seed', 'steps', 'cfg', ...(result.mode === 'text' ? [] : ['reference', 'denoise']),
@@ -59,13 +64,17 @@ export function createImageWorkflowCatalog({ store, createId, now, hasModel, ins
       await store.save(entries, state.revision);
       return clone({ id: key, ...record });
     }),
-    async resolve({ id, version, modelId, edit, lora, control }) {
+    async resolve({ id, version, modelId, edit, lora, loras, control }) {
       if (version !== undefined && (!id || !Number.isSafeInteger(version) || version < 1)) throw new TypeError('Invalid workflow version.');
       const entries = await serial(list);
       const mode = edit?.mode ?? 'text';
-      const matchesAssets = assets => Boolean(assets.lora) === Boolean(lora) && Boolean(assets.control) === Boolean(control)
-        && (!lora || assets.lora.strength === lora.strength)
+      const requested = imageLoras({ lora, loras });
+      const matchesAssets = assets => {
+        const selected = assets.loras ?? (assets.lora ? [assets.lora] : []);
+        return selected.length === requested.length && selected.every((item, index) => item.strength === requested[index].strength)
+        && Boolean(assets.control) === Boolean(control)
         && (!control || ['strength', 'start', 'end'].every(key => assets.control[key] === control[key]));
+      };
       const entry = id ? entries.find(item => item.id === id)
         : entries.find(item => item.versions.at(-1).automatic && item.versions.at(-1).modelId === modelId
           && (() => { const inspected = inspectImageWorkflow(item.versions.at(-1).graph);

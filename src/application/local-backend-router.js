@@ -28,7 +28,10 @@ export function createLocalBackendRouter({ backends, getPreferred } = {}) {
     }
   };
   const stop = async id => {
+    if (id == null) return;
     const backend = get(id);
+    // 他の所有者の起動・停止中でも、未所有のバックエンドの停止は何もしない。
+    if (owner !== id && starting?.id !== id && stopping?.id !== id) return;
     if (stopping) {
       if (stopping.id !== id) throw pending();
       return stopping.promise;
@@ -75,8 +78,9 @@ export function createLocalBackendRouter({ backends, getPreferred } = {}) {
     return shutdownPromise;
   };
   const raw = Object.freeze({
-    getLifecycleStatus: () => get(current()).getLifecycleStatus(),
-    getOwnedEndpoint: () => get(current()).getOwnedEndpoint(),
+    getLifecycleStatus: () => current() == null ? { state: 'stopped', owned: false, activeGenerations: 0 } : get(current()).getLifecycleStatus(),
+    getOwnedEndpoint: () => current() == null ? null : get(current()).getOwnedEndpoint(),
+    getOwnedModelIdentity: () => current() == null ? null : get(current()).getOwnedModelIdentity?.() ?? null,
     beginGeneration: () => get(current()).beginGeneration(),
     start: (id = current()) => start(id), stop: (id = current()) => stop(id),
     restart: async () => { const id = current(); await stop(id); return start(id); },
@@ -84,7 +88,8 @@ export function createLocalBackendRouter({ backends, getPreferred } = {}) {
   });
   return Object.freeze({ raw, forBackend: (guarded, id) => Object.freeze({ ...guarded,
     getStatus: () => get(id).getStatus(),
-    start: () => guarded.start(id), stop: () => guarded.stop(id),
+    start: () => getPreferred() === id ? guarded.start(id) : Promise.reject(Object.assign(new Error('Select the matching connection profile first.'), { code: 'BACKEND_NOT_SELECTED' })),
+    stop: () => guarded.stop(id),
     getOwnedEndpoint: () => get(id).getOwnedEndpoint(),
   }), start, stop });
 }

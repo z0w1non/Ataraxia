@@ -40,22 +40,42 @@ test('起動管理は開始中の取消と停止失敗後の再操作を共通�
   assert.ok(html.includes('id="llama-cpp-inspect"'));
 });
 
-test('Local runtime settings switch targets and reveal search matches', () => {
-  const handlers = new Map();
-  const selector = { id: 'local-runtime-backend', value: 'koboldcpp' };
+test('実行環境の表示は接続から独立し起動可否だけが連動する', () => {
   const panels = ['koboldcpp', 'llama-cpp'].map(localRuntimeBackend => ({ dataset: { localRuntimeBackend } }));
-  const settings = connectLocalRuntimeSettings({ querySelector: () => selector, querySelectorAll: () => panels,
-    addEventListener: (type, handler) => handlers.set(type, handler), removeEventListener: type => handlers.delete(type) });
-  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
-  selector.value = 'llama-cpp';
-  handlers.get('change')({ target: selector });
+  const status = {}, selector = { id: 'local-runtime-backend' };
+  let change;
+  const buttons = { '#koboldcpp-toggle': { dataset: { icon: 'kobold-start' } },
+    '#llama-cpp-toggle': { dataset: { icon: 'kobold-start' } } };
+  const settings = connectLocalRuntimeSettings({ addEventListener(_event, listener) { change = () => listener({ target: selector }); }, querySelector: id => ({
+    ...buttons, '#local-runtime-backend': selector, '#local-runtime-active': status,
+  })[id], querySelectorAll: () => panels });
+  settings.synchronize({ local_backend: 'llama-cpp', protocol: 'openai-chat-completions' });
   assert.deepEqual(panels.map(panel => panel.hidden), [true, false]);
   settings.reveal({ closest: () => panels[0] });
-  assert.equal(selector.value, 'koboldcpp');
+  settings.synchronize({ protocol: 'koboldcpp' });
   assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
-  settings.dispose();
-  assert.equal(handlers.size, 0);
-  assert.equal(settingsSubpages['model-connection'].find(([id]) => id === 'runtime')[1], 'ローカル実行環境');
+  assert.equal(buttons['#llama-cpp-toggle'].disabled, true);
+  settings.synchronize({ protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp' });
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
+  assert.equal(buttons['#koboldcpp-toggle'].disabled, true);
+  assert.equal(buttons['#llama-cpp-toggle'].disabled, false);
+  selector.value = 'llama-cpp';
+  change();
+  assert.deepEqual(panels.map(panel => panel.hidden), [true, false]);
+  assert.equal(settings.reveal({ closest: () => panels[0] }), true);
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
+  settings.resetPreview();
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
+  assert.equal(settings.canStart('llama-cpp'), true);
+  buttons['#koboldcpp-toggle'].dataset.icon = 'kobold-stop';
+  settings.updateActions();
+  assert.equal(buttons['#koboldcpp-toggle'].disabled, false);
+  settings.synchronize({ protocol: 'openai-chat-completions', token_count_request_format: 'messages' });
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
+  assert.equal(settings.canStart('llama-cpp'), false);
+  assert.match(status.textContent, /起動管理なし/u);
+  assert.equal(html.includes('id="local-runtime-backend"'), true);
+  assert.equal(settingsSubpages['model-connection'].find(([id]) => id === 'runtime')[1], '実行環境');
   for (const id of ['koboldcpp-toggle', 'koboldcpp-build-request', 'koboldcpp-executable',
     'llama-cpp-toggle', 'llama-cpp-build', 'llama-cpp-install']) {
     assert.equal(html.split('id="' + id + '"').length - 1, 1, id);
@@ -93,12 +113,15 @@ function subpageFixtures(pages, getActive) {
 }
 
 function localRuntimeFixtures() {
-  const selector = { value: 'koboldcpp', dispatchEvent() {} };
-  const panels = ['koboldcpp', 'llama-cpp'].map(backend => ({ dataset: { localRuntimeBackend: backend },
-    getClientRects: () => ({ length: selector.value === backend ? 1 : 0 }),
-    querySelectorAll: () => Array.from({ length: 4 }, (_, index) => ({
-      getBoundingClientRect: () => ({ top: index * 24, bottom: index * 24 + 12 }),
-    })) }));
+  const selector = { value: 'koboldcpp' };
+  const panels = ['koboldcpp', 'llama-cpp'].map(backend => {
+    const panel = { dataset: { localRuntimeBackend: backend }, hidden: backend !== 'koboldcpp',
+      getClientRects: () => ({ length: panel.hidden ? 0 : 1 }),
+      querySelectorAll: () => Array.from({ length: 4 }, (_, index) => ({
+        getBoundingClientRect: () => ({ top: index * 24, bottom: index * 24 + 12 }),
+      })) };
+    return panel;
+  });
   return { selector, panels };
 }
 
@@ -146,6 +169,7 @@ test('Settings tab audit waits for rendering before checking visibility', async 
       if (selector === '#settings-search') return { getClientRects: () => ({ length: 1 }) };
       if (selector === '#model-parameter-editor') return { getClientRects: () => ({ length: active === 'generation' ? 1 : 0 }) };
       if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => ({ length: active === 'model-connection' ? 1 : 0 }) };
+      if (selector === '#model-profile-manager') return { getClientRects: () => ({ length: active === 'model-connection' ? 1 : 0 }) };
       return pages.find((page) => selector === '[data-settings-content="' + page.id.slice(5) + '"]');
     },
   };
@@ -227,6 +251,8 @@ test('Settings audit checks each tab and search field and returns to display set
         if (selector === '#model-parameter-editor') return { getClientRects: () => rects(active === 'generation' && !brokenGeneration) };
         if (selector === '#koboldcpp-model-file-selection') return { getClientRects: () => rects(
           active === 'model-connection' && !brokenModel || active === 'generation' && leakedModel) };
+        if (selector === '#model-profile-manager') return { getClientRects: () => rects(
+          active === 'model-connection' && !brokenModel || active === 'generation' && leakedModel) };
         const id = selector.match(/data-settings-content="([^"]+)"/u)?.[1];
         return pages.find((page) => page.id === 'settings-page-' + id);
       },
@@ -280,7 +306,7 @@ test('Settings hide the project pane and show sibling navigation', () => {
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['display-settings', 'landscape', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
+  const tabIcons = ['application', 'display-settings', 'landscape', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));

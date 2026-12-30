@@ -2,6 +2,7 @@ import { resolveKoboldCppModelFile } from '../domain/koboldcpp-model-file.js';
 import { modelDirectoryKinds, getModelDirectoryKind, validateModelDirectories, isModelInsideDirectory,
   resolveConfiguredModelPath } from '../domain/koboldcpp-model-directories.js';
 import { validateModelRequestParameters } from '../domain/model-request-parameters.js';
+import { includeMissingBackendProfiles, resolveLocalBackend, resolveProfileBackend } from '../domain/default-connection-profiles.js';
 
 export { validateModelRequestParameters };
 
@@ -51,6 +52,7 @@ function normalizeProfile(profile) {
   }
   const normalized = {
     ...structuredClone(profile),
+    local_backend: resolveProfileBackend({ ...profile, protocol: profile.protocol ?? 'koboldcpp' }),
     protocol: profile.protocol ?? 'koboldcpp',
     generate_path: profile.generate_path ?? '/v1/chat/completions',
     model_id: profile.model_id ?? '',
@@ -76,6 +78,11 @@ function normalizeProfile(profile) {
   safeEndpointPath(normalized.generate_path, 'completion path');
   safeEndpointPath(normalized.token_count_path, 'tokenizer path');
   safeEndpointPath(normalized.embedding_path, 'embedding path');
+  if (!['koboldcpp', 'llama-cpp', 'external'].includes(normalized.local_backend)
+      || (normalized.local_backend === 'koboldcpp' && normalized.protocol !== 'koboldcpp')
+      || (normalized.local_backend === 'llama-cpp' && normalized.protocol !== 'openai-chat-completions')) {
+    throw new TypeError('Model profile local backend is invalid for its protocol.');
+  }
   if (!tokenRequestFormats.has(normalized.token_count_request_format)
       || !tokenResponseFields.has(normalized.token_count_response_field)) {
     throw new TypeError('Model profile tokenizer contract is invalid.');
@@ -100,7 +107,7 @@ function normalizeProfile(profile) {
 
 export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, probeAvailability, chooseModelFile,
   inspectModelFile, resolveModelDirectory, listModelFiles, chooseModelDirectory, inspectModelDirectory,
-  pathApi, pathsEqual, onEmbeddingProfileChanged } = {}) {
+  pathApi, pathsEqual, onEmbeddingProfileChanged, beforeBackendChange, defaultConnectionProfiles = [], includeBackendDefaults = false } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
       || !pathApi || typeof pathApi.resolve !== 'function' || typeof pathApi.isAbsolute !== 'function'
@@ -112,7 +119,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     throw new TypeError('Model settings application requires current settings and validation/save ports.');
   }
   const arePathsEqual = pathsEqual ?? ((left, right) => pathApi.resolve(left) === pathApi.resolve(right));
-  let current = structuredClone(settings);
+  let current = includeBackendDefaults ? includeMissingBackendProfiles(structuredClone(settings), defaultConnectionProfiles) : structuredClone(settings);
   let queue = Promise.resolve();
 
   function resolveState(candidate) {
@@ -133,20 +140,26 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     return { profiles, activeId, requestParameters };
   }
 
+  function getActiveProfile() {
+    const profiles = normalizeProfiles(current);
+    return structuredClone(profiles.find(profile => profile.id === (current.active_connection_profile_id ?? profiles[0].id)) ?? null);
+  }
+
   function getSettings() {
     const state = resolveState(current);
     const visibleProfiles = state.profiles.map(({
-      id, name, host, port, protocol, generate_path, model_id, token_count_path,
+      id, name, host, port, protocol, local_backend, generate_path, model_id, token_count_path,
       token_count_request_format, token_count_response_field, embedding_model_id,
       embedding_path, input_media_types,
     }) => ({
-      id, name, host, port, protocol, generate_path, model_id, token_count_path,
+      id, name, host, port, protocol, local_backend, generate_path, model_id, token_count_path,
       token_count_request_format, token_count_response_field, embedding_model_id,
       embedding_path, input_media_types,
     }));
     return structuredClone({
       active_connection_profile_id: state.activeId,
       connection_profiles: visibleProfiles,
+      default_connection_profiles: defaultConnectionProfiles,
       thinking_enabled: current.thinking_enabled,
       request_parameters: state.requestParameters,
       model_directory: (typeof resolveModelDirectory === 'function'
@@ -163,7 +176,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     if (!candidate.server || typeof candidate.server !== 'object' || Array.isArray(candidate.server)) return;
     const active = state.profiles.find((profile) => profile.id === state.activeId);
     if (!active) return;
-    const fields = ['host', 'port', 'generate_path', 'protocol', 'model_id', 'token_count_path',
+    const fields = ['host', 'port', 'generate_path', 'protocol', 'local_backend', 'model_id', 'token_count_path',
       'token_count_request_format', 'token_count_response_field', 'embedding_model_id', 'embedding_path', 'input_media_types'];
     candidate.server = { ...candidate.server,
       ...Object.fromEntries(fields.map((field) => [field, structuredClone(active[field])])) };
@@ -213,6 +226,15 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       const state = resolveState(candidate);
       const next = embeddingIdentity(state);
       syncLegacyServerFallback(candidate, state);
+      const previousState = resolveState(current);
+      const previousProfile = previousState.profiles.find(profile => profile.id === previousState.activeId);
+      const nextProfile = state.profiles.find(profile => profile.id === state.activeId);
+      const previousBackend = resolveLocalBackend(previousProfile);
+      const nextBackend = resolveLocalBackend(nextProfile);
+      if (beforeBackendChange && (previousBackend !== nextBackend
+          || (previousBackend && JSON.stringify(previousProfile) !== JSON.stringify(nextProfile)))) {
+        await beforeBackendChange({ previous: previousBackend, next: nextBackend });
+      }
       await saveSettings(structuredClone(candidate));
       current = candidate;
       if (JSON.stringify(previous) !== JSON.stringify(next) && onEmbeddingProfileChanged) {
@@ -252,7 +274,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     const sharedDirectory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : configuredDirectory;
     if (typeof resolveModelDirectory === 'function' && (!sharedDirectory || !pathApi.isAbsolute(sharedDirectory))) {
-      throw new TypeError('MODELS_DIRECTORY must be an absolute path.');
+      throw new TypeError('Model storage directory must be an absolute path.');
     }
     if (kind !== 'main' && (typeof sharedDirectory !== 'string' || !pathApi.isAbsolute(sharedDirectory))) {
       throw new TypeError('KoboldCpp companion model shared directory cannot be resolved.');
@@ -262,7 +284,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       pathApi,
     });
     if (typeof resolveModelDirectory === 'function' && !arePathsEqual(selection.modelDirectory, sharedDirectory)) {
-      throw new TypeError('Selected model must stay inside MODELS_DIRECTORY.');
+      throw new TypeError('Selected model must stay inside the model storage directory.');
     }
     if (kind === 'main') {
       const oldDirectory = sharedDirectory;
@@ -342,14 +364,14 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
           const absolutePath = pathApi.resolve(entry.path);
           const name = pathApi.relative(directory, absolutePath).split(pathApi.sep).join('/');
           if (name !== entry.name) throw new TypeError('Invalid model inventory name.');
-          if (!results.some((other) => arePathsEqual(other.path, absolutePath))) results.push({ name, path: absolutePath, directory });
+          if (!results.some((other) => arePathsEqual(other.path, absolutePath))) results.push({ name, path: absolutePath, directory, ...(entry.analysis ? { analysis: entry.analysis } : {}) });
         }
       }
       return results;
     }
     const directory = typeof resolveModelDirectory === 'function'
       ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory;
-    if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('MODELS_DIRECTORY must be an absolute path.');
+    if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('Model storage directory must be an absolute path.');
     const entries = await listModelFiles(directory, extensions, kind);
     if (!Array.isArray(entries) || entries.length > 4096) throw new TypeError('KoboldCpp model inventory is invalid or exceeds 4096 files.');
     const root = pathApi.resolve(directory);
@@ -365,7 +387,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
           || relativePath.split(pathApi.sep).join('/') !== entry.name || !extensions.includes(pathApi.extname(entry.name).toLowerCase())) {
         throw new TypeError('KoboldCpp model inventory entry escapes its configured directory.');
       }
-      return { name: entry.name, path: absolutePath };
+      return { name: entry.name, path: absolutePath, ...(entry.analysis ? { analysis: entry.analysis } : {}) };
     });
   }
 
@@ -488,7 +510,18 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     });
   }
 
+  function resetProfiles() {
+    if (!Array.isArray(defaultConnectionProfiles) || !defaultConnectionProfiles.length) {
+      throw new TypeError('Default connection profiles are unavailable.');
+    }
+    return commit(candidate => {
+      candidate.connection_profiles = defaultConnectionProfiles.map(normalizeProfile);
+      candidate.active_connection_profile_id = candidate.connection_profiles[0].id;
+      return candidate;
+    });
+  }
+
   resolveState(current);
-  return Object.freeze({ getSettings, getCompletionConfig, isModelAvailable, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
-    selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, registerModelDirectory, removeModelDirectory });
+  return Object.freeze({ getActiveProfile, getSettings, getCompletionConfig, isModelAvailable, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
+    resetProfiles, selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, registerModelDirectory, removeModelDirectory });
 }

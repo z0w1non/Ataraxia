@@ -3,10 +3,10 @@ import { createMediaJobQueue } from '../application/media-job-queue.js';
 import { createMediaJobStorage } from '../platform/media-job-storage.js';
 
 // 動画の実行記録は画像と分離し、再起動時は明示再試行まで停止する。
-export function createQueuedVideoGeneration({ directory, execute, authorize, verify,
+export function createQueuedVideoGeneration({ directory, execute, authorize, verify, onCompleted,
   store = createMediaJobStorage({ directory, namespace: 'video' }) } = {}) {
   if (![execute, authorize, verify].every(port => typeof port === 'function')) throw new TypeError('Video queue ports are required.');
-  const queue = createMediaJobQueue({ store, concurrency: 4, createId: randomUUID, now: () => new Date().toISOString(),
+  const queue = createMediaJobQueue({ store, concurrency: 4, createId: randomUUID, onCompleted, now: () => new Date().toISOString(),
     async execute(request, context) {
       await authorize(request, { signal: context.signal });
       context.signal.throwIfAborted();

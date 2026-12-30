@@ -39,7 +39,7 @@ export function createMediaModelStorageRouting({ legacy, createModels, resolveDi
     const target = await locate(id, options.signal);
     let destination = target?.installer ?? current();
     if (!target && options.resumeId && await legacy.partial(id, options) === options.resumeId) destination = legacy;
-    if (!destination) throw Object.assign(new Error('MODELS_DIRECTORY is required.'), { code: 'MODELS_DIRECTORY_UNSET' });
+    if (!destination) throw Object.assign(new Error('Model storage directory is required.'), { code: 'MODEL_STORAGE_DIRECTORY_UNSET' });
     return destination(id, options);
   }
   install.inspect = async (id, options = {}) => {

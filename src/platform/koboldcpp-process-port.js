@@ -50,6 +50,7 @@ function classifyStartupOutput(text, platform) {
     }
   }
   if (/out of (?:device |gpu |cuda )?memory|cuda_error_out_of_memory|(?:failed|unable) to allocate (?:gpu |cuda )?memory/iu.test(text)) return 'out_of_memory';
+  if (/(?:vk_error_(?:incompatible_driver|initialization_failed)|cuda_error_(?:no_device|initialization_error|insufficient_driver)|(?:failed|unable) to initialize (?:vulkan|cuda))/iu.test(text)) return 'gpu_initialization';
   if (/address already in use|eaddrinuse|only one usage of each socket address/iu.test(text)) return 'address_in_use';
   if (/(?:model|gguf).{0,80}(?:not found|does not exist|failed to (?:load|open)|cannot (?:load|open))|(?:failed|unable) to (?:load|open).{0,40}(?:model|gguf)/iu.test(text)) return 'model_unavailable';
   if (/permission denied|access is denied|eacces|eperm/iu.test(text)) return 'permission_denied';

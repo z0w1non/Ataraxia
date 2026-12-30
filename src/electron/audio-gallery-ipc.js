@@ -40,13 +40,14 @@ export function registerAudioGalleryIpc({ ipcMain, getMainWindow, storage, choos
     const ref = await storage.save(bytes, metadata, options);
     return remember(await storage.read(ref, options));
   }
-  ipcMain.handle('ataraxia:audio-gallery:list', (event, offset) => {
+  ipcMain.handle('ataraxia:audio-gallery:list', (event, offset, preserveReferences = false) => {
     trusted(event);
+    if (typeof preserveReferences !== 'boolean') throw new TypeError('Invalid audio list mode.');
     if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)) throw new TypeError('Invalid audio page.');
     return run(async signal => {
       const page = offset === undefined ? null : await storage.list({ signal, offset, limit: 100, withNextOffset: true });
       const records = page ? page.records : await storage.list({ signal });
-      if (offset === undefined || offset === 0) references.clear();
+      if (!preserveReferences && (offset === undefined || offset === 0)) references.clear();
       const result = records.map(remember);
       return page ? { records: result, nextOffset: page.nextOffset } : result;
     });

@@ -11,7 +11,13 @@ export async function inspectVideoEditing() {
   if (!wasOpen) find('#settings-view-toggle').click();
   try {
     find('#settings-tab-media-generation').click(); find('[data-settings-subpage-button="video"]')?.click();
-    if (!await wait(() => find('#video-edit-form').checkVisibility())) return false;
+    if (!await wait(() => find('#video-edit-form').checkVisibility())) return { failed: 'form-visibility' };
+    const loraList = find('#video-generation-lora-list');
+    const loraAdd = find('#video-generation-lora-add');
+    const beforeLoras = loraList.children.length;
+    loraAdd.click(); loraAdd.click();
+    const multipleLoras = loraList.children.length === beforeLoras + 2;
+    while (loraList.children.length > beforeLoras) loraList.lastElementChild.querySelector('button').click();
     const generationRestore = find('#video-generation-reuse');
     const restoreInitiallyDisabled = Boolean(generationRestore?.checkVisibility() && generationRestore.disabled);
     const transform = find('#video-generation-transform');
@@ -24,10 +30,16 @@ export async function inspectVideoEditing() {
     const lipSyncControls = !find('#video-generation-audio').disabled && find('#video-generation-steps').disabled
       && find('#video-generation-cfg').value === '1' && find('#video-generation-run').disabled;
     lipSync.click();
+    const model = find('#video-generation-model'), initialModel = model.value;
+    model.value = 'wan22-ti2v-5b'; model.dispatchEvent(new Event('change', { bubbles: true }));
+    const wanControls = !model.disabled && transform.disabled && lipSync.disabled && find('#video-generation-end-image').disabled;
+    model.value = initialModel; model.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!wanControls || transform.disabled || lipSync.disabled) return { failed: 'model-controls', wanControls,
+      transformDisabled: transform.disabled, lipSyncDisabled: lipSync.disabled };
     find('#video-edit-refresh').click();
-    if (!await wait(() => find('#video-edit-status').dataset.result === 'listed')) return false;
+    if (!await wait(() => find('#video-edit-status').dataset.result === 'listed')) return { failed: 'list' };
     find('#video-edit-select').click();
-    if (!await wait(() => find('#video-edit-source').options.length === 1)) return false;
+    if (!await wait(() => find('#video-edit-source').options.length === 1)) return { failed: 'select' };
     const script = find('#video-edit-subtitle-script');
     script.value = 'First\nSecond'; script.dispatchEvent(new Event('input', { bubbles: true }));
     find('#video-edit-subtitle-generate').click();
@@ -84,7 +96,9 @@ export async function inspectVideoEditing() {
       imagePrompt.dispatchEvent(new Event('input', { bubbles: true }));
     }
     find('#video-edit-reveal').click();
-    return restoreInitiallyDisabled && transformControls && lipSyncControls && generatedSubtitles && filtered && favorited && favoriteFiltered && cropVisible && saved && quality && drafted && imagePostprocess && imageComparisonControl;
+    const checks = { multipleLoras, restoreInitiallyDisabled, transformControls, lipSyncControls, generatedSubtitles, filtered,
+      favorited, favoriteFiltered, cropVisible, saved, quality, drafted, imagePostprocess, imageComparisonControl };
+    return Object.values(checks).every(Boolean) ? true : checks;
   } finally {
     find('#video-edit-crop').checked = false;
     find('#video-edit-crop').dispatchEvent(new Event('change'));

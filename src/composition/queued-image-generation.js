@@ -8,11 +8,11 @@ import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-backg
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
 import { matchesImageGenerationRequest } from '../domain/comfy-image-workflow.js';
 
-export function createQueuedImageGeneration({ directory, images, concurrency = 1 } = {}) {
+export function createQueuedImageGeneration({ directory, images, concurrency = 1, onCompleted } = {}) {
   if (['generate', 'list', 'read', 'exportTo'].some(key => typeof images?.[key] !== 'function')) {
     throw new TypeError('Image ports are required.');
   }
-  const queue = createMediaJobQueue({ store: createMediaJobStorage({ directory }), createId: randomUUID, concurrency,
+  const queue = createMediaJobQueue({ store: createMediaJobStorage({ directory }), createId: randomUUID, concurrency, onCompleted,
     now: () => new Date().toISOString(), execute: async (request, { signal, checkpoints, checkpoint, reportProgress, reportStage }) => {
       await reportStage('preparing');
       if (request.operation === 'remove-background') {
@@ -44,7 +44,7 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
           return metadata;
         }
         if (typeof images.upscale !== 'function') throw new Error('Upscale unavailable.');
-        const result = await images.upscale(input, { signal });
+        const result = await images.upscale(input, { signal, localOnly: request.localOnly === true });
         await checkpoint('upscale', { kind: 'image', id: result.id, sha256: result.sha256 });
         await reportProgress(95);
         return result;
@@ -102,7 +102,7 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
           } else {
             const operation = stage === 'background' ? images.removeBackground : images.upscale;
             if (typeof operation !== 'function') throw new Error('Postprocessing unavailable.');
-            result = await operation({ imageId: result.id, ...settings }, { signal });
+            result = await operation({ imageId: result.id, ...settings }, { signal, localOnly: !!request.originSession });
             await checkpoint(stage, { kind: 'image', id: result.id, sha256: result.sha256 });
           }
           await reportProgress(Math.floor(95 * ++completed / (1 + Object.keys(postprocess).length)));
@@ -192,6 +192,14 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
       signal?.throwIfAborted();
       const job = await queue.enqueue(request, { priority: request.priority ?? 0 });
       return waitFor(job, signal);
+    },
+    async upscale(request, { signal } = {}) {
+      signal?.throwIfAborted();
+      return waitFor(await queue.enqueue({ ...validateImageUpscale(request), localOnly: true }), signal);
+    },
+    async removeBackground(request, { signal } = {}) {
+      signal?.throwIfAborted();
+      return waitFor(await queue.enqueue(validateBackgroundRemoval(request)), signal);
     },
     async retry(id, { signal } = {}) {
       signal?.throwIfAborted();

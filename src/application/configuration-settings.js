@@ -72,7 +72,8 @@ export function mergeApplicationConfig(defaults, saved) {
   return merge(defaults, source);
 }
 
-export function createConfigurationSettings({ initial, defaults, save, readCurrent, apply = () => {} } = {}) {
+export function createConfigurationSettings({ initial, defaults, save, readCurrent, apply = () => {},
+  validateModelStorageDirectory = () => true } = {}) {
   if (!initial || typeof initial !== 'object' || Array.isArray(initial)
       || !defaults || typeof defaults !== 'object' || Array.isArray(defaults) || typeof save !== 'function') {
     throw new TypeError('Configuration settings require object values and a save port.');
@@ -120,9 +121,10 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
         throw new TypeError(`Configuration value is invalid for: ${path}`);
       }
       if ((path === 'media_resource_policy' && !['automatic', 'concurrent', 'generation_first', 'conversation_first', 'low_memory', 'manual'].includes(value))
+          || (path === 'model_storage_directory' && !validateModelStorageDirectory(value))
           || (path === 'core_generation_policy' && !['structured', 'configured'].includes(value))
-          || (path === 'api_type' && value !== 'koboldcpp')
-          || (path === 'llama_cpp.build' && !['cpu', 'vulkan'].includes(value))
+          || (path === 'api_type' && !['koboldcpp', 'llama-cpp'].includes(value))
+          || (path === 'llama_cpp.build' && !['auto', 'cpu', 'vulkan'].includes(value))
           || (path === 'gui.density' && !['compact', 'standard', 'comfortable'].includes(value))
           || (path === 'gui.palette_shortcut' && !WORKSPACE_COMMAND_SHORTCUTS.includes(value))
           || (['gui.sidebar_width', 'gui.details_width'].includes(path) && (value < 240 || value > 480))
@@ -159,6 +161,29 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
       validateValue(path, value);
       const requested = clone(value);
       return update((candidate) => { setPath(candidate, path, requested); return candidate; });
+    },
+    async setMany(changes) {
+      if (!Array.isArray(changes) || !changes.length || changes.length > 64
+          || new Set(changes.map(change => change?.path)).size !== changes.length) {
+        throw new TypeError('Configuration changes are invalid.');
+      }
+      const requested = clone(changes);
+      for (const { path, value } of requested) validateValue(path, value);
+      return update(candidate => {
+        for (const { path, value } of requested) setPath(candidate, path, value);
+        return candidate;
+      });
+    },
+    async resetBackendExecution(backend) {
+      const paths = {
+        koboldcpp: ['koboldcpp.paths.install_directory', 'koboldcpp.paths.executable', 'koboldcpp.startup_parameters'],
+        'llama-cpp': ['llama_cpp.build', 'llama_cpp.executable', 'llama_cpp.startup_parameters'],
+      }[backend];
+      if (!Array.isArray(paths)) throw new TypeError('Unknown local backend.');
+      return update(candidate => {
+        for (const path of paths) setPath(candidate, path, clone(schema.get(path)));
+        return candidate;
+      });
     },
     async reset() {
       return update(() => clone(defaults));

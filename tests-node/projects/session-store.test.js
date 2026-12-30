@@ -6,6 +6,19 @@ import { createSessionStore } from '../../src/application/session-store.js';
 
 const nodePaths = createNodePathAdapter();
 
+test('実行中の画像設定は既存の実行ロック内で更新し、通常操作は拒否する', async () => {
+  const activeSessionRegistry = new Set();
+  const store = createTestStore(createSessionDependencies(), { activeSessionRegistry });
+  const session = await store.createSession('Alpha');
+  activeSessionRegistry.add(`alpha\0${session.id}`);
+  await assert.rejects(store.setSessionRoleplaySelection('Alpha', session.id, { character: 'c' }), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  await assert.rejects(store.mutatePromptVersionMetadata('Alpha', session.id, metadata => metadata), { code: 'SESSION_ACTIVITY_ACTIVE' });
+  await store.setSessionRoleplaySelection('Alpha', session.id, { character: 'c' }, { workflow: true });
+  await store.mutatePromptVersionMetadata('Alpha', session.id, metadata => ({ ...metadata, background_selection: { image: 'x' } }), { workflow: true });
+  assert.equal((await store.getSessionRoleplaySelection('Alpha', session.id)).character, 'c');
+  assert.equal((await store.getPromptVersionMetadata('Alpha', session.id)).background_selection.image, 'x');
+});
+
 test('分類の取消は競合時に保存せず、実行中の変更を拒否する', async () => {
   const dependencies = createSessionDependencies();
   const activeSessionRegistry = new Set();

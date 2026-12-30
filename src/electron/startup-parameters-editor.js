@@ -30,7 +30,10 @@ export function connectStartupParametersEditor({ container, json, add, save, tra
       render();
     } catch { supported = false; container.hidden = true; header.hidden = true; add.disabled = true; }
   }
-  function write() { json.value = JSON.stringify(parameters, null, 2); }
+  function write() {
+    json.value = JSON.stringify(parameters, null, 2);
+    json.dispatchEvent(new Event('settings-draft-input', { bubbles: true }));
+  }
   function render() {
     container.replaceChildren();
     container.hidden = false;

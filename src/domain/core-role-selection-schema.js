@@ -36,3 +36,19 @@ export function expandCoreRoleSelection(output, availableRoles) {
   });
   return { ...output, workflow: { ...output.workflow, roles } };
 }
+
+// 表示要約は選択結果から復元できるため、生成契約から除外できる。
+export function omitCoreSummary(schema) {
+  if (!schema?.properties?.result || !schema.properties.role_text || !Array.isArray(schema.required)) {
+    throw new TypeError('Core summary schema is required.');
+  }
+  const compact = structuredClone(schema);
+  delete compact.properties.result;
+  delete compact.properties.role_text;
+  compact.required = compact.required.filter(key => !['result', 'role_text'].includes(key));
+  return compact;
+}
+
+export function restoreCoreSummary(value) {
+  return { ...value, result: '', role_text: '' };
+}

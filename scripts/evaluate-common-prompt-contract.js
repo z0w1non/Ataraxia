@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { readFile, realpath, appendFile, open } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -76,7 +77,7 @@ const models = [
 try {
   const executablePath = await realpath('runtime/koboldcpp/koboldcpp.exe');
   if (await fingerprint(executablePath) !== '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9') throw new Error('実行物の指紋が不一致です。');
-  const root = await realpath(process.env.MODELS_DIRECTORY);
+  const root = await realpath(readModelStorageDirectory());
   for (const [modelId, relative, sha] of models) {
     signal.throwIfAborted();
     const model = await realpath(path.join(root, relative));

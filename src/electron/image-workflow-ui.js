@@ -68,12 +68,12 @@ export function connectImageWorkflowCatalog({ document, api, format }) {
       const key = result.asset === 'acquisition_required' ? 'gui_image_workflow_asset_acquisition'
         : result.asset === 'unavailable' ? 'gui_image_workflow_asset_unavailable'
           : result.asset === 'unknown' ? 'gui_image_workflow_asset_unknown' : 'gui_image_workflow_valid';
-      const details = Object.entries(result.assets ?? {}).map(([kind, asset]) => {
-        const label = format(kind === 'lora' ? 'gui_media_catalog_kind_lora' : 'gui_media_catalog_kind_controlnet');
-        const state = format(asset.status === 'available' ? 'gui_image_workflow_valid'
-          : asset.status === 'unavailable' ? 'gui_image_workflow_asset_unavailable' : 'gui_image_workflow_asset_unknown');
-        return label + ' / ' + asset.sha256 + ' / ' + state;
-      });
+      const details = Object.entries(result.assets ?? {}).flatMap(([kind, asset]) => (Array.isArray(asset) ? asset : [asset]).map(entry => {
+        const label = format(kind === 'lora' || kind === 'loras' ? 'gui_media_catalog_kind_lora' : 'gui_media_catalog_kind_controlnet');
+        const state = format(entry.status === 'available' ? 'gui_image_workflow_valid'
+          : entry.status === 'unavailable' ? 'gui_image_workflow_asset_unavailable' : 'gui_image_workflow_asset_unknown');
+        return label + ' / ' + entry.sha256 + ' / ' + state;
+      }));
       if (!disposed) status.textContent = [format(key), ...details].join('\n');
     }
     else if (result.reason === 'nodes') {

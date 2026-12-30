@@ -28,7 +28,7 @@ test('テキストモデル取得の入力は共有の余白を持つ親と項�
 test('設定の選択肢は実装値を使い、ラベルと入力を共有領域にまとめる', async () => {
   const html = await read('src/electron/index.html');
   for (const [id, value] of [['config-api-type', 'koboldcpp'], ['config-user-output-language', 'Japanese']]) {
-    const field = html.match(new RegExp('<div class="ui-field">\\s*<label for="' + id + '"[\\s\\S]*?<\\/div>', 'u'))?.[0];
+    const field = html.match(new RegExp('<div class="ui-field"[^>]*>\\s*<label for="' + id + '"[\\s\\S]*?<\\/div>', 'u'))?.[0];
     assert.ok(field, id);
     assert.match(field, new RegExp('<select[^>]*id="' + id + '"[\\s\\S]*?value="' + value + '"', 'u'));
   }
@@ -56,4 +56,16 @@ test('KoboldCppの起動操作と状態を同じ領域に配置し背景とビ�
   assert.match(html, /id="settings-page-background"[\s\S]*?id="gui-background-images"/u);
   assert.match(html, /id="gui-background-add-folder"[^>]*data-icon="folder-add"/u);
   assert.match(await read('assets/ui-icons/landscape.svg'), /<svg/u);
+});
+
+test('設定全体のラベルと単一入力は折り返し可能な共有配置を使う', async () => {
+  const css = await read('src/electron/styles.css');
+  assert.ok(css.includes(':not(.model-parameter-field):has(> label + :is(select'));
+  assert.match(css, /flex-wrap: wrap;[\s\S]*?gap: var\(--field-gap\) var\(--group-gap\)/u);
+  assert.match(css, /flex: 1 1 12rem;[\s\S]*?min-width: min\(12rem, 100%\)/u);
+  const html = await read('src/electron/index.html');
+  for (const id of ['koboldcpp-model-file-list', 'koboldcpp-transcription-model-list', 'koboldcpp-embedding-model-list']) {
+    assert.match(html, new RegExp('<label[^>]*for="' + id + '"[\\s\\S]*?<select[^>]*id="' + id + '"', 'u'));
+  }
+  assert.match(await read('docs/REQUIREMENTS.md'), /REQ-043[^\n]*プルダウン[^\n]*横並び/u);
 });

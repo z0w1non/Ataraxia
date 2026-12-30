@@ -1,7 +1,8 @@
 import { validateMediaCheckpoint } from './media-checkpoint.js';
+import { videoLoras, applyVideoLoras } from './comfy-video-loras.js';
 
 // LTX Video 0.9.8 の固定構造だけを生成する。
-export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefix, referenceName, endReferenceName, videoReferenceNames, guideStrength } = {}) {
+export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefix, referenceName, endReferenceName, videoReferenceNames, guideStrength, loras } = {}) {
   const filename = value => typeof value === 'string' && /^[a-f0-9]{64}\.safetensors$/u.test(value);
   const text = value => typeof value === 'string' && value.length <= 4000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(value);
   if (!filename(checkpoint) || !filename(textEncoder) || !/^ataraxia-[a-f0-9-]{36}$/u.test(prefix ?? '')
@@ -80,18 +81,22 @@ export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefi
     Object.assign(graph['10'].inputs, { positive: ['13', 0], negative: ['13', 1], latent_image: ['13', 2] });
     graph['9'].inputs.latent = ['13', 2];
   }
+  graph['10'].inputs.model = applyVideoLoras(graph, request, loras);
   return graph;
 }
 
 export function validateLtxVideoRequest(request) {
   if (!request || typeof request !== 'object' || Array.isArray(request)
-      || Object.keys(request).some(key => !['prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'image', 'endImage', 'continueVideo', 'transform', 'lipSync', 'originSession'].includes(key))
+      || Object.keys(request).some(key => !['modelId', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'image', 'endImage', 'continueVideo', 'transform', 'lipSync', 'originSession', 'loras'].includes(key))
+      || (request.modelId != null && request.modelId !== 'wan22-ti2v-5b')
+      || (request.modelId === 'wan22-ti2v-5b' && [request.endImage, request.transform, request.lipSync].some(value => value != null))
       || (request.image != null && request.continueVideo != null)
       || (request.transform != null && [request.image, request.endImage, request.continueVideo, request.lipSync].some(value => value != null))
       || (request.lipSync != null && [request.endImage, request.continueVideo].some(value => value != null))) {
     throw new TypeError('Invalid LTX video request.');
   }
-  createComfyLtxWorkflow(request, { checkpoint: 'a'.repeat(64) + '.safetensors',
+  const loras = videoLoras(request);
+  createComfyLtxWorkflow({ ...request, loras: [] }, { checkpoint: 'a'.repeat(64) + '.safetensors',
     textEncoder: 'b'.repeat(64) + '.safetensors', prefix: 'ataraxia-12345678-1234-4234-8234-123456789abc' });
   let transform;
   if (request.transform != null) {
@@ -110,7 +115,7 @@ export function validateLtxVideoRequest(request) {
     if (audio.kind !== 'audio') throw new TypeError('An audio reference is required.');
     lipSync = { audio };
   }
-  return { prompt: request.prompt, negative: request.negative ?? '', width: request.width, height: request.height,
+  return { ...(request.modelId ? { modelId: request.modelId } : {}), prompt: request.prompt, negative: request.negative ?? '', width: request.width, height: request.height,
     frames: request.frames, steps: request.steps, seed: request.seed, cfg: request.cfg, ...(transform ? { transform } : {}),
-    ...(lipSync ? { lipSync } : {}) };
+    ...(lipSync ? { lipSync } : {}), ...(loras.length ? { loras } : {}) };
 }

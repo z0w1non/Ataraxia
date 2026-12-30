@@ -32,6 +32,30 @@ export const requestInterpretationSchema = {
   },
 };
 
+// 空の一覧を指す派生参照は成立しない。内容のある一覧との矛盾は検証へ残す。
+export function normalizeCoreInterpretationReferences(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  let result = value;
+  // 親一覧が省略されている場合は、モデルが記述した項目を失わずに親一覧へ復元する。
+  if (!Object.hasOwn(value, 'evaluation_items') && Array.isArray(value.failure_handling_items)
+      && value.failure_handling_items.length > 0 && value.failure_handling_items.length <= 32
+      && value.failure_handling_items.every(item => typeof item === 'string' && item.length > 0 && item.length <= 512)) {
+    result = { ...result, evaluation_items: [...new Set(value.failure_handling_items)] };
+  }
+  if (Array.isArray(value.evaluation_items) && value.evaluation_items.length === 0
+      && Array.isArray(value.failure_handling_items) && value.failure_handling_items.length) {
+    result = { ...result, failure_handling_items: [] };
+  }
+  const artifact = value.artifact;
+  if (Array.isArray(artifact?.headings) && artifact.headings.length === 0) {
+    const clearUnknowns = typeof artifact.unknowns_heading === 'string' && artifact.unknowns_heading !== '';
+    const clearIndependent = Array.isArray(artifact.independent_headings) && artifact.independent_headings.length > 0;
+    if (clearUnknowns || clearIndependent) result = { ...result, artifact: { ...artifact,
+      ...(clearUnknowns ? { unknowns_heading: '' } : {}), ...(clearIndependent ? { independent_headings: [] } : {}) } };
+  }
+  return result;
+}
+
 // モデルの解釈は工程と成果物の記述にのみ使い、操作権限には使用しない。
 export function validateRequestInterpretation(value) {
   assertJsonSchema(value, requestInterpretationSchema);

@@ -6,6 +6,25 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createGeneratedVideoStorage } from '../../src/platform/generated-video-storage.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 
+test('Wan 動画の生成条件と VAE 指紋を保持し不一致を拒否する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const file = path.join(isolated.root, 'input.mp4');
+    await writeFile(file, Buffer.from('000000186674797069736f6d73796e746865746963', 'hex'));
+    const storage = createGeneratedVideoStorage({ root: path.join(isolated.root, 'videos'), canRead: async () => true });
+    const settings = { modelId: 'wan22-ti2v-5b', prompt: 'Synthetic', negative: '', width: 512, height: 320,
+      frames: 17, steps: 20, seed: 123, cfg: 5 };
+    const generation = { modelId: settings.modelId, modelSha256: 'a'.repeat(64), encoderSha256: 'b'.repeat(64),
+      vaeSha256: 'c'.repeat(64), settings };
+    await assert.rejects(storage.save({ file, generation: { ...generation, vaeSha256: undefined } }));
+    await assert.rejects(storage.save({ file, generation: { ...generation, settings: { ...settings, modelId: undefined } } }));
+    await storage.save({ file, generation });
+    const [record] = await storage.list();
+    assert.deepEqual(record.generation.settings, settings);
+    assert.equal(record.generation.vaeSha256, generation.vaeSha256);
+  } finally { isolated.cleanup(); }
+});
+
 test('動画保存一覧は既定の上限を超える素材を指定ページで取得する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {

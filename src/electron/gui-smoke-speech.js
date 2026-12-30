@@ -144,6 +144,14 @@ export async function inspectAudioMixing() {
     if (!unified) return false;
     find('#media-gallery-list').value = 'audio:' + audioId;
     find('#media-gallery-list').dispatchEvent(new Event('change'));
+    const exportFormat = find('#media-export-format');
+    const exportSummary = exportFormat.closest('details').querySelector('summary');
+    exportSummary.click();
+    exportFormat.value = 'mp3'; exportFormat.dispatchEvent(new Event('change', { bubbles: true }));
+    const exportSettings = !find('#media-export-run').disabled && !find('#media-export-bitrate-row').hidden
+      && find('#media-export-depth-row').hidden && [...exportFormat.options].some(option => option.value === 'flac');
+    exportFormat.value = 'wav'; exportFormat.dispatchEvent(new Event('change', { bubbles: true }));
+    exportSummary.click();
     const waveform = await wait(() => !find('#media-gallery-waveform').hidden);
     find('#media-gallery-play-audio').click();
     const unifiedPreview = await wait(() => !find('#media-gallery-audio-preview').hidden
@@ -164,7 +172,7 @@ export async function inspectAudioMixing() {
     find('#audio-gallery-revoke').click();
     const revoked = await wait(() => find('#audio-gallery-list').options.length === 0);
     const invalidated = await wait(() => find('#media-gallery-list').options.length === 0);
-    return mixed && separated && spectral && guided && generated && outputObserved && favorited && unified && waveform && unifiedPreview && opened && previewed && added
+    return mixed && separated && spectral && guided && generated && outputObserved && favorited && unified && exportSettings && waveform && unifiedPreview && opened && previewed && added
       && duplicateReferenceBlocked && competingReferenceAvailable && revoked && invalidated
       && find('#media-gallery-waveform').hidden && find('#media-gallery-audio-preview').hidden;
   } finally {

@@ -8,6 +8,29 @@ import { createGuiBackgroundStore } from '../../src/platform/gui-background-stor
 import { createNodePathAdapter } from '../../src/platform/node-path-adapter.js';
 import { readPngMetadata, writePngMetadata } from '../../src/platform/png-metadata.js';
 
+test('生成 PNG は管理背景として登録し、元の画像を変更せず読み戻す', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const pathApi = createNodePathAdapter({ platform: 'linux' }).pathApi;
+  const files = new Map();
+  const fileSystem = {
+    async mkdir() {},
+    async lstat(file) { if (!files.has(file)) throw Object.assign(Error('missing'), { code: 'ENOENT' });
+      return { size: files.get(file).length, isFile: () => true, isSymbolicLink: () => false }; },
+    async readFile(file) { return files.get(file); },
+    async writeFile(file, bytes) { if (files.has(file)) throw Object.assign(Error('exists'), { code: 'EEXIST' });
+      files.set(file, Buffer.from(bytes)); },
+    async readdir() { return [...files.keys()].map(file => ({ name: pathApi.basename(file), isFile: () => true })); }
+  };
+  const store = createGuiBackgroundStore({ directory: '/managed', fileSystem, platform: 'linux', pathApi });
+  const original = Buffer.from(png);
+  const id = await store.registerGenerated(png, '港');
+  assert.equal(await store.registerGenerated(png, '港'), id);
+  assert.deepEqual(await store.list([]), [{ id, name: '港' }]);
+  assert.match(await store.readImage(id, []), /^data:image\/png;base64,/u);
+  assert.deepEqual(png, original);
+  await assert.rejects(store.registerGenerated(Buffer.from('invalid'), '港'));
+});
+
 test('動画は形式と容量を確認し、登録範囲内で元のバイト列を保持する', async () => {
   const pathApi = createNodePathAdapter({ platform: 'linux' }).pathApi;
   const video = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);

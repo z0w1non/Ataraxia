@@ -1,6 +1,7 @@
 {
-  "api_type": "koboldcpp",
+  "api_type": "llama-cpp",
   "project_name": "MyProject",
+  "model_storage_directory": "",
   "resources_root": "",
   "media_model_directories": [],
   "media_model_search_directories": [],
@@ -8,7 +9,7 @@
   "resources_user": "default-user",
   "json_retry_limit": 3,
   "core_generation_policy": "structured",
-  "generation_profiles": { "enabled": true, "roles": {}, "models": {} },
+  "generation_profiles": { "enabled": true, "roles": {}, "models": { "Phi-4-mini-instruct-Q4_K_M.gguf": { "core_summary": "derived" } } },
   "streaming_enabled": true,
   "workflow_budget": {
     "enabled": false,
@@ -69,20 +70,20 @@
   "user_output_language": "Japanese",
   "core_workflow_enabled": true,
   "llama_cpp": {
-    "build": "cpu",
+    "build": "auto",
     "executable": "",
     "startup_parameters": []
   },
   "koboldcpp": {
     "server": {
       "host": "127.0.0.1",
-      "port": 5001,
+      "port": 8080,
       "generate_path": "/v1/chat/completions",
-      "protocol": "koboldcpp",
-      "model_id": "",
-      "token_count_path": "/api/extra/tokencount",
-      "token_count_request_format": "messages",
-      "token_count_response_field": "value",
+      "protocol": "openai-chat-completions",
+      "model_id": "local",
+      "token_count_path": "/tokenize",
+      "token_count_request_format": "llama-cpp",
+      "token_count_response_field": "tokens",
       "embedding_model_id": "",
       "embedding_path": "/v1/embeddings",
       "input_media_types": []
@@ -107,14 +108,6 @@
         "value": -1
       },
       {
-        "name": "batchsize",
-        "value": 256
-      },
-      {
-        "name": "ubatchsize",
-        "value": 128
-      },
-      {
         "name": "quantkv",
         "value": "q8_0"
       }
@@ -124,8 +117,25 @@
     "thinking_enabled": true,
     "connection_profiles": [
       {
+        "id": "llama-default",
+        "local_backend": "llama-cpp",
+        "name": "llama.cpp",
+        "host": "127.0.0.1",
+        "port": 8080,
+        "generate_path": "/v1/chat/completions",
+        "protocol": "openai-chat-completions",
+        "model_id": "local",
+        "token_count_path": "/tokenize",
+        "token_count_request_format": "llama-cpp",
+        "token_count_response_field": "tokens",
+        "embedding_model_id": "",
+        "embedding_path": "/v1/embeddings",
+        "input_media_types": []
+      },
+      {
         "id": "local-default",
-        "name": "既定のローカル接続",
+        "local_backend": "koboldcpp",
+        "name": "KoboldCpp",
         "host": "127.0.0.1",
         "port": 5001,
         "generate_path": "/v1/chat/completions",
@@ -139,7 +149,7 @@
         "input_media_types": []
       }
     ],
-    "active_connection_profile_id": "local-default",
+    "active_connection_profile_id": "llama-default",
     "request_parameters": {
       "context_size": 8192,
       "max_tokens": 2048,

@@ -1,5 +1,6 @@
 import { connectWorkspacePanels } from './workspace-panels.js';
 import { connectLocalRuntimeSettings } from './local-runtime-settings.js';
+import { resolveLocalBackend, resolveProfileBackend } from '../domain/default-connection-profiles.js';
 import { renderLocalBackendAction } from './local-backend-action.js';
 import { connectStructuredJsonForm } from './structured-json-form.js';
 import { mediaInputSchemas } from './media-input-schemas.js';
@@ -12,8 +13,10 @@ import { connectSpeechGeneration } from './speech-generation-ui.js';
 import { connectAudioMixing } from './audio-mixing-ui.js';
 import { connectAudioGallery } from './audio-gallery-ui.js';
 import { connectMediaGallery } from './media-gallery-ui.js';
+import { connectConversationGeneratedMedia } from './conversation-generated-media.js';
 import { connectVideoEditing } from './video-edit-ui.js';
 import { connectMixedMediaGoal } from './mixed-media-goal-ui.js';
+import { connectAgentMedia } from './agent-media-ui.js';
 import { connectRemoteMedia } from './remote-media-ui.js';
 import { connectMediaComposition } from './media-composition-ui.js';
 import { connectVideoGeneration } from './video-generation-ui.js';
@@ -34,6 +37,7 @@ import { applyGuiPanelSurface } from './gui-panel-surface.js';
 import { connectGuiBackground } from './gui-background-ui.js';
 import { lastConfirmedBackgroundAnswer } from '../domain/background-tags.js';
 import { connectSettingsChangeReview } from './settings-change-review.js';
+import { createSettingsDraftGroups } from './settings-draft-groups.js';
 import { isModelPresetReviewCurrent } from './model-parameter-preset-review.js';
 import { connectRoleplayUi } from './roleplay-ui.js';
 import { createStructuredStateUi } from './structured-state-ui.js';
@@ -79,6 +83,7 @@ import { createLocalizedTemplateTag, localizeStaticDocument, resolveUiTranslatio
 import { connectMediaCapacityDiagnostics } from './media-capacity-diagnostics-ui.js';
 import { connectManagedMediaAssets } from './managed-media-assets-ui.js';
 import { connectMediaModelCatalog } from './media-model-catalog-ui.js';
+import { connectInitialSetup } from './initial-setup-ui.js';
 import { connectTextModelAcquisition } from './text-model-acquisition-ui.js';
 import { connectMediaModelAcquisition } from './media-model-acquisition-ui.js';
 import { connectImageWorkflowCatalog } from './image-workflow-ui.js';
@@ -298,7 +303,7 @@ const localeData = await window.ataraxia.ui.getLocale();
 const localizedUi = localizeStaticDocument(document, localeData.language, localeData.sourceLocale, localeData.targetLocale,
   localeData.literalTranslations);
 const translate = localizedUi.translate;
-const localRuntimeSettings = connectLocalRuntimeSettings(document);
+const localRuntimeSettings = connectLocalRuntimeSettings(document, { translate });
 const uiMessage = key => resolveUiTranslationKeys(localeData.targetLocale, [key])[0];
 const sessionGoalUi = createSessionGoalUi({ document, api: window.ataraxia.sessions.goal, layer: dialogLayer, translate,
   onPermissionRequired: (target, trigger) => {
@@ -586,8 +591,8 @@ const settingsSearchInset = connectSettingsSearchInset({
 connectSettingsSearch({
   findEntries: query => searchSettingsEntries(collectSettingsSearchEntries(document, localizedUi.translate), query),
   selectEntry: entry => {
-    localRuntimeSettings.reveal(entry.target);
     selectSettingsPage(entry.page, false, entry.subpage);
+    localRuntimeSettings.reveal(entry.target);
   },
   showEntries: (entries, choose) => {
     const list = document.querySelector('#settings-search-matches');
@@ -647,10 +652,10 @@ connectSettingsSearch({
     const page = ({ general: 'display', background: 'background', application: 'application', model: 'model-connection', media: 'media-generation', generation: 'generation', 'model-profile': 'model-connection',
       tools: 'mcp', command: 'command-policy', openapi: 'openapi', 'web-search': 'web-search' })[group] ?? 'display';
     const target = document.getElementById(resolveSettingsSearchTarget(settingsSearch.value) ?? '');
-    localRuntimeSettings.reveal(target);
     const targetPage = target?.closest('[data-settings-content]')?.dataset.settingsContent;
     selectSettingsPage(targetPage ?? page, false, target?.closest('[data-settings-subpage]')?.dataset.settingsSubpage
-      ?? (group === 'model-profile' ? 'profiles' : undefined));
+      ?? (group === 'model-profile' ? 'connection' : group === 'model' ? 'models' : undefined));
+    localRuntimeSettings.reveal(target);
   },
 });
 const quickRequestPicker = document.querySelector('#quick-request-picker');
@@ -777,6 +782,11 @@ async function runModelDiagnostics(includeGpu = false) {
     for (const change of result.changes) {
       const item = document.createElement('li');
       item.textContent = formatUi`${change.name}: ${change.current} → ${change.value} · ${translate(change.reason)} ${translate(change.effect)}`;
+      diagnosticResults.append(item);
+    }
+    for (const suggestion of result.runtime_suggestions ?? []) {
+      const item = document.createElement('li');
+      item.textContent = formatUi`${suggestion.name}: ${suggestion.current} → ${suggestion.value} · ${translate(suggestion.reason)} ${translate(suggestion.effect)}`;
       diagnosticResults.append(item);
     }
     diagnosticDraft.disabled = !result.changes.length;
@@ -919,11 +929,29 @@ let modelParameterPresetImportReviewId = '';
 let modelParameterPresetCatalog = { presets: [], active_preset_id: '' };
 let renderedModelParameterPresetActiveId = '';
 const modelProfileEditorForm = document.querySelector('#model-profile-editor-form');
-const modelProfileManageSelect = document.querySelector('#model-profile-manage-select');
+const modelProfileManageSelect = modelProfileSelect;
 const modelProfileName = document.querySelector('#model-profile-name');
 const modelProfileHost = document.querySelector('#model-profile-host');
 const modelProfilePort = document.querySelector('#model-profile-port');
 const modelProfileProtocol = document.querySelector('#model-profile-protocol');
+const modelProfileLocalBackend = document.querySelector('#model-profile-local-backend');
+modelProfileLocalBackend.addEventListener('change', () => {
+  const previousProtocol = modelProfileProtocol.value;
+  if (modelProfileLocalBackend.value === 'koboldcpp') modelProfileProtocol.value = 'koboldcpp';
+  if (modelProfileLocalBackend.value === 'llama-cpp') modelProfileProtocol.value = 'openai-chat-completions';
+  if (previousProtocol !== modelProfileProtocol.value) {
+    const llama = modelProfileLocalBackend.value === 'llama-cpp';
+    modelProfileTokenFormat.value = llama ? 'llama-cpp' : 'messages';
+    modelProfileTokenPath.value = llama ? '/tokenize' : '/api/extra/tokencount';
+    modelProfileTokenField.value = llama ? 'tokens' : 'value';
+  }
+});
+modelProfileProtocol.addEventListener('change', () => {
+  if ((modelProfileLocalBackend.value === 'koboldcpp' && modelProfileProtocol.value !== 'koboldcpp')
+      || (modelProfileLocalBackend.value === 'llama-cpp' && modelProfileProtocol.value !== 'openai-chat-completions')) {
+    modelProfileLocalBackend.value = 'external';
+  }
+});
 const modelProfileModelId = document.querySelector('#model-profile-model-id');
 const modelProfileGeneratePath = document.querySelector('#model-profile-generate-path');
 const modelProfileTokenPath = document.querySelector('#model-profile-token-path');
@@ -1774,7 +1802,12 @@ connectDialogFocusReturn(projectDeleteDialog, () => {
 });
 let pendingSessionManagement;
 
-function setPrimaryView(view) {
+let settingsDraftGroups;
+let modelSettingsDraftBaseline = '';
+let commandPolicyDraftBaseline = '';
+let settingsNavigationPending = false;
+function setPrimaryView(view, confirmed = false) {
+  if (view !== 'settings' && !confirmed && guardSettingsNavigation(() => setPrimaryView(view, true))) return;
   const settingsVisible = view === 'settings';
   if (!settingsVisible && !settingsPanel.hidden) {
     lastInputUsageBySession.clear();
@@ -1800,7 +1833,12 @@ const settingsControls = reactRuntime.mountSettingsControls(document, {
 window.addEventListener('pagehide', () => settingsControls.dispose(), { once: true });
 const settingsTabs = [...document.querySelectorAll('#settings-navigation [role="tab"]')];
 const settingsPages = [...document.querySelectorAll('[data-settings-content]')];
-function selectSettingsPage(pageId, focus = false, requestedSubpage) {
+function selectSettingsPage(pageId, focus = false, requestedSubpage, confirmed = false) {
+  const currentPage = settingsTabs.find(tab => tab.getAttribute('aria-selected') === 'true')?.dataset.settingsPage;
+  const currentSubpage = document.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
+  const leaving = currentPage !== pageId || (requestedSubpage && currentSubpage !== requestedSubpage);
+  if (!confirmed && leaving && !settingsPanel.hidden && guardSettingsNavigation(() => selectSettingsPage(pageId, focus, requestedSubpage, true))) return;
+  localRuntimeSettings.resetPreview();
   const subpage = settingsControls.selectPage(pageId, requestedSubpage);
   for (const page of settingsPages) {
     page.hidden = page.dataset.settingsContent !== pageId;
@@ -1888,6 +1926,22 @@ const mediaSearchDirectories = connectMediaSearchDirectories({
   choose: () => window.ataraxia.configuration.chooseMediaModelDirectory()
 });
 const applicationConfigStatus = document.querySelector('#application-config-status');
+window.ataraxia.configuration.getLocation().then(location => {
+  document.querySelector('#config-file-location').textContent = location;
+}).catch(() => {
+  document.querySelector('#config-file-location').textContent = translate('設定を読み込めませんでした。');
+});
+document.querySelector('#model-storage-choose').addEventListener('click', async () => {
+  const control = document.querySelector('#config-model-storage-directory');
+  try {
+    const directory = await window.ataraxia.configuration.chooseMediaModelDirectory();
+    if (directory) {
+      control.value = directory;
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  } catch { setPersistentOperationFeedback(applicationConfigStatus, translate('設定を保存できませんでした。')); }
+});
+document.querySelector('#model-storage-open').addEventListener('click', () => { void openRelatedDirectory({ kind: 'model-storage' }); });
 const startupParametersEditor = connectStartupParametersEditor({
   container: document.querySelector('#startup-parameter-rows'),
   json: document.querySelector('#koboldcpp-startup-parameters'),
@@ -1895,7 +1949,6 @@ const startupParametersEditor = connectStartupParametersEditor({
   save: document.querySelector('#startup-parameter-save'), translate,
 });
 document.querySelector('#startup-parameter-add').addEventListener('click', startupParametersEditor.addParameter);
-document.querySelector('#startup-parameter-save').addEventListener('click', startupParametersEditor.saveParameters);
 const llamaStartupParametersEditor = connectStartupParametersEditor({
   container: document.querySelector('#llama-startup-parameter-rows'),
   json: document.querySelector('#llama-startup-parameters'),
@@ -1903,7 +1956,26 @@ const llamaStartupParametersEditor = connectStartupParametersEditor({
   save: document.querySelector('#llama-startup-parameter-save'), translate,
 });
 document.querySelector('#llama-startup-parameter-add').addEventListener('click', llamaStartupParametersEditor.addParameter);
-document.querySelector('#llama-startup-parameter-save').addEventListener('click', llamaStartupParametersEditor.saveParameters);
+async function resetBackendExecution(backend, button) {
+    button.disabled = true;
+    try {
+      const configuration = await window.ataraxia.configuration.resetBackendExecution(backend);
+      applicationConfig = configuration;
+      const paths = backend === 'llama-cpp'
+        ? ['llama_cpp.build', 'llama_cpp.executable', 'llama_cpp.startup_parameters']
+        : ['koboldcpp.paths.install_directory', 'koboldcpp.paths.executable', 'koboldcpp.startup_parameters'];
+      for (const control of applicationConfigControls.filter(item => paths.includes(item.dataset.configPath))) {
+        const value = control.dataset.configPath.split('.').reduce((current, key) => current?.[key], configuration);
+        setApplicationConfigControlValue(control, value);
+      }
+      settingsDraftGroups?.refresh();
+      operationToast.notify(translate('バックエンドの実行設定を初期化しました。'));
+    } catch {
+      operationToast.notify(translate('バックエンドの実行設定を初期化できませんでした。'));
+    } finally { button.disabled = false; }
+}
+document.querySelector('#koboldcpp-execution-reset').addEventListener('click', event => resetBackendExecution('koboldcpp', event.currentTarget));
+document.querySelector('#llama-execution-reset').addEventListener('click', event => resetBackendExecution('llama-cpp', event.currentTarget));
 const reviewApplicationConfigChange = connectSettingsChangeReview({
   dialog: document.querySelector('#settings-change-review'),
   getDefault: (path) => window.ataraxia.configuration.getDefault(path),
@@ -1917,6 +1989,7 @@ async function refreshConfigurationAfterConversationChange() {
     const value = control.dataset.configPath.split('.').reduce((current, key) => current?.[key], applicationConfig);
     setApplicationConfigControlValue(control, value);
   }
+  settingsDraftGroups?.refresh();
     await loadGuiTheme();
     await refreshRecentSessions();
 }
@@ -1925,7 +1998,13 @@ async function reviewConversationSettingsProposal(proposal, answerId) {
   if (!selectedSession) return false;
   const context = { project: selectedSession.projectName, session: selectedSession.id, ...(answerId ? { answerId } : {}) };
   const changes = [];
-  for (const [index, change] of proposal.changes.entries()) {
+  if (proposal.changes.length > 1) {
+    const review = await reviewApplicationConfigChange.batch(proposal.changes);
+    if (!review.accepted) return false;
+    for (const change of review.changes) if (JSON.stringify(change.value) !== JSON.stringify(change.current)) changes.push({
+      path: change.path, current: change.current, value: change.value, reason: change.reason,
+    });
+  } else for (const [index, change] of proposal.changes.entries()) {
       const label = String(index + 1) + '/' + proposal.changes.length + ' ' + change.label + ' (' + change.path + ') — ' + change.reason;
       const review = await reviewApplicationConfigChange(change.path, change.current, change.value, label,
         { editable: true, appliesAt: change.appliesAt });
@@ -2013,8 +2092,25 @@ try {
   for (const control of applicationConfigControls) control.disabled = true;
   setPersistentOperationFeedback(applicationConfigStatus, translate('設定を読み込めませんでした。'));
 }
+settingsDraftGroups = createSettingsDraftGroups({ document, controls: applicationConfigControls,
+  read: getApplicationConfigControlValue, current: () => applicationConfig, translate,
+  async save(changes) {
+    applicationConfig = await window.ataraxia.configuration.setMany(changes);
+    for (const control of applicationConfigControls.filter(item => changes.some(change => change.path === item.dataset.configPath))) {
+      const value = control.dataset.configPath.split('.').reduce((current, key) => current?.[key], applicationConfig);
+      setApplicationConfigControlValue(control, value);
+    }
+    if (changes.some(change => change.path === 'media_model_search_directories')) document.dispatchEvent(new Event('media-model-search-changed'));
+  },
+});
+document.addEventListener('settings-draft-restore', event => {
+  const control = event.target;
+  const value = control.dataset.configPath.split('.').reduce((current, key) => current?.[key], applicationConfig);
+  setApplicationConfigControlValue(control, value);
+});
 for (const control of applicationConfigControls) control.addEventListener('change', async () => {
   const path = control.dataset.configPath;
+  if (settingsDraftGroups.has(path)) return;
   control.disabled = true;
   if (control.id === 'koboldcpp-startup-parameters') startupParametersEditor.setDisabled(true);
   if (control.id === 'llama-startup-parameters') llamaStartupParametersEditor.setDisabled(true);
@@ -2022,17 +2118,12 @@ for (const control of applicationConfigControls) control.addEventListener('chang
     const current = path.split('.').reduce((value, key) => value?.[key], applicationConfig);
     const value = getApplicationConfigControlValue(control);
     if (JSON.stringify(current) === JSON.stringify(value)) return;
-    const label = control.labels?.[0]?.textContent.trim();
-    const review = await reviewApplicationConfigChange(path, current, value, label);
-    if (!review.accepted) {
-      setApplicationConfigControlValue(control, current);
-      return;
-    }
-    applicationConfig = await window.ataraxia.configuration.set(path, review.value);
+    applicationConfig = await window.ataraxia.configuration.set(path, value);
     if (path === 'media_model_search_directories') document.dispatchEvent(new Event('media-model-search-changed'));
     setApplicationConfigControlValue(control, path.split('.').reduce((value, key) => value?.[key], applicationConfig));
     applicationConfigStatus.textContent = path === 'interface_language' || path.startsWith('koboldcpp.')
       ? translate('保存しました。設定は再起動後に反映されます。') : '';
+    operationToast.notify(translate('保存しました。'));
     for (const peer of applicationConfigControls.filter((item) => item !== control && item.dataset.configPath === path)) {
       setApplicationConfigControlValue(peer, path.split('.').reduce((current, key) => current?.[key], applicationConfig));
     }
@@ -2054,7 +2145,7 @@ document.querySelector('#data-directory-open').addEventListener('click', async (
   status.textContent = '';
   try {
     if (await window.ataraxia.configuration.openDataDirectory()) throw new Error('Unable to open data directory.');
-  } catch { status.textContent = translate('利用者データフォルダを開けませんでした。'); }
+  } catch { status.textContent = translate('ユーザーデータディレクトリを開けませんでした。'); }
 });
 const configResetError = document.querySelector('#config-reset-error');
 const configResetCancel = document.querySelector('#config-reset-cancel');
@@ -2391,6 +2482,8 @@ window.addEventListener('beforeunload', () => {
 });
 let modelSettingsSnapshot;
 let modelProfileCreating = false;
+let modelProfileEditorId = '';
+let modelProfileEditorBaseline = '';
 const jsonRepairDialog = document.querySelector('#json-repair-dialog');
 const jsonRepairQueue = [];
 let activeJsonRepairRequest;
@@ -5023,11 +5116,12 @@ async function loadCommandPolicy() {
   commandPolicySave.disabled = true;
   try {
     commandPolicyEditor.load(await window.ataraxia.commands.getPolicy());
+    commandPolicyDraftBaseline = commandPolicyJson.value;
     commandPolicyStatus.textContent = '';
   } catch {
     setPersistentOperationFeedback(commandPolicyStatus, translate('コマンド許可規則を読み込めませんでした。'));
   } finally {
-    commandPolicySave.disabled = false;
+    refreshExplicitSettingsIndicators();
   }
 }
 
@@ -5054,8 +5148,8 @@ async function loadModelSettings() {
     setPersistentOperationFeedback(modelSettingsStatus, translate('モデル設定を読み込めませんでした。設定ファイルと接続プロファイルを確認してください。'));
   } finally {
     updateModelParameterPresetActions();
-    modelSettingsSave.disabled = false;
-    modelConnectionSettingsSave.disabled = false;
+    updateProfileUseButton();
+    refreshExplicitSettingsIndicators();
   }
 }
 
@@ -5091,9 +5185,20 @@ koboldcppInstall.addEventListener('click', async () => {
 
 let lastKoboldCppStartupFailure;
 
+const llamaStartupValidationMessages = {
+  LLAMA_PROFILE_INVALID: '接続プロファイルでllama.cpp接続を選択して保存してください。ホストは127.0.0.1、モデル別名は英数字・ハイフン・アンダースコアで指定してください。',
+  LLAMA_CONTEXT_INVALID: '生成設定のコンテキストサイズを正の整数に設定してください。',
+  LLAMA_MODEL_REQUIRED: 'モデル管理で生成モデルのGGUFファイルを選択してください。',
+  LLAMA_MODEL_PATH_INVALID: '生成モデルを設定済みの探索ディレクトリ内から選択し直してください。',
+  LLAMA_MODEL_FORMAT_INVALID: '生成モデルにはGGUFファイルを選択してください。',
+  LLAMA_BUILD_INVALID: 'llama.cppの実行ビルドをCPUまたはVulkanに設定してください。',
+  LLAMA_PARAMETERS_INVALID: 'llama.cppの追加の起動引数を確認してください。管理項目の上書きはできません。',
+};
+
 function showKoboldCppStartupFailure(failure, backend = 'KoboldCpp') {
   const reasons = {
     out_of_memory: 'モデルの読み込みに必要なメモリが不足しています。',
+    gpu_initialization: 'GPUを初期化できませんでした。実行ビルドを確認してください。',
     address_in_use: '指定ポートは既に使用されています。',
     model_unavailable: 'モデルを読み込めませんでした。',
     permission_denied: 'プロセスへのアクセスが拒否されました。',
@@ -5107,8 +5212,9 @@ function showKoboldCppStartupFailure(failure, backend = 'KoboldCpp') {
     unknown: '起動失敗の原因を特定できませんでした。実行ファイル、モデル、起動設定を確認してください。',
   };
   const details = [translate('起動できませんでした。Ataraxiaログを確認してください。')];
-  if (reasons[failure?.reason]) details.push(translate(reasons[failure.reason]).replaceAll('KoboldCpp', backend));
   if (Number.isSafeInteger(failure?.exitCode)) details.push([translate('終了コード'), failure.exitCode].join(': '));
+  const knownLlamaValidation = backend === 'llama.cpp' && Object.hasOwn(llamaStartupValidationMessages, failure?.validationIssue);
+  if (!knownLlamaValidation && reasons[failure?.reason]) details.push(translate(reasons[failure.reason]).replaceAll('KoboldCpp', backend));
   if (Number.isSafeInteger(failure?.windowsStatus) && failure.windowsStatus >= 0xc0000000 && failure.windowsStatus <= 0xffffffff) {
     details.push([translate('Windows終了状態'), '0x' + failure.windowsStatus.toString(16).toUpperCase()].join(': '));
   }
@@ -5122,8 +5228,12 @@ function showKoboldCppStartupFailure(failure, backend = 'KoboldCpp') {
   if (Object.hasOwn(stageLabels, failure?.lastStage)) {
     details.push([translate('最後に検出した起動段階'), translate(stageLabels[failure.lastStage])].join(': '));
   }
+  if (knownLlamaValidation) {
+    details.push(translate(llamaStartupValidationMessages[failure.validationIssue]));
+  }
   if (backend === 'KoboldCpp') setKoboldCppProcessStatus('disconnected', uiMessage('gui_kobold_disconnected'));
   projectStatus.textContent = details.join(' ');
+  if (backend === 'llama.cpp') operationToast.notify(details.join(' '));
 }
 
 function applyKoboldCppProcessStatus(status) {
@@ -5146,6 +5256,7 @@ function setKoboldCppProcessStatus(state, message) {
   koboldcppAction = renderLocalBackendAction({ toggle: koboldcppToggle, indicator: koboldcppConnectionIndicator,
     statusText: koboldcppProcessStatusText }, { state, message, startLabel: translate('ローカルKoboldCppを起動する'),
     stopLabel: translate('ローカルKoboldCppを停止する') });
+  localRuntimeSettings.updateActions();
 }
 
 window.ataraxia.models.onKoboldCppStatusChanged((status) => applyKoboldCppProcessStatus(status));
@@ -5180,7 +5291,10 @@ async function startKoboldCppFromUi() {
 
 koboldcppToggle.addEventListener('click', async () => {
   if (koboldcppToggle.disabled) return;
-  if (koboldcppAction === 'start') { await startKoboldCppFromUi(); return; }
+  if (koboldcppAction === 'start') {
+    if (localRuntimeSettings.canStart('koboldcpp')) await startKoboldCppFromUi();
+    return;
+  }
   ++koboldcppActionRevision;
   lastKoboldCppStartupFailure = undefined;
   setKoboldCppProcessStatus('stopping', uiMessage('gui_kobold_stopping'));
@@ -5195,13 +5309,13 @@ koboldcppToggle.addEventListener('click', async () => {
 
 koboldcppOpenLogs.addEventListener('click', async () => {
   koboldcppOpenLogs.disabled = true;
-  koboldcppLogsStatus.textContent = translate('ログフォルダを開いています。');
+  koboldcppLogsStatus.textContent = translate('ログディレクトリを開いています。');
   try {
     const error = await window.ataraxia.diagnostics.openLogDirectory();
     if (error) throw new Error('LOG_DIRECTORY_OPEN_FAILED');
     koboldcppLogsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_log_folder_opened');
   } catch {
-    setPersistentOperationFeedback(koboldcppLogsStatus, translate('Ataraxiaログフォルダを開けませんでした。'));
+    setPersistentOperationFeedback(koboldcppLogsStatus, translate('Ataraxiaログディレクトリを開けませんでした。'));
   } finally {
     koboldcppOpenLogs.disabled = false;
   }
@@ -5210,9 +5324,9 @@ koboldcppOpenLogs.addEventListener('click', async () => {
 void (async () => {
   const settings = await window.ataraxia.models.getSettings();
   const active = settings.connection_profiles.find((profile) => profile.id === settings.active_connection_profile_id);
-  if (active?.protocol === 'koboldcpp') {
+  if (resolveLocalBackend(active) === 'koboldcpp') {
     void startKoboldCppFromUi();
-  } else if (active?.token_count_request_format === 'llama-cpp') {
+  } else if (resolveLocalBackend(active) === 'llama-cpp') {
     void startLlamaCppFromUi();
   }
 })().catch(() => { /* 設定読込失敗時は外部プロセスを起動しない。 */ });
@@ -5235,6 +5349,7 @@ function displayLlamaStatus(status) {
   renderLocalBackendAction({ toggle: llamaToggle, indicator: llamaIndicator, statusText: llamaStatusText }, {
     state, message, startLabel: translate('ローカルllama.cppを起動する'), stopLabel: translate('ローカルllama.cppを停止する'),
   });
+  localRuntimeSettings.updateActions();
 }
 async function startLlamaCppFromUi() {
   const revision = ++llamaActionRevision;
@@ -5261,13 +5376,16 @@ llamaInstall.addEventListener('click', async () => {
   llamaInstall.disabled = llamaToggle.disabled = true;
   llamaBuildStatus.textContent = uiMessage('gui_llama_working');
   try {
-    await window.ataraxia.models.installLlamaCpp();
-    llamaBuildStatus.textContent = uiMessage('gui_llama_installed');
+    const installation = await window.ataraxia.models.installLlamaCpp();
+    llamaBuildStatus.textContent = [uiMessage('gui_llama_installed'), installation?.build].filter(Boolean).join(' · ');
   } catch { reportProjectOperationFailure(uiMessage('gui_llama_failed')); }
-  finally { llamaInstall.disabled = llamaToggle.disabled = false; }
+  finally { llamaInstall.disabled = llamaToggle.disabled = false; localRuntimeSettings.updateActions(); }
 });
 llamaToggle.addEventListener('click', async () => {
-  if (!['running', 'starting', 'stop_unconfirmed'].includes(llamaState)) { await startLlamaCppFromUi(); return; }
+  if (!['running', 'starting', 'stop_unconfirmed'].includes(llamaState)) {
+    if (localRuntimeSettings.canStart('llama-cpp')) await startLlamaCppFromUi();
+    return;
+  }
   ++llamaActionRevision;
   displayLlamaStatus({ state: 'stopping' });
   try { displayLlamaStatus(await window.ataraxia.models.stopLlamaCpp()); }
@@ -5278,7 +5396,7 @@ llamaToggle.addEventListener('click', async () => {
       startLabel: translate('ローカルllama.cppを起動する'), stopLabel: translate('ローカルllama.cppを停止する'),
     });
   }
-  finally { llamaToggle.disabled = llamaInstall.disabled = false; }
+  finally { llamaToggle.disabled = llamaInstall.disabled = false; localRuntimeSettings.updateActions(); }
 });
 
 document.querySelector('#llama-cpp-inspect').addEventListener('click', async event => {
@@ -5287,7 +5405,7 @@ document.querySelector('#llama-cpp-inspect').addEventListener('click', async eve
   button.disabled = true;
   try {
     const installation = await window.ataraxia.models.inspectLlamaCppInstallation();
-    status.textContent = installation ? [installation.executablePath, installation.releaseTag, installation.sha256].filter(Boolean).join(' · ')
+    status.textContent = installation ? [installation.build, installation.executablePath, installation.releaseTag, installation.sha256].filter(Boolean).join(' · ')
       : translate('公式版は未配置です。');
   } catch { setPersistentOperationFeedback(status, uiMessage('gui_llama_failed')); }
   finally { button.disabled = false; }
@@ -5297,7 +5415,7 @@ document.querySelector('#llama-cpp-open-logs').addEventListener('click', async e
   button.disabled = true;
   try {
     if (await window.ataraxia.diagnostics.openLogDirectory()) throw new Error('LOG_DIRECTORY_OPEN_FAILED');
-  } catch { reportProjectOperationFailure(translate('Ataraxiaログフォルダを開けませんでした。')); }
+  } catch { reportProjectOperationFailure(translate('Ataraxiaログディレクトリを開けませんでした。')); }
   finally { button.disabled = false; }
 });
 
@@ -5305,23 +5423,39 @@ function profileOption(profile) {
   return { value: profile.id, label: formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}` };
 }
 
-function renderModelSettings(settings, preferredManagerId = modelProfileManageSelect.value) {
+function orderedConnectionProfiles(settings) {
+  const priority = new Map(settings.default_connection_profiles.map((profile, index) => [profile.id, index]));
+  return [...settings.connection_profiles].sort((a, b) =>
+    (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity) || 0);
+}
+
+function renderProfileSelection(settings, selectedId, creating = false) {
+  const rows = orderedConnectionProfiles(settings).map(profile => {
+    const option = profileOption(profile);
+    if (profile.id === settings.active_connection_profile_id) option.label += ' · ' + translate('使用中');
+    return option;
+  });
+  if (creating) rows.unshift({ value: '', label: translate('新しい接続プロファイル') });
+  reactOptions.update(modelProfileSelect, rows);
+  modelProfileSelect.value = creating ? '' : selectedId;
+}
+
+function renderModelSettings(settings, preferredManagerId = modelProfileEditorId) {
+    const active = settings.connection_profiles.find(profile => profile.id === settings.active_connection_profile_id);
+    localRuntimeSettings.synchronize(active);
     modelSettingsSnapshot = settings;
     renderModelDirectories(settings);
     renderModelSelectionStatuses(settings);
-    reactOptions.update(modelProfileSelect, settings.connection_profiles.map(profileOption));
-    modelProfileSelect.value = settings.active_connection_profile_id;
     modelThinkingEnabled.checked = settings.thinking_enabled;
     modelParameterFields.render(settings.request_parameters);
     modelParameterInputValid = true;
     modelParameterEditor.finishLoad(modelParameterFields.read(),
       modelParameterPresetCatalog.presets.find((preset) => preset.id === modelParameterPresetCatalog.active_preset_id));
-    modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
-    reactOptions.update(modelProfileManageSelect, [{ value: '', label: translate('profileを選択') },
-      ...settings.connection_profiles.map(profileOption)]);
+    modelRequestParameters.value = JSON.stringify(modelParameterFields.read(), null, 2);
+    modelSettingsDraftBaseline = modelSettingsFingerprint();
     const profileId = settings.connection_profiles.some((profile) => profile.id === preferredManagerId)
       ? preferredManagerId : settings.active_connection_profile_id;
-    modelProfileManageSelect.value = profileId;
+    renderProfileSelection(settings, profileId);
     modelProfileDelete.disabled = settings.connection_profiles.length <= 1;
     modelProfileTestConnection.disabled = false;
     setModelProfileEditor(settings.connection_profiles.find((profile) => profile.id === profileId));
@@ -5332,7 +5466,7 @@ function renderModelDirectories(settings) {
     renderReactElements(control.list, [reactRuntime.createElement(reactRuntime.ModelDirectoryRows, {
       directories: settings[control.directories] ?? [],
       label: (directory) => translate('探索ディレクトリを除外') + ': ' + directory,
-      openLabel: translate('保存済みフォルダを開く'),
+      openLabel: translate('保存済みディレクトリを開く'),
       onOpen: index => { void openRelatedDirectory({ kind: 'model', modelKind: control.kind, index,
         directory: settings[control.directories][index] }); },
       onRemove: (directory, button) => { void changeModelDirectory(control, directory, button); },
@@ -5342,11 +5476,16 @@ function renderModelDirectories(settings) {
 
 async function openRelatedDirectory(target) {
   try { await window.ataraxia.configuration.openRelatedDirectory(target); }
-  catch { reportProjectOperationFailure(translate('フォルダを開けませんでした。')); }
+  catch { reportProjectOperationFailure(translate('ディレクトリを開けませんでした。')); }
 }
 
 for (const button of document.querySelectorAll('[data-open-related-directory]')) {
   button.addEventListener('click', () => { void openRelatedDirectory({ kind: button.dataset.openRelatedDirectory }); });
+}
+
+function modelStructureHint(analysis) {
+  const labels = (analysis?.candidates ?? []).map(candidate => formatUiTranslation(localeData.targetLocale, 'model_structure_' + candidate.kind));
+  return labels.length ? ' · ' + labels.join(' / ') : '';
 }
 
 async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot, requestedKind) {
@@ -5362,7 +5501,8 @@ async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot, 
       const rows = [{ value: '', label: kind === 'main' ? translate('生成モデルを選択')
         : kind === 'transcription' ? translate('音声認識モデルなし') : translate('Embeddingモデルなし') },
       ...inventory.map((model) => ({ value: model.path, modelName: model.name,
-        label: inventory.some((entry) => entry.name === model.name && entry.path !== model.path) ? model.path : model.name }))];
+        label: (inventory.some((entry) => entry.name === model.name && entry.path !== model.path) ? model.path : model.name)
+          + modelStructureHint(model.analysis) }))];
       const selected = inventory.find((model) => model.path === settings[field] || model.name === settings[field]);
       if (!selected && settings[field] && kind !== 'main') {
         rows.push({ value: settings[field], label: translate('設定済み（一覧に未検出）'), disabled: true });
@@ -5610,33 +5750,66 @@ modelParameterPresetImportConfirm.addEventListener('click', async () => {
 
 function setModelProfileEditor(profile) {
   modelProfileCreating = !profile;
+  modelProfileEditorId = profile?.id ?? '';
+  const values = profile ?? modelSettingsSnapshot.default_connection_profiles[0];
   modelProfileName.value = profile?.name ?? '新しいローカル接続';
-  modelProfileHost.value = profile?.host ?? '127.0.0.1';
-  modelProfilePort.value = String(profile?.port ?? 5001);
-  modelProfileProtocol.value = profile?.protocol ?? 'koboldcpp';
-  modelProfileModelId.value = profile?.model_id ?? '';
-  modelProfileGeneratePath.value = profile?.generate_path ?? '/v1/chat/completions';
-  modelProfileTokenPath.value = profile?.token_count_path ?? '/api/extra/tokencount';
-  modelProfileTokenFormat.value = profile?.token_count_request_format ?? 'messages';
-  modelProfileTokenField.value = profile?.token_count_response_field ?? 'value';
-  modelProfileEmbeddingId.value = profile?.embedding_model_id ?? '';
-  modelProfileEmbeddingPath.value = profile?.embedding_path ?? '/v1/embeddings';
-  const supported = new Set(profile?.input_media_types ?? []);
+  modelProfileHost.value = values.host;
+  modelProfilePort.value = String(values.port);
+  modelProfileProtocol.value = values.protocol;
+  modelProfileLocalBackend.value = resolveProfileBackend(values);
+  modelProfileModelId.value = values.model_id;
+  modelProfileGeneratePath.value = values.generate_path;
+  modelProfileTokenPath.value = values.token_count_path;
+  modelProfileTokenFormat.value = values.token_count_request_format;
+  modelProfileTokenField.value = values.token_count_response_field;
+  modelProfileEmbeddingId.value = values.embedding_model_id;
+  modelProfileEmbeddingPath.value = values.embedding_path;
+  const supported = new Set(values.input_media_types);
   for (const checkbox of modelProfileMediaTypes.querySelectorAll('input[type="checkbox"]')) {
     checkbox.checked = supported.has(checkbox.value);
   }
-  modelProfileSave.textContent = modelProfileCreating ? translate('profileを追加する') : translate('profileを保存');
+  modelProfileSave.textContent = modelProfileCreating ? translate('接続プロファイルを追加') : translate('接続プロファイルを保存');
   modelProfileDelete.disabled = modelProfileCreating || modelSettingsSnapshot?.connection_profiles.length <= 1;
   modelProfileTestConnection.disabled = modelProfileCreating;
+  modelProfileEditorBaseline = JSON.stringify(readModelProfileEditor());
+  updateProfileUseButton();
+
 }
+
+function updateProfileUseButton() {
+  modelConnectionSettingsSave.disabled = modelProfileCreating
+    || modelProfileEditorId === modelSettingsSnapshot?.active_connection_profile_id
+    || JSON.stringify(readModelProfileEditor()) !== modelProfileEditorBaseline;
+}
+
+function refreshExplicitSettingsIndicators() {
+  const profileDirty = Boolean(modelSettingsSnapshot && (modelProfileCreating
+    || JSON.stringify(readModelProfileEditor()) !== modelProfileEditorBaseline));
+  const generationDirty = Boolean(modelSettingsSnapshot && modelSettingsDraftBaseline
+    && (!modelParameterInputValid || modelSettingsFingerprint() !== modelSettingsDraftBaseline));
+  const commandDirty = Boolean(commandPolicyDraftBaseline && commandPolicyJson.value !== commandPolicyDraftBaseline);
+  for (const [id, dirty] of [['model-profile-draft-status', profileDirty], ['model-settings-draft-status', generationDirty],
+    ['command-policy-draft-status', commandDirty]]) {
+    document.getElementById(id).textContent = dirty ? translate('未保存の変更') : '';
+  }
+  modelProfileSave.disabled = !modelSettingsSnapshot || !profileDirty || modelProfileEditorForm.dataset.saving === 'true';
+  modelSettingsSave.disabled = !generationDirty || !modelParameterInputValid || modelSettingsForm.dataset.saving === 'true';
+  commandPolicySave.disabled = !commandDirty || commandPolicyForm.dataset.saving === 'true';
+}
+
+for (const event of ['input', 'change', 'click']) document.addEventListener(event, refreshExplicitSettingsIndicators);
+
+modelProfileEditorForm.addEventListener('input', updateProfileUseButton);
+modelProfileEditorForm.addEventListener('change', updateProfileUseButton);
 
 function readModelProfileEditor() {
   return {
-    ...(modelProfileCreating ? {} : { id: modelProfileManageSelect.value }),
+    ...(modelProfileCreating ? {} : { id: modelProfileEditorId }),
     name: modelProfileName.value,
     host: modelProfileHost.value,
     port: Number(modelProfilePort.value),
     protocol: modelProfileProtocol.value,
+    local_backend: modelProfileLocalBackend.value,
     model_id: modelProfileModelId.value,
     generate_path: modelProfileGeneratePath.value,
     token_count_path: modelProfileTokenPath.value,
@@ -5649,54 +5822,193 @@ function readModelProfileEditor() {
   };
 }
 
-modelSettingsForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const connectionOnly = event.submitter?.id === 'model-settings-save-connection';
-  if (!connectionOnly && !modelSettingsForm.reportValidity()) return;
+async function saveModelSettings(connectionOnly = false) {
+  if (!connectionOnly && !modelSettingsForm.reportValidity()) return false;
   modelSettingsSave.disabled = true;
+  modelSettingsForm.dataset.saving = 'true';
   modelConnectionSettingsSave.disabled = true;
   try {
     const settings = await window.ataraxia.models.updateSettings({
-      active_connection_profile_id: modelProfileSelect.value,
+      active_connection_profile_id: connectionOnly ? modelProfileEditorId : modelSettingsSnapshot.active_connection_profile_id,
       thinking_enabled: connectionOnly ? modelSettingsSnapshot.thinking_enabled : modelThinkingEnabled.checked,
       request_parameters: connectionOnly ? modelSettingsSnapshot.request_parameters : readModelParameterValues(),
     });
+    const active = settings.connection_profiles.find(profile => profile.id === settings.active_connection_profile_id);
+    localRuntimeSettings.synchronize(active);
     modelSettingsSnapshot = settings;
     refreshModelAvailability(true);
-    modelProfileSelect.value = settings.active_connection_profile_id;
-    modelThinkingEnabled.checked = settings.thinking_enabled;
-    modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
+    renderProfileSelection(settings, modelProfileEditorId, modelProfileCreating);
+    if (!connectionOnly) {
+      modelThinkingEnabled.checked = settings.thinking_enabled;
+      modelRequestParameters.value = JSON.stringify(settings.request_parameters, null, 2);
+      modelSettingsDraftBaseline = modelSettingsFingerprint();
+    }
     modelSettingsStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_model_settings_saved');
+    return true;
   } catch {
-    setPersistentOperationFeedback(modelSettingsStatus, translate('モデル設定を保存できませんでした。接続プロファイル、思考モード、生成パラメータを確認してください。'));
+    if (connectionOnly) {
+      operationToast.notify(translate('接続を変更できませんでした。バックエンドの停止状態と接続プロファイルを確認してください。'));
+    } else setPersistentOperationFeedback(modelSettingsStatus, translate('モデル設定を保存できませんでした。接続プロファイル、思考モード、生成パラメータを確認してください。'));
+    return false;
   } finally {
-    modelSettingsSave.disabled = false;
-    modelConnectionSettingsSave.disabled = false;
+    delete modelSettingsForm.dataset.saving;
+    updateProfileUseButton();
+    refreshExplicitSettingsIndicators();
   }
+}
+modelSettingsForm.addEventListener('submit', event => {
+  event.preventDefault();
+  void saveModelSettings(event.submitter?.id === 'model-settings-save-connection');
 });
+
+function modelSettingsFingerprint() {
+  try {
+    const ordered = value => Array.isArray(value) ? value.map(ordered) : value && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, ordered(value[key])])) : value;
+    return JSON.stringify(ordered([modelThinkingEnabled.checked, readModelParameterValues()]));
+  } catch { return null; }
+}
+
+function pendingSettingsDrafts() {
+  const drafts = (settingsDraftGroups?.dirty() ?? []).map(group => ({
+    label: group.label,
+    save: () => settingsDraftGroups.save(group), discard: () => settingsDraftGroups.discard(group),
+  }));
+  if (modelSettingsSnapshot && (modelProfileCreating || JSON.stringify(readModelProfileEditor()) !== modelProfileEditorBaseline)) {
+    drafts.push({ label: translate('接続プロファイル'), save: saveModelProfile, discard() {
+      const id = modelProfileEditorId || modelSettingsSnapshot.active_connection_profile_id;
+      renderProfileSelection(modelSettingsSnapshot, id);
+      setModelProfileEditor(modelSettingsSnapshot.connection_profiles.find(profile => profile.id === id));
+    } });
+  }
+  if (modelSettingsSnapshot && modelSettingsDraftBaseline && (!modelParameterInputValid || modelSettingsFingerprint() !== modelSettingsDraftBaseline)) {
+    drafts.push({ label: translate('生成設定'), save: () => saveModelSettings(false), discard() {
+      modelThinkingEnabled.checked = modelSettingsSnapshot.thinking_enabled;
+      modelParameterFields.render(modelSettingsSnapshot.request_parameters);
+      modelRequestParameters.value = JSON.stringify(modelParameterFields.read(), null, 2);
+      modelParameterInputValid = true;
+      modelParameterEditor.change(modelParameterFields.read());
+      updateModelParameterPresetActions();
+    } });
+  }
+  if (commandPolicyDraftBaseline && commandPolicyJson.value !== commandPolicyDraftBaseline) {
+    drafts.push({ label: translate('コマンド許可規則'), save: saveCommandPolicy, discard() {
+      commandPolicyEditor.load(JSON.parse(commandPolicyDraftBaseline));
+    } });
+  }
+  return drafts;
+}
+
+function guardSettingsNavigation(navigate) {
+  const drafts = pendingSettingsDrafts();
+  if (!drafts.length) return false;
+  if (settingsNavigationPending) return true;
+  settingsNavigationPending = true;
+  const dialog = document.querySelector('#settings-unsaved-dialog');
+  const list = document.querySelector('#settings-unsaved-list');
+  const status = document.querySelector('#settings-unsaved-status');
+  const cancel = document.querySelector('#settings-unsaved-cancel');
+  const discard = document.querySelector('#settings-unsaved-discard');
+  const save = document.querySelector('#settings-unsaved-save');
+  list.replaceChildren(...drafts.map(draft => {
+    const item = document.createElement('li'); item.textContent = draft.label; return item;
+  }));
+  status.textContent = '';
+  const onCancel = () => dialog.close('cancel');
+  const onDiscard = () => { for (const draft of drafts) draft.discard(); dialog.close('discard'); };
+  const onSave = async () => {
+    cancel.disabled = discard.disabled = save.disabled = true;
+    status.textContent = translate('保存中');
+    try {
+      for (const draft of drafts) {
+        if (!await draft.save()) { dialog.close('failed'); return; }
+      }
+      dialog.close('saved');
+    } catch { dialog.close('failed'); }
+    finally { cancel.disabled = discard.disabled = save.disabled = false; }
+  };
+  const onCancelDialog = event => { if (save.disabled) event.preventDefault(); };
+  cancel.addEventListener('click', onCancel);
+  discard.addEventListener('click', onDiscard);
+  save.addEventListener('click', onSave);
+  dialog.addEventListener('cancel', onCancelDialog);
+  dialog.addEventListener('close', () => {
+    cancel.removeEventListener('click', onCancel); discard.removeEventListener('click', onDiscard);
+    save.removeEventListener('click', onSave); dialog.removeEventListener('cancel', onCancelDialog);
+    settingsNavigationPending = false;
+    if (['saved', 'discard'].includes(dialog.returnValue)) navigate();
+  }, { once: true });
+  dialog.returnValue = '';
+  dialog.showModal();
+  cancel.focus();
+  return true;
+}
 
 modelProfileManageSelect.addEventListener('change', () => {
-  const profile = modelSettingsSnapshot.connection_profiles.find((item) => item.id === modelProfileManageSelect.value);
-  if (profile) setModelProfileEditor(profile);
+  void changeProfileEditor(modelProfileSelect.value);
 });
 
-modelProfileNew.addEventListener('click', () => {
-  modelProfileManageSelect.value = '';
-  setModelProfileEditor(undefined);
-  modelProfileName.focus();
-  modelProfileStatus.textContent = translate('接続先の情報を入力して追加してください。');
-});
+modelProfileNew.addEventListener('click', () => { void changeProfileEditor(null); });
 
-document.querySelector('#model-profile-new-llama').addEventListener('click', () => {
-  modelProfileNew.click();
-  modelProfileName.value = 'llama.cpp';
-  modelProfilePort.value = '8080';
-  modelProfileProtocol.value = 'openai-chat-completions';
-  modelProfileModelId.value = 'local';
-  modelProfileGeneratePath.value = '/v1/chat/completions';
-  modelProfileTokenPath.value = '/tokenize';
-  modelProfileTokenFormat.value = 'llama-cpp';
-  modelProfileTokenField.value = 'tokens';
+function confirmProfileDiscard() {
+  const dialog = document.querySelector('#model-profile-discard-dialog');
+  const cancel = document.querySelector('#model-profile-discard-cancel');
+  const confirm = document.querySelector('#model-profile-discard-confirm');
+  return new Promise(resolve => {
+    const onCancel = () => dialog.close('cancel');
+    const onConfirm = () => dialog.close('discard');
+    cancel.addEventListener('click', onCancel);
+    confirm.addEventListener('click', onConfirm);
+    dialog.addEventListener('close', () => {
+      cancel.removeEventListener('click', onCancel);
+      confirm.removeEventListener('click', onConfirm);
+      resolve(dialog.returnValue === 'discard');
+    }, { once: true });
+    dialog.returnValue = '';
+    dialog.showModal();
+    cancel.focus();
+  });
+}
+
+async function changeProfileEditor(selectedId) {
+  if (selectedId === modelProfileEditorId || (selectedId === null && modelProfileCreating)) return;
+  if (JSON.stringify(readModelProfileEditor()) !== modelProfileEditorBaseline) {
+    modelProfileSelect.value = modelProfileEditorId;
+    if (!await confirmProfileDiscard()) { modelProfileSelect.focus(); return; }
+  }
+  if (selectedId === null) {
+    renderProfileSelection(modelSettingsSnapshot, '', true);
+    setModelProfileEditor(undefined);
+    modelProfileName.focus();
+    modelProfileStatus.textContent = translate('接続先の情報を入力して追加してください。');
+    return;
+  }
+  const profile = modelSettingsSnapshot.connection_profiles.find(item => item.id === selectedId);
+  if (!profile) return;
+  renderProfileSelection(modelSettingsSnapshot, selectedId);
+  setModelProfileEditor(profile);
+  modelProfileStatus.textContent = '';
+}
+
+const profilesResetDialog = document.querySelector('#model-profiles-reset-dialog');
+const profilesResetConfirm = document.querySelector('#model-profiles-reset-confirm');
+const profilesResetCancel = document.querySelector('#model-profiles-reset-cancel');
+document.querySelector('#model-profiles-reset').addEventListener('click', () => {
+  profilesResetDialog.showModal();
+  profilesResetCancel.focus();
+});
+profilesResetCancel.addEventListener('click', () => profilesResetDialog.close());
+profilesResetDialog.addEventListener('cancel', event => { if (profilesResetConfirm.disabled) event.preventDefault(); });
+profilesResetConfirm.addEventListener('click', async () => {
+  profilesResetConfirm.disabled = profilesResetCancel.disabled = true;
+  try {
+    renderModelSettings(await window.ataraxia.models.resetProfiles());
+    profilesResetDialog.close();
+    modelProfileStatus.textContent = translate('接続プロファイル群を既定に戻しました。');
+  } catch {
+    profilesResetDialog.close();
+    operationToast.notify(translate('接続プロファイル群を初期化できませんでした。起動状態を確認してください。'));
+  } finally { profilesResetConfirm.disabled = profilesResetCancel.disabled = false; }
 });
 
 modelProfileTestConnection.addEventListener('click', async () => {
@@ -5718,26 +6030,35 @@ modelProfileTestConnection.addEventListener('click', async () => {
   }
 });
 
-modelProfileEditorForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (!modelProfileEditorForm.reportValidity()) return;
+async function saveModelProfile() {
+  if (!modelProfileEditorForm.reportValidity()) return false;
   const creating = modelProfileCreating;
   modelProfileSave.disabled = true;
+  modelProfileEditorForm.dataset.saving = 'true';
   try {
     const settings = creating
       ? await window.ataraxia.models.createProfile(readModelProfileEditor())
       : await window.ataraxia.models.updateProfile(readModelProfileEditor());
     const profile = creating ? settings.connection_profiles.at(-1) : modelProfileManageSelect.value;
-    renderModelSettings(settings, typeof profile === 'string' ? profile : profile.id);
+    const id = typeof profile === 'string' ? profile : profile.id;
+    modelSettingsSnapshot = settings;
+    localRuntimeSettings.synchronize(settings.connection_profiles.find(item => item.id === settings.active_connection_profile_id));
+    renderProfileSelection(settings, id);
+    setModelProfileEditor(settings.connection_profiles.find(item => item.id === id));
+    modelProfileDelete.disabled = settings.connection_profiles.length <= 1;
     modelProfileStatus.textContent = creating
       ? formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_added_you_can_enable_it_from_the_selection_list')
       : formatUiTranslation(localeData.targetLocale, 'gui_connection_profile_saved');
+    return true;
   } catch {
     setPersistentOperationFeedback(modelProfileStatus, translate('接続プロファイルを保存できませんでした。ループバックホスト、APIパス、トークナイザー契約、メディアの入力能力を確認してください。'));
+    return false;
   } finally {
-    modelProfileSave.disabled = false;
+    delete modelProfileEditorForm.dataset.saving;
+    refreshExplicitSettingsIndicators();
   }
-});
+}
+modelProfileEditorForm.addEventListener('submit', event => { event.preventDefault(); void saveModelProfile(); });
 
 modelProfileDelete.addEventListener('click', () => {
   const profile = modelSettingsSnapshot.connection_profiles.find((item) => item.id === modelProfileManageSelect.value);
@@ -5892,7 +6213,7 @@ function createSessionMenuBindings(projectName, session, list) {
     classification('priority', '優先度', 'dialog-warning', ['gui_option_not_set', 'gui_session_priority_urgent', 'gui_session_priority_high',
       'gui_session_priority_medium', 'gui_session_priority_low'], ['', 'urgent', 'high', 'medium', 'low'], session.priority,
     (value) => window.ataraxia.sessions.setPriority(projectName, session.id, value), 'セッション優先度を保存しました。'), ...flags],
-    conversation: [action('open-directory', 'folder-open', translate('保存済みフォルダを開く'), { 'data-session-menu-action': 'open-directory' },
+    conversation: [action('open-directory', 'folder-open', translate('保存済みディレクトリを開く'), { 'data-session-menu-action': 'open-directory' },
       () => openRelatedDirectory({ kind: 'session', ...target })),
     action('side-chat', 'side-chat', translate('分岐した一時セッションを開く'), { 'data-session-side-chat': session.id }, async (_button, trigger) => {
       try { await openTemporarySession({ project: projectName, session: session.id }, true, trigger); }
@@ -6346,7 +6667,7 @@ async function openMstyPromptImport(projectName, trigger) {
       mstyImportDialog.addEventListener('cancel', cancelEvent);
     });
   } catch {
-    reportProjectOperationFailure(translate('Msty Prompt Libraryを読み込めませんでした。フォルダー構成、UTF-8、サイズ上限を確認してください。'));
+    reportProjectOperationFailure(translate('Msty Prompt Libraryを読み込めませんでした。ディレクトリ構成、UTF-8、サイズ上限を確認してください。'));
   } finally { trigger.disabled = false; }
 }
 
@@ -7388,22 +7709,27 @@ commandApprovalDialog.addEventListener('close', () => {
   commandApprovalRecovery = undefined;
 });
 
-commandPolicyForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (!commandPolicyForm.reportValidity()) return;
+async function saveCommandPolicy() {
+  if (!commandPolicyForm.reportValidity()) return false;
   commandPolicySave.disabled = true;
+  commandPolicyForm.dataset.saving = 'true';
   try {
     const candidate = commandPolicyEditor.read();
     const result = await window.ataraxia.commands.updatePolicy(candidate);
     commandPolicyEditor.load(result.allowed_commands);
+    commandPolicyDraftBaseline = commandPolicyJson.value;
     commandPolicyStatus.textContent = translate('コマンド許可規則を保存しました。変更した規則はSessionごとに再承認が必要です。');
     if (selectedSession) await refreshCommandApprovals();
+    return true;
   } catch {
     setPersistentOperationFeedback(commandPolicyStatus, translate('許可規則を保存できませんでした。JSON配列、ID、実行ファイル、正規表現、タイムアウトを確認してください。'));
+    return false;
   } finally {
-    commandPolicySave.disabled = false;
+    delete commandPolicyForm.dataset.saving;
+    refreshExplicitSettingsIndicators();
   }
-});
+}
+commandPolicyForm.addEventListener('submit', event => { event.preventDefault(); void saveCommandPolicy(); });
 
 projectForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -8050,6 +8376,12 @@ window.addEventListener('pagehide', () => roleplayUi.dispose(), { once: true });
 const disposeGuiBackground = await connectGuiBackground({ document, api: window.ataraxia.guiBackground, translate, reactRuntime,
   openDirectory: openRelatedDirectory,
   getContext: () => selectedSession ? { project: selectedSession.projectName, session: selectedSession.id } : {} });
+const stopVisualAssetRefresh = window.ataraxia.conversationMedia.onChanged(() => {
+  document.dispatchEvent(new Event('gui-background-context-changed'));
+  void roleplayUi.refresh().catch(() => {});
+  if (selectedSession) void refreshConversationRoleplayIcons(selectedSession.projectName, selectedSession.id);
+});
+window.addEventListener('pagehide', stopVisualAssetRefresh, { once: true });
 window.addEventListener('pagehide', disposeGuiBackground, { once: true });
 await refreshProjects();
 await loadCommandPolicy();
@@ -8082,6 +8414,14 @@ const managedMediaUi = connectManagedMediaAssets({
 window.addEventListener('pagehide', managedMediaUi.dispose, { once: true });
 const mediaCatalogUi = connectMediaModelCatalog({ document, api: window.ataraxia.mediaModels, assets: window.ataraxia.managedMediaAssets,
   format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
+const initialSetupUi = connectInitialSetup({ document, api: window.ataraxia,
+  translate: key => formatUiTranslation(localeData.targetLocale, key),
+  onConfigured: async () => {
+    const settings = await window.ataraxia.models.getSettings();
+    renderModelSettings(settings);
+    await refreshKoboldCppModelInventory(settings);
+  } });
+window.addEventListener('pagehide', initialSetupUi.dispose, { once: true });
 const textModelUi = connectTextModelAcquisition({ document, api: window.ataraxia.textModels,
   format: key => formatUiTranslation(localeData.targetLocale, key),
   onInstalled: () => refreshKoboldCppModelInventory(modelSettingsSnapshot, 'main') });
@@ -8130,6 +8470,17 @@ const videoEditUi = connectVideoEditing({ document, api: window.ataraxia.videoEd
 const disposeMixedMediaGoal = connectMixedMediaGoal({ document, api: window.ataraxia.mixedMediaGoal,
   format: key => formatUiTranslation(localeData.targetLocale, key) });
 window.addEventListener('pagehide', disposeMixedMediaGoal, { once: true });
+const disposeAgentMedia = connectAgentMedia({ document, api: window.ataraxia.agentMedia,
+  getOriginSession: scopedContext,
+  listModels: window.ataraxia.mediaModels.list,
+  format: key => formatUiTranslation(localeData.targetLocale, key) });
+window.addEventListener('pagehide', disposeAgentMedia, { once: true });
+const disposeConversationMedia = connectConversationGeneratedMedia({ document, getContext: scopedContext,
+  changes: window.ataraxia.conversationMedia, images: window.ataraxia.generatedImages,
+  videos: { ...window.ataraxia.videoEdit, list: window.ataraxia.conversationMedia.listVideos },
+  audio: { ...window.ataraxia.audioGallery, list: window.ataraxia.conversationMedia.listAudio },
+  format: key => formatUiTranslation(localeData.targetLocale, key) });
+window.addEventListener('pagehide', disposeConversationMedia, { once: true });
 const disposeRemoteMedia = connectRemoteMedia({ document, api: window.ataraxia.remoteMedia,
   format: key => formatUiTranslation(localeData.targetLocale, key) });
 window.addEventListener('pagehide', disposeRemoteMedia, { once: true });
@@ -8139,9 +8490,10 @@ const disposeMediaComposition = connectMediaComposition({ document, api: window.
   getOriginSession: scopedContext, format: key => formatUiTranslation(localeData.targetLocale, key) });
 window.addEventListener('pagehide', disposeMediaComposition, { once: true });
 const disposeVideoGeneration = connectVideoGeneration({ document, api: window.ataraxia.videoGeneration,
+  listModels: window.ataraxia.mediaModels.list,
   getOriginSession: scopedContext, format: key => formatUiTranslation(localeData.targetLocale, key) });
 window.addEventListener('pagehide', disposeVideoGeneration, { once: true });
-const mediaGalleryUi = connectMediaGallery({ document, apis: {
+const mediaGalleryUi = connectMediaGallery({ document, exportApi: window.ataraxia.mediaComposition, apis: {
   images: { list: window.ataraxia.generatedImages.list, favorite: window.ataraxia.generatedImages.setFavorite,
     thumbnail: window.ataraxia.generatedImages.thumbnail },
   videos: window.ataraxia.videoEdit, audio: window.ataraxia.audioGallery

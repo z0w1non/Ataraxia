@@ -31,7 +31,7 @@ export function createGuiSmokeOperationMeasurements(now = () => performance.now(
 
 const stages = Object.freeze({
   // 検索は画面を開く準備、開示とナビゲーションは全タブ共通の検査として最後に実行する。
-  settings: ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'text-model-acquisition', 'model-parameters',
+  settings: ['settings-search', 'configuration', 'display-settings', 'model-profiles', 'text-model-acquisition', 'model-parameters',
     'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation'],
   'settings-layout': ['settings-drawers', 'settings-navigation'],
   'media-model-search': ['media-model-search'],
@@ -123,13 +123,14 @@ export async function runFocusedGuiSmoke(feature, { perform, close, now = () => 
       catch (error) { throw new Error(`GUI検証の実行に失敗しました: ${stage}`, { cause: error }); }
       if (evidence?.passed !== true) {
         const allowed = new Set(['configurationOperations', 'configurationException', 'configurationWaitTimeout',
-          'configurationControlUnavailable', 'configurationReviewMismatch', 'persisted', 'reviewValues', 'reviewDefaultSelected',
-          'reviewCancelPreserved', 'reviewScopeShown', 'reviewSaved', 'resetCancelledUnchanged', 'apiTypeRejected']);
+          'configurationControlUnavailable', 'configurationReviewMismatch', 'persisted', 'directChangeNoDialog', 'directChangeSaved',
+          'directChangeRestored', 'resetCancelledUnchanged', 'apiTypeRejected']);
         const checks = Array.isArray(evidence?.failedChecks) ? evidence.failedChecks.filter((key) => allowed.has(key)
+          || typeof key === 'string' && /^text-model-(?:controls|stack|spacing|step-\d+)$/u.test(key)
           || typeof key === 'string' && /^permission-(?:proposal|proposal-review|proposal-cancel|proposal-close|proposal-state|switch-create|switch-original|switch-settings|switch-pending|switch-review|switch-during-review|switch-approve|switch-revoke-review|switch-revoke|switch-close|switch-close-settings|switch-isolation|retry|upper-menu|upper-open|upper-review|upper-save|upper-close|upper-state)$/u.test(key)
           || typeof key === 'string' && /^permission-(?:application-scope|project-row|project-scope|project-menu|settings-close|session-scope|audit-open|audit-close|initial-scope|opener-disabled|pending|open|approvals-open|approvals-close|decision|review|cancel|cancel-state|review-again|approve|deny|revoke-review|revoke|audit|save|restore-review|restore|close)$/u.test(key)
           || typeof key === 'string' && /^settingsChange-(?:proposal|review|cancel|review-again|save|history|restore-review|restore-save|notAutomaticallySaved|values|reset|cancelled|saved|hasHistory|restored)$/u.test(key)
-          || typeof key === 'string' && /^configurationWaitPhase-(?:review-open|review-cancel|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)$/u.test(key)) : [];
+          || typeof key === 'string' && /^configurationWaitPhase-(?:review-open|review-cancel|navigation-(?:cancel|discard|save)|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)$/u.test(key)) : [];
         throw new Error(`GUI検証に失敗しました: ${stage}${checks.length ? ' (' + checks.join(', ') + ')' : ''}`);
       }
       if (stage === 'create-project') {

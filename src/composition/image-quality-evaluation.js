@@ -1,5 +1,5 @@
 import { createMediaQualityRetry } from '../application/media-quality-retry.js';
-import { createComfyImageWorkflow, matchesImageGenerationRequest } from '../domain/comfy-image-workflow.js';
+import { createComfyImageWorkflow, imageLoras, matchesImageGenerationRequest } from '../domain/comfy-image-workflow.js';
 
 // 意味評価器は明示的に構成する。未提供の場合に合格を推定しない。
 export function createImageQualityEvaluation({ images, evaluateImage, reviseImage, now } = {}) {
@@ -7,9 +7,14 @@ export function createImageQualityEvaluation({ images, evaluateImage, reviseImag
     throw new TypeError('Image quality ports are required.');
   }
   function validateRequest(request) {
+    const filename = 'a'.repeat(64) + '.safetensors';
+    const referenceName = 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png';
     createComfyImageWorkflow(request, { checkpoint: 'synthetic.safetensors',
       outputPrefix: 'ataraxia-1234567890123456',
-      referenceName: request?.edit ? 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' : undefined });
+      referenceName: request?.edit ? referenceName : undefined,
+      loras: imageLoras(request).map(lora => ({ ...lora, filename })),
+      ...(request?.control ? { control: { ...request.control, filename, referenceName } } : {}),
+      ...(request?.detailer ? { detailer: { ...request.detailer, sha256: 'a'.repeat(64) } } : {}) });
     return structuredClone(request);
   }
   return createMediaQualityRetry({ now, validateRequest,

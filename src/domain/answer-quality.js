@@ -5,7 +5,9 @@ const item = properties => ({ type: 'object', additionalProperties: false, requi
 const checksSchema = { type: 'array', minItems: 1, maxItems: 16, items: item({
   id: string, dimension: { type: 'string', enum: ['content', 'speaker', 'format', 'constraint'] }, instruction: string,
 }) };
-const segmentSchema = { type: 'array', minItems: 1, maxItems: 128, items: item({ id: string, text: string }) };
+const segmentSchema = { type: 'array', minItems: 1, maxItems: 128, items: {
+  ...item({ id: string, text: string, kind: { type: 'string', enum: ['dialogue', 'narration', 'other'] } }), required: ['id', 'text'],
+} };
 const contextSchema = item({ request: string, answer: string, segments: segmentSchema, evidence: string, history: string,
   checks: checksSchema, roleplay: string, conditions: string, user_output_language: string, internal_language: string });
 
@@ -94,6 +96,8 @@ export function createAnswerQualityRole(kind, checks, segments) {
         + 'Judge tone from the wording actually used. A text response can express politeness and calmness without stating its tone. '
         + 'Use uncertain only for a concrete missing fact needed to decide the supplied check. '
         + 'Current presentation instructions take precedence over conflicting earlier formatting. '
+        + 'When segments include kind, each is a complete generated presentation segment. Check its actual content and rendered marks against that kind. '
+        + 'Do not split a segment at punctuation inside its enclosing marks or treat a speaker’s direct utterance as narration merely because it is unquoted. '
         + 'Judge only the supplied check. A requested transformation must actually appear in the answer. '
         + 'If a requested result is missing, fail the check even when the answer describes that result. '
         + 'An example of a changed result does not by itself explain the change. An explanation must state what changed and why. '

@@ -52,6 +52,32 @@ export async function inspectMixedMediaGoal() {
     find('#settings-tab-media-generation').click();
     find('[data-settings-subpage-button="automation"]')?.click();
     if (!await wait(() => find('#mixed-goal-example').checkVisibility())) return failed('automation-page');
+    if (!find('#agent-media-instruction')?.checkVisibility() || !find('#agent-media-propose')?.checkVisibility()
+        || !find('#agent-media-run')?.disabled || !find('#agent-media-cancel')?.disabled) return failed('agent-controls');
+    if (!find('#agent-media-lora')?.checkVisibility() || !find('#agent-media-lora-strength')?.disabled) return failed('agent-lora');
+    const lora = find('#agent-media-lora'), strength = find('#agent-media-lora-strength'), proposal = find('#agent-media-proposal');
+    if (!await wait(() => lora.options.length > 1)) return failed('agent-lora-list');
+    const previousProposal = proposal.value, previousStrength = strength.value;
+    try {
+      proposal.value = JSON.stringify({ type: 'image', settings: { prompt: 'Synthetic smoke' } });
+      lora.selectedIndex = 1; lora.dispatchEvent(new Event('change', { bubbles: true }));
+      strength.value = '0.6'; strength.dispatchEvent(new Event('input', { bubbles: true }));
+      const selected = JSON.parse(proposal.value).settings.loras?.[0];
+      if (strength.disabled || selected?.id !== lora.value || selected?.strength !== 0.6) return failed('agent-lora-selection');
+      find('#agent-media-lora-add').click();
+      const extra = find('#agent-media-lora-list select'), extraStrength = find('#agent-media-lora-list input');
+      if (!extra || !extraStrength) return failed('agent-lora-add');
+      extra.selectedIndex = 1; extra.dispatchEvent(new Event('change', { bubbles: true }));
+      extraStrength.value = '0.3'; extraStrength.dispatchEvent(new Event('input', { bubbles: true }));
+      if (JSON.parse(proposal.value).settings.loras?.length !== 2) return failed('agent-lora-multiple');
+      find('#agent-media-lora-list button').click();
+      lora.selectedIndex = 0; lora.dispatchEvent(new Event('change', { bubbles: true }));
+      if (JSON.parse(proposal.value).settings.lora !== undefined || JSON.parse(proposal.value).settings.loras !== undefined
+          || !strength.disabled) return failed('agent-lora-reset');
+    } finally {
+      lora.selectedIndex = 0; strength.value = previousStrength; proposal.value = previousProposal;
+      proposal.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     // 保存済み一覧の取得はローカル IPC のみで、外部照合を開始しない。
     find('#remote-media-list').click();
     if (!await wait(() => find('#remote-media-record').options.length > 0

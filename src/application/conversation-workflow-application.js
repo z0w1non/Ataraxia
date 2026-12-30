@@ -2,6 +2,7 @@ import { validateWorkflowRecoveryEvidence } from '../domain/workflow-recovery-ev
 import { validateGoalRequestIdentity, assertNotGoalReplay, isGoalRequest } from '../domain/goal-conversation-contract.js';
 import { validateScopedModelParameters } from './scoped-model-parameters.js';
 import { appendReporterAnswer } from './reporter-append-application.js';
+import { describeVisualAssetResults, mayRequestVisualAssets } from './conversation-visual-assets.js';
 
 function classifyRecoveryReason(error, { stopped, executionFailed, terminationUnconfirmed }) {
   if (terminationUnconfirmed) return 'termination';
@@ -29,7 +30,7 @@ async function waitForGoalRun(done, signal) {
 }
 
 export function createConversationWorkflowApplication({ conversationApplication, executeWorkflow, getCommandApprovals, updateCommandApprovals,
-  canContinueReporter, generateReporterContinuation, applyStructuredState, authorizeGoalDispatch, takeGoalBudget, onUserRequest,
+  canContinueReporter, generateReporterContinuation, applyStructuredState, applyVisualAssets, prepareVisualAssets, authorizeGoalDispatch, takeGoalBudget, onUserRequest,
   captureBaseSnapshot, hasBaseSnapshot, isAtBaseSnapshot, captureCompletedSnapshot, restoreFailedExecution, restoreRegeneratedExecution,
   hasRegeneratedCandidateSnapshot, onSnapshotWarning = () => undefined, acquireSessionExecutionLock,
   activeSessionRegistry = new Set(), now, wallNow = Date.now } = {}) {
@@ -45,6 +46,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
   if (takeGoalBudget !== undefined && typeof takeGoalBudget !== 'function') throw new TypeError('Goal budget handoff must be a function.');
   if (onUserRequest !== undefined && typeof onUserRequest !== 'function') throw new TypeError('User request hook must be a function.');
   if (applyStructuredState !== undefined && typeof applyStructuredState !== 'function') throw new TypeError('Structured state update hook must be a function.');
+  if (applyVisualAssets !== undefined && typeof applyVisualAssets !== 'function') throw new TypeError('Visual asset hook must be a function.');
+  if (prepareVisualAssets !== undefined && typeof prepareVisualAssets !== 'function') throw new TypeError('Visual asset planning hook must be a function.');
   if (canContinueReporter !== undefined && typeof canContinueReporter !== 'function') throw new TypeError('Reporter continuation check must be a function.');
   if (captureBaseSnapshot !== undefined && typeof captureBaseSnapshot !== 'function') throw new TypeError('Base snapshot hook must be a function.');
   if (hasBaseSnapshot !== undefined && typeof hasBaseSnapshot !== 'function') throw new TypeError('Base snapshot check must be a function.');
@@ -60,6 +63,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   const activeSessions = activeSessionRegistry;
   const activeGoalRuns = new Map();
   const projectsBeingMutated = new Set();
+  let manualRetrySequence = 0;
   const runInternal = async function runInternal({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
     referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
     clarification, clarificationResponse, requestParameters, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, goal = null) {
@@ -215,6 +219,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       let started;
       let resumedRequest;
+      let generationSeedOffset = 0;
       if (regenerate) {
         previousRegenerationConversation = await conversationApplication.getConversation(projectName, sessionId);
         const entries = previousRegenerationConversation?.entries;
@@ -233,6 +238,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
           });
         }
         previousCandidateId = prior.active_candidate_id;
+        // 保存された候補数から再生成ごとの開始シードを決める。
+        generationSeedOffset = (Math.max(1, prior.response_candidates?.length ?? 1) * 1_000_003) % 2_147_483_648;
         const previousCandidate = prior.response_candidates?.find((candidate) => candidate.id === previousCandidateId);
         if (typeof previousCandidate?.manifest === 'string' && Number.isSafeInteger(previousCandidate.snapshot_revision)) {
           previousSnapshotAvailable = await hasRegeneratedCandidateSnapshot({ projectName, sessionId,
@@ -303,6 +310,8 @@ export function createConversationWorkflowApplication({ conversationApplication,
           }
           restartFromBase = true;
           baseSnapshotCaptured = true;
+          manualRetrySequence = (manualRetrySequence + 1) % 2_147_483_648;
+          generationSeedOffset = (manualRetrySequence * 1_000_003) % 2_147_483_648;
           if (referenceAttachments === undefined && Array.isArray(resumedRequest.entry.reference_attachments)) {
             referenceAttachments = structuredClone(resumedRequest.entry.reference_attachments);
             referenceAttachmentHashes = structuredClone(resumedRequest.entry.reference_attachment_hashes ?? {});
@@ -346,16 +355,52 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       let result;
       const workflowStartedAt = now();
+      let visualPlan, visualPlanningFailed = false, visualSummary = '';
+      const visualProgress = status => onWorkflowProgress?.({ phase: 'VisualAssets', role: 'visual-assets',
+        role_name: '素材生成', heading: '素材の生成と設定', status });
+      const visualError = '\n\n素材の生成または設定反映を完了できませんでした。利用可能なモデルと参照素材を確認してください。';
+      const runVisual = async plan => {
+        try {
+          visualProgress('running');
+          const assets = await applyVisualAssets({ request, project: projectName, session: sessionId, signal, plan,
+            onProgress: ({ current, total, name }) => onWorkflowProgress?.({ phase: 'VisualAssets', role: 'visual-assets',
+              role_name: '素材生成', heading: '素材の生成と設定 ' + current + '/' + total + ' · ' + name, status: 'running' }) });
+          visualProgress('complete');
+          return describeVisualAssetResults(assets);
+        } catch (error) {
+          visualProgress(signal?.aborted ? 'cancelled' : 'failed');
+          signal?.throwIfAborted();
+          return visualError;
+        }
+      };
       try {
         signal?.throwIfAborted();
         if (goal) await authorizeGoal('before-execute');
+        if (prepareVisualAssets && applyVisualAssets && !goal && !regenerate && !resume && !retryRequest && !continueReporter
+            && mayRequestVisualAssets(request)) {
+          const recentConversation = (started?.entries ?? []).filter(entry => entry.entry_id !== requestId
+            && ['user_query', 'assistant_report'].includes(entry.kind) && typeof entry.body === 'string')
+            .slice(-12).map(({ kind, body }) => ({ kind, body: body.slice(0, 2000) }));
+          try {
+            visualProgress('running');
+            visualPlan = await prepareVisualAssets({ request, project: projectName, session: sessionId, signal, recentConversation });
+            visualProgress('complete');
+          } catch (error) {
+            visualProgress('failed'); signal?.throwIfAborted();
+            visualPlanningFailed = true;
+          }
+        }
         const handoff = goal ? await takeGoalBudget({ project: projectName, session: sessionId,
           requestId: goal.requestId, goalRevision: goal.goalRevision, signal }) : undefined;
         if (goal && (!handoff?.config?.workflow_budget || !handoff.initialBudgetUsage)) {
           throw Object.assign(new Error('Goal workflow budget is unavailable.'), { code: 'GOAL_DISPATCH_BUDGET' });
         }
         signal?.throwIfAborted();
-        result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
+        if (visualPlan?.onlyVisual && visualPlan.items.length) {
+          visualSummary = await runVisual(visualPlan);
+          result = { response_text: visualSummary.trim(), task: {}, state: {} };
+        } else result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
+          ...(generationSeedOffset ? { generationSeedOffset } : {}),
           ...(requestParameters === undefined ? {} : { requestParameters }),
           ...(answerOnly ? { answerOnly: true } : {}),
           ...(signal ? { signal } : {}),
@@ -396,6 +441,11 @@ export function createConversationWorkflowApplication({ conversationApplication,
         });
       }
       signal?.throwIfAborted();
+      if (!visualSummary && visualPlan?.items.length) visualSummary = await runVisual(visualPlan);
+      if (visualPlanningFailed) visualSummary = visualError;
+      if (visualSummary && !visualPlan?.onlyVisual) {
+        result.response_text += visualSummary;
+      }
       const elapsed = Math.round(now() - workflowStartedAt);
       const generationMetadata = { elapsed_ms: Number.isFinite(elapsed) ? Math.max(0, Math.min(604_800_000, elapsed)) : 0 };
       // 自動依頼では明示的なユーザー操作を要する設定提案を適用・公開しない。

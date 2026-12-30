@@ -1,6 +1,6 @@
 import { isWorkflowId } from '../domain/image-workflow-catalog.js';
 import { resolveMediaQualityResourceLimit } from '../domain/media-quality.js';
-import { validateImageEdit, validateImageLora, validateImageControl } from '../domain/comfy-image-workflow.js';
+import { validateImageEdit, imageLoras, validateImageControl, validateImageDetailer } from '../domain/comfy-image-workflow.js';
 import { validateImageUpscale } from '../domain/image-upscale.js';
 import { validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
@@ -29,8 +29,9 @@ export function validateGeneratedImageRequest(input) {
   if (input.workflowVersion !== undefined && (!isWorkflowId(input.workflowId)
       || !Number.isSafeInteger(input.workflowVersion) || input.workflowVersion < 1)) throw new TypeError('Invalid workflow version.');
   const edit = validateImageEdit(input.edit, input.width, input.height);
-  const lora = validateImageLora(input.lora);
+  const loras = imageLoras(input);
   const control = validateImageControl(input.control);
+  const detailer = validateImageDetailer(input.detailer);
   const postprocess = validateImagePostprocessing(input.postprocess, input);
   const originSession = validateMediaOriginSession(input.originSession);
   if (edit && !input.parentId) throw new TypeError('A reference image is required.');
@@ -39,7 +40,8 @@ export function validateGeneratedImageRequest(input) {
     parentId: input.parentId ?? null, ...(originSession ? { originSession } : {}), ...(input.count ? { count: input.count } : {}),
     ...(input.priority !== undefined ? { priority: input.priority } : {}),
     ...(input.seriesDenoise !== undefined ? { seriesDenoise: input.seriesDenoise } : {}),
-    ...(edit ? { edit } : {}), ...(lora ? { lora } : {}), ...(control ? { control } : {}),
+    ...(edit ? { edit } : {}), ...(input.loras !== undefined ? { loras } : loras.length ? { lora: loras[0] } : {}),
+    ...(control ? { control } : {}), ...(detailer ? { detailer } : {}),
     ...(input.workflowId ? { workflowId: input.workflowId } : {}),
     ...(input.workflowVersion !== undefined ? { workflowVersion: input.workflowVersion } : {}), ...(postprocess ? { postprocess } : {}) };
 }

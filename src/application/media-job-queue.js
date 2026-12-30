@@ -2,7 +2,7 @@ import { validateMediaCheckpoint } from '../domain/media-checkpoint.js';
 import { validateMediaJobStage } from '../domain/media-job-stage.js';
 
 // 実行と永続化は Port に委ね、再起動時に未完了ジョブを自動再開しない。
-export function createMediaJobQueue({ store, execute, createId, now, concurrency = 1 } = {}) {
+export function createMediaJobQueue({ store, execute, createId, now, concurrency = 1, onCompleted = () => {} } = {}) {
   if (![store?.read, store?.save, execute, createId, now].every(port => typeof port === 'function')
       || !Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 4) throw new TypeError('Media job ports are required.');
   const active = new Map(), tasks = new Map(), waiters = new Map();
@@ -121,6 +121,9 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
         if (record.status === 'failed') record.error = failure;
         await persist(next);
         settle(record);
+        if (record.status === 'completed') {
+          try { onCompleted(); } catch { /* 通知の失敗で保存結果を変更しない。 */ }
+        }
       });
     } finally { active.delete(job.id); schedule(); }
   }

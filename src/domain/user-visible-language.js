@@ -11,7 +11,8 @@ export function assertUserVisibleLanguage(output, language, roleId) {
     const japaneseCharacters = (prose.match(/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/gu) ?? []).length;
     const predominantlyEnglish = japanese && ['answer', 'reporter', 'charactor'].includes(roleId) && field === 'response_text'
       && englishWords >= 12 && japaneseCharacters < englishWords * 1.5;
-    if (typeof value === 'string' && /\p{L}/u.test(value) && (!expected.test(value) || predominantlyEnglish)) {
+    const predominantlyJapanese = english && japaneseCharacters >= 4 && englishWords * 2 < japaneseCharacters;
+    if (typeof value === 'string' && /\p{L}/u.test(value) && (!expected.test(value) || predominantlyEnglish || predominantlyJapanese)) {
       throw Object.assign(new TypeError(`Role '${roleId}' field '${field}' must contain text in the configured ${japanese ? 'Japanese' : 'English'} output language. Write the complete explanation in that language; preserve quoted source text as needed.`), {
         code: 'ROLE_OUTPUT_LANGUAGE_MISMATCH',
       });

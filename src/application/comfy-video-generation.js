@@ -44,12 +44,12 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
         audioBytes = trimLipSyncAudio(audio.bytes, settings.frames);
         audioStage = await stageReference(audioBytes, { signal, kind: 'audio' });
       }
-      return await withBackend({ ...settings, ...(transform ? { videoGuide: true } : {}), ...(lipSync ? { lipSync: true } : {}) }, async ({ backend, connection, checkpoint, textEncoder, model }) => {
+      return await withBackend({ ...settings, ...(transform ? { videoGuide: true } : {}), ...(lipSync ? { lipSync: true } : {}) }, async ({ backend, connection, checkpoint, textEncoder, vae, model, loras }) => {
         const prefix = 'ataraxia-' + createId();
         let promptId, finished = false;
         try {
           await reportStage('generating');
-          promptId = await backend.submitVideo(connection, settings, { checkpoint, textEncoder, prefix,
+          promptId = await backend.submitVideo(connection, settings, { checkpoint, textEncoder, prefix, ...(loras?.length ? { loras } : {}), ...(vae ? { vae } : {}),
             ...(staged[0] ? { referenceName: staged[0].name } : {}),
             ...(staged[1] ? { endReferenceName: staged[1].name } : {}),
             ...(transform ? { videoReferenceNames: guide.map(ref => ref.name), guideStrength: transform.strength } : {}),
@@ -73,7 +73,8 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
           if (lipSync && (await readAudio(lipSync.audio, { signal })).sha256 !== lipSync.audio.sha256) throw new Error('Audio reference changed.');
           return save({ file: operation.file, metadata, originSession, ...(continuation || transform ? { parent: continuation ?? transform.source } : {}), generation: {
             modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}),
-            encoderSha256: model.encoderSha256, settings,
+            encoderSha256: model.encoderSha256, ...(model.vaeSha256 ? { vaeSha256: model.vaeSha256 } : {}), settings,
+            ...(model.loraSha256 ? { loraSha256: model.loraSha256 } : {}),
             ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}),
             ...(lipSync ? { lipSync } : {}),
             ...(image ? { image } : {}), ...(endImage ? { endImage } : {})

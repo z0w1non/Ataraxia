@@ -34,11 +34,11 @@ export function connectMediaDirectoryEditor({ input, choose, translate }) {
     add.disabled = browse.disabled = paths.length >= 7;
   }
   const add = button('保存先を追加', 'folder-add', () => { paths.push(''); stage(); draw(); });
-  const browse = button('フォルダを選択', 'folder-open', async () => {
+  const browse = button('ディレクトリを選択', 'folder-open', async () => {
     try {
       const path = await choose();
       if (path && !input.disabled && paths.length < 7) { paths.push(path); stage(); draw(); }
-    } catch { status.textContent = translate('フォルダを選択できませんでした。'); }
+    } catch { status.textContent = translate('ディレクトリを選択できませんでした。'); }
   });
   const save = button('保存先を保存', 'save', () => {
     if (!isValidMediaModelDirectories(paths)) { status.textContent = translate('絶対パスを入力してください。重複は指定できません。'); return; }

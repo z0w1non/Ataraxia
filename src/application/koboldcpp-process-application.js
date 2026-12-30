@@ -1,9 +1,11 @@
 import { createKoboldCppLaunchPlan } from '../domain/koboldcpp-launch.js';
 import { isKoboldCppStartupStage, sanitizeKoboldCppReadinessProbes } from '../domain/koboldcpp-startup-diagnostics.js';
 
-const startupFailureReasons = new Set(['out_of_memory', 'address_in_use', 'model_unavailable',
+const startupFailureReasons = new Set(['out_of_memory', 'gpu_initialization', 'address_in_use', 'model_unavailable',
   'permission_denied', 'executable_missing', 'local_socket_denied', 'dependency_missing', 'invalid_image',
   'access_violation', 'illegal_instruction', 'startup_timeout', 'unknown']);
+const llamaValidationIssues = new Set(['LLAMA_PROFILE_INVALID', 'LLAMA_CONTEXT_INVALID', 'LLAMA_MODEL_REQUIRED',
+  'LLAMA_MODEL_PATH_INVALID', 'LLAMA_MODEL_FORMAT_INVALID', 'LLAMA_BUILD_INVALID', 'LLAMA_PARAMETERS_INVALID']);
 
 function getStartupFailure(child, error, phase) {
   const diagnostics = child?.getStartupDiagnostics?.();
@@ -23,6 +25,7 @@ function getStartupFailure(child, error, phase) {
   const probes = phase === 'readiness' ? sanitizeKoboldCppReadinessProbes(error?.probes) : [];
   return { reason: startupFailureReasons.has(reason) ? reason : 'unknown',
     exitCode: Number.isSafeInteger(diagnostics?.exitCode) ? diagnostics.exitCode : null,
+    ...(llamaValidationIssues.has(error?.code) ? { validationIssue: error.code } : {}),
     ...(probes.length ? { readinessProbes: probes } : {}),
     ...(signal ? { signal } : {}), ...(observedOutput ? { observedOutput } : {}),
     ...(isKoboldCppStartupStage(diagnostics?.lastStage) ? { lastStage: diagnostics.lastStage } : {}),
@@ -69,6 +72,8 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
       : active ? { state: 'running', pid: active.pid } : { state: 'stopped' },
     getOwnedEndpoint: () => !startup && activeEndpoint && active === activeEndpoint.child
       ? Object.freeze({ host: activeEndpoint.host, port: activeEndpoint.port }) : null,
+    getOwnedModelIdentity: () => !startup && activeEndpoint && active === activeEndpoint.child && activeEndpoint.modelId
+      ? Object.freeze({ host: activeEndpoint.host, port: activeEndpoint.port, model_id: activeEndpoint.modelId }) : null,
     // 再起動や接続先の推測を行わず、所有中の実行物だけを既存の準備確認で検査する。
     inspectRunning: async ({ signal } = {}) => {
       signal?.throwIfAborted();
@@ -145,7 +150,9 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
             ...(probes.length ? { readinessProbes: probes } : {}) });
           child.clearStartupDiagnostics?.();
           if (request.controller.signal.aborted) return await cancelStartup();
-          activeEndpoint = { child, host: plan.host, port: plan.port };
+          const modelPath = plan.args?.[0] === '--model' ? plan.args[1] : null;
+          const modelId = typeof modelPath === 'string' && typeof pathApi.basename === 'function' ? pathApi.basename(modelPath) : null;
+          activeEndpoint = { child, host: plan.host, port: plan.port, modelId };
           return { state: 'running', pid: child.pid, port: plan.port };
         } catch (error) {
           if (request.stopRequested || request.controller.signal.aborted) return await cancelStartup();
@@ -165,7 +172,7 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
             }
           }
           child?.clearStartupDiagnostics?.();
-          await writeLog({ event: 'koboldcpp-start-failed', pid: child?.pid ?? null,
+          await writeLog({ event: 'koboldcpp-start-failed', phase, pid: child?.pid ?? null,
             errorCode: typeof error?.code === 'string' && /^[A-Z_]{1,64}$/u.test(error.code) ? error.code : null, startupFailure });
           throw Object.assign(new Error('KoboldCpp could not be started or did not become ready. See the application log.'), { startupFailure });
         } finally {

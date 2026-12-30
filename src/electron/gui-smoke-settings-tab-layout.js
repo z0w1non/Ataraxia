@@ -1,4 +1,4 @@
-const settingsPages = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
+const settingsPages = ['application', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
 
 export function shouldRunFullSettingsLayoutAudit(environment) {
   return environment?.ATARAXIA_FULL_LAYOUT_AUDIT === '1';
@@ -222,6 +222,67 @@ export async function inspectSettingsTabLayout(overlaps) {
 }
 
 export async function inspectPlanSettings() {
+function inspectSettingsSelectFieldLayouts() {
+  const nav = document.querySelector('#settings-navigation');
+  const original = nav.querySelector('[role="tab"][aria-selected="true"]');
+  const originalChild = nav.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
+  const scroll = document.scrollingElement, top = scroll.scrollTop, left = scroll.scrollLeft;
+  const failures = [];
+  let count = 0;
+  try {
+    for (const tab of [...nav.querySelectorAll('[role="tab"]')]) {
+      tab.click();
+      const children = [...nav.querySelectorAll('[data-settings-subpage-button]')].map(button => button.dataset.settingsSubpageButton);
+      const previous = nav.querySelector('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
+      for (const child of children.length ? children : [null]) {
+        if (child) nav.querySelector('[data-settings-subpage-button="' + child + '"]')?.click();
+        const page = document.querySelector('[data-settings-content="' + tab.dataset.settingsPage + '"]');
+        for (const select of page.querySelectorAll('select')) {
+          if (!select.getClientRects().length || !select.checkVisibility({ checkVisibilityCSS: true })) continue;
+          const label = [...select.labels].find(item => item.getClientRects().length && item.checkVisibility({ checkVisibilityCSS: true }));
+          if (!label) continue;
+          const field = label.closest('.ui-field, .display-setting-control');
+          if (!field || !field.contains(select)) { failures.push(select.id); continue; }
+          let labelRect = label.getBoundingClientRect();
+          if (label === field && label.querySelector('.ui-label')) {
+            labelRect = label.querySelector('.ui-label').getBoundingClientRect();
+          } else if (label === field) {
+            const text = [...label.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+            if (!text) { failures.push(select.id); continue; }
+            const range = document.createRange(); range.selectNodeContents(text); labelRect = range.getBoundingClientRect();
+          }
+          const control = select.closest('.select-file-control') ?? select;
+          const rect = control.getBoundingClientRect(), width = field.getBoundingClientRect().width;
+          const gap = parseFloat(getComputedStyle(field).columnGap) || 0;
+          const min = 12 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+          const fits = labelRect.width + min + gap <= width;
+          const sameRow = Math.min(labelRect.bottom, rect.bottom) - Math.max(labelRect.top, rect.top) > 1;
+          if ((fits && (!sameRow || labelRect.right > rect.left + 1)) || (!sameRow && rect.top < labelRect.bottom - 1)) failures.push(select.id);
+          if (getComputedStyle(field).gridTemplateColumns.startsWith('subgrid')) {
+            for (const sibling of field.parentElement.querySelectorAll(':scope > .ui-field')) {
+              if (!sibling.getClientRects().length || !getComputedStyle(sibling).gridTemplateColumns.startsWith('subgrid')) continue;
+              const siblingLabel = sibling.querySelector(':scope > label');
+              const siblingControl = sibling.querySelector(':scope > :is(select, input, .select-file-control)');
+              if (!siblingLabel || !siblingControl) continue;
+              const l = siblingLabel.getBoundingClientRect(), c = siblingControl.getBoundingClientRect();
+              if (Math.min(l.bottom, c.bottom) - Math.max(l.top, c.top) > 1 && sameRow && Math.abs(c.left - rect.left) > 1) failures.push(select.id + ': alignment');
+            }
+          }
+          count++;
+        }
+      }
+      if (previous) nav.querySelector('[data-settings-subpage-button="' + previous + '"]')?.click();
+    }
+  } finally {
+    original?.click();
+    if (originalChild) nav.querySelector('[data-settings-subpage-button="' + originalChild + '"]')?.click();
+    scroll.scrollTo({ top, left, behavior: 'instant' });
+  }
+  if (count < 30 || failures.length) throw new Error('Settings select layout failed: ' + JSON.stringify({ count, failures }));
+  return true;
+}
+
+  const selectFieldLayouts = await inspectSettingsSelectFieldLayouts();
   const find = selector => document.querySelector(selector);
   const wait = async predicate => {
     const deadline = Date.now() + 5000;
@@ -251,17 +312,23 @@ export async function inspectPlanSettings() {
       && parameterRow.querySelector('[data-icon="trash"]')?.getAttribute('aria-label');
     parameterRow.querySelector('[data-icon="trash"]').click();
     parameterJson.value = originalParameters;
-    const backend = find('#local-runtime-backend'), originalBackend = backend.value;
+    const panels = [...document.querySelectorAll('[data-local-runtime-backend]')];
+    const hidden = panels.map(panel => panel.hidden);
     try {
-      backend.value = 'llama-cpp';
-      backend.dispatchEvent(new Event('change', { bubbles: true }));
+      panels.forEach(panel => { panel.hidden = panel.dataset.localRuntimeBackend !== 'llama-cpp'; });
       const llamaRows = find('#llama-startup-parameter-rows'), llamaJson = find('#llama-startup-parameters');
       const originalLlama = llamaJson.value, count = llamaRows.children.length;
+      const llamaBuild = find('#llama-cpp-build'), originalBuild = llamaBuild.value;
+      llamaBuild.value = 'auto';
+      llamaBuild.dispatchEvent(new Event('change', { bubbles: true }));
+      const automaticBuildAvailable = llamaBuild.value === 'auto';
+      llamaBuild.value = originalBuild;
+      llamaBuild.dispatchEvent(new Event('change', { bubbles: true }));
       find('#llama-startup-parameter-add').click();
       const row = llamaRows.lastElementChild, inputs = [...row.querySelectorAll('input, select')];
         const llamaStatus = find('#llama-cpp-status');
         const llamaIndicator = find('#llama-cpp-indicator');
-        const valid = llamaRows.children.length === count + 1 && !llamaRows.previousElementSibling.hidden
+        const valid = automaticBuildAvailable && llamaRows.children.length === count + 1 && !llamaRows.previousElementSibling.hidden
           && !document.querySelector('[data-config-path="llama_cpp.managed"]')
           && llamaStatus.dataset.persistentStatus === 'true' && llamaStatus.getAttribute('role') === 'status'
           && Boolean(find('#llama-cpp-status-text').textContent.trim()) && Boolean(llamaIndicator.dataset.state)
@@ -271,8 +338,7 @@ export async function inspectPlanSettings() {
       llamaJson.value = originalLlama;
       if (!valid) throw new Error('llama.cpp startup parameter layout is invalid.');
     } finally {
-      backend.value = originalBackend;
-      backend.dispatchEvent(new Event('change', { bubbles: true }));
+      panels.forEach((panel, index) => { panel.hidden = hidden[index]; });
     }
     find('#settings-tab-roleplay').click();
     await wait(() => document.querySelectorAll('#roleplay-profiles [data-roleplay-kind]').length === 2);
@@ -308,7 +374,7 @@ export async function inspectPlanSettings() {
     rows.lastElementChild.querySelector('button:not(.settings-reorder-handle)').click();
     rows.lastElementChild.querySelector('button:not(.settings-reorder-handle)').click();
     const removed = rows.children.length === before;
-    return { roleplayGap, emptyCredentialDisabled, stopped, added, reordered, removed,
+    return { selectFieldLayouts, roleplayGap, emptyCredentialDisabled, stopped, added, reordered, removed,
       navigationTextOnly, modelActionIcon, dragTargetHighlighted, parameterLayout: Boolean(parameterLayout), roleplayAddLast };
   } finally { original?.click(); }
 }

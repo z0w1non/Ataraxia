@@ -8,7 +8,7 @@
 
 ## 目的
 
-本書は、現行のスクリプト構成を、高凝集・疎結合・依存性逆転を満たす構成へ段階的に移行するための設計記録である。これは単なるフォルダー整理ではない。依存方向、責務、外部I/Oの境界、起動時の組み立て方、テスト可能性を一緒に再設計する。
+本書は、現行のスクリプト構成を、高凝集・疎結合・依存性逆転を満たす構成へ段階的に移行するための設計記録である。これは単なるディレクトリ整理ではない。依存方向、責務、外部I/Oの境界、起動時の組み立て方、テスト可能性を一緒に再設計する。
 
 旧タスクの永続化形式、旧ロール出力契約・報告形式、およびそれらを前提にした移行計画は廃止した。現在のユーザークエリ、Core生成ワークフロー、ロール結果、最終回答の製品モデルは [`REQUIREMENTS.md`](REQUIREMENTS.md) と [`SPECIFICATION.md`](SPECIFICATION.md) に定義する。以下の旧 `MIG` / `IMP` 項目は識別子を再利用しないため履歴として残すが、廃止と記した項目は実施目標・受け入れ条件ではない。現在の実装構成の記録から新たな製品意味を推定しない。
 
@@ -55,7 +55,7 @@
 | `scripts/presentation/AtaraxiaCli.ps1` | CLI引数・標準入出力とエラー表示 | Applicationの契約のみ |
 | `scripts/Invoke-Agent.ps1`, `scripts/Start-AtaraxiaGui.ps1` | Composition root。設定ロード、Adapter生成、依存の束ね、起動 | 全層を参照してよい唯一の入口 |
 
-利用者データJSONの読み込みは `StructuredData.ps1` が破損候補をファイル種別別に投影し、GUI Composition rootが承認コールバックと `New-AgentJsonFileSystemPort` で作成するファイルシステムポートを渡す。読込、属性確認、バックアップ作成、ステージ書込、置換、後始末はこのポートを通る。承認後の適用は完全バックアップ、原本ハッシュ再確認、一時ファイル検証、置換の順で行い、ステージ後・置換前にもハッシュを再確認する。実行ジャーナルとソース管理下のJSON資源は推測修復しない。読み込み・候補生成・承認拒否・バックアップ・競合拒否はGUIを起動しないテストで検証する。
+ユーザーデータJSONの読み込みは `StructuredData.ps1` が破損候補をファイル種別別に投影し、GUI Composition rootが承認コールバックと `New-AgentJsonFileSystemPort` で作成するファイルシステムポートを渡す。読込、属性確認、バックアップ作成、ステージ書込、置換、後始末はこのポートを通る。承認後の適用は完全バックアップ、原本ハッシュ再確認、一時ファイル検証、置換の順で行い、ステージ後・置換前にもハッシュを再確認する。実行ジャーナルとソース管理下のJSON資源は推測修復しない。読み込み・候補生成・承認拒否・バックアップ・競合拒否はGUIを起動しないテストで検証する。
 
 プロジェクト、セッション、会話、共通プロンプトのJSON保存は `JsonFileStore.ps1` の `Write-AtaraxiaJsonStoreFile` に集約する。既定実装は同じディレクトリへ一意な一時ファイルを書き、JSONとして再読込できることを確認した後に置換する。プロジェクト・セッションstoreは同じ依存オブジェクトを使ってパス検査、ディレクトリ列挙・作成、項目属性取得、移動を行い、GUI Composition rootがOSファイルシステムadapterを組み立てる。各storeがreader/writerを差し替えられるため、アプリケーション層の判断と保存先の技術を分離できる。
 
@@ -187,7 +187,7 @@ MIG-12追記（2026-12-11）：Node Path AdapterはComposition rootからplatfor
 | PowerShellとWPFに組み込まれた機能が単なるUI以外にも多数ある | 先に仕様・操作・suiteから機能台帳を作り、縦切りごとに所有モジュール・データ・副作用・証拠を対応付ける。 |
 | RendererがNode権限を直接持つとローカルファイルやプロセス境界が崩れる | 最小Preload APIと厳格なIPC schema、sender検査、CSP、外部navigation制限を基盤段階の受け入れに含める。 |
 | Windows向けCredential Manager、WPF dialog、WinMM、GPU probe、path/process semanticsの移植 | 共通PortとOS Adapterを分け、OS専用処理をDomain/Applicationへ持ち込まない。対象OSごとの受け入れを記録する。 |
-| JSON/session/snapshot移植で既存利用者データを破損 | 合成fixtureを先行し、データmigrationはdry-run・hash・backup・atomic replaceで検証する。実ユーザーデータをテスト材料にしない。 |
+| JSON/session/snapshot移植で既存ユーザーデータを破損 | 合成fixtureを先行し、データmigrationはdry-run・hash・backup・atomic replaceで検証する。実ユーザーデータをテスト材料にしない。 |
 | Electron/Chromium/npm依存の更新と通知要件、アプリ配布サイズ | exact lockfileと定期更新を使い、製品dependencyのlicense inventoryと配布物内noticeをCIで検査する。 |
 | 単一Windows環境で他OSの完全な互換性を断言する | Windows/macOS/Linux別の実行結果を分け、実OS runnerの証拠がない対象は未確認として残す。 |
 
@@ -278,7 +278,7 @@ MIG-12追記（2026-12-11）：JSON修復seedのDomainから`node:fs`と`node:pa
 
 MIG-13追記（2026-12-11）：KoboldCpp model selection/launch planからhost既定`node:path`依存を取り除き、Platform Adapterの`pathApi`をApplication・Domainへ注入した。Windows host上でWindows/POSIX grammarを個別に選ぶ契約testを追加し、関連39件、Node全suite 1,511/1,511を確認。合成KoboldCpp process smokeは517 ms、Windows source GUI smokeは81,411 msで現行未確認0、配布`Ataraxia.exe` smokeは87,569 msで373検査成功。配布smoke外側上限105,000 msのまま完走し、各evidenceと今回の一時bundleはcleanup済み。実KoboldCpp/モデル、macOS/Linux、remote CIは未確認。
 
-MIG-09追記（2026-12-11）：旧Project migration planのDomainとApplicationから`node:path`依存を除去し、CLI Composition rootからpath APIを渡す。Windows host上のPOSIX root正規化・包含・重複root拒否testを追加。該当domain/application/scanner tests 20/20、実CLI migration smoke 474 ms（dry-run、hash照合copy-only適用、source保持、stale plan拒否、owner確認後の中断copy回復）、Node全suite 1,513/1,513成功（TAP 6,127 ms／runner 6,216 ms／上限10,000 ms）。PowerShell旧実装は移行比較のため残し、旧利用者データの一括移行は実施していない。他OSの実環境とremote CIは未確認。
+MIG-09追記（2026-12-11）：旧Project migration planのDomainとApplicationから`node:path`依存を除去し、CLI Composition rootからpath APIを渡す。Windows host上のPOSIX root正規化・包含・重複root拒否testを追加。該当domain/application/scanner tests 20/20、実CLI migration smoke 474 ms（dry-run、hash照合copy-only適用、source保持、stale plan拒否、owner確認後の中断copy回復）、Node全suite 1,513/1,513成功（TAP 6,127 ms／runner 6,216 ms／上限10,000 ms）。PowerShell旧実装は移行比較のため残し、旧ユーザーデータの一括移行は実施していない。他OSの実環境とremote CIは未確認。
 
 MIG-17追記（2026-12-11）：Electron `nativeTheme.updated`をPlatform Adapter経由でGUIテーマApplicationへ接続し、system選択時にMainから信頼済みIPCを通じRendererへ解決済みテーマを配信する。可視GUI smokeは注入した合成system appearanceを切り替え、実NativeThemeイベント購読・IPC・Renderer表示更新・system選択適用後の基準外観への復元を確認する。Windows source GUIと配布`Ataraxia.exe`で成功し、最新結果と未確認範囲は`NODEJS_MIGRATION_TRACEABILITY.md`に記録した。macOS/Linux実画面とremote CI反復は未確認であり、MIG-17と全面移行は継続中。
 

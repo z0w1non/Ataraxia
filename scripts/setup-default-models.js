@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { realpath } from 'node:fs/promises';
 import { defaultModelCatalog, setupDefaultModels } from '../src/application/default-model-setup.js';
 import { createDefaultModelDownloadPort } from '../src/platform/default-model-download.js';
-import { resolveModelsDirectory } from '../src/platform/models-directory.js';
+import { readModelStorageDirectory } from './model-storage-directory.js';
 
 const args = process.argv.slice(2);
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,8 +29,7 @@ try {
       if (!path.isAbsolute(directory)) throw new Error('保存先には絶対パスを指定してください。');
     } else throw new Error('引数は --download と --directory <絶対パス> を指定してください。');
   }
-  directory ??= resolveModelsDirectory();
-  if (!directory) throw new Error('MODELS_DIRECTORY に絶対パスを設定するか、--directory を指定してください。');
+  directory ??= readModelStorageDirectory();
   if (resumeFile && !download) throw new Error('--resume-file には --download が必要です。');
   const relative = path.relative(await realpath(repository), await resolveExistingAncestor(directory));
   if (!relative || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) {

@@ -54,7 +54,7 @@ export function connectMediaModelAcquisition({ document, api, format, onInstalle
       else if (result.code === 'CANCELLED') show('gui_managed_media_cancelled');
       else if (result.code === 'ASSET_APPROVAL_REQUIRED') show('gui_managed_media_declined');
       else if (result.code === 'ASSET_BUSY') show('gui_managed_media_busy');
-      else if (result.code === 'MODELS_DIRECTORY_UNSET') show('gui_media_model_directory_unset');
+      else if (result.code === 'MODEL_STORAGE_DIRECTORY_UNSET') show('gui_media_model_directory_unset');
       else if (result.code === 'ASSET_HTTP_UNAVAILABLE') show('gui_managed_media_http_unavailable');
       else if (result.code === 'ASSET_RANGE_UNAVAILABLE') show('gui_managed_media_range_unavailable');
       else show('gui_managed_media_failed');

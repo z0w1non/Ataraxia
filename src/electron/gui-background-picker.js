@@ -12,7 +12,7 @@ export function createGuiBackgroundPicker({ dialog, getMainWindow, realpath }) {
       return result.filePaths;
     },
     async selectFolder() {
-      const result = await dialog.showOpenDialog(getMainWindow(), { title: '背景画像フォルダを追加', properties: ['openDirectory'] });
+      const result = await dialog.showOpenDialog(getMainWindow(), { title: '背景画像ディレクトリを追加', properties: ['openDirectory'] });
       return result.canceled || !result.filePaths[0] ? '' : realpath(result.filePaths[0]);
     },
   });

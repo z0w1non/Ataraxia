@@ -26,6 +26,27 @@ function syntheticControls(prefix, names) {
   return { get: name => elements.get(prefix + name), document: { querySelector: key => elements.get(key), createElement: () => ({}) } };
 }
 
+test('Wan の選択は非対応操作を無効にし生成条件へモデルを含める', async () => {
+  const { get, document } = syntheticControls('#video-generation-',
+    ['model', 'form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video',
+      'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'status']);
+  let request;
+  const dispose = connectVideoGeneration({ document, format: key => key, api: {
+    images: async () => [], videos: async () => [], run: async value => { request = value; return {}; }, cancel() {}
+  } });
+  try {
+    for (const [key, value] of Object.entries({ prompt: 'Synthetic', width: '512', height: '320', frames: '17', steps: '8', seed: '123', cfg: '3' })) get(key).value = value;
+    get('transform').checked = true; get('end-image').value = 'old';
+    get('model').value = 'wan22-ti2v-5b'; get('model').listeners.get('change')();
+    assert.equal(get('transform').checked, false);
+    assert.equal(get('transform').disabled, true);
+    assert.equal(get('lip-sync').disabled, true);
+    assert.equal(get('end-image').value, '');
+    await get('form').listeners.get('submit')({ preventDefault() {} });
+    assert.equal(request.modelId, 'wan22-ti2v-5b');
+  } finally { dispose(); }
+});
+
 test('動画ジョブの読取が遅い場合は次の周期を重ねず結果を表示する', async () => {
   const { get, document } = syntheticControls('#video-generation-',
     ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video',

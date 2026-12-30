@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -91,8 +92,7 @@ try {
   if (!backend) throw new Error('ComfyUI がありません。');
   let assetDescriptor, assetFile;
   if (upscale) {
-    if (!process.env.MODELS_DIRECTORY) throw new Error('モデル保存先がありません。');
-    assetFile = path.resolve(process.env.MODELS_DIRECTORY, 'upscale_models', 'RealESRGAN_x4plus.safetensors');
+    assetFile = path.resolve(readModelStorageDirectory(), 'upscale_models', 'RealESRGAN_x4plus.safetensors');
     assetDescriptor = { id: 'realesrgan-x4plus', bytes: 66857836,
       sha256: '37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb' };
   } else {

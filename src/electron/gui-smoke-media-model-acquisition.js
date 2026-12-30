@@ -4,7 +4,9 @@ export async function inspectMediaModelAcquisition(waitForDom) {
   if (!select?.checkVisibility() || !preview || !install?.disabled) return { passed: false };
   const original = select.value;
   const expected = ['sdxl-base-1', 'birefnet', 'controlnet-openpose-sdxl', 'ltxv-2b-098-fp8',
-    'ltx-23-distilled-fp8', 't5xxl-fp16', 'gemma-3-12b-fp4', 'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8'];
+    'ltx-23-distilled-fp8', 't5xxl-fp16', 'gemma-3-12b-fp4', 'kobold-whisper-small-q5', 'nomic-embed-text-v15-q8',
+    'realesrgan-x4plus', 'anime-face-detector', 'face-yolov8m', 'pixel-art-xl',
+    'wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae'];
   try {
     if (expected.some(id => !Array.from(select.options).some(option => option.value === id))) return { passed: false };
     select.value = 'birefnet';

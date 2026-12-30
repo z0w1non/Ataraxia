@@ -6,7 +6,7 @@ test('モデル台帳画面は登録と解除を明示操作に限定する', as
   const elements = new Map();
   for (const id of ['register-form', 'list', 'refresh', 'remove', 'status', 'register', 'label', 'version', 'license',
     'ram', 'vram', 'quality', 'speed', 'select', 'details', 'mode', 'budget-ram', 'budget-vram',
-    'location', 'copy', 'move', 'remove-location', 'acquire', 'cancel-acquire', 'file-list', 'file-refresh']) {
+    'location', 'copy', 'move', 'remove-location', 'acquire', 'cancel-acquire', 'file-list', 'file-refresh', 'kind']) {
     elements.set('#media-model-' + id, { value: '', listeners: new Map(),
       addEventListener(name, fn) { this.listeners.set(name, fn); },
       removeEventListener(name) { this.listeners.delete(name); },
@@ -27,7 +27,12 @@ test('モデル台帳画面は登録と解除を明示操作に限定する', as
   assert.equal(registered, undefined);
   await Promise.resolve();
   item('file-list').value = 'file-1';
+  item('file-list').selectedOptions = [{ modelAnalysis: { candidates: [{ kind: 'lora', confidence: 'high' }] } }];
   item('file-list').listeners.get('change')();
+  assert.equal(item('kind').value, 'lora');
+  item('file-list').selectedOptions = [{ modelAnalysis: { candidates: [{ kind: 'upscale', confidence: 'medium' }] } }];
+  item('file-list').listeners.get('change')();
+  assert.equal(item('kind').value, 'lora');
   await item('register-form').listeners.get('submit')({ preventDefault() {} });
   assert.equal(registered.fileId, 'file-1');
   assert.equal(registered.ram_bytes, 2 * 1024 ** 3);

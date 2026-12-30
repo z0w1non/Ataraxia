@@ -1,4 +1,5 @@
 import { connectMediaGoalEditor } from './media-goal-ui.js';
+import { connectAdditionalLoras } from './additional-loras-ui.js';
 import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
 
 export const getImageJobTiming = getMediaJobTiming;
@@ -10,8 +11,10 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   schedulePoll = setTimeout, cancelPoll = clearTimeout }) {
   const element = name => document.querySelector('#generated-image-' + name);
   const names = ['form', 'model', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed',
-    'count', 'priority', 'series', 'series-denoise', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'lora', 'lora-strength', 'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'list', 'preview', 'export', 'reuse', 'status', 'jobs', 'retry-job', 'cancel-job'];
+    'count', 'priority', 'series', 'series-denoise', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'lora', 'lora-strength', 'detailer', 'detailer-confidence', 'detailer-denoise', 'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'list', 'preview', 'export', 'reuse', 'status', 'jobs', 'retry-job', 'cancel-job'];
   const e = Object.fromEntries(names.map(name => [name, element(name)]));
+  const loraList = connectAdditionalLoras({ document, primary: e.lora, strength: e['lora-strength'],
+    add: element('lora-add'), container: element('lora-list'), format, onChange: controls });
   const importButton = document.querySelector('#generated-image-import');
   e.import = importButton;
   const search = document.querySelector('#generated-image-search');
@@ -101,9 +104,12 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
       ...(timing?.remaining != null ? [format('gui_generated_job_remaining') + ' ' + timing.remaining + ' s'] : [])].join(' / ');
   }
   function controls() {
+    loraList?.setBusy(busy);
     for (const key of ['generate', 'refresh', 'import', 'model', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'lora', 'control', 'edit', 'denoise', 'region', 'padding', 'list', 'jobs']) e[key].disabled = busy;
     e['series-denoise'].disabled = busy || !e.series.checked;
     e['lora-strength'].disabled = busy || !e.lora.value;
+    e.detailer.disabled = busy;
+    e['detailer-confidence'].disabled = e['detailer-denoise'].disabled = busy || !e.detailer.value;
     for (const key of ['control-image', 'control-strength', 'control-start', 'control-end']) e[key].disabled = busy || !e.control.value;
     if (e.control.value && !e['control-image'].value) e.generate.disabled = true;
     queueButton.disabled = e.generate.disabled;
@@ -190,7 +196,12 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     if (baseModels.some(item => item.id === selected)) e.model.value = selected;
     options(e.lora, [['', format('gui_generated_image_no_lora')], ...loras.map(item => [item.id, item.label + ' / ' + item.version])]);
     if (loras.some(item => item.id === previousLora)) e.lora.value = previousLora;
+    loraList?.setModels(loras);
     const controlModels = available.filter(item => item.capabilities?.includes('image-controlnet'));
+    const detailers = available.filter(item => item.capabilities?.includes('image-face-detailer'));
+    const previousDetailer = e.detailer.value;
+    options(e.detailer, [['', format('gui_generated_image_no_lora')], ...detailers.map(item => [item.id, item.label + ' / ' + item.version])]);
+    if (detailers.some(item => item.id === previousDetailer)) e.detailer.value = previousDetailer;
     const previousControl = e.control.value, previousControlImage = e['control-image'].value;
     options(e.control, [['', format('gui_generated_image_no_lora')], ...controlModels.map(item => [item.id, item.label + ' / ' + item.version])]);
     if (controlModels.some(item => item.id === previousControl)) e.control.value = previousControl;
@@ -275,7 +286,12 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
           ...(postBackground.checked ? { background: postBackgroundMethod.value === 'birefnet' ? { method: 'birefnet' }
             : { color: backgroundColor.value, tolerance: Number(backgroundTolerance.value) } } : {}),
           ...(postUpscale.checked ? { upscale: { modelId: upscaleModel.value, scale: Number(upscaleScale.value) } } : {}) } } : {}),
-        ...(e.lora.value ? { lora: { id: e.lora.value, strength: Number(e['lora-strength'].value) } } : {}),
+        ...(() => {
+          const selected = loraList?.read() ?? (e.lora.value ? [{ id: e.lora.value, strength: Number(e['lora-strength'].value) }] : []);
+          return selected.length > 1 ? { loras: selected } : selected.length ? { lora: selected[0] } : {};
+        })(),
+        ...(e.detailer.value ? { detailer: { id: e.detailer.value, confidence: Number(e['detailer-confidence'].value),
+          denoise: Number(e['detailer-denoise'].value) } } : {}),
         ...(e.control.value ? { control: { id: e.control.value, imageId: e['control-image'].value,
           strength: Number(e['control-strength'].value), start: Number(e['control-start'].value), end: Number(e['control-end'].value) } } : {}),
         ...(workflow.value && workflow.value !== 'auto' ? { workflowId: workflow.value } : {}),
@@ -365,11 +381,15 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     }
     workflow.value = workflowId;
     e.count.value = '1';
-    if (item.lora && ![...e.lora.options].some(option => option.value === item.lora.id)) {
+    if (loraList) loraList.set(item.loras ?? (item.lora ? [item.lora] : []));
+    else if (item.lora && ![...e.lora.options].some(option => option.value === item.lora.id)) {
       const option = document.createElement('option'); option.value = item.lora.id; option.textContent = item.lora.id;
       e.lora.append(option);
     }
-    e.lora.value = item.lora?.id ?? ''; e['lora-strength'].value = String(item.lora?.strength ?? 1);
+    if (!loraList) { e.lora.value = item.lora?.id ?? ''; e['lora-strength'].value = String(item.lora?.strength ?? 1); }
+    e.detailer.value = item.detailer?.id ?? '';
+    e['detailer-confidence'].value = String(item.detailer?.confidence ?? 0.35);
+    e['detailer-denoise'].value = String(item.detailer?.denoise ?? 0.35);
     if (item.control) {
       for (const [key, value] of [['control', item.control.id], ['control-image', item.control.imageId]]) {
         if (![...e[key].options].some(option => option.value === value)) {
@@ -397,6 +417,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   const onWorkflow = () => { pinnedWorkflow = null; controls(); };
   workflow.addEventListener('change', onWorkflow);
   e.lora.addEventListener('change', onLora);
+  e.detailer.addEventListener('change', onLora);
   e.series.addEventListener('change', onLora);
   e.control.addEventListener('change', onLora);
   e['control-image'].addEventListener('change', onLora);
@@ -429,6 +450,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   cancelJob.addEventListener('click', onCancelJob);
   listeners.push(() => {
     form.removeEventListener('submit', onSubmit); e.lora.removeEventListener('change', onLora);
+    e.detailer.removeEventListener('change', onLora);
     e.series.removeEventListener('change', onLora);
     e.control.removeEventListener('change', onLora); e['control-image'].removeEventListener('change', onLora); cancel.removeEventListener('click', onCancel);
     refreshButton.removeEventListener('click', onRefresh); importButton.removeEventListener('click', onImport); list.removeEventListener('change', onList);
@@ -467,5 +489,5 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     if (!records.some(item => item.id === id)) throw new Error('Image is unavailable.');
     e.list.value = id; await preview(); e.list.focus(); e.list.scrollIntoView({ block: 'nearest' });
   }, dispose() { disposed = true; if (jobPollTimer !== null) cancelPoll(jobPollTimer);
-    jobPollTimer = null; watchedJobs.clear(); listeners.forEach(remove => remove()); } };
+    jobPollTimer = null; watchedJobs.clear(); loraList?.dispose(); listeners.forEach(remove => remove()); } };
 }

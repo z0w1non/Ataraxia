@@ -15,6 +15,12 @@ const expectations = [
   { dialogue: ['「', '」'], narration: 'none' },
   { dialogue: ['"', '"'], narration: 'star' },
   { dialogue: ['「', '」'], narration: 'optional-star' },
+  { dialogue: ['「', '」'], narration: 'none' },
+  { dialogue: ['「', '」'], narration: 'star' },
+  { dialogue: null, narration: 'none' },
+  { dialogue: ['"', '"'], narration: 'none' },
+  { dialogue: null, narration: 'none' },
+  { dialogue: ['「', '」'], narration: 'plain' },
 ];
 
 export function checkRoleplayFormat(text, expectation) {

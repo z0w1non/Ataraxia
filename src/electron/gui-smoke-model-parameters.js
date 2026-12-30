@@ -18,6 +18,7 @@ export function inspectModelParameterMirror({ restore = true } = {}) {
   let seedAutomaticSelected = false;
   let invalidInputRejected = false;
   let restored = false;
+  let restoreMismatch = [];
   try {
     write(fields[2], '');
     invalidInputRejected = JSON.stringify(JSON.parse(mirror.value)) === JSON.stringify(originalMirror);
@@ -41,9 +42,11 @@ export function inspectModelParameterMirror({ restore = true } = {}) {
       thinking.checked = originalThinking;
       thinking.dispatchEvent(new Event('change', { bubbles: true }));
       const currentMirror = JSON.parse(mirror.value);
-      restored = fields.every((field, index) => field.value === original[index]) && thinking.checked === originalThinking
-        && names.every((name) => JSON.stringify(currentMirror[name]) === JSON.stringify(originalMirror[name]));
+      restoreMismatch = names.filter((name, index) => fields[index].value !== original[index]
+        || JSON.stringify(currentMirror[name]) !== JSON.stringify(originalMirror[name]));
+      if (thinking.checked !== originalThinking) restoreMismatch.push('thinking');
+      restored = restoreMismatch.length === 0;
     }
   }
-  return { passed, seedAutomaticSelected, invalidInputRejected, restored };
+  return { passed, seedAutomaticSelected, invalidInputRejected, restored, restoreMismatch };
 }

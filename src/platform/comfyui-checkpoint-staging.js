@@ -29,14 +29,14 @@ export function createComfyCheckpointStaging({ prepareWorkspace } = {}) {
   const pending = new Map();
   async function stage({ ref, sha256, bytes, kind = 'checkpoint' }, { signal } = {}) {
     if (typeof ref !== 'string' || !path.isAbsolute(ref) || path.resolve(ref) !== ref
-        || !['checkpoint', 'lora', 'controlnet', 'upscale', 'text_encoder', 'background_removal'].includes(kind) || !/^[a-f0-9]{64}$/u.test(sha256) || !Number.isSafeInteger(bytes) || bytes < 1) {
+        || !['checkpoint', 'lora', 'controlnet', 'upscale', 'text_encoder', 'diffusion_model', 'vae', 'background_removal', 'face_detector'].includes(kind) || !/^[a-f0-9]{64}$/u.test(sha256) || !Number.isSafeInteger(bytes) || bytes < 1) {
       throw new TypeError('Invalid checkpoint descriptor.');
     }
     signal?.throwIfAborted();
     const root = await prepareWorkspace({ signal });
     await regular(root, true);
     await regular(ref);
-    const models = path.join(root, 'models'), checkpoints = path.join(models, { checkpoint: 'checkpoints', lora: 'loras', controlnet: 'controlnet', upscale: 'upscale_models', text_encoder: 'text_encoders', background_removal: 'background_removal' }[kind]);
+    const models = path.join(root, 'models'), checkpoints = path.join(models, { checkpoint: 'checkpoints', lora: 'loras', controlnet: 'controlnet', upscale: 'upscale_models', text_encoder: 'text_encoders', diffusion_model: 'diffusion_models', vae: 'vae', background_removal: 'background_removal', face_detector: 'ataraxia_detectors' }[kind]);
     await directory(models); await directory(checkpoints);
     const checkpoint = sha256 + '.safetensors';
     const target = path.join(checkpoints, checkpoint), marker = target + '.ataraxia-owner.json';

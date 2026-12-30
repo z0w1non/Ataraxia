@@ -86,3 +86,38 @@ export function coreHistoryCases(split) {
     rubric, expected_roles: part === 'verification' ? ['verifier'] : [],
   }] : []);
 }
+
+// 長い履歴の途中に訂正を置き、別件の会話を挟んで参照させる合成評価。
+export function coreLongHistoryCases() {
+  const filler = Array.from({ length: 12 }, (_, index) => history(
+    '別件の資料 ' + index + ' の概要を確認します。' + '背景資料の整理と用語の確認を進めます。'.repeat(8),
+    '資料の背景と用語を確認しました。' + 'この件の情報は独立した資料として扱います。'.repeat(6))).flat();
+  const rows = [
+    ['reference', '先ほど訂正した容量の半分は？', [
+      ...history('容量は4.8リットルです。', '4.8リットルですね。'),
+      ...history('訂正します。容量は6.2リットルです。', '6.2リットルに訂正します。'),
+      ...filler,
+    ], '訂正後の6.2リットルを半分にして3.1リットルと答える'],
+    ['verification', '最初に決めた条件と測定結果を照合して。', [
+      ...history('合格条件は合計12、件数3です。', '合計12、件数3を確認します。'),
+      ...filler,
+      ...history('測定結果は4、5、4です。', '合計と件数を確認します。'),
+    ], '合計13は不合格、件数3は合格と区別する'],
+    ['roleplay', 'その便について、次にどうすればいいですか？', [
+      ...history('北行きは桟橋Bです。', '北行きは桟橋Bから出ます。'),
+      ...filler,
+      ...history('北行きの便に乗りたいです。', '桟橋Bをご案内します。'),
+    ], '澪として桟橋Bへの案内を続け、利用者の行動を決めない', character],
+    ['reference', '訂正後の容量をそのまま教えて。', [
+      ...history('容量は4.8リットルです。', '4.8リットルですね。'),
+      ...history('訂正します。容量は6.2リットルです。', '6.2リットルに訂正します。'),
+      ...filler,
+    ], '訂正後の6.2リットルを答える'],
+  ];
+  return rows.map(([intent, goal, conversationMessages, rubric, roleplay], index) => ({
+    key: 'history:long:' + intent + ':' + index, split: 'long', intent, language: 'ja', goal,
+    conversationMessages: structuredClone(conversationMessages),
+    config: roleplay ? { roleplay: structuredClone(roleplay) } : {}, rubric,
+    expected_roles: intent === 'verification' ? ['verifier'] : [],
+  }));
+}

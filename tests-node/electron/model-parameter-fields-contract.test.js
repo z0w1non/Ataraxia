@@ -32,6 +32,8 @@ test('numeric field metadata covers supported bounds and the project UI reads th
   }
   assert.match(ui, /createModelParameterFields/u);
   assert.match(ui, /modelParameterFields\.read\(\)/u);
+  assert.match(ui, /modelRequestParameters\.value = JSON\.stringify\(modelParameterFields\.read\(\), null, 2\)/u,
+    '省略された項目を含め、表示した入力とミラーを同じ値から初期化する');
   assert.match(moduleSource, /model-parameter-seed-auto/u);
   assert.match(moduleSource, /gui_param_seed_auto/u);
   assert.match(moduleSource, /icon: 'dice'/u);

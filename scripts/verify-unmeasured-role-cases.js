@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { createLocalModelTokenCountAdapter } from '../src/platform/local-model-token-count-adapter.js';
 import { createReadStream } from 'node:fs';
 import { open, readFile, realpath, appendFile } from 'node:fs/promises';
@@ -162,7 +163,7 @@ const execute = createRoleExecutionApplication({
 try {
   const executablePath = await realpath(path.resolve('runtime/koboldcpp/koboldcpp.exe'));
   if (await fingerprint(executablePath) !== '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9') throw new Error('Executable fingerprint changed.');
-  const root = await realpath(process.env.MODELS_DIRECTORY);
+  const root = await realpath(readModelStorageDirectory());
   const roles = diagnostic || retest ? [['diagnostician', 'researcher']] : revision ? [['diagnostician', 'researcher'], ['optimizer', 'improver']]
     : remainingRolePairs.filter(([id]) => Object.hasOwn(negativeRoleCases, id));
   if (roles.length !== (diagnostic || retest ? 1 : revision ? 2 : 24)) throw new Error('Role selection changed.');

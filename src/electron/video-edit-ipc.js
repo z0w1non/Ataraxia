@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { open } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { validateMediaCheckpoint, validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { describeVideoRecord } from '../domain/video-edit.js';
 
@@ -45,14 +47,15 @@ export function registerVideoEditIpc({ ipcMain, getMainWindow, getRuntime, choos
     catch (error) { if (controller.signal.aborted) return null; throw error; }
     finally { if (active === controller) active = null; }
   }
-  ipcMain.handle('ataraxia:video-edit:list', (event, offset) => {
+  ipcMain.handle('ataraxia:video-edit:list', (event, offset, preserveReferences = false) => {
     trusted(event);
+    if (typeof preserveReferences !== 'boolean') throw new TypeError('Invalid video list mode.');
     if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)) throw new TypeError('Invalid video page.');
     return run(async signal => {
       const runtime = await getRuntime(ref => references.get(ref.id)?.sha256 === ref.sha256, { storageOnly: true });
       const page = offset === undefined ? null : await runtime.storage.list({ signal, offset, limit: 50, withNextOffset: true });
       const records = page ? page.records : await runtime.storage.list({ signal });
-      if (offset === undefined || offset === 0) { references.clear(); origins.clear(); }
+      if (!preserveReferences && (offset === undefined || offset === 0)) { references.clear(); origins.clear(); }
       const result = records.map(record => remember(record, record.created + ' · ' + record.id.slice(0, 8)));
       return page ? { records: result, nextOffset: page.nextOffset } : result;
     });
@@ -135,9 +138,30 @@ export function registerVideoEditIpc({ ipcMain, getMainWindow, getRuntime, choos
     const source = await runtime.storage.read(ref);
     await revealFile(source.path);
   });
+  ipcMain.handle('ataraxia:video-edit:preview', async (event, value) => {
+    trusted(event);
+    const ref = reference(value);
+    const runtime = await getRuntime(item => references.get(item.id)?.sha256 === item.sha256, { storageOnly: true });
+    const source = await runtime.storage.read(ref);
+    const file = await open(source.path, 'r');
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size < 16 || stat.size > 64 * 1024 * 1024) throw new RangeError('Video preview exceeds size limit.');
+      const bytes = Buffer.alloc(stat.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const read = await file.read(bytes, offset, bytes.length - offset, offset);
+        if (!read.bytesRead) throw new Error('Video changed during preview.');
+        offset += read.bytesRead;
+      }
+      if (createHash('sha256').update(bytes).digest('hex') !== ref.sha256) throw new Error('Video integrity failed.');
+      reference(ref);
+      return 'data:video/mp4;base64,' + bytes.toString('base64');
+    } finally { await file.close(); }
+  });
   ipcMain.handle('ataraxia:video-edit:cancel', event => { trusted(event); active?.abort(); });
   return () => {
     active?.abort(); thumbnail?.abort(); references.clear();
-    for (const channel of ['list', 'select', 'run', 'quality', 'favorite', 'revoke', 'thumbnail', 'reveal', 'cancel']) ipcMain.removeHandler('ataraxia:video-edit:' + channel);
+    for (const channel of ['list', 'select', 'run', 'quality', 'favorite', 'revoke', 'thumbnail', 'reveal', 'preview', 'cancel']) ipcMain.removeHandler('ataraxia:video-edit:' + channel);
   };
 }

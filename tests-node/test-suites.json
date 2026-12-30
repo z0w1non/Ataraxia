@@ -24,6 +24,7 @@
         }
       ],
       "source_tests": [
+        { "path": "src/domain/openpose-pose.js", "tests": ["domain/openpose-pose.test.js"] },
         { "path": "src/domain/direct-answer-instructions.js", "tests": ["domain/workflow-model.test.js"] },
         { "path": "scripts/compare-core-answer-quality.js", "tests": ["domain/core-general-cases.test.js"] },
         { "path": "scripts/compare-core-work-design.js", "tests": ["domain/core-work-design-comparison.test.js"] },
@@ -34,6 +35,8 @@
         { "path": "src/domain/curated-text-model-additions.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/curated-text-model-variants.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/curated-text-model-quantizations.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/model-structure-classification.js", "tests": ["domain/media-model-catalog.test.js"] },
+        { "path": "src/domain/initial-setup-plan.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/text-model-acquisition.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/common-prompt-conditions.js", "tests": ["domain/common-prompt-conditions.test.js"] },
         { "path": "src/domain/image-upscale.js", "tests": ["domain/comfy-image-workflow.test.js"] },
@@ -595,6 +598,9 @@
           ]
         },
         { "path": "src/domain/media-goal.js", "tests": ["domain/media-composition.test.js"] },
+        { "path": "src/domain/agent-media-request.js", "tests": ["domain/agent-media-request.test.js"] },
+        { "path": "src/domain/conversation-media-plan.js", "tests": ["domain/conversation-media-plan.test.js"] },
+        { "path": "src/domain/media-export-settings.js", "tests": ["domain/media-composition.test.js"] },
         { "path": "src/domain/media-device-allocation.js", "tests": ["domain/media-composition.test.js"] },
         { "path": "scripts/candidate-role-quality-cases.js", "tests": ["domain/candidate-role-quality-cases.test.js"] },
         { "path": "scripts/role-quality-rubric.js", "tests": ["domain/role-quality-rubric.test.js"] },
@@ -603,6 +609,7 @@
         { "path": "src/domain/audio-mix.js", "tests": ["domain/audio-mix.test.js"] },
         { "path": "src/domain/audio-harmonic-percussive.js", "tests": ["domain/audio-mix.test.js"] },
         { "path": "src/domain/comfy-lip-sync-workflow.js", "tests": ["domain/comfy-video-workflow.test.js"] },
+        { "path": "src/domain/comfy-wan-video-workflow.js", "tests": ["domain/comfy-video-workflow.test.js"] },
         { "path": "src/domain/audio-stem-separation.js", "tests": ["domain/audio-mix.test.js"] },
         { "path": "src/domain/audio-waveform.js", "tests": ["domain/audio-mix.test.js"] },
         { "path": "src/domain/sound-effect.js", "tests": ["domain/sound-effect.test.js"] },
@@ -635,6 +642,9 @@
         }
       ],
       "source_tests": [
+        { "path": "src/domain/local-execution-resources.js", "tests": ["application/local-build-selection-resources.test.js"] },
+        { "path": "src/domain/comfy-video-loras.js", "tests": ["application/comfy-video-generation.test.js"] },
+        { "path": "src/application/koboldcpp-build-selection-application.js", "tests": ["application/local-build-selection-resources.test.js"] },
         { "path": "src/application/llama-cpp-installation.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/application/local-backend-router.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/domain/llama-cpp-launch.js", "tests": ["application/llama-cpp-backend.test.js"] },
@@ -642,6 +652,7 @@
         { "path": "src/domain/llama-cpp-release.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/platform/windows-zip-inventory-extraction.js", "tests": ["application/llama-cpp-backend.test.js"] },
         { "path": "src/composition/text-model-acquisition-runtime.js", "tests": ["application/text-model-acquisition-runtime.test.js"] },
+        { "path": "src/application/initial-setup.js", "tests": ["application/text-model-acquisition.test.js"] },
         { "path": "src/application/text-model-acquisition.js", "tests": ["application/text-model-acquisition.test.js"] },
 
         {
@@ -694,6 +705,10 @@
         {
           "path": "src/domain/curated-media-models.js",
           "tests": ["application/media-model-catalog-application.test.js"]
+        },
+        {
+          "path": "src/domain/default-connection-profiles.js",
+          "tests": ["application/model-settings-application.test.js"]
         },
         {
           "path": "locales/configuration-setting-reference.json",
@@ -1117,6 +1132,9 @@
         { "path": "src/application/generated-image-attachment.js", "tests": ["application/generated-image-attachment.test.js"] },
         { "path": "src/application/video-edit-application.js", "tests": ["application/video-edit-application.test.js"] },
         { "path": "src/application/speech-generation.js", "tests": ["application/speech-generation.test.js"] },
+        { "path": "src/application/agent-media-generation.js", "tests": ["application/agent-media-generation.test.js"] },
+        { "path": "src/application/conversation-media-generation.js", "tests": ["application/conversation-media-generation.test.js"] },
+        { "path": "src/application/conversation-visual-assets.js", "tests": ["application/conversation-visual-assets.test.js"] },
         { "path": "src/composition/video-edit-runtime.js", "tests": ["composition/video-edit-runtime.test.js"] }
       ]
     },
@@ -1147,6 +1165,9 @@
         }
       ],
       "source_tests": [
+        { "path": "src/platform/local-execution-resource-observation.js", "tests": ["platform/local-execution-resource-observation.test.js"] },
+        { "path": "src/platform/model-structure-inspection.js", "tests": ["platform/safetensors-inspection.test.js"] },
+        { "path": "src/platform/openpose-map.js", "tests": ["platform/openpose-map.test.js"] },
         { "path": "src/platform/llama-cpp-release-http.js", "tests": ["platform/llama-cpp-release-http.test.js"] },
 
         { "path": "src/platform/huggingface-text-model-metadata.js", "tests": ["platform/huggingface-text-model-metadata.test.js"] },
@@ -1505,6 +1526,8 @@
         { "path": "src/platform/media-goal-storage.js", "tests": ["platform/media-composition-adapters.test.js"] },
         { "path": "src/platform/ffmpeg-video-frames.js", "tests": ["platform/media-composition-adapters.test.js"] },
         { "path": "src/platform/ffmpeg-media-composition.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "src/platform/ffmpeg-media-export.js", "tests": ["platform/media-composition-adapters.test.js"] },
+        { "path": "tests-node/run-media-export-smoke.js", "tests": ["platform/media-composition-adapters.test.js"] },
         { "path": "src/platform/windows-process-ownership.js", "tests": ["platform/windows-hidden-console-spawn.test.js"] },
         { "path": "src/platform/windows/HiddenConsoleLauncher.cs", "tests": ["platform/windows-hidden-console-spawn.test.js"] },
         { "path": "tests-node/run-windows-process-ownership-smoke.js", "tests": ["platform/windows-hidden-console-spawn.test.js"] },
@@ -2155,6 +2178,7 @@
         "electron/navigation-policy.test.js",
         "electron/package-entrypoint.test.js",
         "electron/pending-queue-close-confirmation.test.js",
+        "electron/agent-media.test.js",
         "electron/project-bridge.test.js",
         "electron/media-capacity-diagnostics-ipc.test.js",
         "electron/managed-media-assets-ipc.test.js",
@@ -2181,6 +2205,7 @@
       ],
       "source_roots": [],
       "source_tests": [
+        { "path": "src/electron/initial-setup-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
         { "path": "src/electron/text-model-acquisition-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
         {
           "path": "tests-node/electron/packaged-runtime-dependencies.js",
@@ -2352,6 +2377,7 @@
         { "path": "src/electron/music-ipc.js", "tests": ["electron/music-ipc.test.js", "electron/audio-origin-authorization.test.js"] },
         { "path": "src/electron/remote-media-ipc.js", "tests": ["electron/remote-media-ipc.test.js"] },
         { "path": "src/electron/mixed-media-goal-ipc.js", "tests": ["electron/mixed-media-goal-ipc.test.js"] },
+        { "path": "src/electron/agent-media-ipc.js", "tests": ["electron/agent-media.test.js"] },
         { "path": "src/electron/media-composition-ipc.js", "tests": ["electron/media-composition-ipc.test.js"] },
         { "path": "src/electron/video-generation-ipc.js", "tests": ["electron/media-composition-ipc.test.js"] },
         { "path": "src/electron/speech-generation-ipc.js", "tests": ["electron/speech-generation-ipc.test.js", "electron/audio-origin-authorization.test.js"] },
@@ -2476,6 +2502,7 @@
       ],
       "source_tests": [
         { "path": "src/electron/media-search-directories-ui.js", "tests": ["electron/media-search-directories-ui.test.js"] },
+        { "path": "src/electron/initial-setup-ui.js", "tests": ["electron/text-model-acquisition-ui.test.js"] },
         { "path": "src/electron/text-model-acquisition-ui.js", "tests": ["electron/text-model-acquisition-ui.test.js"] },
         { "path": "src/electron/media-model-acquisition-ui.js", "tests": ["electron/text-model-acquisition-ui.test.js"] },
         { "path": "src/electron/gui-smoke-media-model-acquisition.js", "tests": ["electron/gui-smoke-text-model-acquisition.test.js"] },
@@ -3441,6 +3468,8 @@
       "id": "gui-integrations",
       "description": "外部連携、import、MCP、OpenAPI、media adapters",
       "roots": [
+          "electron/conversation-generated-media.test.js",
+        "electron/agent-media-ui.test.js",
         "electron/gui-smoke-conversation-import-waits.test.js",
         "electron/agent-profile-import-file-adapter.test.js",
         "electron/agent-profile-import-gui-smoke-contract.test.js",
@@ -3610,6 +3639,9 @@
         { "path": "src/electron/audio-output-observation.js", "tests": ["electron/video-edit-ui.test.js", "electron/audio-mixing-ui.test.js"] },
         { "path": "src/electron/remote-media-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/mixed-media-goal-ui.js", "tests": ["electron/mixed-media-goal-ui.test.js"] },
+        { "path": "src/electron/additional-loras-ui.js", "tests": ["electron/agent-media-ui.test.js", "electron/generated-images-ui.test.js"] },
+        { "path": "src/electron/conversation-generated-media.js", "tests": ["electron/conversation-generated-media.test.js"] },
+        { "path": "src/electron/agent-media-ui.js", "tests": ["electron/agent-media-ui.test.js"] },
         { "path": "src/electron/gui-smoke-mixed-media-goal.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/media-goal-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/video-generation-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
@@ -3620,6 +3652,7 @@
         { "path": "src/electron/audio-gallery-ui.js", "tests": ["electron/audio-gallery-ui.test.js"] },
         { "path": "src/electron/temporary-session-ui.js", "tests": ["electron/temporary-session-ui.test.js"] },
         { "path": "src/electron/media-gallery-ui.js", "tests": ["electron/media-gallery-ui.test.js"] },
+        { "path": "src/electron/media-export-ui.js", "tests": ["electron/media-gallery-ui.test.js"] },
         { "path": "src/electron/media-page-loading.js", "tests": ["electron/media-gallery-ui.test.js", "electron/video-edit-ui.test.js", "electron/audio-gallery-ui.test.js"] },
         { "path": "src/electron/sound-effect-ui.js", "tests": ["electron/audio-mixing-ui.test.js"] },
         { "path": "src/electron/video-edit-ui.js", "tests": ["electron/video-edit-ui.test.js"] },

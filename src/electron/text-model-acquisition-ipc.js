@@ -1,4 +1,4 @@
-export function registerTextModelAcquisitionIpc({ ipcMain, getMainWindow, acquisition, openExternal }) {
+export function registerTextModelAcquisitionIpc({ ipcMain, getMainWindow, acquisition, openExternal, registerInstalled }) {
   const channels = ['list', 'recommend', 'preview', 'catalog-preview', 'install', 'cancel', 'link'];
   function trusted(event) {
     const window = getMainWindow();
@@ -14,6 +14,7 @@ export function registerTextModelAcquisitionIpc({ ipcMain, getMainWindow, acquis
     install: (event, input) => {
       let last = 0;
       return acquisition.install(input?.id, { allowUnverified: input?.allowUnverified === true,
+        onInstalled: input?.select === true && typeof registerInstalled === 'function' ? registerInstalled : null,
         onProgress: progress => {
           const now = Date.now();
           if ((now - last >= 100 || progress.received === progress.total) && !event.sender.isDestroyed()) {

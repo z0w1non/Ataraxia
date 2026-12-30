@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { validateImageEdit, validateImageLora, validateImageControl } from '../domain/comfy-image-workflow.js';
+import { validateImageEdit, validateImageLora, imageLoras, validateImageControl, validateImageDetailer } from '../domain/comfy-image-workflow.js';
 import { validateGeneratedPng } from './validate-generated-png.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateMediaOriginSession } from '../domain/media-checkpoint.js';
@@ -223,7 +223,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       if (withNextOffset) return { records, nextOffset: offset + limit < candidates.length ? offset + limit : null };
       return records.sort((a, b) => b.created.localeCompare(a.created));
     },
-    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, lora = null, control = null, originSession = null }, { signal } = {}) {
+    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, lora = null, loras, control = null, detailer = null, originSession = null }, { signal } = {}) {
       signal?.throwIfAborted();
       const image = validateGeneratedPng(bytes);
       if (image.width !== width || image.height !== height || typeof modelId !== 'string'
@@ -238,10 +238,17 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       const validatedEdit = validateImageEdit(edit, width, height);
       const validatedLora = validateImageLora(lora);
       if (validatedLora && !/^[a-f0-9]{64}$/u.test(lora.sha256 ?? '')) throw new TypeError('Invalid LoRA fingerprint.');
+        const validatedLoras = imageLoras({ lora, loras }).map((item, index) => {
+          const sha256 = loras?.[index]?.sha256;
+          if (loras && !/^[a-f0-9]{64}$/u.test(sha256 ?? '')) throw new TypeError('Invalid LoRA fingerprint.');
+          return { ...item, sha256 };
+        });
       if (modelVersion !== undefined && (typeof modelVersion !== 'string' || !modelVersion.trim() || modelVersion.length > 160)) {
         throw new TypeError('Invalid image model version.');
       }
       const validatedControl = validateImageControl(control);
+      const validatedDetailer = validateImageDetailer(detailer);
+      if (validatedDetailer && !/^[a-f0-9]{64}$/u.test(detailer.sha256 ?? '')) throw new TypeError('Invalid detector fingerprint.');
       const origin = validateMediaOriginSession(originSession);
       if (validatedControl && ![control.sha256, control.imageSha256].every(value => /^[a-f0-9]{64}$/u.test(value ?? ''))) {
         throw new TypeError('Invalid control fingerprint.');
@@ -253,6 +260,8 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       return writeRecord(bytes, { width, height, modelId, modelSha256, ...(modelVersion ? { modelVersion } : {}), ...(origin ? { originSession: origin } : {}),
         seed, prompt, negative, steps, cfg, parentId, ...(validatedEdit ? { edit: validatedEdit } : {}), ...(workflow ? { workflow } : {}),
         ...(validatedLora ? { lora: { ...validatedLora, sha256: lora.sha256 } } : {}),
+          ...(loras !== undefined ? { loras: validatedLoras } : {}),
+        ...(validatedDetailer ? { detailer: { ...validatedDetailer, sha256: detailer.sha256 } } : {}),
         ...(validatedControl ? { control: { ...validatedControl, sha256: control.sha256, imageSha256: control.imageSha256 } } : {}) }, signal);
     }
   });

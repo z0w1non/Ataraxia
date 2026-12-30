@@ -5,6 +5,7 @@ import { createLlamaCppReleaseAsset, selectLlamaCppRelease } from '../../src/dom
 import { createLlamaCppLaunchPlan } from '../../src/domain/llama-cpp-launch.js';
 import { createLlamaCppInstallationApplication } from '../../src/application/llama-cpp-installation.js';
 import { createLocalBackendRouter } from '../../src/application/local-backend-router.js';
+import { createKoboldCppProcessApplication } from '../../src/application/koboldcpp-process-application.js';
 import { createWindowsZipInventoryExtractor } from '../../src/platform/windows-zip-inventory-extraction.js';
 
 const record = { tag: 'b12345', build: 'vulkan', bytes: 123456, sha256: 'a'.repeat(64) };
@@ -32,10 +33,46 @@ test('launch uses the active profile, loopback, model roots and selected build',
   const plan = createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 });
   assert.deepEqual(plan.args, ['--model', 'C:\\models\\test.gguf', '--host', '127.0.0.1', '--port', '8080',
     '--alias', 'local', '--ctx-size', '8192', '--n-gpu-layers', '99']);
+  const explicit = structuredClone(settings);
+  explicit.connection_profiles[0].local_backend = 'llama-cpp';
+  explicit.connection_profiles[0].token_count_request_format = 'messages';
+  assert.deepEqual(createLlamaCppLaunchPlan({ settings: explicit, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 }), plan);
+  explicit.connection_profiles[0].local_backend = 'external';
+  assert.throws(() => createLlamaCppLaunchPlan({ settings: explicit, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 }),
+    { code: 'LLAMA_PROFILE_INVALID' });
   assert.throws(() => createLlamaCppLaunchPlan({ settings: { ...settings, paths: { ...settings.paths, model_file: '../bad.gguf' } },
     executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 }));
   settings.connection_profiles[0].host = '0.0.0.0';
   assert.throws(() => createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 }));
+});
+
+test('llama startup reports specific invalid settings before spawning and logs the failure phase', async () => {
+  const base = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', host: '127.0.0.1',
+    port: 8080, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', model_id: 'local' }],
+    paths: { model_file: 'test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 } };
+  const cases = [
+    [{ ...base, active_connection_profile_id: 'other' }, 'LLAMA_PROFILE_INVALID'],
+    [{ ...base, request_parameters: { context_size: 0 } }, 'LLAMA_CONTEXT_INVALID'],
+    [{ ...base, paths: { ...base.paths, model_file: '' } }, 'LLAMA_MODEL_REQUIRED'],
+    [{ ...base, paths: { ...base.paths, model_file: '../outside.gguf' } }, 'LLAMA_MODEL_PATH_INVALID'],
+    [{ ...base, paths: { ...base.paths, model_file: 'test.bin' } }, 'LLAMA_MODEL_FORMAT_INVALID'],
+    [{ ...base, llama_cpp: { build: 'invalid' } }, 'LLAMA_BUILD_INVALID'],
+    [{ ...base, llama_cpp: { startup_parameters: [{ name: 'host' }] } }, 'LLAMA_PARAMETERS_INVALID'],
+  ];
+  for (const [settings, code] of cases) {
+    const logs = [];
+    let spawned = false;
+    const app = createKoboldCppProcessApplication({ pathApi: path.win32, createLaunchPlan: createLlamaCppLaunchPlan,
+      getInstallation: async () => ({ executablePath: 'C:/runtime/llama-server.exe' }),
+      getSettings: async () => settings, getModelDirectory: async () => 'C:/models',
+      startProcess: async () => { spawned = true; }, waitUntilReady: async () => {}, stopProcess: async () => {},
+      writeLog: async entry => logs.push(entry) });
+    await assert.rejects(app.start(), error => error.startupFailure?.validationIssue === code);
+    assert.equal(spawned, false);
+    assert.equal(logs.at(-1).phase, 'preparation');
+    assert.equal(logs.at(-1).errorCode, code);
+    assert.equal(logs.at(-1).startupFailure.validationIssue, code);
+  }
 });
 
 test('llama.cpp additional arguments preserve managed launch settings and reject overrides', () => {
@@ -171,6 +208,24 @@ test('shutdown cancels a pending start and does not restart after it settles', a
   await Promise.all([starting, shutdown]);
   assert.equal(state, 'stopped');
   assert.equal(stops, 1);
+});
+
+test('stopping an inactive backend during another start or stop is harmless', async () => {
+  let state = 'starting', finishStart, finishStop, inactiveStops = 0;
+  const active = { getStatus: () => ({ state }),
+    start: () => new Promise(resolve => { finishStart = resolve; }),
+    stop: () => new Promise(resolve => { finishStop = () => { state = 'stopped'; resolve(); }; }) };
+  const inactive = { getStatus: () => ({ state: 'stopped' }), stop: async () => { inactiveStops++; } };
+  const router = createLocalBackendRouter({ backends: { active, inactive }, getPreferred: () => 'inactive' });
+  const starting = router.raw.start('active');
+  await router.raw.stop('inactive');
+  const stopping = router.raw.stop('active');
+  await router.raw.stop('inactive');
+  finishStart();
+  finishStop();
+  await Promise.all([starting, stopping, router.raw.shutdown()]);
+  assert.equal(inactiveStops, 0);
+  assert.equal(state, 'stopped');
 });
 
 test('shutdown reports a stop failure without permitting a new start', async () => {

@@ -43,7 +43,7 @@ export function createTextModelAcquisition({ inspect, download, getDirectory, ch
       return { resources, results: evaluate(resources.freeVram, resources.gpuFamily),
         byGpuFamily: Object.fromEntries((resources.gpus ?? []).map(gpu => [gpu.family, evaluate(gpu.freeVram, gpu.family)])) };
     },
-    async install(id, { allowUnverified = false, onProgress = () => {} } = {}) {
+    async install(id, { allowUnverified = false, onProgress = () => {}, onInstalled = null } = {}) {
       const entry = previews.get(id);
       if (!entry || entry.expires <= now() || active || getDirectory() !== entry.directory
           || (!entry.model.sha256 && allowUnverified !== true)) throw new Error('取得確認が無効です。');
@@ -54,6 +54,8 @@ export function createTextModelAcquisition({ inspect, download, getDirectory, ch
         controller.signal.throwIfAborted();
         const result = await download(entry.model, entry.directory, { signal: controller.signal, onProgress,
           validateGguf: true, allowUnverified });
+        controller.signal.throwIfAborted();
+        if (onInstalled) await onInstalled({ directory: entry.directory, file: entry.model.file });
         previews.delete(id);
         return result;
       } finally { if (active === controller) active = null; }

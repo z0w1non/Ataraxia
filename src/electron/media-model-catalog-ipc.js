@@ -68,20 +68,20 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
     const window = trusted(event);
     if (busy) throw new Error('Media catalog is busy.');
     const kind = input?.kind ?? 'image';
-    if (!input || !['image', 'lora', 'controlnet', 'upscale'].includes(kind) || ![input.label, input.version, input.license].every(text)
+    if (!input || !['image', 'lora', 'video-lora', 'controlnet', 'upscale'].includes(kind) || ![input.label, input.version, input.license].every(text)
         || !['ram_bytes', 'vram_bytes'].every(key => Number.isSafeInteger(input[key]) && input[key] >= 0)
         || !['quality', 'speed'].every(key => Number.isFinite(input[key]) && input[key] >= 0 && input[key] <= 100)) {
       throw new TypeError('Invalid media model metadata.');
     }
     const metadata = validateMediaModel({ id: 'model-' + createId(), label: input.label.trim(), version: input.version.trim(),
       license: input.license.trim(), ram_bytes: input.ram_bytes, vram_bytes: input.vram_bytes,
-      quality: input.quality, speed: input.speed, backend: 'comfyui-nvidia', capabilities: [kind === 'image' ? 'image' : 'image-' + kind],
+      quality: input.quality, speed: input.speed, backend: 'comfyui-nvidia', capabilities: [kind === 'image' || kind === 'video-lora' ? kind : 'image-' + kind],
       platforms: ['win32'], sha256: '0'.repeat(64), bytes: 1, locations: [] });
     busy = true;
     try {
       const file = input.fileId === undefined ? await chooseFile(window) : await searchFiles?.resolve(input.fileId);
       if (!file) return { cancelled: true };
-      await inspectFile(file, kind !== 'image' ? { kind } : undefined);
+      await inspectFile(file, kind !== 'image' ? { kind: kind === 'video-lora' ? 'lora' : kind } : undefined);
       const result = await catalog.register(metadata, file);
       return { cancelled: false, id: result.id, duplicate: result.duplicate };
     } finally { busy = false; }

@@ -14,7 +14,7 @@ import { isMediaComputeShortage } from '../domain/media-resource-policy.js';
 
 // 動画は固定モデルを検証済みの管理領域から読み、共有 GPU 資源を取得する。
 export function createManagedVideoGeneration({ directory, installer, backendManager, resourceCoordinator, checkCapacity, gpuLeases, stageCheckpoint,
-  ffmpeg, ffprobe, run, canReadImage, canReadVideo = () => false, canReadAudio = () => false, readAudio } = {}) {
+  ffmpeg, ffprobe, run, canReadImage, canReadVideo = () => false, canReadAudio = () => false, readAudio, catalog } = {}) {
   if (![installer?.inspect, backendManager?.acquire, resourceCoordinator?.acquireMedia, checkCapacity, canReadImage]
     .every(port => typeof port === 'function')) throw new TypeError('Managed video ports are required.');
   const workspace = path.join(directory, 'comfyui-image-workspace');
@@ -62,8 +62,19 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
       return { frames: guide, sha256: source.sha256 };
     },
     async withBackend(settings, action, { signal } = {}) {
-      const ids = settings.lipSync ? ['ltx-23-distilled-fp8', 'gemma-3-12b-fp4'] : ['ltxv-2b-098-fp8', 't5xxl-fp16'];
+      const wan = settings.modelId === 'wan22-ti2v-5b';
+      const ids = wan ? ['wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae']
+        : settings.lipSync ? ['ltx-23-distilled-fp8', 'gemma-3-12b-fp4'] : ['ltxv-2b-098-fp8', 't5xxl-fp16'];
       const descriptors = ids.map(resolveMediaModelAsset);
+      const loraAssets = [];
+      for (const selection of settings.loras ?? []) {
+        signal?.throwIfAborted();
+        if (!catalog?.select) throw new Error('Verified video LoRA catalog is required.');
+        const result = await catalog.select({ mode: 'custom', modelId: selection.id, capability: 'video-lora',
+          platform: 'win32', backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+        if (!result.model?.locations?.[0]?.ref || result.requiresAcquisition) throw new Error('A verified video LoRA is required.');
+        loraAssets.push({ ...result.model, strength: selection.strength });
+      }
       const installed = [];
       for (const id of ids) {
         signal?.throwIfAborted();
@@ -73,9 +84,10 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
       }
       // ガイドの画像バッチと VAE 入力用の余裕を容量確認に加える。
       const guideBytes = settings.videoGuide ? settings.width * settings.height * settings.frames * 3 * 4 * 2 : 0;
-      const modelBytes = descriptors.reduce((n, item) => n + item.bytes, 0);
-      const requirements = { ram_bytes: (settings.lipSync ? 40 : 24) * 1024 ** 3 + guideBytes,
-        vram_bytes: 8 * 1024 ** 3 + guideBytes, storage_bytes: modelBytes + 2 * 1024 ** 3, temporary_bytes: 0 };
+      const modelBytes = [...descriptors, ...loraAssets].reduce((n, item) => n + item.bytes, 0);
+      const requirements = { ram_bytes: (settings.lipSync ? 40 : 24) * 1024 ** 3 + guideBytes + loraAssets.reduce((n, item) => n + item.ram_bytes, 0),
+        vram_bytes: 8 * 1024 ** 3 + guideBytes + loraAssets.reduce((n, item) => n + item.vram_bytes, 0),
+        storage_bytes: modelBytes + 2 * 1024 ** 3, temporary_bytes: 0 };
       const paths = { destination: directory, temporary: directory };
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       let assessment = await assess();
@@ -96,12 +108,20 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
         const names = [];
         for (const [index, descriptor] of descriptors.entries()) names.push(await stage({
           ref: path.join(installed[index].directory, descriptor.entry), sha256: descriptor.sha256, bytes: descriptor.bytes,
-          kind: index ? 'text_encoder' : 'checkpoint'
+          kind: wan ? ['diffusion_model', 'text_encoder', 'vae'][index] : index ? 'text_encoder' : 'checkpoint'
         }, { signal }));
+        const loras = [];
+        for (const asset of loraAssets) loras.push({ id: asset.id, strength: asset.strength, sha256: asset.sha256,
+          filename: await stage({ ...asset.locations[0], sha256: asset.sha256, bytes: asset.bytes, kind: 'lora' }, { signal }) });
         lease = await backendManager.acquire(gpuId, { signal });
         const backend = createComfyImageHttpPort({ ensure: async () => lease.connection, verifyConnection: lease.verifyConnection });
-        return await action({ backend, connection: lease.connection, checkpoint: names[0], textEncoder: names[1],
-          model: { id: ids[0], version: descriptors[0].version, sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256 } });
+        const result = await action({ backend, connection: lease.connection, checkpoint: names[0], textEncoder: names[1], loras,
+          ...(wan ? { vae: names[2] } : {}),
+          model: { id: ids[0], version: descriptors[0].version, sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256,
+            ...(wan ? { vaeSha256: descriptors[2].sha256 } : {}),
+            ...(loras.length ? { loraSha256: loras.map(item => item.sha256) } : {}) } });
+        for (const asset of loraAssets) await catalog.markUsed(asset.id);
+        return result;
       } finally {
         try { if (lease) await lease.release(); }
         finally { try { if (gpuLease) await gpuLease.release(); } finally { if (resources) await resources.release(); } }

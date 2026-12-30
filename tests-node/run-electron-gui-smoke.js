@@ -282,7 +282,8 @@ try {
 
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
     childStdout = appendElectronSmokeOutput(childStdout, chunk);
-    if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1') process.stdout.write(chunk);
+    if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1'
+        && process.env.ATARAXIA_SUPPRESS_GUI_TRACE_OUTPUT !== '1') process.stdout.write(chunk);
   });
   if (waitManifest) {
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -1153,7 +1154,8 @@ try {
       const saved = await saveUiRenderEvidence(evidenceReport, evidenceSource, repositoryRoot);
       console.log(`UI_RENDER_EVIDENCE:${saved}`);
     }
-    console.log(`PASS: ${JSON.stringify(consoleSummary)}`);
+    // 途中の Chromium 出力が改行で終わらない場合も結果行を独立させる。
+    console.log('\nPASS: ' + JSON.stringify(consoleSummary));
     if (process.env.ATARAXIA_STREAM_GUI_SMOKE_TRACE === '1') {
       console.log(`PROFILE_LAYOUT: ${JSON.stringify(summary.modelProfileEndpointFields)}`);
     }

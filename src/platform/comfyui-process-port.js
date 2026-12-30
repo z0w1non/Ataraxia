@@ -71,7 +71,8 @@ export function createComfyUiProcessPort({ inspectInstallation, prepareWorkspace
       try {
         signal?.throwIfAborted();
         child = spawnImpl(path.toNamespacedPath(python), ['-s', '-B', path.toNamespacedPath(main), '--listen', '127.0.0.1', '--port', String(port),
-          '--disable-auto-launch', '--disable-all-custom-nodes', '--offline', '--disable-metadata', '--base-directory', workspace,
+          '--disable-auto-launch', '--disable-all-custom-nodes', '--whitelist-custom-nodes', 'ataraxia_face_detailer',
+          '--offline', '--disable-metadata', '--base-directory', workspace,
           ...(temporary ? ['--temp-directory', temporary.directory] : []),
           ...(memoryMode === 'low_memory' ? ['--disable-dynamic-vram', '--lowvram', '--cpu-vae'] : [])],
         { cwd: root, shell: false, windowsHide: true, stdio: 'ignore',

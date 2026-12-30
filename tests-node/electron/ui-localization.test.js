@@ -296,7 +296,7 @@ test('設定タブは同じ日本語を持つ別のキーに影響されず、�
     querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
   localizeStaticDocument(document, 'en', ja, en);
   assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
-    ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['application', 'Application'], ['model-connection', 'Model connection'], ['media-generation', 'Media generation'],
+    ['application', 'General'], ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['model-connection', 'LLM'], ['media-generation', 'Media generation'],
     ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
     ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['lan-web', 'Web access'], ['web-search', 'Web search settings'],
   ]);
@@ -572,7 +572,7 @@ test('Rendererの製品UI文字列は辞書で英語化し、外部データ出�
     '会話履歴を読み込めませんでした。', '参考文書を外しました。']) {
     assert.notEqual(translate(literal), literal, `Project operation status translation is missing for: ${literal}`);
   }
-  for (const literal of ['音声認識モデルなし', 'Embeddingモデルなし', '配置済みモデル一覧を読み込めませんでした。モデルフォルダーを確認してください。',
+  for (const literal of ['音声認識モデルなし', 'Embeddingモデルなし', '配置済みモデル一覧を読み込めませんでした。モデルディレクトリを確認してください。',
     'モデル設定を保存しました。次の生成から適用されます。', '個人プリセットを保存して選択しました。',
     '接続プロファイルを保存できませんでした。ループバックホスト、APIパス、トークナイザー契約、メディアの入力能力を確認してください。']) {
     assert.notEqual(translate(literal), literal, `Model settings translation is missing for: ${literal}`);
@@ -595,4 +595,16 @@ test('RendererはIPCで受け取ったlocale辞書から翻訳関数を作り、
   assert.match(source, /createLocalizedTemplateTag\(translate\)/u);
   assert.doesNotMatch(source, /localeData\.translate/u);
   assert.doesNotMatch(source, /const translate = document\.createElement\('button'\)/u);
+});
+
+
+test('日本語の製品画面ではディレクトリの表記を統一する', async () => {
+  const directory = new URL('../../src/electron/', import.meta.url);
+  const files = (await readdir(directory)).filter(name => /\.(?:js|html)$/u.test(name));
+  const sources = await Promise.all(files.map(name => readFile(new URL(name, directory), 'utf8')));
+  for (let index = 0; index < files.length; index++) {
+    assert.doesNotMatch(sources[index], /フォルダー?/u, files[index]);
+  }
+  const html = await readFile(new URL('../../src/electron/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('ユーザーデータディレクトリを開く'));
 });

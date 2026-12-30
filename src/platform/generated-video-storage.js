@@ -10,13 +10,20 @@ const owner = 'ataraxia-generated-videos-v1';
 const maxBytes = 512 * 1024 ** 2;
 function validateGeneration(value) {
   if (value == null) return null;
-  if (!['ltxv-2b-098-fp8', 'ltx-23-distilled-fp8'].includes(value.modelId)
+  if (!['ltxv-2b-098-fp8', 'ltx-23-distilled-fp8', 'wan22-ti2v-5b'].includes(value.modelId)
       || ![value.modelSha256, value.encoderSha256].every(hash => /^[a-f0-9]{64}$/u.test(hash))
+      || (value.modelId === 'wan22-ti2v-5b' && !/^[a-f0-9]{64}$/u.test(value.vaeSha256 ?? ''))
+      || (value.modelId !== 'wan22-ti2v-5b' && value.vaeSha256 != null)
       || (value.modelVersion !== undefined && (typeof value.modelVersion !== 'string' || !value.modelVersion.trim()
         || value.modelVersion.length > 160))) {
     throw new TypeError('Invalid video generation model.');
   }
   if (value.settings?.transform != null || value.settings?.lipSync != null) throw new TypeError('Invalid stored video settings.');
+  const loraCount = value.settings?.loras?.length ?? 0;
+  if (loraCount && (!Array.isArray(value.loraSha256) || value.loraSha256.length !== loraCount
+      || value.loraSha256.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/u.test(hash)))
+      || !loraCount && value.loraSha256 != null) throw new TypeError('Invalid video LoRA fingerprints.');
+  if ((value.modelId === 'wan22-ti2v-5b') !== (value.settings?.modelId === 'wan22-ti2v-5b')) throw new TypeError('Invalid stored video model.');
   const image = value.image ? validateMediaCheckpoint('image', value.image) : null;
   const endImage = value.endImage ? validateMediaCheckpoint('end-image', value.endImage) : null;
   if ([image, endImage].some(ref => ref && ref.kind !== 'image')) throw new TypeError('Invalid video generation reference.');
@@ -28,7 +35,8 @@ function validateGeneration(value) {
   if (transform != null && (typeof transform !== 'object' || !Number.isFinite(transform.start) || transform.start < 0 || transform.start > 86400
       || !Number.isFinite(transform.strength) || transform.strength < 0.1 || transform.strength > 0.95)) throw new TypeError('Invalid video transformation.');
   return { modelId: value.modelId, modelSha256: value.modelSha256, ...(value.modelVersion ? { modelVersion: value.modelVersion } : {}),
-    encoderSha256: value.encoderSha256,
+    encoderSha256: value.encoderSha256, ...(value.vaeSha256 ? { vaeSha256: value.vaeSha256 } : {}),
+    ...(loraCount ? { loraSha256: [...value.loraSha256] } : {}),
     settings: validateLtxVideoRequest(value.settings), ...(image ? { image } : {}), ...(endImage ? { endImage } : {}),
     ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}), ...(lipSync ? { lipSync } : {}) };
 }
@@ -130,7 +138,7 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
             } } : {}),
             ...(generation ? { generation: { modelId: generation.modelId, modelSha256: generation.modelSha256,
               ...(generation.modelVersion ? { modelVersion: generation.modelVersion } : {}),
-              encoderSha256: generation.encoderSha256, settings: generation.settings,
+              encoderSha256: generation.encoderSha256, ...(generation.vaeSha256 ? { vaeSha256: generation.vaeSha256 } : {}), settings: generation.settings,
               ...(generation.lipSync ? { lipSync: true } : {}),
               ...(generation.transform ? { transform: generation.transform } : {}) } } : {}),
             ...describeVideoRecord(data) });

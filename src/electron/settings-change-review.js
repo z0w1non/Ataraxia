@@ -18,7 +18,7 @@ export function formatSettingsReviewValue(value, { sensitive = false, booleanLab
 export function connectSettingsChangeReview({ dialog, getDefault, translateKey }) {
   const find = (name) => dialog.querySelector('[data-settings-review="' + name + '"]');
   let queue = Promise.resolve();
-  return function reviewChange(path, current, next, label, { editable = false, allowReset = true, appliesAt, skipDefault = false } = {}) {
+  function reviewChange(path, current, next, label, { editable = false, allowReset = true, appliesAt, skipDefault = false } = {}) {
     const operation = queue.then(async () => {
       const defaultValue = skipDefault ? undefined : await getDefault(path);
       const review = createSettingsChangeReview(path, current, next, defaultValue);
@@ -89,5 +89,52 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
     });
     queue = operation.catch(() => undefined);
     return operation;
+  }
+  reviewChange.batch = function reviewBatch(changes) {
+    if (!Array.isArray(changes) || !changes.length || changes.length > 8) throw new TypeError('Invalid settings proposal.');
+    const operation = queue.then(() => {
+      const batch = find('batch');
+      const values = dialog.querySelector('.settings-review-values');
+      const editField = find('edit-field');
+      const reset = find('reset');
+      const label = find('label');
+      const scope = find('scope');
+      const rows = changes.map(change => {
+        const review = createSettingsChangeReview(change.path, change.current, change.value, undefined);
+        const row = dialog.ownerDocument.createElement('div');
+        const title = dialog.ownerDocument.createElement('p');
+        title.textContent = (change.label || change.path) + (change.reason ? ' · ' + change.reason : '');
+        const detail = dialog.ownerDocument.createElement('p');
+        const format = value => formatSettingsReviewValue(value, { sensitive: review.sensitive,
+          booleanLabel: flag => translateKey(flag ? 'gui_review_enabled' : 'gui_review_disabled') });
+        const timing = review.scope === 'restart' ? 'gui_review_restart'
+          : change.appliesAt === 'next_request' ? 'gui_review_next_request' : 'gui_review_immediate';
+        detail.textContent = format(change.current) + ' → ' + format(change.value) + ' · ' + translateKey(timing);
+        row.append(title, detail);
+        return row;
+      });
+      batch.replaceChildren(...rows);
+      batch.hidden = false; values.hidden = true; editField.hidden = true; reset.hidden = true; label.hidden = true;
+      scope.textContent = '';
+      return new Promise((resolve, reject) => {
+        let accepted = false;
+        const cleanup = () => {
+          dialog.removeEventListener('close', onClose);
+          find('save').removeEventListener('click', onSave);
+          find('cancel').removeEventListener('click', onCancel);
+          batch.hidden = true; values.hidden = false; reset.hidden = false; label.hidden = false;
+        };
+        const onClose = () => { cleanup(); resolve({ accepted, changes: accepted ? changes : [] }); };
+        const onSave = () => { accepted = true; dialog.close('save'); };
+        const onCancel = () => dialog.close('cancel');
+        dialog.addEventListener('close', onClose);
+        find('save').addEventListener('click', onSave);
+        find('cancel').addEventListener('click', onCancel);
+        try { dialog.showModal(); } catch (error) { cleanup(); reject(error); }
+      });
+    });
+    queue = operation.catch(() => undefined);
+    return operation;
   };
+  return reviewChange;
 }

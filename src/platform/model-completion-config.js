@@ -4,6 +4,17 @@ function validPort(value) {
   return Number.isSafeInteger(value) && value >= 1 && value <= 65_535;
 }
 
+// 所有中の接続先と一致するときだけ、起動したファイル名を生成方針の識別に使う。
+export function withOwnedModelProfile(config, identity) {
+  if (!identity || typeof identity.model_id !== 'string' || !identity.model_id || !validPort(identity.port)) return config;
+  let endpoint;
+  try { endpoint = new URL(config.api_server); } catch { return config; }
+  const host = typeof identity.host === 'string' ? identity.host.replace(/^\[|\]$/gu, '').toLowerCase() : '';
+  if (endpoint.protocol !== 'http:' || endpoint.hostname.replace(/^\[|\]$/gu, '').toLowerCase() !== host
+      || Number(endpoint.port || 80) !== identity.port) return config;
+  return Object.freeze({ ...config, generation_profile_model_id: identity.model_id });
+}
+
 export function createModelCompletionConfig(applicationConfig = {}, settings = {}) {
   if (applicationConfig === null || typeof applicationConfig !== 'object' || Array.isArray(applicationConfig)
       || settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
@@ -57,6 +68,7 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
     api_server: serverUrl.origin,
     generate_path: generatePath,
     protocol,
+    ...(profile.local_backend === undefined ? {} : { local_backend: profile.local_backend }),
     ...(typeof profile.model_id === 'string' ? { model_id: profile.model_id } : {}),
     override: structuredClone(parameters ?? {}),
     ...(applicationConfig.generation_profiles === undefined ? {} : { generation_profiles: structuredClone(applicationConfig.generation_profiles) }),

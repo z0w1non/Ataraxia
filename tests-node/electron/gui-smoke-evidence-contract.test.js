@@ -320,7 +320,7 @@ function readFile(file, ...options) {
 
 test('機能別GUI検証は指定した操作と共通準備だけを実行する', async () => {
   for (const [feature, expected] of [
-    ['settings', ['settings-search', 'display-settings', 'configuration', 'model-profiles', 'text-model-acquisition', 'model-parameters',
+    ['settings', ['settings-search', 'configuration', 'display-settings', 'model-profiles', 'text-model-acquisition', 'model-parameters',
       'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation']],
     ['settings-layout', ['settings-drawers', 'settings-navigation']],
     ['project', ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete']],
@@ -618,8 +618,9 @@ test('GUI cold-start smoke は実再起動の引数保持と終了確認を要�
   assert.match(main, /parameters\.dispatchEvent\(new Event\('input'/u);
   assert.match(main, /querySelector\('#startup-parameter-save'\)\.click\(\)/u);
   const coldStart = main.slice(main.indexOf('async function runGuiColdStartSmoke'), main.indexOf('async function runGuiLocaleSmoke'));
-  assert.match(coldStart, /startup-parameter-save'[\s\S]*?settings-change-review\[open\][\s\S]*?confirm\.click\(\)/u,
-    '再起動を伴う設定保存では確認画面を操作する');
+  assert.match(coldStart, /startup-parameter-save'\)\.click\(\)/u);
+  assert.doesNotMatch(coldStart, /settings-change-review\[open\]/u,
+    '再起動を伴う設定の直接保存に確認画面を要求しない');
   assert.ok(smokeRunner.includes('coldRelaunchExited'));
   assert.ok(smokeRunner.includes('coldStartRelaunchVerified'));
 });

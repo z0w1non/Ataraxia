@@ -7,7 +7,7 @@ export const workspaceMediaFields = Object.freeze({
     'generated-image-control', 'generated-image-control-image', 'generated-image-control-strength',
     'generated-image-control-start', 'generated-image-control-end', 'generated-image-quality-attempts',
     'generated-image-quality-seconds', 'generated-image-quality-resources'],
-  video: ['video-generation-prompt', 'video-generation-negative', 'video-generation-width', 'video-generation-height',
+  video: ['video-generation-model', 'video-generation-prompt', 'video-generation-negative', 'video-generation-width', 'video-generation-height',
     'video-generation-frames', 'video-generation-steps', 'video-generation-cfg', 'video-generation-seed',
     'video-generation-lip-sync', 'video-generation-audio', 'video-generation-image', 'video-generation-video',
     'video-generation-transform', 'video-generation-start', 'video-generation-strength', 'video-generation-end-image'],

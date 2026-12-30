@@ -8,6 +8,33 @@ import { createRemoteMediaHttpPort } from '../../src/platform/remote-media-http-
 import { createMediaGoalStorage } from '../../src/platform/media-goal-storage.js';
 import { createFfmpegMediaComposition } from '../../src/platform/ffmpeg-media-composition.js';
 import { createFfmpegVideoFrames } from '../../src/platform/ffmpeg-video-frames.js';
+import { createFfmpegMediaExport } from '../../src/platform/ffmpeg-media-export.js';
+
+test('媒体書き出しは検証後だけ保存し、失敗時も所有領域を清掃する', async () => {
+  const env = createTestUserDataEnvironment(process.cwd());
+  try {
+    const executable = path.join(env.root, 'synthetic.exe'), destination = path.join(env.root, 'result.mp3');
+    await writeFile(executable, 'fixture');
+    const calls = [];
+    let allowed = true;
+    const exportMedia = createFfmpegMediaExport({ ffmpeg: executable, ffprobe: executable, outputRoot: env.root,
+      run: async (_command, args) => {
+        calls.push(args);
+        if (args.includes('-nostdin')) { await writeFile(args.at(-1), 'encoded'); return {}; }
+        return { stdout: JSON.stringify({ streams: [{ codec_type: 'audio', codec_name: 'mp3', sample_rate: '48000', channels: 2 }] }) };
+      } });
+    const source = { bytes: new Uint8Array(16) };
+    assert.equal(await exportMedia('audio', source, { format: 'mp3', bitrate: 256 }, destination,
+      { authorize: async () => { if (!allowed) throw new Error('revoked'); } }), 'result.mp3');
+    assert.ok(calls[0].includes('256k'));
+    assert.equal(await readFile(destination, 'utf8'), 'encoded');
+    await assert.rejects(exportMedia('audio', source, { format: 'mp3' }, destination));
+    allowed = false;
+    await assert.rejects(exportMedia('audio', source, { format: 'mp3' }, path.join(env.root, 'other.mp3'),
+      { authorize: async () => { throw new Error('revoked'); } }), /revoked/u);
+    assert.equal((await readdir(env.root)).some(name => name.startsWith('ataraxia-export-')), false);
+  } finally { await env.cleanup(); }
+});
 
 test('実動画と音声の統合入口は固定資産と期限付き所有領域を要求する', async () => {
   const source = await readFile('scripts/verify-approved-trailer-integration.js', 'utf8');

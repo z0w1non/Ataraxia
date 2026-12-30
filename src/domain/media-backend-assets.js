@@ -50,6 +50,43 @@ export function resolveMediaBackendAsset(id) {
 
 // 明示許可された画像モデル。コミットと LFS のハッシュを固定する。
 export function resolveMediaModelAsset(id) {
+  const wan = {
+    'wan22-ti2v-5b': ['diffusion_models/wan2.2_ti2v_5B_fp16.safetensors', 9999658848, '456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e'],
+    'wan22-umt5-fp8': ['text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', 6735906897, 'c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68'],
+    'wan22-vae': ['vae/wan2.2_vae.safetensors', 1409400960, 'e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156']
+  };
+  if (Object.hasOwn(wan, id)) {
+    const [file, bytes, sha256] = wan[id];
+    const repo = 'Comfy-Org/Wan_2.2_ComfyUI_Repackaged', version = '5df3a4a3ed0628002308022198249dbbbd045d09';
+    const releaseUrl = 'https://huggingface.co/' + repo;
+    return { id, version, format: 'file', entry: file.split('/').at(-1), bytes, expandedBytes: bytes, sha256,
+      signature: 'safetensors', url: releaseUrl + '/resolve/' + version + '/split_files/' + file,
+      hosts: ['huggingface.co', 'us.aws.cdn.hf.co', 'cas-bridge.xethub.hf.co'], downloadTimeoutMs: 10800000,
+      platforms: ['win32'], architectures: ['x64'], license: 'Apache-2.0',
+      licenseUrl: 'https://github.com/Wan-Video/Wan2.2/blob/main/LICENSE.txt', releaseUrl: releaseUrl + '/tree/' + version };
+  }
+  const additional = {
+    'realesrgan-x4plus': { repo: 'universonic/RealESRGAN', version: '92fb0effae2df732f218ca4a6ebb1252c9e83db6',
+      entry: 'RealESRGAN_x4plus_fp32.safetensors', bytes: 66857836,
+      sha256: '37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb', license: 'BSD-3-Clause' },
+    'anime-face-detector': { repo: 'Stax124/anime-face-detection-safetensors', version: '5c14ff173360a7bcf663d6439706206d8719dfa8',
+      entry: 'face_detect_v1.4_s.safetensors', bytes: 22263942,
+      sha256: 'c231ce584fe52d856416ffc0da19acabab9476aa08be5b5cc2ae8e964f447a97', license: 'MIT' },
+    'face-yolov8m': { repo: 'igytikh/face-yolov8m-safetensors', version: 'bcec1e482196d06c0dcd752069d0b221f7cd6144',
+      entry: 'face_yolov8m.safetensors', bytes: 51729692,
+      sha256: '5b875896be764c7fb6bb15f5761722792a86c2f11dbf2979e127d140563b08e0', license: 'AGPL-3.0' },
+    'pixel-art-xl': { repo: 'nerijs/pixel-art-xl', version: '8bf4a4d9ea283e00a51fafda8e0539f8248ea037',
+      entry: 'pixel-art-xl.safetensors', bytes: 170543052,
+      sha256: '4234637cb80c998f41e348e6a6cb6bc20d8d038b2b0f256b6129b3b5e353eef7', license: 'CreativeML Open RAIL-M' }
+  };
+  if (Object.hasOwn(additional, id)) {
+    const { repo, ...asset } = additional[id];
+    const releaseUrl = 'https://huggingface.co/' + repo;
+    return { id, ...asset, format: 'file', expandedBytes: asset.bytes, signature: 'safetensors',
+      url: releaseUrl + '/resolve/' + asset.version + '/' + asset.entry,
+      hosts: ['huggingface.co', 'us.aws.cdn.hf.co', 'cas-bridge.xethub.hf.co'], downloadTimeoutMs: 600000,
+      platforms: ['win32'], architectures: ['x64'], licenseUrl: releaseUrl, releaseUrl: releaseUrl + '/tree/' + asset.version };
+  }
   if (id === 'kobold-whisper-small-q5' || id === 'nomic-embed-text-v15-q8') {
     const whisper = id === 'kobold-whisper-small-q5';
     const repo = whisper ? 'koboldcpp/whisper' : 'nomic-ai/nomic-embed-text-v1.5-GGUF';
@@ -136,6 +173,9 @@ export function resolveMediaModelAsset(id) {
 
 // 実行環境とモデルを分け、取得画面と導入処理で同じ一覧を使う。
 export const mediaModelAssets = Object.freeze([
+  { id: 'wan22-ti2v-5b', label: 'Wan 2.2 TI2V 5B', kind: 'video' },
+  { id: 'wan22-umt5-fp8', label: 'Wan 2.2 UMT5 FP8', kind: 'encoder' },
+  { id: 'wan22-vae', label: 'Wan 2.2 VAE', kind: 'video' },
   { id: 'sdxl-base-1', label: 'SDXL 1.0', kind: 'image' },
   { id: 'ltxv-2b-098-fp8', label: 'LTX Video 0.9.8 FP8', kind: 'video' },
   { id: 't5xxl-fp16', label: 'T5 XXL FP16', kind: 'encoder' },
@@ -143,6 +183,10 @@ export const mediaModelAssets = Object.freeze([
   { id: 'gemma-3-12b-fp4', label: 'Gemma 3 12B FP4', kind: 'encoder' },
   { id: 'birefnet', label: 'BiRefNet', kind: 'image' },
   { id: 'controlnet-openpose-sdxl', label: 'ControlNet OpenPose SDXL', kind: 'image' },
+  { id: 'realesrgan-x4plus', label: 'RealESRGAN x4plus', kind: 'image' },
+  { id: 'anime-face-detector', label: 'ADetailer Anime Face', kind: 'image' },
+  { id: 'face-yolov8m', label: 'ADetailer Face YOLOv8m', kind: 'image' },
+  { id: 'pixel-art-xl', label: 'Pixel Art XL LoRA', kind: 'image' },
   { id: 'kobold-whisper-small-q5', label: 'Whisper Small Q5_1', kind: 'transcription' },
   { id: 'nomic-embed-text-v15-q8', label: 'Nomic Embed Text v1.5 Q8_0', kind: 'embedding' }
 ].map(Object.freeze));

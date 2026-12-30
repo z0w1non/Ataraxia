@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, readdir, realpath, open } from 'node:fs/promises';
@@ -29,7 +30,7 @@ const workflowMode = auditMode || process.argv[2] === '--run-approved-workflows'
 const prepareOnly = process.argv[2] === '--prepare-approved-workflows';
 if (process.platform !== 'win32' || process.arch !== 'x64'
     || !['--run-approved', '--run-approved-workflows', '--run-approved-workflow-audit', '--prepare-approved-workflows'].includes(process.argv.slice(2).join(' '))) throw new Error('明示実行が必要です。');
-const modelRoot = await realpath(process.env.MODELS_DIRECTORY);
+const modelRoot = await realpath(readModelStorageDirectory());
 const models = [
   ['gemma', 'LLM/GGUF/Text/Gemma-4/Base/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf'],
   ['qwen', 'LLM/GGUF/Text/Qwen/huihui-ai_Qwen3-14B-abliterated-Q4_K_M.gguf'],

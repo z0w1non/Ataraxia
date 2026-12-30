@@ -35,6 +35,7 @@ export function createKoboldCppBackendLifecycle({ processApplication, inspectIns
   return Object.freeze({
     getStatus: service.getStatus,
     getOwnedEndpoint: () => processApplication.getOwnedEndpoint?.() ?? null,
+    getOwnedModelIdentity: () => processApplication.getOwnedModelIdentity?.() ?? null,
     beginGeneration: () => lifecycle.beginGeneration(id),
     start: () => lifecycle.start(id),
     stop: () => lifecycle.stop(id),

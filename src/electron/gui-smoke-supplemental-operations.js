@@ -267,6 +267,13 @@ export async function inspectSettingsSpacing() {
       for (const subpage of subpages.length ? subpages : [null]) {
         if (subpage) document.querySelector('[data-settings-subpage-button="' + subpage + '"]')?.click();
         await frame();
+        if (tab.dataset.settingsPage === 'display') {
+          const timing = document.querySelector('#stream-display-timing');
+          const inputs = [...timing.querySelectorAll('input')];
+          if (visible(timing) && (inputs.length !== 2 || Math.abs(inputs[0].getBoundingClientRect().left - inputs[1].getBoundingClientRect().left) > 1)) {
+            issues.push('stream-display-timing alignment');
+          }
+        }
         for (const field of page.querySelectorAll('.ui-field, .display-setting-control, .model-parameter-field, .model-parameter-stop')) {
           if (!visible(field)) continue;
           const label = field.querySelector(':scope > label, :scope > .ui-label');
@@ -274,6 +281,13 @@ export async function inspectSettingsSpacing() {
           if (visible(label) && visible(control)) {
             const a = label.getBoundingClientRect(), b = control.getBoundingClientRect();
             if (a.right > b.left && b.right > a.left && b.top <= a.bottom) issues.push('label:' + (control.id || label.htmlFor));
+          }
+          if (field.matches('.model-parameter-field') && visible(label) && visible(control)) {
+            const range = field.querySelector(':scope > input[type="range"]');
+            const a = label.getBoundingClientRect(), b = control.getBoundingClientRect();
+            if (getComputedStyle(field).display !== 'grid' || b.top < a.bottom - 1
+                || (range && (range.getBoundingClientRect().top < b.bottom - 1
+                  || range.getBoundingClientRect().width < b.width - 1))) issues.push('parameter:' + control.id);
           }
           const next = field.nextElementSibling;
           if (!visible(next) || !next.matches('.ui-field, .display-setting-control, .model-parameter-field, .model-parameter-stop')) continue;
@@ -392,6 +406,23 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
           textModelCatalogOperated &&= install.disabled && !details.textContent;
         }
         document.querySelector('[data-settings-subpage-button="runtime"]')?.click();
+        const runtimeSelector = document.querySelector('#local-runtime-backend');
+        const runtimeBackend = runtimeSelector.value;
+        const connectionBeforeRuntimeSelection = document.querySelector('#model-profile-select').value;
+        runtimeSelector.value = 'llama-cpp';
+        runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
+        const runtimeSelectionChecks = {
+          llamaVisible: !document.querySelector('[data-local-runtime-backend="llama-cpp"]').hidden,
+          koboldHidden: document.querySelector('[data-local-runtime-backend="koboldcpp"]').hidden,
+          connectionUnchanged: document.querySelector('#model-profile-select').value === connectionBeforeRuntimeSelection,
+        };
+        const runtimeSelectionIndependent = Object.values(runtimeSelectionChecks).every(Boolean);
+        const runtimeSelectionDiagnostic = !runtimeSelectionIndependent ? {
+          selector: runtimeSelector.value, status: document.querySelector('#local-runtime-active')?.textContent,
+          panels: [...document.querySelectorAll('[data-local-runtime-backend]')].map(panel => [panel.dataset.localRuntimeBackend, panel.hidden])
+        } : undefined;
+        runtimeSelector.value = 'koboldcpp';
+        runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
         const fields = ['koboldcpp-install-directory', 'koboldcpp-executable', 'koboldcpp-release-tag', 'koboldcpp-sha256'];
         const edited = fields.map((id) => {
           const field = content?.querySelector('#' + id);
@@ -413,25 +444,35 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
             for (const [details, open] of disclosures) details.open = open;
           }
         });
+        runtimeSelector.value = runtimeBackend;
+        runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
         const save = content?.querySelector('#model-settings-save-connection');
         const associated = save?.type === 'submit' && save.form === document.querySelector('#model-settings-form');
         let savedUnchanged = false;
         if (associated && edited.every(Boolean)) {
-          await waitFor(() => !save.disabled, 'connection save available');
           const before = await window.ataraxia.models.getSettings();
-          let submitted = false;
-          const recordSubmit = (event) => { if (event.submitter === save) submitted = true; };
-          save.form.addEventListener('submit', recordSubmit);
+          const select = document.querySelector('#model-profile-select');
+          const original = select.value;
+          const alternate = before.connection_profiles.find(profile => profile.id !== original);
           try {
-            save.click();
-            await waitFor(() => submitted && !save.disabled, 'connection save');
-            const status = document.querySelector('#model-settings-status').textContent;
+            if (alternate) {
+              select.value = alternate.id;
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+              const canUse = !save.disabled;
+              select.value = original;
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+              savedUnchanged = canUse && save.disabled;
+            }
             const after = await window.ataraxia.models.getSettings();
-            savedUnchanged = ['モデル設定を保存しました。次の生成から適用されます。', 'Model settings saved. They apply to the next generation.'].includes(status)
-              && JSON.stringify(before) === JSON.stringify(after);
-          } finally { save.form.removeEventListener('submit', recordSubmit); }
+            savedUnchanged &&= JSON.stringify(before) === JSON.stringify(after);
+          } finally {
+            if (select.value !== original) {
+              select.value = original;
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
         }
-        modelConnectionFields = { editedAndRestored: edited.every(Boolean), textModelCatalogOperated,
+        modelConnectionFields = { editedAndRestored: edited.every(Boolean), textModelCatalogOperated, runtimeSelectionIndependent, runtimeSelectionDiagnostic,
           saveFormAssociated: associated, savedUnchanged };
       }
     }
@@ -446,11 +487,12 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
 }
 
 export function assessGuiSettingsNavigation(result) {
-  const expected = ['display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
+  const expected = ['application', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
   return result?.restored === true && result.closed === true && result.searchGroupTransparent === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true
     && result.modelConnectionFields.textModelCatalogOperated === true
+    && result.modelConnectionFields.runtimeSelectionIndependent === true
     && result.modelConnectionFields.savedUnchanged === true
     && Array.isArray(result.pages)
     && result.pages.length === expected.length && result.pages.every((entry, index) =>

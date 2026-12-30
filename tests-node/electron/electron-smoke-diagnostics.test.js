@@ -83,6 +83,13 @@ test('通常の起動ログを失敗原因と誤認せずGUI例外を報告す�
 import { appendElectronSmokeOutput, buildElectronRuntimeSmokeArguments, buildElectronSmokeArguments, formatElectronSmokeFailure,
   summarizeGuiSmokeFailure } from '../electron-smoke-diagnostics.js';
 
+test('設定移動の失敗は省略されたページを含め失敗項目だけを診断する', () => {
+  const audit = { pages: [{ page: 'display', selected: false }], modelConnectionFields: { savedUnchanged: false }, restored: true };
+  const output = formatElectronSmokeFailure({ code: 1, stderr: 'Error: Settings navigation smoke failed: ' + JSON.stringify(audit) });
+  assert.match(output, /GUI settings navigation diagnostic:.*savedUnchanged.*display/u);
+  assert.match(summarizeGuiSmokeFailure('Electron GUI smoke failed: Settings navigation smoke failed\n' + output), /savedUnchanged/u);
+});
+
 test('配布GUI失敗時は設定検索とモデル設定の失敗項目を残す', () => {
   const startupLog = JSON.stringify({ event: 'gui-smoke-check-failed', details: {
     failedChecks: { settingsSearchWorks: false, modelSettingsSaved: false },

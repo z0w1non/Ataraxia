@@ -1,5 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { includeMissingBackendProfiles } from '../../src/domain/default-connection-profiles.js';
+const defaultConnectionProfiles = JSON.parse(readFileSync(new URL('../../config.json', import.meta.url), 'utf8')).koboldcpp.connection_profiles;
+
+test('配布既定値は先頭と選択中の接続をllama.cppに揃える', () => {
+  const config = JSON.parse(readFileSync(new URL('../../config.json', import.meta.url), 'utf8'));
+  assert.equal(config.koboldcpp.active_connection_profile_id, defaultConnectionProfiles[0].id);
+  assert.equal(defaultConnectionProfiles[0].token_count_request_format, 'llama-cpp');
+  assert.equal(config.api_type, 'llama-cpp');
+});
+
+test('不足するバックエンドの既定プロファイルだけを補い既存設定を保持する', () => {
+  const custom = { ...structuredClone(defaultConnectionProfiles.find(profile => profile.id === 'local-default')), port: 5100 };
+  const result = includeMissingBackendProfiles({ connection_profiles: [custom], active_connection_profile_id: custom.id }, defaultConnectionProfiles);
+  assert.deepEqual(result.connection_profiles[0], custom);
+  assert.equal(result.connection_profiles[1].token_count_request_format, 'llama-cpp');
+  assert.equal(result.active_connection_profile_id, custom.id);
+  assert.deepEqual(includeMissingBackendProfiles(result, defaultConnectionProfiles), result);
+});
 import os from 'node:os';
 import path from 'node:path';
 
@@ -52,19 +71,86 @@ const settings = {
   request_parameters: { max_tokens: 512, temperature: 0.4 },
 };
 
-function makeApp({ initial = settings, save = async () => undefined, onEmbeddingProfileChanged } = {}) {
+function makeApp({ initial = settings, save = async () => undefined, onEmbeddingProfileChanged, beforeBackendChange } = {}) {
   const saves = [];
   let id = 0;
   const application = createModelSettingsApplication({
     settings: structuredClone(initial),
+    defaultConnectionProfiles,
     pathApi: path,
     createId: () => `created-${++id}`,
     onEmbeddingProfileChanged,
+    beforeBackendChange,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({ json_retry_limit: 2 }, candidate),
     saveSettings: async (candidate) => { saves.push(structuredClone(candidate)); await save(candidate); },
   });
   return { application, saves };
 }
+
+test('旧接続は管理種別を移行し明示した外部接続と不整合を区別する', async () => {
+  const initial = structuredClone(settings);
+  initial.connection_profiles[1].token_count_request_format = 'llama-cpp';
+  initial.connection_profiles[1].token_count_response_field = 'tokens';
+  const { application } = makeApp({ initial });
+  assert.deepEqual(application.getSettings().connection_profiles.map(profile => profile.local_backend), ['koboldcpp', 'llama-cpp']);
+  initial.connection_profiles[1].local_backend = 'external';
+  assert.equal(makeApp({ initial }).application.getSettings().connection_profiles[1].local_backend, 'external');
+  initial.connection_profiles[1].local_backend = 'koboldcpp';
+  assert.throws(() => makeApp({ initial }), /local backend/u);
+});
+
+test('接続プロファイル群の初期化は追加・変更を除き既定の一覧と選択へ戻す', async () => {
+  const initial = { ...structuredClone(settings), connection_profiles: structuredClone(defaultConnectionProfiles),
+    active_connection_profile_id: defaultConnectionProfiles[1].id };
+  initial.connection_profiles[1].port = 9000;
+  initial.connection_profiles.push({ ...structuredClone(defaultConnectionProfiles[0]), id: 'custom-profile', name: 'Custom' });
+  const { application, saves } = makeApp({ initial });
+  await application.resetProfiles();
+  assert.deepEqual(application.getSettings().connection_profiles, defaultConnectionProfiles);
+  assert.equal(application.getSettings().active_connection_profile_id, defaultConnectionProfiles[0].id);
+  assert.equal(application.getSettings().thinking_enabled, initial.thinking_enabled);
+  assert.equal(saves.length, 1);
+});
+
+test('接続プロファイル群の初期化で停止または保存に失敗した場合は元の一覧を維持する', async () => {
+  const initial = { ...structuredClone(settings), connection_profiles: structuredClone(defaultConnectionProfiles),
+    active_connection_profile_id: defaultConnectionProfiles[1].id };
+  initial.connection_profiles[1].port = 9000;
+  const { application } = makeApp({ initial, beforeBackendChange: async () => { throw new Error('stop failed'); } });
+  const before = application.getSettings();
+  await assert.rejects(application.resetProfiles(), /stop failed/u);
+  assert.deepEqual(application.getSettings(), before);
+  const failedSave = makeApp({ initial, save: async () => { throw new Error('save failed'); } }).application;
+  const beforeSave = failedSave.getSettings();
+  await assert.rejects(failedSave.resetProfiles(), /save failed/u);
+  assert.deepEqual(failedSave.getSettings(), beforeSave);
+});
+
+test('バックエンド変更は停止完了後に保存し、停止失敗時は選択を維持する', async () => {
+  const initial = structuredClone(settings);
+  initial.connection_profiles[1].token_count_request_format = 'llama-cpp';
+  initial.connection_profiles[1].token_count_response_field = 'tokens';
+  const events = [];
+  let fail = true;
+  const { application, saves } = makeApp({ initial,
+    beforeBackendChange: async change => {
+      events.push(change);
+      if (fail) throw new Error('stop failed');
+    },
+    save: async () => { events.push('save'); },
+  });
+  await assert.rejects(application.selectConnectionProfile('local-b'), /stop failed/u);
+  assert.equal(application.getSettings().active_connection_profile_id, 'local-a');
+  assert.equal(saves.length, 0);
+  fail = false;
+  await application.selectConnectionProfile('local-b');
+  assert.deepEqual(events, [
+    { previous: 'koboldcpp', next: 'llama-cpp' },
+    { previous: 'koboldcpp', next: 'llama-cpp' }, 'save',
+  ]);
+  await application.selectConnectionProfile('local-b');
+  assert.equal(events.filter(event => event !== 'save').length, 2);
+});
 
 test('登録済み接続だけを選択し他の設定と生成条件を保持する', async () => {
   const { application, saves } = makeApp();
@@ -353,7 +439,7 @@ test('refuses selecting a main model outside the shared directory before inspect
     saveSettings: async () => { saved += 1; }, chooseModelFile: async () => path.join(nextDirectory, 'next.gguf'),
     inspectModelFile: async () => { throw new Error('unexpected inspection'); },
   });
-  await assert.rejects(app.selectModelFile(), /MODELS_DIRECTORY/u);
+  await assert.rejects(app.selectModelFile(), /model storage directory/u);
   assert.equal(saved, 0);
   assert.equal(app.getSettings().model_directory, previousDirectory);
 });
@@ -386,6 +472,7 @@ test('tests only the selected profile through the injected diagnostic port witho
   const diagnostic = structuredClone(application.getSettings().connection_profiles[1]);
   const app = createModelSettingsApplication({
     settings: structuredClone(settings), pathApi: path, createId: () => 'unused',
+    defaultConnectionProfiles,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async (candidate) => saves.push(candidate),
     diagnoseProfile: async (profile) => {
@@ -409,6 +496,7 @@ test('rejects unknown connection test profile and preserves settings when diagno
   const before = application.getSettings();
   const app = createModelSettingsApplication({
     settings: structuredClone(settings), pathApi: path, createId: () => 'unused',
+    defaultConnectionProfiles,
     resolveCompletionConfig: (candidate) => createModelCompletionConfig({}, candidate),
     saveSettings: async () => assert.fail('connection tests must not save settings'),
     diagnoseProfile: async () => { calls += 1; throw new Error('synthetic model unavailable'); },
@@ -423,13 +511,14 @@ test('exposes active profile, available profiles, parameters and thinking mode',
   const { application } = makeApp();
   assert.deepEqual(application.getSettings(), {
     active_connection_profile_id: 'local-a',
+    default_connection_profiles: defaultConnectionProfiles,
     connection_profiles: [
-      { id: 'local-a', name: 'Local A', host: '127.0.0.1', port: 5001, protocol: 'koboldcpp',
+      { id: 'local-a', name: 'Local A', host: '127.0.0.1', port: 5001, protocol: 'koboldcpp', local_backend: 'koboldcpp',
         generate_path: '/v1/chat/completions', model_id: 'model-a',
         token_count_path: '/api/extra/tokencount', token_count_request_format: 'messages',
         token_count_response_field: 'value', embedding_model_id: '', embedding_path: '/v1/embeddings',
         input_media_types: [] },
-      { id: 'local-b', name: 'Local B', host: 'localhost', port: 5002, protocol: 'openai-chat-completions',
+      { id: 'local-b', name: 'Local B', host: 'localhost', port: 5002, protocol: 'openai-chat-completions', local_backend: 'external',
         generate_path: '/v1/chat/completions', model_id: 'model-b',
         token_count_path: '/tokenize', token_count_request_format: 'messages',
         token_count_response_field: 'count', embedding_model_id: '', embedding_path: '/v1/embeddings',
@@ -480,7 +569,7 @@ test('switching local profiles preserves the selected model and applies every en
   assert.equal(config.token_count_path, '/tokenize');
   assert.equal(config.token_count_request_format, 'messages');
   assert.equal(config.token_count_response_field, 'count');
-  assert.deepEqual(application.getSettings().connection_profiles[1], initial.connection_profiles[1]);
+  assert.deepEqual(application.getSettings().connection_profiles[1], { ...initial.connection_profiles[1], local_backend: 'external' });
   assert.equal(application.getSettings().model_file, 'first.gguf');
   assert.equal(saves[0].paths.model_file, 'first.gguf');
   assert.deepEqual(saves[0].retained_setting, { source: 'user' });
@@ -504,7 +593,7 @@ test('legacy server settings receive profile defaults and survive a save as the 
   const profile = application.getSettings().connection_profiles[0];
   assert.deepEqual(profile, {
     id: 'legacy-default', name: '既定のローカル接続', host: '127.0.0.1', port: 5100,
-    protocol: 'koboldcpp', generate_path: '/v1/chat/completions', model_id: '',
+    protocol: 'koboldcpp', local_backend: 'koboldcpp', generate_path: '/v1/chat/completions', model_id: '',
     token_count_path: '/api/extra/tokencount', token_count_request_format: 'messages',
     token_count_response_field: 'value', embedding_model_id: '', embedding_path: '/v1/embeddings',
     input_media_types: [],
@@ -625,6 +714,7 @@ test('adds and edits a complete profile only after validating its tokenizer and 
     name: 'Edited local',
     token_count_request_format: 'lmstudio-sdk',
     protocol: 'openai-chat-completions',
+    local_backend: 'external',
   });
   assert.equal(edited.connection_profiles.at(-1).name, 'Edited local');
   assert.equal(edited.connection_profiles.at(-1).token_count_request_format, 'lmstudio-sdk');

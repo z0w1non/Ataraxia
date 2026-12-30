@@ -115,6 +115,22 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
   }
   return Object.freeze({
     folderId,
+    async registerGenerated(bytes, name) {
+      if (!Buffer.isBuffer(bytes) || bytes.length > 64 * 1024 * 1024 || imageType(bytes)[0] !== 'png'
+          || typeof name !== 'string' || !name.trim() || name.length > 200) throw new TypeError('Invalid generated background.');
+      const id = digest(bytes), target = pathApi.join(directory, id + '--managed--.png');
+      const output = writePngMetadata(bytes, { kind: 'background', id, name: name.trim() });
+      await fileSystem.mkdir(directory, { recursive: true });
+      try { await fileSystem.writeFile(target, output, { flag: 'wx' }); }
+      catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        const existing = await fileSystem.lstat(target);
+        if (!existing.isFile() || existing.isSymbolicLink()) throw new TypeError('Invalid background target.');
+        const metadata = readPngMetadata(await fileSystem.readFile(target));
+        if (metadata?.kind !== 'background' || metadata.id !== id) throw new TypeError('Conflicting background target.');
+      }
+      return id;
+    },
     async migrateLegacy(legacyDirectory) {
       if (pathApi.resolve(legacyDirectory) === pathApi.resolve(directory)) return;
       const marker = pathApi.join(directory, '.legacy-imported');

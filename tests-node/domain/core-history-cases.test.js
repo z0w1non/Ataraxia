@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coreHistoryCases } from '../../scripts/core-history-cases.js';
+import { coreHistoryCases, coreLongHistoryCases } from '../../scripts/core-history-cases.js';
+
+test('長い履歴の評価は訂正、検証条件、役柄を離れた発言から参照する', () => {
+  const cases = coreLongHistoryCases();
+  assert.deepEqual(cases.map(item => item.intent), ['reference', 'verification', 'roleplay', 'reference']);
+  for (const item of cases) {
+    assert.ok(item.conversationMessages.length > 20);
+    assert.ok(JSON.stringify(item.conversationMessages).length > 3000);
+    assert.ok(item.conversationMessages.every(message => ['user', 'assistant'].includes(message.role)));
+  }
+  assert.ok(cases[2].config.roleplay.character.name);
+});
 import { getConversationContextMessages } from '../../src/domain/conversation-context.js';
 import { getVerificationCriteria, checkVerificationEvidence } from '../../src/domain/verification-criteria.js';
 import { createVerifierOutputSchema, normalizeVerifierCriterionEvidence } from '../../src/domain/verifier-output-schema.js';

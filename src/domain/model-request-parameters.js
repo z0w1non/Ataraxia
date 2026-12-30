@@ -1,3 +1,5 @@
+import { resolveProfileBackend } from './default-connection-profiles.js';
+
 export const MODEL_REQUEST_PARAMETER_RULES = Object.freeze({
   context_size: Object.freeze({ min: 1024, max: 16384, step: 256 }),
   max_tokens: Object.freeze({ min: 1, max: 16384, step: 1 }),
@@ -10,9 +12,17 @@ export const MODEL_REQUEST_PARAMETER_RULES = Object.freeze({
   seed: Object.freeze({ min: -1, max: 2_147_483_647, step: 1 }),
 });
 
+// 自動シードは自動のまま、固定シードだけを再試行用にずらす。
+export function offsetModelSeed(parameters, offset = 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2_147_483_647) throw new RangeError('Invalid seed offset.');
+  const seed = parameters?.seed;
+  if (!offset || !Number.isSafeInteger(seed) || seed < 0 || seed > 2_147_483_647) return parameters;
+  return { ...parameters, seed: (seed + offset) % 2_147_483_648 };
+}
+
 export function completionWireRequest(config, request) {
   const { context_size: _contextSize, ...body } = request;
-  if (config.protocol === 'openai-chat-completions' && config.token_count_request_format === 'llama-cpp'
+  if (config.protocol === 'openai-chat-completions' && resolveProfileBackend(config) === 'llama-cpp'
       && Object.hasOwn(body, 'repetition_penalty')) {
     body.repeat_penalty = body.repetition_penalty;
     delete body.repetition_penalty;

@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from '../scripts/model-storage-directory.js';
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -18,7 +19,7 @@ const configDirectory = path.join(process.env.APPDATA, 'Ataraxia');
 const config = JSON.parse((await readFile(path.join(configDirectory, 'config.json'), 'utf8')).replace(/^\uFEFF/u, ''));
 const model = path.resolve(config.koboldcpp.paths.model_file);
 const executable = path.resolve(configDirectory, config.koboldcpp.paths.executable);
-const modelRoot = path.resolve(process.env.MODELS_DIRECTORY);
+const modelRoot = path.resolve(readModelStorageDirectory());
 const relative = path.relative(modelRoot, model);
 assert(relative && !relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative));
 assert.equal(path.extname(model).toLowerCase(), '.gguf');

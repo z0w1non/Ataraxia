@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { createReadStream } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -48,7 +49,7 @@ function parse(response) {
   return JSON.parse(content.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/giu, ''));
 }
 try {
-  const model = await realpath(path.join(process.env.MODELS_DIRECTORY, 'LLM/GGUF/Text/Gemma-4/Base/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf'));
+  const model = await realpath(path.join(readModelStorageDirectory(), 'LLM/GGUF/Text/Gemma-4/Base/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf'));
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(model, { signal })) hash.update(chunk);
   if (hash.digest('hex') !== 'cc9ff072e0a8203429ed854e6662c17a6c2bc1e5dca5b475dd4736caaacbc165') throw new Error('Model fingerprint changed.');

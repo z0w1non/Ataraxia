@@ -2,10 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createComfyLtxWorkflow, validateLtxVideoRequest } from '../../src/domain/comfy-video-workflow.js';
 import { createComfyLipSyncWorkflow, trimLipSyncAudio } from '../../src/domain/comfy-lip-sync-workflow.js';
+import { createComfyWanVideoWorkflow } from '../../src/domain/comfy-wan-video-workflow.js';
 
 const request = { prompt: 'A quiet lake', negative: '', width: 512, height: 320, frames: 17, steps: 8, seed: 123, cfg: 3 };
 const assets = { checkpoint: 'a'.repeat(64) + '.safetensors', textEncoder: 'b'.repeat(64) + '.safetensors',
   prefix: 'ataraxia-12345678-1234-4234-8234-123456789abc' };
+
+test('Wan 2.2 は開始画像を任意に使い固定ノードと検証済み資産を接続する', () => {
+  const wan = { ...request, modelId: 'wan22-ti2v-5b' };
+  const files = { ...assets, vae: 'c'.repeat(64) + '.safetensors' };
+  const graph = createComfyWanVideoWorkflow(wan, files);
+  assert.equal(graph['1'].class_type, 'UNETLoader');
+  assert.equal(graph['2'].inputs.type, 'wan');
+  assert.equal(graph['5'].inputs.vae_name, files.vae);
+  assert.equal(graph['6'].class_type, 'Wan22ImageToVideoLatent');
+  assert.equal(graph['6'].inputs.start_image, undefined);
+  assert.deepEqual(graph['7'].inputs.images, ['10', 0]);
+  const image = createComfyWanVideoWorkflow(wan, { ...files, referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' });
+  assert.deepEqual(image['6'].inputs.start_image, ['12', 0]);
+  assert.equal(validateLtxVideoRequest(wan).modelId, wan.modelId);
+  for (const change of [{ modelId: 'unknown' }, { endImage: {} }, { transform: {} }, { lipSync: {} }]) {
+    assert.throws(() => validateLtxVideoRequest({ ...wan, ...change }));
+  }
+  assert.throws(() => createComfyWanVideoWorkflow(wan, { ...files, vae: '../vae' }));
+  assert.throws(() => createComfyWanVideoWorkflow(wan, { ...files, endReferenceName: 'x' }));
+});
 
 test('LTX 動画構造は固定ノードと検証済みモデルだけを使う', () => {
   const graph = createComfyLtxWorkflow(request, assets);

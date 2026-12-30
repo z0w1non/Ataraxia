@@ -36,6 +36,15 @@ function fixture({ ready = true, onStatusChanged, readiness, stop } = {}) {
   return { app, events, logs, exit: (...args) => exits?.(...args) };
 }
 
+test('準備済みの所有プロセスだけが起動ファイル名を公開する', async () => {
+  const { app, exit } = fixture();
+  assert.equal(app.getOwnedModelIdentity(), null);
+  await app.start();
+  assert.deepEqual(app.getOwnedModelIdentity(), { host: '127.0.0.1', port: 5001, model_id: 'model.gguf' });
+  exit(0);
+  assert.equal(app.getOwnedModelIdentity(), null);
+});
+
 test('実行中の読取検査は所有プロセスの準備確認を再実行し停止中は拒否する', async () => {
   let probes = 0;
   const { app, events } = fixture({ readiness: async () => {

@@ -59,14 +59,16 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
     trusted(event);
     if (active && active.token === token) active.controller.abort();
   });
-  ipcMain.handle('ataraxia:media-assets:register', async (event, requestedId) => {
+  ipcMain.handle('ataraxia:media-assets:register', async (event, requestedId, select = false) => {
     trusted(event);
     const model = mediaModelAssets.find(item => item.id === requestedId && ['transcription', 'embedding'].includes(item.kind));
     if (!model || typeof registerModel !== 'function') throw new TypeError('Unsupported model registration.');
     if (active) throw new Error('Media asset installation is active.');
     const installed = await installer.inspect(model.id);
     if (!installed) throw new Error('Model is not installed.');
-    return registerModel(model.kind, installed.directory);
+    return select === true
+      ? registerModel(model.kind, installed.directory, { select: true, file: resolveManagedMediaAsset(model.id).entry })
+      : registerModel(model.kind, installed.directory);
   });
   return () => {
     active?.controller.abort();

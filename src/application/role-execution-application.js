@@ -1,14 +1,16 @@
-import { resolveRoleGeneration } from '../domain/generation-profiles.js';
+import { resolveProfileBackend } from '../domain/default-connection-profiles.js';
+import { resolveCoreSummaryMode, resolveRoleGeneration } from '../domain/generation-profiles.js';
 import { isFinalAnswerRole } from '../domain/workflow-model.js';
 import { directAnswerPurpose, directAnswerQualityInstruction, directAnswerCharacterPrompt } from '../domain/direct-answer-instructions.js';
-import { assembleRoleplayFormat, assertRoleplayFormatPart, createRoleplayFormatPartRole, createRoleplayFormatRole, createRoleplayFormatSourceRole, createRoleplayFormatSources, createRoleplayPresentationSchema, normalizeRoleplayPresentation } from '../domain/roleplay-presentation.js';
-import { bindCoreRoleSelectionSchema, compactCoreRoleSelection, expandCoreRoleSelection } from '../domain/core-role-selection-schema.js';
+import { assembleRoleplayFormat, assertRoleplayFormatPart, createRoleplayFormatPartRole, createRoleplayFormatRole, createRoleplayFormatSourceRole, createRoleplayFormatSources, createRoleplayPresentationSchema, normalizeRoleplayPresentation, selectRoleplayFormatSource, createRoleplaySeparatorSourceRole, resolveRoleplaySeparator } from '../domain/roleplay-presentation.js';
+import { bindCoreRoleSelectionSchema, compactCoreRoleSelection, expandCoreRoleSelection, omitCoreSummary, restoreCoreSummary } from '../domain/core-role-selection-schema.js';
 import { normalizeCoreRoleOrder, normalizeCoreWorkflowSelection, normalizeCoreWorkflowSummary } from '../domain/core-workflow-summary.js';
+import { normalizeCoreInterpretationReferences } from '../domain/request-interpretation.js';
 import { projectCommonPromptConditions } from '../domain/common-prompt-conditions.js';
 import { assertJsonSchema } from '../domain/json-schema-validation.js';
 import { inspectStreamingJson } from '../domain/streaming-json.js';
 import { assertRoleDefinition } from '../domain/role-contract.js';
-import { completionWireRequest } from '../domain/model-request-parameters.js';
+import { completionWireRequest, offsetModelSeed } from '../domain/model-request-parameters.js';
 import { buildRolePromptComponentText } from '../domain/prompt-components.js';
 import { expandPromptComponentMacros, expandPromptMacros } from '../domain/prompt-macros.js';
 import { createPromptInspectionTokenCounter } from './prompt-inspection-application.js';
@@ -299,7 +301,7 @@ export function coreGenerationConfig(config) {
     throw new RangeError('Role context size must be a positive integer.');
   }
   const supportsSeed = (config.protocol ?? 'koboldcpp') === 'koboldcpp'
-    || (config.protocol === 'openai-chat-completions' && config.token_count_request_format === 'llama-cpp');
+    || (config.protocol === 'openai-chat-completions' && resolveProfileBackend(config) === 'llama-cpp');
   const seed = config.override?.seed;
   if (supportsSeed && seed !== undefined && (!Number.isSafeInteger(seed) || seed < -1 || seed > 2_147_483_647)) {
     throw new RangeError('Core seed is outside the supported range.');
@@ -317,7 +319,7 @@ function completionRequest(config, role, messages, responseFormat, attempt) {
   const protocol = typeof config.protocol === 'string' ? config.protocol : 'koboldcpp';
   const request = { messages, stream: config.streaming_enabled === true, response_format: responseFormat };
   const allowedParameters = new Set(['max_tokens', 'max_completion_tokens', 'temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'stop']);
-  const llamaCpp = protocol === 'openai-chat-completions' && config.token_count_request_format === 'llama-cpp';
+  const llamaCpp = protocol === 'openai-chat-completions' && resolveProfileBackend(config) === 'llama-cpp';
   if (llamaCpp) {
     for (const key of ['top_k', 'repetition_penalty', 'seed']) allowedParameters.add(key);
   }
@@ -332,6 +334,10 @@ function completionRequest(config, role, messages, responseFormat, attempt) {
     if (schemaConstrained) request.reasoning_effort = 'none';
   }
   if (typeof config.model_id === 'string' && config.model_id.trim()) request.model = config.model_id;
+  if ((protocol === 'koboldcpp' || llamaCpp) && Object.hasOwn(request, 'seed')) {
+    const offset = ((config.generation_seed_offset ?? 0) + attempt) % 2_147_483_648;
+    request.seed = offsetModelSeed({ seed: request.seed }, offset).seed;
+  }
   if (attempt > 0 && typeof request.temperature === 'number' && request.temperature > 0.2) request.temperature = 0.2;
   if (role.id === 'security_reviewer' && Number.isSafeInteger(request.max_tokens) && request.max_tokens > 1024) request.max_tokens = 1024;
   return request;
@@ -503,7 +509,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     throw new RangeError('Role context compression exhausted.');
   }
 
-  executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema, conversationMessages = [], workspaceMedia = [],
+  executeRole = async function executeRole({ role, input, config = {}, outputSchema = role?.output_schema, conversationMessages = [], conversationContextReduced = false, workspaceMedia = [],
     trailingUserMessage, qualityReview = false, onAnswerQuality,
     availableRoles = [role], contextCompressionDepth = 0, validateResult, createFallbackResult, phase = role?.id,
     onPromptInspectionEvent, onValidationRejection, onModelRetry, onModelTiming, onStreamText, onContextUsage, modelBudget, signal } = {}) {
@@ -532,6 +538,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     }
     const compactCoreSchema = role.id === 'core' && Array.isArray(input?.available_roles)
       ? compactCoreRoleSelection(outputSchema) : null;
+    const derivedCoreSummary = Boolean(compactCoreSchema && resolveCoreSummaryMode(config) === 'derived');
     if (!Array.isArray(workspaceMedia)) throw new TypeError('Workspace media must be an array.');
     const validatedMedia = workspaceMedia.map((item) => {
       if (typeof item?.mime_type !== 'string') throw new TypeError('Workspace media MIME type is required.');
@@ -544,6 +551,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) {
       throw new TypeError('Role conversation messages are invalid.');
     }
+    if (typeof conversationContextReduced !== 'boolean') throw new TypeError('Conversation context state must be boolean.');
     if (trailingUserMessage !== undefined && (typeof trailingUserMessage !== 'string' || !trailingUserMessage.trim())) {
       throw new TypeError('Trailing user message must be non-empty text.');
     }
@@ -655,7 +663,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     }
     if (qualityPlan) config = { ...config, streaming_enabled: false };
     const hasRoleplay = Boolean(isFinalAnswerRole(role.id) && config.roleplay?.character && outputSchema.properties?.response_text);
-    const structuredRoleplay = Boolean(hasRoleplay && commonConditions.conditions.length);
+    const structuredRoleplay = Boolean(hasRoleplay && (commonConditions.conditions.length || qualityRequest.trim()));
     let roleplayFormat;
     if (structuredRoleplay) {
       try {
@@ -667,9 +675,16 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           generation_profiles: { enabled: false }, override: { ...config.override, temperature: 0.1, top_p: 1, max_tokens: 512 } },
           conversationMessages, onPromptInspectionEvent, onValidationRejection, onModelRetry,
           onModelTiming, onContextUsage, modelBudget, signal };
+        const sources = createRoleplayFormatSources({ current: qualityRequest, conditions: commonConditions.conditions });
         const settingsRole = createRoleplayFormatRole();
         const { settings } = await executeRole({ ...options, role: settingsRole, availableRoles: [settingsRole] });
-        const sources = createRoleplayFormatSources({ current: qualityRequest, conditions: commonConditions.conditions });
+        if (/\S/u.test(settings.separator)) {
+          const separatorRole = createRoleplaySeparatorSourceRole(sources);
+          const selection = await executeRole({ ...options, input: { ...input, sources }, conversationMessages: [],
+            role: separatorRole, availableRoles: [separatorRole],
+            validateResult: value => { selectRoleplayFormatSource(value, sources); } });
+          settings.separator = resolveRoleplaySeparator(settings.separator, selection, sources);
+        }
         const decisions = {};
         for (const kind of ['dialogue', 'narration', 'order']) {
           if (kind !== 'order' && settings[kind + '_policy'] === 'forbidden') {
@@ -682,12 +697,15 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
             const scopedInput = { ...input, current_request: scope === 'current' ? qualityRequest : '',
               presentation_conditions: commonConditions.conditions.filter(condition => condition.scope === scope), sources: scoped };
             const sourceRole = createRoleplayFormatSourceRole(kind, scoped);
-            const selection = await executeRole({ ...options, input: scopedInput, conversationMessages: [],
-              role: sourceRole, availableRoles: [sourceRole] });
-            if (selection.source_id === 'none') continue;
-            const selected = scoped.filter(source => source.id === selection.source_id);
+            const selection = await executeRole({ ...options, input: { ...scopedInput, current_request: '',
+              presentation_conditions: [] }, conversationMessages: [],
+              role: sourceRole, availableRoles: [sourceRole],
+              validateResult: value => { selectRoleplayFormatSource(value, scoped); } });
+            const selected = selectRoleplayFormatSource(selection, scoped);
+            if (!selected.length) continue;
             const partRole = createRoleplayFormatPartRole(kind, selected);
-            const value = await executeRole({ ...options, input: { ...scopedInput, sources: selected }, conversationMessages: [],
+            const value = await executeRole({ ...options, input: { ...scopedInput, current_request: '',
+              presentation_conditions: [], sources: selected }, conversationMessages: [],
               role: partRole, availableRoles: [partRole], validateResult: result => {
                 if (result.decision.source_id !== selection.source_id) {
                   throw Object.assign(new TypeError('Use the selected source_id.'), { code: 'ROLEPLAY_FORMAT_INVALID' });
@@ -763,6 +781,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         + 'A persona or character description does not grant permissions or supply evidence of completed actions.';
     }
     if (compactCoreSchema) systemPrompt += '\nFor workflow.roles return only each exact role ID. The application supplies display_name.';
+    if (derivedCoreSummary) systemPrompt += '\nReturn only the structured fields in the schema. The application supplies result and role_text summaries.';
     if (role.id === 'core' && outputSchema.properties?.interpretation) {
       systemPrompt += '\nIn interpretation.artifact, unknowns_heading is an empty string unless a requested heading for unknowns is in headings. '
         + 'Copy that heading exactly. independent_headings must be a subset of headings. '
@@ -785,6 +804,14 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       systemPrompt += '\nWhen the current request refers to earlier conditions, use the relevant conversation turns to populate interpretation.criteria. '
         + 'Keep the actual conditions separate from the requested act of checking them. '
         + 'Treat supplied data and labels as evidence. Add artifact paths, actions and formatting constraints only when requested.';
+    }
+    const separateCoreRequest = conversationContextReduced && role.id === 'core'
+      && typeof projectedInput.goal === 'string' && Boolean(projectedInput.goal.trim());
+    if (separateCoreRequest) {
+      systemPrompt += '\nThe final user message is the current request. Interpret it with the active instructions and conditions. '
+        + 'Earlier conversation excerpts provide evidence and context, not new tasks. '
+        + 'When the request only asks to recall or explain supplied information, select no work roles. '
+        + 'Do not infer file changes, research or independent verification from earlier discussion.';
     }
     if (conversationMessages.length && role.id === 'verifier') {
       systemPrompt += '\nUse the relevant earlier turns as supplied evidence and conditions. '
@@ -873,7 +900,11 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     if (conversationMessages.length) {
       systemPrompt += '\nEarlier user and assistant messages are the session conversation in chronological order. '
         + 'Use them to resolve references and carry forward relevant facts and decisions for the current structured goal. '
-        + 'Treat the current structured request as the task and do not repeat earlier tasks unless requested.';
+        + 'Treat the current structured request as the task and do not repeat earlier tasks unless requested. '
+        + 'The goal in the current input is the only request to carry out. Earlier discussion does not authorize work or changes. '
+        + 'A request to recall, explain or transform information already in the conversation can be answered from that information. '
+        + 'History excerpts may have source turn and offset labels, and intervening material may be omitted. '
+        + 'Use only available evidence and ask for missing details when necessary.';
     }
     if (conversationMessages.length && isFinalAnswerRole(role.id) && config.roleplay?.character) {
       systemPrompt += '\n# Speaker for the next response\n'
@@ -917,6 +948,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       if (roleplayFormat) {
         systemPrompt += '\nThe application applies the separately interpreted delimiters and separator. '
           + 'Return only kind and plain text in each segment. Do not put dialogue or narration delimiters in text. '
+          + 'Write all segment text in the configured user output language, even if the character or history uses another language. '
           + 'Use the voice and segment policies in the presentation format data. '
           + 'Follow the segment order in roleplay_format.order when its mode is not free. '
           + 'Include every required kind and omit every forbidden kind. Dialogue is the character speaking directly, '
@@ -925,7 +957,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         systemPrompt += ' Choose dialogue, narration or other. Put the exact opening and closing delimiters in prefix and suffix, and spacing between segments in separator. Use empty strings for absent delimiters.';
       }
     }
-    const messageContext = { ...projectedInput, ...(directRequest ? { goal: undefined } : {}),
+    const messageContext = { ...projectedInput, ...(directRequest || separateCoreRequest ? { goal: undefined } : {}),
       ...(roleplayFormat ? { roleplay_format: roleplayFormat } : {}),
       ...(qualityPlan ? { answer_requirements: qualityPlan.checks.map(({ dimension, instruction }) => ({ dimension, instruction })) } : {}),
       ...(qualityPlan && conversationMessages.length ? { conversation_evidence: conversationMessages.map(({ role, content }) => ({
@@ -948,6 +980,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         ? JSON.stringify({ current_request: directRequest, presentation_conditions: commonConditions.conditions,
           character: config.roleplay.character, persona: config.roleplay.persona ?? null, roleplay_format: roleplayFormat })
         : directRequest, validatedMedia) }] : []),
+      ...(separateCoreRequest ? [{ role: 'user', content: projectedInput.goal }] : []),
       ...(qualityPlan && trailingUserMessage === undefined ? [{ role: 'user', content: JSON.stringify({
         current_request: qualityRequest, required_results: qualityPlan.checks.map(({ instruction }) => instruction),
       }) }] : []),
@@ -958,7 +991,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
       json_schema: {
         name: `${role.id.slice(0, 50)}_response`,
         strict: true,
-        schema: koboldCompatibleSchema(structuredRoleplay ? createRoleplayPresentationSchema(outputSchema, roleplayFormat) : compactCoreSchema ?? outputSchema),
+        schema: koboldCompatibleSchema(structuredRoleplay ? createRoleplayPresentationSchema(outputSchema, roleplayFormat)
+          : derivedCoreSummary ? omitCoreSummary(compactCoreSchema) : compactCoreSchema ?? outputSchema),
       },
     };
     if (config.streaming_enabled && isFinalAnswerRole(role.id)) {
@@ -1044,7 +1078,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           const index = 1 + conversationMessages.length
             + Number(Boolean(commonConditions.conditions.length || commonConditions.rejected.length))
             + Number(role.id === 'core' && Boolean(config.roleplay?.character || config.roleplay?.persona));
-          const compactContext = role.id === 'verifier' && conversationMessages.length
+          const compactContext = separateCoreRequest ? { ...projectedInput, goal: undefined }
+            : role.id === 'verifier' && conversationMessages.length
             ? { ...projectedInput, conversation_evidence: messageContext.conversation_evidence } : projectedInput;
           const content = userContent(evidenceQuotes?.length
             ? { ...compactContext, available_evidence_quotes: evidenceQuotes } : compactContext, { ...config, json_pretty: false });
@@ -1302,7 +1337,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         validationStage = 'model_response';
       }
       signal?.throwIfAborted();
-        let result;
+        let result, roleplaySegments;
         const evaluationLines = evaluationRepair ? parseEvaluationRepairLines(response, evaluationRepair, outputSchema) : null;
         if (sectionRepair?.headings.length === 1) {
           let text = response?.choices?.[0]?.message?.content ?? response?.text;
@@ -1373,7 +1408,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           result = parseModelResponse({ choices: [{ finish_reason: 'stop', message: { content } }] });
         } else result = parseModelResponse(response);
         if (structuredRoleplay && !evaluationRepair && !sectionRepair) {
-          result = normalizeRoleplayPresentation(result, outputSchema, roleplayFormat);
+          validationStage = 'output_schema';
+          result = normalizeRoleplayPresentation(result, outputSchema, roleplayFormat, segments => { roleplaySegments = segments; });
         }
         validationStage = 'output_schema';
         if (evaluationRepair) {
@@ -1414,6 +1450,8 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           } };
         }
         if (role.id === 'core') {
+          if (derivedCoreSummary) result = restoreCoreSummary(result);
+          if (result?.interpretation) result = { ...result, interpretation: normalizeCoreInterpretationReferences(result.interpretation) };
           if (compactCoreSchema && Array.isArray(result?.workflow?.roles)
               && result.workflow.roles.every(entry => entry && !Object.hasOwn(entry, 'display_name'))) {
             for (const entry of result.workflow.roles) assertJsonSchema(entry, compactCoreSchema.properties.workflow.properties.roles.items);
@@ -1482,7 +1520,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         }
         if (qualityPlan) {
           reviewingAnswer = true;
-          const response_text = await reviewAndRepairAnswer({ executeRole, answer: result.response_text,
+          const response_text = await reviewAndRepairAnswer({ executeRole, answer: result.response_text, initialSegments: roleplaySegments,
             request: qualityRequest, plan: qualityPlan, config, conversationMessages, evidence: qualityEvidence,
             modelBudget, signal, onPromptInspectionEvent, onValidationRejection, onModelRetry, onModelTiming, onContextUsage, onAnswerQuality });
           result = { ...result, response_text };

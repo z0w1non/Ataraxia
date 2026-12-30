@@ -26,3 +26,18 @@ test('背景の階層設定は明示的な背景なしと継承を区別し、�
   await assert.rejects(app.setScoped({ context: { project: 'p' }, scope: 'session', expected: null, value: none }));
   await assert.rejects(app.setScoped({ context, scope: 'session', expected: null, value: { ...none, image: '../private' } }));
 });
+
+test('実行中の背景設定は専用の更新経路を使用し、競合を検出する', async () => {
+  let session = {}, workflowWrites = 0;
+  const app = createScopedBackgroundSelection({
+    getGlobal: () => ({ image: '', view: defaultBackgroundView(), folders: [] }),
+    readProject: async () => ({}), readSession: async () => session,
+    mutateSession: async () => { throw new Error('idle-only'); },
+    mutateWorkflowSession: async (_, __, update) => { workflowWrites++; session = update(session); },
+    list: async () => [], readMedia: async () => '', folderId: x => x,
+  });
+  const context = { project: 'p', session: 's' }, value = { ...defaultBackgroundView(), image: '' };
+  await app.setWorkflowScoped({ context, scope: 'session', expected: null, value });
+  await assert.rejects(app.setWorkflowScoped({ context, scope: 'session', expected: null, value }), { code: 'BACKGROUND_SELECTION_STALE' });
+  assert.equal(workflowWrites, 2);
+});

@@ -1,5 +1,6 @@
 import { validateLtxVideoRequest } from '../domain/comfy-video-workflow.js';
 import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
+import { connectAdditionalLoras } from './additional-loras-ui.js';
 
 export async function loadVideoSourcePages(readPage, pageSize) {
   if (typeof readPage !== 'function' || ![50, 100].includes(pageSize)) throw new TypeError('Invalid media page size.');
@@ -16,8 +17,9 @@ export async function loadVideoSourcePages(readPage, pageSize) {
   throw new Error('Media source list exceeds the supported size.');
 }
 
-export function connectVideoGeneration({ document, api, format, getOriginSession = () => null,
+export function connectVideoGeneration({ document, api, format, listModels, getOriginSession = () => null,
   scheduleInterval = setInterval, cancelInterval = clearInterval }) {
+  const model = document.querySelector('#video-generation-model');
   const controls = {
     'form': document.querySelector('#video-generation-form'),
     'prompt': document.querySelector('#video-generation-prompt'),
@@ -50,18 +52,44 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
   let jobs = new Map(), jobRevision = 0, jobPoll = null, pollingJobs = false;
   const images = new Map(), videos = new Map(), audios = new Map(), recipes = new Map(), transforms = new Map(), sources = new Map(), lipSyncRecipes = new Set();
   let busy = false, disposed = false;
+  const loraSelect = document.querySelector('#video-generation-lora');
+  const loras = connectAdditionalLoras({ document, primary: loraSelect,
+    strength: document.querySelector('#video-generation-lora-strength'),
+    add: document.querySelector('#video-generation-lora-add'), container: document.querySelector('#video-generation-lora-list'), format });
+  async function refreshLoras() {
+    if (!loras || typeof listModels !== 'function') return;
+    try {
+      const models = await listModels();
+      if (disposed) return;
+      const previous = loraSelect.value;
+      const none = document.createElement('option'); none.value = ''; none.textContent = format('gui_generated_image_no_lora');
+      loraSelect.replaceChildren(none, ...models.filter(item => item.capabilities?.includes('video-lora')).map(item => {
+        const option = document.createElement('option'); option.value = item.id; option.textContent = item.label + ' / ' + item.version; return option;
+      }));
+      if ([...loraSelect.options].some(option => option.value === previous)) loraSelect.value = previous;
+      loras.setModels(models.filter(item => item.capabilities?.includes('video-lora')));
+      update();
+    } catch { if (!disposed) elements.status.textContent = format('gui_agent_media_lora_failed'); }
+  }
   const update = () => {
+    loras?.setBusy(busy);
+    if (loraSelect) loraSelect.disabled = busy;
+    const strength = document.querySelector('#video-generation-lora-strength');
+    if (strength) strength.disabled = busy || !loraSelect?.value;
     for (const key of names.filter(key => !['form', 'status', 'cancel'].includes(key))) elements[key].disabled = busy;
     const selectedJob = jobs.get(jobList?.value);
     elements.cancel.disabled = !busy && !['queued', 'running'].includes(selectedJob?.status);
     const lipSync = Boolean(elements['lip-sync'].checked);
-    elements.transform.disabled = busy || lipSync;
+    const wan = model?.value === 'wan22-ti2v-5b';
+    if (model) model.disabled = busy || lipSync;
+    elements['lip-sync'].disabled = busy || wan;
+    elements.transform.disabled = busy || lipSync || wan;
     elements.audio.disabled = busy || !lipSync;
     elements.video.disabled = busy || lipSync;
     elements.steps.disabled = elements.cfg.disabled = busy || lipSync;
     elements.start.disabled = elements.strength.disabled = busy || !elements.transform.checked;
     elements.image.disabled = busy || Boolean(elements.transform.checked);
-    elements['end-image'].disabled = busy || Boolean(elements.transform.checked) || lipSync;
+    elements['end-image'].disabled = busy || Boolean(elements.transform.checked) || lipSync || wan;
     elements.run.disabled = busy || (Boolean(elements.transform.checked) && !videos.has(elements.video.value))
       || (lipSync && (!images.has(elements.image.value) || !audios.has(elements.audio.value)));
     if (reuse) reuse.disabled = busy || !recipes.has(elements.video.value);
@@ -106,6 +134,7 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
     }
   };
   const load = perform(async () => {
+    await refreshLoras();
     const records = await loadVideoSourcePages(api.images, 100); images.clear();
     for (const ref of records) images.set(ref.id, ref);
     for (const select of [elements.image, elements['end-image']]) {
@@ -147,7 +176,10 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
     elements.status.textContent = format('gui_video_generate_loaded');
   });
   const run = perform(async () => {
-    const request = { prompt: elements.prompt.value, negative: elements.negative.value };
+    const request = { prompt: elements.prompt.value, negative: elements.negative.value,
+      ...(model?.value ? { modelId: model.value } : {}) };
+    const selectedLoras = loras?.read() ?? [];
+    if (selectedLoras.length) request.loras = selectedLoras;
     for (const key of ['width', 'height', 'frames', 'steps', 'seed', 'cfg']) request[key] = Number(elements[key].value);
     const settings = validateLtxVideoRequest(request);
     const transforming = Boolean(elements.transform.checked);
@@ -179,6 +211,8 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
     const id = elements.video.value, settings = recipes.get(id);
     if (busy || !settings) return;
     for (const key of ['prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg']) elements[key].value = String(settings[key]);
+    if (model) model.value = settings.modelId ?? '';
+    loras?.set(settings.loras ?? []);
     const transform = transforms.get(id), original = sources.get(id) ?? {};
     for (const key of ['image', 'video', 'end-image']) elements[key].value = '';
     elements.image.value = original.image?.id ?? '';
@@ -199,18 +233,31 @@ export function connectVideoGeneration({ document, api, format, getOriginSession
   elements.transform.addEventListener('change', update);
   const onLipSync = () => {
     if (elements['lip-sync'].checked) {
+      if (model) model.value = '';
       elements.transform.checked = false; elements['end-image'].value = ''; elements.video.value = '';
       elements.steps.value = '8'; elements.cfg.value = '1';
     }
     update();
   };
+  const onModel = () => {
+    if (model?.value === 'wan22-ti2v-5b') {
+      elements.transform.checked = false; elements['lip-sync'].checked = false; elements['end-image'].value = '';
+    }
+    update();
+  };
+  model?.addEventListener('change', onModel);
+  loraSelect?.addEventListener('change', update);
   elements['lip-sync'].addEventListener('change', onLipSync);
   elements.image.addEventListener('change', update);
   elements.audio.addEventListener('change', update);
   for (const [element, event, fn] of handlers) element.addEventListener(event, fn);
   update();
+  void refreshLoras();
   return () => {
     disposed = true;
+    loras?.dispose();
+    loraSelect?.removeEventListener('change', update);
+    model?.removeEventListener('change', onModel);
     if (jobPoll !== null) cancelInterval(jobPoll);
     reuse?.removeEventListener('click', restore);
     jobList?.removeEventListener('change', update);

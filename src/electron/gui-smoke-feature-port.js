@@ -177,15 +177,14 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
             const reason = message.includes('Synthetic settings operation did not complete.') ? 'configurationWaitTimeout'
               : message.includes('Synthetic settings control is unavailable:') ? 'configurationControlUnavailable'
               : message.includes('設定確認の値が一致しません。') ? 'configurationReviewMismatch' : null;
-            const phase = message.match(/\[(review-open|review-cancel|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)\]/u)?.[1];
+            const phase = message.match(/\[(review-open|review-cancel|navigation-(?:cancel|discard|save)|field-save-\d{1,2}|field-restore-\d{1,2}|invalid-identifier-\d{1,2}|invalid-indent|reset|api|parameters)\]/u)?.[1];
             return { passed: false, failedChecks: ['configurationException', ...(reason ? [reason] : []),
               ...(phase ? ['configurationWaitPhase-' + phase] : [])] };
           }
           const persisted = await verifyConfiguration(window);
           const checks = { configurationOperations: result.passed, persisted,
-            reviewValues: result.reviewValues, reviewDefaultSelected: result.reviewDefaultSelected,
-            reviewCancelPreserved: result.reviewCancelPreserved, reviewScopeShown: result.reviewScopeShown,
-            reviewSaved: result.reviewSaved, resetCancelledUnchanged: result.resetCancelledUnchanged,
+            directChangeNoDialog: result.directChangeNoDialog, directChangeSaved: result.directChangeSaved,
+            directChangeRestored: result.directChangeRestored, resetCancelledUnchanged: result.resetCancelledUnchanged,
             apiTypeRejected: result.apiTypeRejected };
           return { passed: result.passed && persisted, failedChecks: Object.keys(checks).filter((key) => checks[key] !== true) };
         }
@@ -227,8 +226,10 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
         case 'text-model-acquisition': {
           await selectTab('model-connection');
           const text = await call(inspectTextModelAcquisition, waitForGuiDomState);
+          await selectTab('media-generation');
+          await execute("document.querySelector('[data-settings-subpage-button=\"media-models\"]').click(); true");
           const media = await call(inspectMediaModelAcquisition, waitForGuiDomState);
-          return { passed: text.passed && media.passed };
+          return { passed: text.passed && media.passed, failedChecks: text.failedChecks ?? [] };
         }
         case 'create-project': return call(createSmokeProject, waitForGuiSmokeState);
         case 'create-session': return call(createSmokeSession, projectName, waitForGuiSmokeState);

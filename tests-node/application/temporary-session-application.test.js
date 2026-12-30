@@ -2,6 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTemporarySessionApplication } from '../../src/application/temporary-session-application.js';
 
+test('一時セッションの再生成は固定シードだけを順に変更する', async () => {
+  const seeds = [];
+  const config = { override: { seed: 42 } };
+  const app = createTemporarySessionApplication({ createId: () => 'seed-test', readSource: async () => null,
+    createTask: async () => ({ workflow: { stages: [{ id: 'Core' }] } }), getConfig: async () => config,
+    createRunner: () => async ({ config }) => { seeds.push(config.generation_seed_offset ?? 0); return { complete: true, response_text: 'ok' }; } });
+  const session = await app.open();
+  await app.turn(session.id, 'test');
+  await app.turn(session.id, '', { regenerate: true });
+  await app.turn(session.id, '', { regenerate: true });
+  assert.deepEqual(seeds, [0, 1000003, 2000006]);
+  assert.equal(config.override.seed, 42);
+  await app.dispose();
+});
+
 test('一時セッションは実行前と直接回答時にワークフローの履歴を公開しない', async () => {
   let workflowEnabled = false;
   const app = createTemporarySessionApplication({ createId: () => 'details', readSource: async () => null,

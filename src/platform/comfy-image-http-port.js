@@ -3,13 +3,14 @@ import { validateComfyImageOutput } from '../domain/comfy-image-workflow.js';
 import { createComfyUpscaleWorkflow } from '../domain/image-upscale.js';
 import { createComfyBackgroundWorkflow } from '../domain/image-background-removal.js';
 import { createComfyLtxWorkflow } from '../domain/comfy-video-workflow.js';
+import { createComfyWanVideoWorkflow } from '../domain/comfy-wan-video-workflow.js';
 import { createComfyLipSyncWorkflow } from '../domain/comfy-lip-sync-workflow.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const classes = new Set(['CheckpointLoaderSimple', 'CLIPTextEncode', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage',
   'LoadImage', 'VAEEncode', 'VAEEncodeForInpaint', 'SolidMask', 'MaskComposite', 'ImageCompositeMasked', 'ImagePadForOutpaint',
-  'LoraLoader', 'ControlNetLoader', 'ControlNetApplyAdvanced']);
+  'LoraLoader', 'ControlNetLoader', 'ControlNetApplyAdvanced', 'AtaraxiaFaceMask', 'SetLatentNoiseMask']);
 export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl = globalThis.fetch, wait = delay,
   timeoutMs = 600000 } = {}) {
   if (![ensure, verifyConnection, fetchImpl, wait].every(port => typeof port === 'function')
@@ -92,7 +93,7 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
           referenceName: workflow['1']?.inputs?.image, outputPrefix: workflow['7']?.inputs?.filename_prefix });
         upscale = isDeepStrictEqual(workflow, expected);
       }
-      if (!upscale && (!workflow || Object.keys(workflow).length < 7 || Object.keys(workflow).length > 16 || Object.values(workflow).some(node => !classes.has(node?.class_type)))) {
+      if (!upscale && (!workflow || Object.keys(workflow).length < 7 || Object.keys(workflow).length > 28 || Object.values(workflow).some(node => !classes.has(node?.class_type)))) {
         throw new TypeError('Unsupported ComfyUI workflow.');
       }
       return submitGraph(connection, workflow, signal);
@@ -107,7 +108,8 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
     },
     async submitVideo(connection, request, assets, { signal } = {}) {
       return submitGraph(connection, assets.audioName ? createComfyLipSyncWorkflow(request, assets)
-        : createComfyLtxWorkflow(request, assets), signal);
+        : request.modelId === 'wan22-ti2v-5b' ? createComfyWanVideoWorkflow(request, assets)
+          : createComfyLtxWorkflow(request, assets), signal);
     },
     async waitVideo(connection, id, { frames, prefix, signal } = {}) {
       if (!Number.isSafeInteger(frames) || frames < 9 || frames > 97 || !/^ataraxia-[a-f0-9-]{36}$/u.test(prefix ?? '')) {

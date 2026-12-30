@@ -155,6 +155,24 @@ test('LoRA指定時は検証済みの対応資産がなければ生成前に停�
   } finally { isolated.cleanup(); }
 });
 
+test('複数 LoRA の途中に未検証資産があれば生成を開始しない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd()), selections = [];
+  try {
+    const runtime = createManagedImageGeneration({ directory: isolated.root,
+      catalog: { select: async query => {
+        selections.push(query.modelId);
+        if (query.modelId === 'missing') return { model: null, requiresAcquisition: true };
+        return { model: { id: query.modelId, locations: [{ ref: 'synthetic' }] } };
+      }, markUsed: async () => assert.fail() },
+      installer: { inspect: async () => assert.fail() }, authorizeBackend: async () => assert.fail(),
+      checkCapacity: async () => assert.fail() });
+    await assert.rejects(runtime.generate({ ...request, loras: [
+      { id: 'first', strength: 0.5 }, { id: 'missing', strength: 1 }
+    ] }), /verified image LoRA/u);
+    assert.deepEqual(selections, ['sample', 'first', 'missing']);
+  } finally { isolated.cleanup(); }
+});
+
 test('ControlNetは未登録資産と寸法不一致の画像を生成前に拒否する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   let available = false;
@@ -239,7 +257,8 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
     const runtime = createManagedImageGeneration({ directory: root,
       workflowCatalog: workflows,
       catalog: { select: async query => ({ model: query.capability === 'image-lora' ? lora
-        : query.capability === 'image-controlnet' ? control : query.capability === 'image-upscale' ? { ...model, id: 'sample-upscale' } : model, requiresAcquisition: false }), markUsed: async () => { marked++; } },
+        : query.capability === 'image-controlnet' ? control : query.capability === 'image-upscale' ? { ...model, id: 'sample-upscale' }
+          : query.capability === 'image-face-detailer' ? { ...lora, id: 'sample-detector' } : model, requiresAcquisition: false }), markUsed: async () => { marked++; } },
       installer: { inspect: async () => ({ directory: installation, version: 'test' }) },
       authorizeBackend: async () => true,
       checkCapacity: async () => { checks++; return { status: 'available', gpu_ids: ['GPU-test'] }; },
@@ -278,6 +297,11 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
             assert.equal(graph['23'].class_type, 'ControlNetApplyAdvanced');
             assert.equal(graph['22'].inputs.control_net_name, control.sha256 + '.safetensors');
             assert.deepEqual(await readFile(path.join(root, 'comfyui-image-workspace', 'input', graph['21'].inputs.image)), png(64, 64));
+          }
+          if (graph['30']) {
+            assert.equal(graph['30'].inputs.model_sha256, lora.sha256);
+            assert.equal(graph['33'].inputs.denoise, 0.4);
+            assert.deepEqual(graph['7'].inputs.images, ['35', 0]);
           }
           if (graph['8']) {
             const staged = path.join(root, 'comfyui-image-workspace', 'input', graph['8'].inputs.image);
@@ -338,6 +362,10 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
       assert.equal(job.status, 'completed');
       assert.deepEqual(job.checkpoints.image, { kind: 'image', id: selected.id, sha256: selected.sha256 });
     } finally { await queued.close(); }
+    expectedSampler = 'euler';
+    const detailer = { id: 'sample-detector', confidence: 0.35, denoise: 0.4 };
+    const refined = await runtime.generate({ ...request, detailer });
+    assert.deepEqual((await runtime.read(refined.id)).metadata.detailer, { ...detailer, sha256: lora.sha256 });
   } finally { isolated.cleanup(); }
 });
 
@@ -482,4 +510,21 @@ test('追加モデル付き工程は指定条件と一致するときだけ選�
   assert.equal(await catalog.resolve({ modelId: 'sample' }), null);
   assert.equal((await catalog.resolve({ modelId: 'sample', lora, control })).id, id);
   await assert.rejects(catalog.resolve({ id, modelId: 'sample', lora: { ...lora, strength: 1 }, control }), /assets mismatch/u);
+});
+
+test('複数 LoRA の独自工程は順序と強度を照合する', async () => {
+  let state = { revision: 0, entries: [] };
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const catalog = createImageWorkflowCatalog({ hasModel: async () => true, inspectModel: async () => 'available',
+    inspectAsset: async () => 'available', createId: () => id, now: () => 'now',
+    store: { read: async () => structuredClone(state), save: async (entries, revision) => { state = { entries, revision: revision + 1 }; } } });
+  const loras = ['a', 'b', 'c'].map((letter, index) => ({ id: 'lora-' + letter, strength: index / 2,
+    filename: letter.repeat(64) + '.safetensors' }));
+  const graph = createComfyImageWorkflow({ ...request, loras }, { checkpoint: 'model.safetensors',
+    outputPrefix: 'ataraxia-1234567890123456', loras });
+  const input = { name: 'Sample', modelId: 'sample', automatic: true, graph };
+  assert.equal((await catalog.inspect(input)).assets.loras.length, 3);
+  await catalog.save(input);
+  assert.equal((await catalog.resolve({ modelId: 'sample', loras })).id, id);
+  await assert.rejects(catalog.resolve({ id, modelId: 'sample', loras: [...loras].reverse() }), /assets mismatch/u);
 });

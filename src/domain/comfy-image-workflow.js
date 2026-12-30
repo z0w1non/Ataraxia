@@ -8,7 +8,8 @@ export function matchesImageGenerationRequest(metadata, request) {
     && (metadata.negative ?? '') === (request.negative ?? '')
     && (metadata.parentId ?? null) === (request.parentId ?? null)
     && JSON.stringify(metadata.edit ?? null) === JSON.stringify(request.edit ?? null)
-    && ['id', 'strength'].every(key => (metadata.lora?.[key] ?? null) === (request.lora?.[key] ?? null))
+    && JSON.stringify(imageLoras(metadata)) === JSON.stringify(imageLoras(request))
+    && ['id', 'confidence', 'denoise'].every(key => (metadata.detailer?.[key] ?? null) === (request.detailer?.[key] ?? null))
     && ['id', 'imageId', 'strength', 'start', 'end'].every(key => (metadata.control?.[key] ?? null) === (request.control?.[key] ?? null))
     && JSON.stringify(metadata.originSession ?? null) === JSON.stringify(request.originSession ?? null)
     && (!request.workflowId || request.workflowId === 'standard' || metadata.workflow?.id === request.workflowId)
@@ -19,6 +20,26 @@ export function validateImageLora(value) {
   if (typeof value.id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(value.id)
       || !Number.isFinite(value.strength) || value.strength < -2 || value.strength > 2) throw new TypeError('Invalid image LoRA.');
   return { id: value.id, strength: value.strength };
+}
+
+// 旧単独指定も読み取り、指定順を保持する。二重指定は拒否する。
+export function imageLoras(value = {}) {
+  if (value.loras !== undefined && value.lora != null) throw new TypeError('Conflicting LoRA settings.');
+  if (value.loras !== undefined && !Array.isArray(value.loras)) throw new TypeError('Invalid LoRA list.');
+  return (value.loras ?? (value.lora == null ? [] : [value.lora])).map(item => {
+    const selected = validateImageLora(item);
+    if (!selected) throw new TypeError('Invalid image LoRA.');
+    return selected;
+  });
+}
+export function validateImageDetailer(value) {
+  if (value == null) return null;
+  if (typeof value.id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(value.id)
+      || !Number.isFinite(value.confidence) || value.confidence < 0.1 || value.confidence > 1
+      || !Number.isFinite(value.denoise) || value.denoise < 0.01 || value.denoise > 1) {
+    throw new TypeError('Invalid image detailer.');
+  }
+  return { id: value.id, confidence: value.confidence, denoise: value.denoise };
 }
 export function validateImageControl(value) {
   if (value == null) return null;
@@ -47,7 +68,7 @@ export function validateImageEdit(edit, width, height) {
       || w < 8 || h < 8 || x + w > width || y + h > height) throw new TypeError('Invalid image region.');
   return { mode: 'region', denoise: edit.denoise, region: { x, y, width: w, height: h } };
 }
-export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, referenceName, lora, control } = {}) {
+export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, referenceName, lora, loras, control, detailer } = {}) {
   if (!request || !boundedText(request.prompt) || !request.prompt.trim() || !boundedText(request.negative ?? '')
       || !Number.isSafeInteger(request.width) || !Number.isSafeInteger(request.height)
       || request.width < 64 || request.height < 64 || request.width > 2048 || request.height > 2048
@@ -91,14 +112,22 @@ export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, re
       graph['7'].inputs.images = ['12', 0];
     }
   }
-  if (lora) {
-    const selected = validateImageLora(lora);
-    if (!/^[a-f0-9]{64}\.safetensors$/u.test(lora.filename ?? '')) throw new TypeError('Invalid LoRA file.');
-    graph['20'] = node('LoraLoader', { model: ['1', 0], clip: ['1', 1], lora_name: lora.filename,
+  const requestedLoras = imageLoras(request);
+  const verifiedLoras = loras ?? (lora ? [lora] : []);
+  if (verifiedLoras.length !== requestedLoras.length) throw new TypeError('Verified LoRAs are required.');
+  let previousLora = '1';
+  for (const [index, asset] of verifiedLoras.entries()) {
+    const selected = validateImageLora(asset), id = index === 0 ? '20' : String(1000 + index);
+    if (!selected || selected.id !== requestedLoras[index].id || selected.strength !== requestedLoras[index].strength
+        || !/^[a-f0-9]{64}\.safetensors$/u.test(asset.filename ?? '')) throw new TypeError('Invalid LoRA file.');
+    graph[id] = node('LoraLoader', { model: [previousLora, 0], clip: [previousLora, 1], lora_name: asset.filename,
       strength_model: selected.strength, strength_clip: selected.strength });
-    graph['2'].inputs.clip = graph['3'].inputs.clip = ['20', 1];
-    graph['5'].inputs.model = ['20', 0];
-  } else if (request.lora) throw new TypeError('A verified LoRA is required.');
+    previousLora = id;
+  }
+  if (verifiedLoras.length) {
+    graph['2'].inputs.clip = graph['3'].inputs.clip = [previousLora, 1];
+    graph['5'].inputs.model = [previousLora, 0];
+  }
   if (control) {
     const selected = validateImageControl(control);
     if (!/^[a-f0-9]{64}\.safetensors$/u.test(control.filename ?? '')
@@ -109,6 +138,17 @@ export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, re
       image: ['21', 0], strength: selected.strength, start_percent: selected.start, end_percent: selected.end });
     graph['5'].inputs.positive = ['23', 0]; graph['5'].inputs.negative = ['23', 1];
   } else if (request.control) throw new TypeError('Verified control assets are required.');
+  if (detailer) {
+    const selected = validateImageDetailer(detailer);
+    if (!/^[a-f0-9]{64}$/u.test(detailer.sha256 ?? '')) throw new TypeError('Invalid detector fingerprint.');
+    graph['30'] = node('AtaraxiaFaceMask', { image: ['6', 0], model_sha256: detailer.sha256, confidence: selected.confidence });
+    graph['31'] = node('VAEEncode', { pixels: ['6', 0], vae: ['1', 2] });
+    graph['32'] = node('SetLatentNoiseMask', { samples: ['31', 0], mask: ['30', 0] });
+    graph['33'] = node('KSampler', { ...graph['5'].inputs, latent_image: ['32', 0], denoise: selected.denoise });
+    graph['34'] = node('VAEDecode', { samples: ['33', 0], vae: ['1', 2] });
+    graph['35'] = node('ImageCompositeMasked', { destination: ['6', 0], source: ['34', 0], mask: ['30', 0], x: 0, y: 0, resize_source: false });
+    graph['7'].inputs.images = ['35', 0];
+  } else if (request.detailer) throw new TypeError('A verified face detector is required.');
   return graph;
 }
 

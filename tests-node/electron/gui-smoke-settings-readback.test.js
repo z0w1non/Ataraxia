@@ -15,7 +15,7 @@ function settingsHarness({ corruptReset = false } = {}) {
     ['workflow-max-roles', 3],
     ['stream-fade', true], ['stream-interval', 20], ['stream-fade-duration', 120],
   ];
-  const state = { api_type: 'openai', koboldcpp: { startup_parameters: [] }, gui: {} };
+  const state = { api_type: 'openai', model_storage_directory: '', koboldcpp: { startup_parameters: [] }, gui: {} };
   const nodes = new Map(), events = [], submissions = [];
   let reads = 0;
   const document = { activeElement: null, getElementById: (id) => nodes.get(id),
@@ -43,11 +43,6 @@ function settingsHarness({ corruptReset = false } = {}) {
       if (event.type !== 'change') return;
       events.push(id);
       submissions.push({ id, value: node.value });
-      if (window.__ataraxiaGuiSmokeManualSettingsReview && id === 'config-project-name') {
-        review.open = true;
-        reviewItems.next.textContent = node.value;
-        return;
-      }
       const value = node.type === 'checkbox' ? node.checked : node.type === 'number' ? Number(node.value) : node.value;
       if (value === '../synthetic' || id === 'config-json-indent' && value === 9
           || id === 'config-stream-interval' && value === 11
@@ -65,6 +60,14 @@ function settingsHarness({ corruptReset = false } = {}) {
     }
   }
   const status = add('application-config-status', { textContent: '確認' });
+  const storage = add('config-model-storage-directory', { value: '', dispatchEvent(event) {
+    if (event.type === 'change') state.model_storage_directory = storage.value;
+  } });
+  add('model-storage-choose', { click() {
+    storage.value = 'C:\\SyntheticModels';
+    storage.dispatchEvent(new Event('change'));
+  } });
+  add('config-file-location', { textContent: 'C:\\SyntheticConfig\\config.json' });
   add('project-status', { textContent: status.textContent });
   add('operation-toast-container', { hidden: false });
   const review = add('settings-change-review', { open: false });
@@ -81,10 +84,7 @@ function settingsHarness({ corruptReset = false } = {}) {
     if (corruptReset) state.project_name = 'UnexpectedMutation';
   } });
   add('config-reset-open', { click() { reset.open = true; document.activeElement = cancel; } });
-  const api = add('config-api-type', { value: state.api_type });
-  api.dispatchEvent = (event) => { if (event.type === 'change') {
-    events.push(api.id); submissions.push({ id: api.id, value: api.value }); api.value = state.api_type;
-  } };
+  add('model-profile-protocol', { value: 'koboldcpp' });
   const parameters = add('koboldcpp-startup-parameters', { value: JSON.stringify([], null, 2) });
   parameters.getAttribute = (key) => key === 'data-config-format' ? 'json' : null;
   parameters.dispatchEvent = (event) => {
@@ -97,6 +97,7 @@ function settingsHarness({ corruptReset = false } = {}) {
   add('startup-parameter-save', { click() { parameters.dispatchEvent(new Event('change')); } });
   const window = { ataraxia: { configuration: {
     get: async () => { reads++; return structuredClone(state); }, getDefault: async () => 'DefaultProject',
+    set: async (id, value) => { submissions.push({ id, value }); throw new TypeError('Invalid API type'); },
   } } };
   const run = vm.runInNewContext('(' + inspectApplicationConfiguration.toString() + ')',
     { window, document, Event, Date, setTimeout });
@@ -111,6 +112,9 @@ test('設定スモークは保存と復元、初期化取消、不正入力の�
   assert.equal(result.passed, true, JSON.stringify(result));
   assert.equal(result.resetCancelledUnchanged, true);
   assert.equal(result.apiTypeRejected, true);
+  assert.equal(result.directChangeNoDialog, true);
+  assert.equal(result.directChangeSaved, true);
+  assert.equal(result.directChangeRestored, true);
   assert.equal(result.fields.length, 22);
   for (const id of ['config-context-role', 'config-workflow-max-roles']) {
     assert.ok(result.fields.some((field) => field.id === id && field.saved && field.restored));
@@ -118,12 +122,12 @@ test('設定スモークは保存と復元、初期化取消、不正入力の�
   assert.equal(result.fields.find((field) => field.id === 'config-project-name').rejected, true);
   assert.equal(result.fields.find((field) => field.id === 'koboldcpp-startup-parameters').rejected, true);
   assert.deepEqual(harness.state, before);
-  assert.ok(harness.reads() <= 63, '保存成功時の不要な再読取を増やさない');
+  assert.ok(harness.reads() <= 67, '保存先の選択と復元以外の不要な再読取を増やさない');
   assert.equal(harness.events.filter((id) => id === 'koboldcpp-startup-parameters').length, 2);
   for (const id of ['config-project-name', 'config-resources-user']) {
     assert.ok(harness.submissions.some((entry) => entry.id === id && entry.value === '../synthetic'));
   }
-  assert.ok(harness.submissions.some((entry) => entry.id === 'config-api-type' && entry.value === 'invalid-synthetic-api'));
+  assert.ok(harness.submissions.some((entry) => entry.id === 'api_type' && entry.value === 'invalid-synthetic-api'));
   const parameters = harness.submissions.filter((entry) => entry.id === 'koboldcpp-startup-parameters');
   assert.equal(parameters[0].value, '{');
   assert.equal(JSON.parse(parameters[1].value)[0].name, 'model');

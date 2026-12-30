@@ -1,3 +1,4 @@
+import { resolveLocalBackend } from '../domain/default-connection-profiles.js';
 import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../platform/gui-smoke-directory.js';
 import { createLanWebAccessApplication } from '../application/lan-web-access-application.js';
 import { createLanAccessPolicy } from '../platform/lan-web-access-policy.js';
@@ -8,7 +9,7 @@ import { installGuiSmokeOperationAudit, assessGuiOperationCoverage } from './gui
 import { waitForRendererUiReady } from './renderer-ui-ready.js';
 import { inspectGuiSupplementalOperations, inspectInputTokenUsage, inspectPromptInspectionToggle, inspectGuiSettingsNavigation, assessGuiSettingsNavigation, inspectRoleplayProfiles, inspectRelatedDirectories } from './gui-smoke-supplemental-operations.js';
 import { createKoboldSmokeMessages, inspectKoboldCppProcessLifecycle, inspectMissingModelSelection } from './gui-smoke-koboldcpp-lifecycle.js';
-import { inspectApplicationConfiguration, inspectRecentSessionLimit } from './gui-smoke-application-configuration.js';
+import { inspectApplicationConfiguration, inspectRecentSessionLimit, inspectInitialSetup } from './gui-smoke-application-configuration.js';
 import { inspectDisplaySettings } from './gui-smoke-display-settings.js';
 import { inspectWorkspacePanels, inspectScopedModelSettings } from './gui-smoke-workspace-panels.js';
 import { inspectGuiBackground } from './gui-smoke-background.js';
@@ -218,7 +219,7 @@ import { createLocalModelDiagnosticAdapter } from '../platform/local-model-diagn
 import { createLocalModelAvailabilityAdapter } from '../platform/local-model-availability-adapter.js';
 import { createLocalModelTokenCountAdapter } from '../platform/local-model-token-count-adapter.js';
 import { createLmStudioSdkTokenizerAdapter } from '../platform/lmstudio-sdk-tokenizer-adapter.js';
-import { createModelCompletionConfig } from '../platform/model-completion-config.js';
+import { createModelCompletionConfig, withOwnedModelProfile } from '../platform/model-completion-config.js';
 import { createNodeFileSystemAdapter } from '../platform/node-file-system-adapter.js';
 import { createNodePathAdapter } from '../platform/node-path-adapter.js';
 import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
@@ -271,6 +272,7 @@ import { createQualityImageGeneration } from '../composition/quality-image-gener
 import { createLocalImageQualityAssessment } from '../application/local-image-quality-assessment.js';
 import { createConfirmedNvidiaCapacityQuery } from '../platform/confirmed-nvidia-capacity-query.js';
 import { createTextModelAcquisitionRuntime } from '../composition/text-model-acquisition-runtime.js';
+import { registerInitialSetupIpc } from './initial-setup-ipc.js';
 import { registerTextModelAcquisitionIpc } from './text-model-acquisition-ipc.js';
 import { createImageWorkflowCatalog } from '../application/image-workflow-catalog.js';
 import { createImageWorkflowStorage } from '../platform/image-workflow-storage.js';
@@ -278,6 +280,13 @@ import { registerImageWorkflowIpc } from './image-workflow-ipc.js';
 import { readImageWorkflowFile } from '../platform/read-image-workflow-file.js';
 import { registerGeneratedImagesIpc, validateGeneratedImageRequest } from './generated-images-ipc.js';
 import { createMixedMediaGoal } from '../composition/mixed-media-goal.js';
+import { createAgentMediaGeneration } from '../application/agent-media-generation.js';
+import { createAudioMixing } from '../application/audio-mixing.js';
+import { createAudioStemSeparation, createAudioReferenceSeparation } from '../application/audio-stem-separation.js';
+import { createConversationGenerationClassifier, createConversationMediaGeneration } from '../application/conversation-media-generation.js';
+import { createConversationVisualAssets, createVisualAssetPlanner, createVisualIntentClassifier } from '../application/conversation-visual-assets.js';
+import { renderOpenPoseMap } from '../platform/openpose-map.js';
+import { registerAgentMediaIpc } from './agent-media-ipc.js';
 import { registerMixedMediaGoalIpc } from './mixed-media-goal-ipc.js';
 import { createRemoteMediaRuntime } from '../composition/remote-media-runtime.js';
 import { createRemoteMediaArtifactStorage } from '../platform/remote-media-artifact-storage.js';
@@ -299,7 +308,7 @@ import { createMediaCompositionRuntime } from '../composition/media-composition-
 import { registerVideoGenerationIpc } from './video-generation-ipc.js';
 import { createManagedVideoGeneration } from '../composition/managed-video-generation.js';
 import { createQueuedVideoGeneration } from '../composition/queued-video-generation.js';
-import { resolveMediaBackendAsset } from '../domain/media-backend-assets.js';
+import { resolveMediaBackendAsset, resolveMediaModelAsset } from '../domain/media-backend-assets.js';
 import { readSelectedAudioFile, writeSelectedAudioFile } from '../platform/selected-audio-files.js';
 import { createSyntheticSpeechWave, createSyntheticStereoWave, inspectSpeechGeneration, inspectAudioMixing } from './gui-smoke-speech.js';
 import { inspectVideoEditing } from './gui-smoke-video-edit.js';
@@ -313,6 +322,8 @@ import { createGeneratedImageThumbnail } from '../platform/electron-generated-im
 import { createElectronBackgroundRemoval, createElectronForegroundMaskApplication } from '../platform/electron-background-removal.js';
 import { readSelectedReferencePng } from '../platform/generated-image-storage.js';
 import { inspectSafetensors } from '../platform/safetensors-inspection.js';
+import { annotateModelInventory, inspectModelStructure } from '../platform/model-structure-inspection.js';
+import { resolveConfiguredModelPath } from '../domain/koboldcpp-model-directories.js';
 import { createSessionMediaCapacityObservation } from '../composition/approved-media-gpu-query.js';
 import { registerMediaCapacityDiagnosticsIpc } from './media-capacity-diagnostics-ipc.js';
 import { createKoboldCppReleaseHttpPort } from '../platform/koboldcpp-release-http-port.js';
@@ -325,6 +336,8 @@ import { createKoboldCppBackendLifecycle } from '../application/koboldcpp-backen
 import { createLocalBackendRouter } from '../application/local-backend-router.js';
 import { createLlamaCppInstallationApplication } from '../application/llama-cpp-installation.js';
 import { createLlamaCppLaunchPlan } from '../domain/llama-cpp-launch.js';
+import { applyKoboldExecutionResources, selectLlamaExecutionBuild } from '../domain/local-execution-resources.js';
+import { createLocalExecutionObservation, createWindowsCudaLoaderObservation } from '../platform/local-execution-resource-observation.js';
 import { createLlamaCppReleaseHttpPort } from '../platform/llama-cpp-release-http.js';
 import { createKoboldCppManagedInstallationInspector } from '../application/koboldcpp-managed-installation-inspector.js';
 import { findKoboldCppExecutable, resolveKoboldCppRuntimePaths } from '../composition/koboldcpp-runtime-paths.js';
@@ -398,9 +411,6 @@ const desktopDataPaths = resolveDesktopDataPaths({ platform: process.platform, u
 const applicationConfigPath = resolveElectronConfigPath({ argv: process.argv, userDataRoot, platform: process.platform,
   packaged: app.isPackaged, executablePath: process.execPath });
 const configurationRoot = nodePaths.dirname(applicationConfigPath);
-function resolveApplicationModelsDirectory() {
-  return isGuiSmokeMode() ? nodePaths.join(userDataRoot, 'models') : resolveModelsDirectory();
-}
 const windowStateIdentity = createHash('sha256')
   .update(process.platform === 'win32' ? applicationConfigPath.toLowerCase() : applicationConfigPath).digest('hex');
 const windowStatePath = nodePaths.join(userDataRoot, 'ui-state', `${windowStateIdentity}.json`);
@@ -441,6 +451,7 @@ let temporaryChatApplication;
 let disposeProjectIpc;
 let koboldcppProcessApplication;
 let localBackendApplication;
+let getOwnedModelProfile = () => null;
 let guiThemeApplication;
 let syntheticThemeSaveFailure = false;
 let syntheticConfigResetFailure = false;
@@ -843,7 +854,6 @@ async function inspectCoreGenerationPolicySetting(window) {
     control.dispatchEvent(new Event('change', { bubbles: true }));
     const deadline = Date.now() + 8000;
     while (control.disabled && Date.now() < deadline) {
-      document.querySelector('#settings-change-review[open] [data-settings-review="save"]')?.click();
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     return !control.disabled && control.value === 'configured'
@@ -1245,7 +1255,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const logDirectoryOpened = logsStatus.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_log_folder_opened'))};
       const { processStartedVisible, processStoppedVisible, processStartupStopEnabled, processStartupStoppedVisible, processUnexpectedExitVisible, processStartupFailureVisible } = await (${inspectKoboldCppProcessLifecycle.toString()})((stage) => console.log('GUI smoke stage: ' + stage), ${waitForGuiDomState.toString()}, ${JSON.stringify(koboldSmokeMessages)});
       const activeProfile = select.value;
-      window.__ataraxiaGuiSmokeSetValue('#model-profile-select', select.options[1]?.value ?? activeProfile);
+      window.__ataraxiaGuiSmokeSetValue('#model-profile-select', [...select.options].find(option => option.value === 'smoke-alt')?.value ?? activeProfile);
       const { passed: modelParameterMirrorMatches, seedAutomaticSelected } =
         (${inspectModelParameterMirror.toString()})({ restore: false });
       const mirroredModelParameters = JSON.parse(parametersInput.value);
@@ -1284,7 +1294,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             await (${inspectModelPresetImport.toString()})(${JSON.stringify(guiSmokeLiteralMessages)}, waitForDom);
           document.querySelector('#settings-tab-model-connection')?.click();
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          const { profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
+          const { initialProfileCount, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
             profileEditStatus, connectionTestPassed, profileDeleteEnabled, modelProfileEndpointPathsRoundTrip,
             modelProfileEndpointFieldsLayout, profileEndpointFieldsGeometryReport, profileDeleteDialogOpened,
             profileDeleteDialogLayout, deleteCancelFocused, profileDeleteCancelled, profileDeleted, deleteBusyEscapeBlocked } =
@@ -1302,7 +1312,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             presetDeleteDialogGeometry: presetDeleteDialogLayout.geometry, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,
             presetDeleteFocusReturned,
             presetDeleteFallbackApplied, presetImportBlockedWhileDirty, presetImportDialogOpened, presetImportCancelFocused, presetImportCancelled, personalPresetImported,
-            profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip, profileEditStatus, connectionTestPassed, profileDeleteEnabled,
+            initialProfileCount, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip, profileEditStatus, connectionTestPassed, profileDeleteEnabled,
             modelProfileEndpointPathsRoundTrip,
             modelProfileEndpointFieldsLayout, modelProfileEndpointFieldsGeometry: profileEndpointFieldsGeometryReport,
             profileDeleteDialogOpened, profileDeleteDialogLayoutValid: profileDeleteDialogLayout.valid,
@@ -1341,8 +1351,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const selectedSubpage = document.querySelector('#settings-navigation [data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
       let activeSettingsPage = selectedPage;
       const initialOpenStates = details.map((detail) => ({ detail, open: detail.open }));
-      const runtimeSelector = document.querySelector('#local-runtime-backend');
-      const initialBackend = runtimeSelector?.value;
+      const runtimePanels = [...document.querySelectorAll('[data-local-runtime-backend]')];
+      const runtimeVisibility = runtimePanels.map(panel => panel.hidden);
       const initialScrollTop = scrollport.scrollTop;
       const viewport = { width: innerWidth, height: innerHeight };
       const tolerance = 1;
@@ -1373,11 +1383,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       try {
         for (const detail of details) {
           const backend = detail.closest('[data-local-runtime-backend]')?.dataset.localRuntimeBackend;
-          if (backend && runtimeSelector && runtimeSelector.value !== backend) {
-            runtimeSelector.value = backend;
-            runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
-            await waitForLayout();
-          }
           const page = detail.closest('[data-settings-content]');
           if (page && page.dataset.settingsContent !== activeSettingsPage) {
             const pageId = page.dataset.settingsContent;
@@ -1388,6 +1393,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const subpage = detail.closest('[data-settings-subpage]')?.dataset.settingsSubpage;
           if (subpage) {
             document.querySelector('#settings-navigation [data-settings-subpage-button="' + subpage + '"]')?.click();
+            await waitForLayout();
+          }
+          // タブ切替が実行環境の表示を同期した後で、検査対象を表示する。
+          if (backend) {
+            runtimePanels.forEach(panel => { panel.hidden = panel.dataset.localRuntimeBackend !== backend; });
             await waitForLayout();
           }
           for (let ancestor = detail.parentElement; ancestor && ancestor !== panel; ancestor = ancestor.parentElement) {
@@ -1422,10 +1432,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             placements });
         }
       } finally {
-        if (runtimeSelector && initialBackend) {
-          runtimeSelector.value = initialBackend;
-          runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
-        }
+        runtimePanels.forEach((panel, index) => { panel.hidden = runtimeVisibility[index]; });
         for (const { detail, open } of [...initialOpenStates].reverse()) {
           if (detail.open !== open) detail.querySelector(':scope > summary')?.click();
         }
@@ -7039,7 +7046,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       modelProfileDeleteCancelled: modelSettingsResult.profileDeleteCancelled,
       modelProfileDeleteBusyEscapeBlocked: modelSettingsResult.deleteBusyEscapeBlocked,
       modelProfileDeleted: modelSettingsResult.profileDeleted,
-      modelProfilesPersisted: persistedModelSettings.connection_profiles.length === 2
+      modelProfilesPersisted: persistedModelSettings.connection_profiles.length === modelSettingsResult.initialProfileCount
         && !persistedModelSettings.connection_profiles.some((profile) => profile.name === 'Synthetic profile edited'),
       commandApprovalSaved: sessionResult.commandApprovalSaved,
       commandApprovalInvalidated: sessionResult.commandApprovalInvalidated,
@@ -8420,7 +8427,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       modelProfileDeleteCancelled: modelSettingsResult.profileDeleteCancelled,
       modelProfileDeleteBusyEscapeBlocked: modelSettingsResult.deleteBusyEscapeBlocked,
       modelProfileDeleted: modelSettingsResult.profileDeleted,
-      modelProfilesPersisted: persistedModelSettings.connection_profiles.length === 2
+      modelProfilesPersisted: persistedModelSettings.connection_profiles.length === modelSettingsResult.initialProfileCount
         && !persistedModelSettings.connection_profiles.some((profile) => profile.name === 'Synthetic profile edited'),
       commandApprovalSaved: sessionResult.commandApprovalSaved,
       commandApprovalInvalidated: sessionResult.commandApprovalInvalidated,
@@ -8563,7 +8570,6 @@ async function runGuiConfigResetSmoke(guiSmokeLiteralMessages) {
         control.dispatchEvent(new Event('change', { bubbles: true }));
         const deadline = Date.now() + 5000;
         while (control.disabled && Date.now() < deadline) {
-          document.querySelector('#settings-change-review[open] [data-settings-review="save"]')?.click();
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return !control.disabled && Number(control.value) === 17
@@ -8578,15 +8584,15 @@ async function runGuiConfigResetSmoke(guiSmokeLiteralMessages) {
         const status = document.querySelector('#application-config-status');
         const expectedError = ${JSON.stringify(english ? 'Could not save the setting.' : '設定を保存できませんでした。')};
         status.textContent = '';
-        const review = new MutationObserver(() => {
-          document.querySelector('#settings-change-review[open] [data-settings-review="save"]')?.click();
-        });
+        let reviewOpened = false;
+        const review = new MutationObserver(() => { if (document.querySelector('#settings-change-review[open]')) reviewOpened = true; });
         review.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
         try {
           control.value = '18';
           control.dispatchEvent(new Event('change', { bubbles: true }));
           await (${waitForGuiDomState.toString()})(() => !control.disabled && status.textContent === expectedError,
             { timeoutMs: 5000, attributeFilter: ['disabled', 'open'] });
+          if (reviewOpened) throw new Error('Direct setting change opened a review dialog.');
         } finally {
           review.disconnect();
         }
@@ -8754,13 +8760,6 @@ async function runGuiColdStartSmoke(guiSmokeLiteralMessages) {
           parameters.value = JSON.stringify(updated, null, 2);
           parameters.dispatchEvent(new Event('input', { bubbles: true }));
           document.querySelector('#startup-parameter-save').click();
-          const deadline = Date.now() + 8000;
-          let confirm;
-          while (!(confirm = document.querySelector('#settings-change-review[open] [data-settings-review="save"]'))
-              && Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, 25));
-          }
-          if (confirm) confirm.click();
         }, 0);
       })()`, true);
       setTimeout(() => { console.error('KoboldCpp settings did not restart the application.'); app.exit(1); }, 20000).unref();
@@ -8811,7 +8810,7 @@ async function runGuiLocaleSmoke() {
       'セッションを既読にしました。', 'セッションをアーカイブしました。', 'セッションを復元しました。',
     ]);
     const expectedSettingsTabLabels = resolveUiTranslationKeys(englishUiMessages, [
-      'gui_settings_tab_display', 'gui_settings_tab_background', 'gui_settings_tab_roleplay', 'gui_settings_tab_structured_state', 'gui_settings_tab_application', 'gui_settings_tab_model_connection', 'gui_settings_tab_media_generation',
+      'gui_settings_tab_application', 'gui_settings_tab_display', 'gui_settings_tab_background', 'gui_settings_tab_roleplay', 'gui_settings_tab_structured_state', 'gui_settings_tab_model_connection', 'gui_settings_tab_media_generation',
       'gui_settings_tab_generation', 'gui_settings_tab_mcp', 'gui_settings_tab_command_policy',
       'gui_settings_tab_openapi', 'gui_settings_tab_lan_web', 'gui_settings_tab_web_search',
     ]);
@@ -9290,7 +9289,7 @@ async function runGuiLocaleSmoke() {
       await waitFor(() => document.querySelector('#settings-page-model-connection')?.hidden === false);
       const localeProfileManager = document.querySelector('#model-profile-manager');
       if (!localeProfileManager.hasAttribute('data-static-group')) localeProfileManager.querySelector(':scope > summary')?.click();
-      const localeProfileSelect = document.querySelector('#model-profile-manage-select');
+      const localeProfileSelect = document.querySelector('#model-profile-select');
       const localeProfileName = document.querySelector('#model-profile-name');
       const localeProfileHost = document.querySelector('#model-profile-host');
       const localeProfilePort = document.querySelector('#model-profile-port');
@@ -10725,6 +10724,13 @@ async function start() {
     (await sessionStore.listSessions(project)).some(item => item.id === session);
   let prepareStoryboard;
   const disposeMediaComposition = registerMediaCompositionIpc({ ipcMain, getMainWindow: () => mainWindow,
+    async chooseExport(window, format) {
+      if (!['png', 'jpeg', 'webp', 'mp4', 'webm', 'wav', 'mp3', 'flac'].includes(format)) throw new TypeError('Invalid export format.');
+      if (isGuiSmokeMode()) return null;
+      const result = await dialog.showSaveDialog(window, { defaultPath: 'media.' + format,
+        filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+      return result.canceled ? null : result.filePath;
+    },
     async prepareStoryboard(script, options) {
       if (!prepareStoryboard) {
         const runtime = createMediaCompositionRuntime({ directory: userDataRoot, canRead: options.canRead,
@@ -10873,6 +10879,8 @@ async function start() {
     getProfile: isGuiSmokeMode() ? () => ({ protocol: 'koboldcpp', api_server: 'http://127.0.0.1:5001' }) : () => mediaProfile(),
     transcribe: isGuiSmokeMode() ? async () => ({ text: 'Synthetic quality' }) : createAudioTranscriptionHttpPort()
   });
+  const speechQualityGenerate = createSpeechQualityGeneration({ generate: speechGenerate, checkTranscription: speechTranscription.check,
+    transcribe: speechTranscription.transcribe, now: () => Date.now() });
   const disposeSpeech = registerSpeechGenerationIpc({ ipcMain, getMainWindow: () => mainWindow,
     registerGenerated: audioGallery.registerGenerated, authorizeOrigin: authorizeMediaOrigin,
     listSpeakers: isGuiSmokeMode() ? async backend => backend === 'windows'
@@ -10880,8 +10888,7 @@ async function start() {
       : [{ id: 1, name: 'Synthetic speaker' }]
       : (backend, options) => backend === 'windows' ? windowsSpeech.list(options) : voicevoxPort(createVoicevoxSpeakerListPort)(options),
     generate: speechGenerate,
-    qualityGenerate: createSpeechQualityGeneration({ generate: speechGenerate, checkTranscription: speechTranscription.check,
-      transcribe: speechTranscription.transcribe, now: () => Date.now() }),
+    qualityGenerate: speechQualityGenerate,
     confirmQuality: async (window, policy) => {
       if (isGuiSmokeMode()) return true;
       const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['実行する', '取消'], defaultId: 1,
@@ -11118,7 +11125,8 @@ async function start() {
     catch (error) { if (error?.code !== 'ENOENT') throw error; }
   }
   const modelConfigDefaults = structuredClone(jsonRepairTemplateSeeds.config);
-  const initialModelsDirectory = resolveApplicationModelsDirectory();
+  const initialModelsDirectory = resolveModelsDirectory({ configuredDirectory: savedAppConfig.model_storage_directory ?? '',
+    defaultDirectory: nodePaths.join(userDataRoot, 'models'), pathApi: nodePaths }) ?? nodePaths.join(userDataRoot, 'models');
   if (initialModelsDirectory) {
     for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
       modelConfigDefaults.koboldcpp.paths[key] = [initialModelsDirectory];
@@ -11127,6 +11135,10 @@ async function start() {
   const koboldConfigMigration = migrateKoboldCppConfig({ defaults: modelConfigDefaults,
     savedConfiguration: savedAppConfig, legacySettings: legacyKoboldSettings });
   const appConfig = koboldConfigMigration.configuration;
+  function resolveApplicationModelsDirectory() {
+    return resolveModelsDirectory({ configuredDirectory: appConfig.model_storage_directory ?? '',
+      defaultDirectory: nodePaths.join(userDataRoot, 'models'), pathApi: nodePaths });
+  }
   const saveApplicationConfig = async (candidate) => {
     await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
     await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
@@ -11154,6 +11166,18 @@ async function start() {
   const configurationSettings = createConfigurationSettings({
     initial: appConfig,
     defaults: jsonRepairTemplateSeeds.config,
+    validateModelStorageDirectory: value => {
+      if (value === '') return true;
+      if (typeof value !== 'string' || !nodePaths.isAbsolute(value) || value !== value.trim()) {
+        throw new TypeError('Model storage directory must be an absolute path.');
+      }
+      if (isGuiSmokeMode() && paths.pathsEqual(value, nodePaths.join(userDataRoot, 'synthetic-media-search'))) return true;
+      const relative = nodePaths.relative(repositoryRoot, nodePaths.resolve(value));
+      if (relative !== '..' && !relative.startsWith('..' + nodePaths.sep) && !nodePaths.isAbsolute(relative)) {
+        throw new TypeError('Model storage directory must be outside the application directory.');
+      }
+      return true;
+    },
     readCurrent: () => appConfig,
     apply: (candidate) => {
       for (const key of Object.keys(appConfig)) delete appConfig[key];
@@ -11419,6 +11443,7 @@ async function start() {
       writeBytesAtomically: (...args) => fileSystem.writeBytesAtomically(...args) }),
     getSelection: (...args) => sessionStore.getSessionRoleplaySelection(...args),
     setSelection: (...args) => sessionStore.setSessionRoleplaySelection(...args),
+    setWorkflowSelection: (...args) => sessionStore.setSessionRoleplaySelection(...args, { workflow: true }),
   });
   registerRoleplayIpc({ ipcMain, getMainWindow: () => mainWindow, application: roleplayApplication,
     chooseIcon: async () => {
@@ -11724,12 +11749,15 @@ async function start() {
   const modelFileSystemAdapter = createModelFileSystemAdapter({ pathApi: paths.pathApi });
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
+    defaultConnectionProfiles: jsonRepairTemplateSeeds.config.koboldcpp.connection_profiles,
+    includeBackendDefaults: true,
+    beforeBackendChange: () => localBackendApplication.stop(),
     probeAvailability: isGuiSmokeMode() ? async () => true : createLocalModelAvailabilityAdapter(),
     onEmbeddingProfileChanged: () => conversationReferenceBackground?.refreshAll(),
     pathApi: paths.pathApi,
     pathsEqual: paths.pathsEqual,
     createId: randomUUID,
-    resolveCompletionConfig: (candidate) => createModelCompletionConfig(appConfig, candidate),
+    resolveCompletionConfig: (candidate) => withOwnedModelProfile(createModelCompletionConfig(appConfig, candidate), getOwnedModelProfile()),
     diagnoseProfile: isGuiSmokeMode() ? async (profile) => ({
       success: true, protocol: profile.protocol, model_count: 1, model_available: true,
       model_id: profile.model_id, token_count: 7, embedding_model_id: profile.embedding_model_id ?? '',
@@ -11742,7 +11770,7 @@ async function start() {
         { name: 'synthetic-embedding.gguf', path: nodePaths.join(directory, 'synthetic-embedding.gguf') },
       ].filter((entry) => extensions.includes(nodePaths.extname(entry.name).toLowerCase())))
       : modelFileSystemAdapter.listModelFiles(directory, extensions).then(entries =>
-        filterManagedModelInventory(entries, kind, resolveApplicationModelsDirectory(), nodePaths)),
+        annotateModelInventory(filterManagedModelInventory(entries, kind, resolveApplicationModelsDirectory(), nodePaths))),
     chooseModelDirectory: async (kind) => {
       if (isGuiSmokeMode()) return nodePaths.join(userDataRoot, 'synthetic-extra-' + kind);
       const names = { main: '生成モデル', transcription: '音声認識モデル', embedding: 'Embeddingモデル' };
@@ -12131,6 +12159,7 @@ async function start() {
   };
   const koboldcppBuildSelectionApplication = createKoboldCppBuildSelectionApplication({
     readVideoControllerNames: createElectronGpuInfoAdapter({ getGPUInfo: (kind) => app.getGPUInfo(kind) }),
+    canUseCuda: createWindowsCudaLoaderObservation(),
   });
   const koboldcppInstallDirectory = resolveKoboldCppRuntimePaths({ configurationRoot,
     settings: appConfig.koboldcpp, assetName: 'koboldcpp.exe', pathApi: nodePaths }).installDirectory;
@@ -12223,7 +12252,8 @@ async function start() {
       if (!executablePath) throw new Error('Installed KoboldCpp executable is unavailable at the configured path.');
       return { ...installation, executablePath };
     },
-    getSettings: async () => structuredClone(appConfig.koboldcpp),
+    getSettings: async () => applyKoboldExecutionResources(structuredClone(appConfig.koboldcpp),
+      { availableThreads: os.availableParallelism(), freeRam: os.freemem() }),
     getModelDirectory: async () => {
       const directory = resolveApplicationModelsDirectory();
       return directory;
@@ -12281,7 +12311,16 @@ async function start() {
     return { ...models, llama_cpp: structuredClone(appConfig.llama_cpp),
       paths: { model_file: models.model_file, model_directories: models.model_directories ?? [] } };
   };
-  const inspectLlama = async ({ signal } = {}) => {
+  const observeLlamaResources = createLocalExecutionObservation({ getGPUInfo: kind => app.getGPUInfo(kind) });
+  const resolveLlamaBuild = async observation => {
+    const requested = appConfig.llama_cpp.build;
+    if (requested !== 'auto') return selectLlamaExecutionBuild(requested);
+    // 外部実行ファイルの対応ビルドは推測せず、明示設定を使う。
+    if (appConfig.llama_cpp.executable?.trim()) return { build: 'cpu', reason: 'custom_executable' };
+    return selectLlamaExecutionBuild(requested, observation ?? await observeLlamaResources());
+  };
+  let llamaLaunchSelection, llamaLaunchObservation;
+  const inspectLlama = async ({ signal, build } = {}) => {
     const executablePath = appConfig.llama_cpp.executable?.trim();
     if (executablePath) {
       signal?.throwIfAborted();
@@ -12296,42 +12335,54 @@ async function start() {
       if (!info.isFile()) throw new TypeError('llama.cpp executable must be a file.');
       return { executablePath, releaseTag: null };
     }
-    return llamaInstallation.inspect(appConfig.llama_cpp.build, { signal });
+    return llamaInstallation.inspect(build ?? (await resolveLlamaBuild()).build, { signal });
   };
+  const resolvedLlamaSettings = () => ({ ...llamaSettings(),
+    llama_cpp: { ...appConfig.llama_cpp, build: llamaLaunchSelection?.build ?? 'cpu' } });
   const llamaService = createKoboldCppProcessApplication({
-    getInstallation: inspectLlama, pathApi: nodePaths, createLaunchPlan: createLlamaCppLaunchPlan,
+    getInstallation: async () => {
+      llamaLaunchObservation = appConfig.llama_cpp.build === 'auto' ? await observeLlamaResources() : undefined;
+      llamaLaunchSelection = await resolveLlamaBuild(llamaLaunchObservation);
+      if (!isGuiSmokeMode()) logger.write('llama-cpp-build-selection', llamaLaunchSelection);
+      return inspectLlama({ build: llamaLaunchSelection.build });
+    }, pathApi: nodePaths, createLaunchPlan: options => createLlamaCppLaunchPlan({ ...options,
+      automaticResources: appConfig.llama_cpp.build === 'auto', resourceObservation: options.settings.resourceObservation }),
     ensureInstallation: async ({ signal }) => {
-      const settings = llamaSettings();
+      const settings = resolvedLlamaSettings();
       createLlamaCppLaunchPlan({ settings, executablePath: nodePaths.resolve(userDataRoot, 'llama-server.exe'),
         modelDirectory: resolveApplicationModelsDirectory(), pathApi: nodePaths });
       if (appConfig.llama_cpp.executable?.trim()) throw Object.assign(new Error('Configured llama.cpp executable is unavailable.'), { code: 'ENOENT' });
-      return llamaInstallation.install(appConfig.llama_cpp.build, { signal });
+      return llamaInstallation.install(llamaLaunchSelection.build, { signal });
     },
-    getSettings: async () => llamaSettings(), getModelDirectory: async () => resolveApplicationModelsDirectory(),
+    getSettings: async () => ({ ...resolvedLlamaSettings(), resourceObservation: llamaLaunchObservation }),
+    getModelDirectory: async () => resolveApplicationModelsDirectory(),
     ensurePortAvailable: llamaPorts.ensurePortAvailable, startProcess: llamaPorts.startProcess,
     waitUntilReady: llamaPorts.waitUntilReady, stopProcess: llamaPorts.stopProcess,
-    writeLog: async entry => logger.write('llama-cpp-process', { ...entry, event: entry.event.replace('koboldcpp-', 'llama-cpp-') }),
+    writeLog: async ({ event, ...details }) => logger.write('llama-cpp-process', {
+      ...details, operation: event.replace('koboldcpp-', 'llama-cpp-'),
+    }),
     onStatusChanged: status => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:models:llama-cpp-status-changed', status); },
   });
   const llamaBackend = createKoboldCppBackendLifecycle({ id: 'llama-cpp', processApplication: llamaService,
     inspectInstallation: inspectLlama, authorize: () => true });
   const router = createLocalBackendRouter({ backends: { koboldcpp: koboldBackend, 'llama-cpp': llamaBackend },
-    getPreferred: () => modelSettingsApplication.getSettings().connection_profiles
-      .some(profile => profile.id === modelSettingsApplication.getSettings().active_connection_profile_id
-        && profile.token_count_request_format === 'llama-cpp') ? 'llama-cpp' : 'koboldcpp' });
+    getPreferred: () => resolveLocalBackend(modelSettingsApplication.getActiveProfile()) });
+  getOwnedModelProfile = () => router.raw.getOwnedModelIdentity();
   localBackendApplication = mediaResources.wrapBackend(router.raw);
   koboldcppProcessApplication = router.forBackend(localBackendApplication, 'koboldcpp');
   const llamaCppApplication = Object.freeze({ ...router.forBackend(localBackendApplication, 'llama-cpp'),
     getStatus: () => llamaBackend.getStatus(),
     inspectInstallation: async () => {
       if (appConfig.llama_cpp.executable?.trim()) return inspectLlama();
-      const installation = await llamaInstallation.inspect(appConfig.llama_cpp.build);
+      const { build, reason } = await resolveLlamaBuild();
+      const installation = await llamaInstallation.inspect(build);
       if (!installation) return null;
-      const record = await fileSystem.readJson(nodePaths.join(userDataRoot, `llama-cpp-${appConfig.llama_cpp.build}-installation.json`));
-      return { ...installation, sha256: record.sha256 };
+      const record = await fileSystem.readJson(nodePaths.join(userDataRoot, `llama-cpp-${build}-installation.json`));
+      return { ...installation, build, reason, sha256: record.sha256 };
     },
     installLatest: async () => {
-      return llamaInstallation.install(appConfig.llama_cpp.build);
+      const selection = await resolveLlamaBuild();
+      return { ...await llamaInstallation.install(selection.build), ...selection };
     },
   });
   const ragSettingsApplication = createRagSettingsApplication({ defaults: harnessSettings.workspace,
@@ -12605,7 +12656,10 @@ async function start() {
     isModelAvailable: modelSettingsApplication.isModelAvailable }));
   app.once('will-quit', () => { void temporarySessions.dispose(); });
   let guiSmokeArtifactPreviewFixtureWritten = false;
+  let applyConversationVisualAssets, prepareConversationVisualAssets;
   conversationWorkflowApplication = createConversationWorkflowApplication({
+    prepareVisualAssets: (...args) => prepareConversationVisualAssets ? prepareConversationVisualAssets(...args) : { items: [], onlyVisual: false },
+    applyVisualAssets: (...args) => applyConversationVisualAssets ? applyConversationVisualAssets(...args) : [],
     generateReporterContinuation: async ({ projectName, sessionId, body, signal, onText }) => {
       if (isGuiSmokeMode()) return '\n\nSynthetic continuation.';
       const sessionPreset = await sessionModelParameterPresetApplication.getSnapshot(projectName, sessionId);
@@ -12638,7 +12692,7 @@ async function start() {
       }
       const sessionPreset = await sessionModelParameterPresetApplication.getSnapshot(input.projectName, input.sessionId);
       const { config } = await scopedModelParameters.resolve({ project: input.projectName, session: input.sessionId,
-        config: modelSettingsApplication.getCompletionConfig(), sessionPreset, request: input.requestParameters });
+        config: modelSettingsApplication.getCompletionConfig(), sessionPreset, request: input.requestParameters, seedOffset: input.generationSeedOffset });
       return (lockHeld ? runSessionWorkflow.withExecutionLockHeld : runSessionWorkflow)({
         ...input, config: { ...config,
           core_workflow_enabled: input.answerOnly ? false : appConfig.core_workflow_enabled !== false },
@@ -12948,6 +13002,7 @@ async function start() {
     readSession: (project, session) => sessionStore.getPromptVersionMetadata(project, session),
     mutateProject: (project, mutate) => projectStore.mutatePromptVersionMetadata(project, mutate),
     mutateSession: (project, session, mutate) => sessionStore.mutatePromptVersionMetadata(project, session, mutate),
+    mutateWorkflowSession: (project, session, mutate) => sessionStore.mutatePromptVersionMetadata(project, session, mutate, { workflow: true }),
     list: folders => guiBackgroundStore.list(folders), readMedia: (id, folders) => guiBackgroundStore.readImage(id, folders),
     folderId: guiBackgroundStore.folderId,
   });
@@ -12965,6 +13020,13 @@ async function start() {
   const diagnoseModelSettings = createModelSettingDiagnostics({
     getSettings: () => modelSettingsApplication.getSettings(), observe: observeLocalMemory,
     observeGpu: createElectronMediaGpuInventory({ getGPUInfo: type => app.getGPUInfo(type) }),
+    inspectLocalModel: async settings => {
+      const profile = settings.connection_profiles.find(item => item.id === settings.active_connection_profile_id);
+      if (!['koboldcpp', 'llama-cpp'].includes(resolveLocalBackend(profile))) return null;
+      const roots = settings.model_directories?.length ? settings.model_directories : [resolveApplicationModelsDirectory()];
+      const file = resolveConfiguredModelPath(settings.model_file, roots, nodePaths);
+      return (await inspectModelStructure(file, { resourceShape: true })).resource_shape;
+    },
   });
   ipcMain.handle('ataraxia:models:diagnose-settings', async (event, objective, options) => {
     if (!mainWindow || event?.sender?.id !== mainWindow.webContents.id || event?.senderFrame?.parent !== null
@@ -12977,6 +13039,11 @@ async function start() {
     if (isGuiSmokeMode()) return nodePaths.join(userDataRoot, 'synthetic-media-search');
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+  ipcMain.handle('ataraxia:application-config:location', async event => {
+    if (!mainWindow || event?.sender?.id !== mainWindow.webContents.id || event?.senderFrame?.parent !== null
+        || event.senderFrame.url !== mainWindow.webContents.getURL()) throw new Error('Untrusted configuration sender.');
+    return applicationConfigPath;
   });
   function assertModelSettingsSender(event) {
     if (!mainWindow || event?.sender?.id !== mainWindow.webContents.id || event?.senderFrame?.parent !== null
@@ -13030,15 +13097,36 @@ async function start() {
   mediaDisposers.push(disposeMediaCapacityDiagnostics);
   const mediaAssetRoot = nodePaths.join(userDataRoot, 'media-backend-assets');
   let mediaAssetReader;
+  mediaDisposers.push(registerInitialSetupIpc({
+    ipcMain, getMainWindow: () => mainWindow, getDirectory: resolveApplicationModelsDirectory,
+    inspectBackends: { 'llama-cpp': () => llamaCppApplication.inspectInstallation(), koboldcpp: inspectKoboldCppInstallation },
+    selectBackend: backend => {
+      const settings = modelSettingsApplication.getSettings();
+      const active = settings.connection_profiles.find(profile => profile.id === settings.active_connection_profile_id);
+      const profile = resolveLocalBackend(active) === backend ? active
+        : settings.connection_profiles.find(item => resolveLocalBackend(item) === backend);
+      if (!profile) throw new Error('Local connection profile is unavailable.');
+      return modelSettingsApplication.selectConnectionProfile(profile.id);
+    },
+  }));
   const disposeManagedMediaAssets = registerManagedMediaAssetsIpc({
     ipcMain, getMainWindow: () => mainWindow,
-    registerModel: (kind, directory) => {
+    registerModel: async (kind, directory, selection) => {
       const root = resolveApplicationModelsDirectory();
       const relative = root && nodePaths.relative(root, directory);
       if (!root || !relative || relative === '..' || relative.startsWith('..' + nodePaths.sep) || nodePaths.isAbsolute(relative)) {
-        throw new Error('Model is outside MODELS_DIRECTORY.');
+        throw new Error('Model is outside the configured model storage directory.');
       }
-      return modelSettingsApplication.registerModelDirectory(kind, directory, { allowExisting: true });
+      await modelSettingsApplication.registerModelDirectory(kind, directory, { allowExisting: true });
+      if (selection?.select) {
+        await modelSettingsApplication.selectInstalledModelFile(kind, nodePaths.join(directory, selection.file));
+        if (kind === 'embedding') {
+          const profile = modelSettingsApplication.getActiveProfile();
+          if (resolveLocalBackend(profile) !== 'koboldcpp') throw new Error('KoboldCpp is required for the embedding model.');
+          await modelSettingsApplication.updateProfile({ id: profile.id, embedding_model_id: selection.file });
+        }
+      }
+      return { status: 'added' };
     },
     createInstaller: ({ authorize }) => {
       const checkCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) });
@@ -13058,6 +13146,10 @@ async function start() {
         message: ({ 'ffmpeg-windows': 'FFmpeg', 'sdxl-base-1': 'SDXL 1.0', 'comfyui-nvidia': 'ComfyUI',
           'voicevox-cpu': 'VOICEVOX', 'ltxv-2b-098-fp8': 'LTX Video', 't5xxl-fp16': 'T5 XXL', 'birefnet': 'BiRefNet',
           'controlnet-openpose-sdxl': 'ControlNet OpenPose SDXL',
+          'realesrgan-x4plus': 'RealESRGAN x4plus', 'anime-face-detector': 'ADetailer Anime Face',
+          'face-yolov8m': 'ADetailer Face YOLOv8m',
+          'pixel-art-xl': 'Pixel Art XL LoRA',
+          'wan22-ti2v-5b': 'Wan 2.2 TI2V 5B', 'wan22-umt5-fp8': 'Wan 2.2 UMT5 FP8', 'wan22-vae': 'Wan 2.2 VAE',
           'ltx-23-distilled-fp8': 'LTX 2.3 Distilled FP8', 'gemma-3-12b-fp4': 'Gemma 3 12B FP4' }[asset.id] ?? asset.id)
           + ' ' + asset.version + ' を取得しますか？',
         detail: [asset.url, '取得量 ' + asset.bytes + ' bytes', '展開上限 ' + asset.expandedBytes + ' bytes',
@@ -13071,14 +13163,12 @@ async function start() {
     managedDirectory: nodePaths.join(userDataRoot, 'media-models'),
     managedDirectories: appConfig.media_model_directories ?? [], authorize: async () => true,
     resolveCuratedLocation: async id => {
-      const entry = { 'sdxl-base-1': 'sd_xl_base_1.0.safetensors',
-        'controlnet-openpose-sdxl': 'controlnet-openpose-sdxl.safetensors' }[id];
-      if (!entry) throw new Error('Unknown curated model.');
+      const { entry } = resolveMediaModelAsset(id);
       const installed = await mediaAssetReader.inspect(id);
       return installed ? nodePaths.join(installed.directory, entry) : null;
     } });
   const disposeMediaCatalog = registerMediaModelCatalogIpc({ ipcMain, getMainWindow: () => mainWindow,
-    searchFiles: createMediaModelSearch({ getDirectories: () => appConfig.media_model_search_directories ?? [],
+    searchFiles: createMediaModelSearch({ inspectInventory: annotateModelInventory, getDirectories: () => appConfig.media_model_search_directories ?? [],
       listModelFiles: (directory, extensions) => isGuiSmokeMode()
         ? Promise.resolve([{ name: 'synthetic.safetensors', path: nodePaths.join(directory, 'synthetic.safetensors') }])
         : modelFileSystemAdapter.listModelFiles(directory, extensions) }),
@@ -13117,12 +13207,18 @@ async function start() {
     const queryNvidia = createConfirmedNvidiaCapacityQuery({ systemRoot: process.env.SystemRoot,
       programFiles: process.env.ProgramFiles });
     const textModelAcquisition = createTextModelAcquisitionRuntime({
-      getDirectory: () => modelSettingsApplication.getSettings().model_directory,
+      getDirectory: resolveApplicationModelsDirectory,
       readGpuInventory: isGuiSmokeMode() ? async () => ({ devices: [{ name: 'RTX 4060', free_bytes: 8 * 1024 ** 3 }] })
         : createElectronMediaGpuInventory({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia }),
     });
     mediaDisposers.push(registerTextModelAcquisitionIpc({ ipcMain, getMainWindow: () => mainWindow,
-      acquisition: textModelAcquisition, openExternal: url => shell.openExternal(url) }));
+      acquisition: textModelAcquisition, openExternal: url => shell.openExternal(url),
+      registerInstalled: async ({ directory, file }) => {
+        const settings = modelSettingsApplication.getSettings();
+        if (settings.model_file !== nodePaths.join(directory, file)) await localBackendApplication.stop();
+        await modelSettingsApplication.registerModelDirectory('main', directory, { allowExisting: true });
+        await modelSettingsApplication.selectInstalledModelFile('main', nodePaths.join(directory, file));
+      } }));
     const checkImageCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia });
     const gpuLeases = createMediaGpuLeases({ checkCapacity: checkImageCapacity });
     const stageCheckpoint = createComfyCheckpointStaging({
@@ -13176,7 +13272,85 @@ async function start() {
       authorizeOrigin: authorizeMediaOrigin,
       checkCapacity: checkImageCapacity, removeBackgroundPixels: createElectronBackgroundRemoval(nativeImage),
       applyForegroundMask: createElectronForegroundMaskApplication(nativeImage) });
-    const generatedImages = createQueuedImageGeneration({ directory: userDataRoot, images: imageRuntime, concurrency: 4 });
+    const notifyMediaCompleted = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:conversation-media:changed');
+    };
+    const generatedImages = createQueuedImageGeneration({ directory: userDataRoot, images: imageRuntime, concurrency: 4,
+      onCompleted: notifyMediaCompleted });
+    const visualPlanningPorts = {
+      getConfig: () => modelSettingsApplication.getCompletionConfig(),
+      complete: createTrackedCompletionHttpAdapter({ timeoutMs: 60000, maxResponseBytes: 65536 })
+    };
+    const visualPlanner = createVisualAssetPlanner(visualPlanningPorts);
+    const applyVisual = createConversationVisualAssets({
+      propose: visualPlanner,
+      classify: createVisualIntentClassifier(visualPlanningPorts),
+      authorize: authorizeMediaOrigin,
+      async getAssets({ signal, context, intent, request }) {
+        const models = (await mediaCatalog.list()).filter(item => item.backend === 'comfyui-nvidia')
+          .map(({ id, label, capabilities }) => ({ id, label, capabilities }));
+        if (!intent?.requiresControl && !intent?.requiresReference) return { models, controls: [], images: [] };
+        const controls = [];
+        for (const model of (intent.requiresControl ? await mediaCatalog.list() : []).filter(item => item.capabilities.includes('image-controlnet') && item.backend === 'comfyui-nvidia')) {
+          signal?.throwIfAborted();
+          const selection = await mediaCatalog.select({ mode: 'custom', modelId: model.id, capability: 'image-controlnet', platform: 'win32',
+            backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+          if (selection.model && !selection.requiresAcquisition) controls.push({ id: model.id, label: model.label });
+        }
+        const records = await generatedImages.list({ signal, limit: 40, withNextOffset: true });
+        const images = records.records.filter(item => request?.includes(item.id)
+          || (item.originSession?.project === context.project && item.originSession?.session === context.session))
+          .map(({ id, prompt, width, height }) => ({ id, prompt: (prompt ?? '').slice(0, 500), width, height }));
+        return { models, controls, images };
+      },
+      async selectModel({ controlId, modelId } = {}) {
+        if (modelId && controlId === 'controlnet-openpose-sdxl' && modelId !== 'sdxl-base-1') {
+          throw new Error('OpenPose requires a compatible SDXL model.');
+        }
+        if (modelId) {
+          const selection = await mediaCatalog.select({ mode: 'custom', modelId, capability: 'image', platform: 'win32',
+            backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+          if (!selection.model || selection.requiresAcquisition) throw new Error('A verified image model is required.');
+          return selection.model.id;
+        }
+        if (controlId === 'controlnet-openpose-sdxl') {
+          const selection = await mediaCatalog.select({ mode: 'custom', modelId: 'sdxl-base-1', capability: 'image', platform: 'win32',
+            backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+          if (!selection.model || selection.requiresAcquisition) throw new Error('A verified SDXL model is required for OpenPose.');
+          return selection.model.id;
+        }
+        const models = (await mediaCatalog.list()).filter(model => model.capabilities.includes('image') && model.backend === 'comfyui-nvidia');
+        for (const model of models) {
+          const selection = await mediaCatalog.select({ mode: 'custom', modelId: model.id, capability: 'image', platform: 'win32',
+            backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+          if (selection.model && !selection.requiresAcquisition) return model.id;
+        }
+        throw new Error('A verified image model is required.');
+      },
+      async generate(request, { signal, originSession }) {
+        const result = await generatedImages.generate({ ...request, originSession }, { signal });
+        return { kind: 'image', id: result.id, sha256: result.sha256 };
+      },
+      readImage: id => generatedImages.read(id),
+      createPoseReference: (people, width, height, options) => generatedImages.importReference(renderOpenPoseMap(people, width, height), options),
+      async resizeControlReference(bytes, width, height, options) {
+        const image = nativeImage.createFromBuffer(bytes);
+        if (image.isEmpty()) throw new TypeError('Invalid control image.');
+        return generatedImages.importReference(image.resize({ width, height }).toPNG(), options);
+      },
+      registerBackground: (bytes, name) => guiBackgroundStore.registerGenerated(bytes, name),
+      background: { getScoped: scopedBackground.getScoped, setScoped: scopedBackground.setWorkflowScoped },
+      profiles: { ...roleplayApplication, setSession: roleplayApplication.setWorkflowSession },
+      preparePortrait(bytes) {
+        const image = nativeImage.createFromBuffer(bytes);
+        const { width, height } = image.getSize();
+        if (image.isEmpty() || !width || !height) throw new TypeError('Invalid portrait.');
+        const size = Math.min(width, height);
+        const icon = image.crop({ x: Math.floor((width - size) / 2), y: 0, width: size, height: size })
+          .resize({ width: 512, height: 512 });
+        return { iconPng: icon.toPNG(), sourcePng: image.toPNG() };
+      }
+    });
     const goalAudioStorage = createAudioGalleryStorage({ root: nodePaths.join(userDataRoot, 'audio-gallery'), canRead: async () => true });
     const mixedGoal = createMixedMediaGoal({ directory: userDataRoot, validateImage: validateGeneratedImageRequest,
       generateImage: (request, options) => generatedImages.generate(request, options), generateMusic: musicGenerate,
@@ -13213,10 +13387,212 @@ async function start() {
     mediaDisposers.push(disposeRemoteMedia);
     const videoReferenceStorage = createGeneratedVideoStorage({ root: nodePaths.join(userDataRoot, 'generated-videos'), canRead: () => false });
     const videoCheckpointStorage = createGeneratedVideoStorage({ root: nodePaths.join(userDataRoot, 'generated-videos'), canRead: () => true });
+    const agentMedia = createAgentMediaGeneration({
+      validateImage: validateGeneratedImageRequest,
+      getConfig: () => modelSettingsApplication.getCompletionConfig(),
+      async getAssets({ signal, originSession, instruction, types = [], needsReferences = false } = {}) {
+        const models = (await mediaCatalog.list()).slice(0, 200).map(({ id, label, capabilities }) => ({ id, label, capabilities }));
+        const workflows = (await imageWorkflows.list()).slice(0, 200).map(({ id, versions }) => {
+          const { version, modelId, mode } = versions.at(-1);
+          return { id, version, modelId, mode };
+        });
+        const references = [];
+        if (originSession && needsReferences) {
+          const allowed = origin => origin?.project === originSession.project && origin?.session === originSession.session;
+          const explicitlyNamed = id => typeof instruction === 'string' && instruction.includes(id);
+          const images = await generatedImages.list({ signal, limit: 50, withNextOffset: true });
+          const videos = await videoCheckpointStorage.list({ signal, limit: 30, withNextOffset: true });
+          const audios = await goalAudioStorage.list({ signal, limit: 50, withNextOffset: true });
+          for (const [kind, records] of [['image', images.records], ['video', videos.records], ['audio', audios.records]]) {
+            for (const record of records) {
+              const origin = record.metadata?.originSession ?? record.originSession;
+              if (!allowed(origin) && !explicitlyNamed(record.id) && !(kind === 'image' && !origin && record.source === 'imported')) continue;
+              references.push({ kind, id: record.id, sha256: record.sha256,
+                label: (record.metadata?.label ?? record.metadata?.prompt ?? record.generation?.settings?.prompt ?? record.created ?? '').slice(0, 300),
+                ...(record.width ? { width: record.width, height: record.height } : {}) });
+            }
+          }
+        }
+        const speakers = [];
+        if (types.includes('speech') || types.includes('music')) {
+          for (const backend of ['voicevox', 'windows']) {
+            try {
+              const list = backend === 'windows' ? await windowsSpeech.list({ signal })
+                : await voicevoxPort(createVoicevoxSpeakerListPort)({ signal });
+              speakers.push(...list.slice(0, 200).map(({ id, name }) => ({ backend, id, name })));
+            } catch { signal?.throwIfAborted(); }
+          }
+        }
+        return { models, workflows, references, speakers };
+      },
+      complete: isGuiSmokeMode() ? async () => { throw new Error('Model calls are disabled in GUI smoke.'); }
+        : createTrackedCompletionHttpAdapter({ timeoutMs: 60000, maxResponseBytes: 65536 }),
+      async executeQuality({ type, settings }, policy, { signal, originSession }) {
+        if (type === 'image') {
+          const limits = { ...policy, maxResourceUnits: policy.maxResourceUnits ?? settings.width * settings.height * settings.steps * policy.maxAttempts };
+          const result = await qualityGenerate({ ...settings, ...(originSession ? { originSession } : {}) }, limits, { signal });
+          const image = result.best?.artifact?.metadata;
+          if (!image) throw new Error('No image quality candidate.');
+          return { reference: { kind: 'image', id: image.id, sha256: image.sha256 }, status: result.status };
+        }
+        if (type !== 'speech') throw new TypeError('Unsupported quality generation.');
+        const result = await speechQualityGenerate(settings, policy, { signal });
+        const candidate = result.best?.artifact;
+        if (!candidate) throw new Error('No speech quality candidate.');
+        const segments = candidate.request.segments;
+        const saved = await audioGallery.registerGenerated(candidate.bytes, { kind: 'audio', label: 'Agent speech', source: 'speech',
+          modelId: segments[0].backend === 'windows' ? 'Windows SAPI' : 'VOICEVOX', prompt: segments.map(segment => segment.text).join(''),
+          settings: { segments: JSON.stringify(segments.map(({ text, speaker, pauseMs, settings, morph, backend }) =>
+            ({ length: text.length, speaker, pauseMs, settings, ...(morph ? { morph } : {}), ...(backend ? { backend } : {}) }))),
+          processing: JSON.stringify(candidate.request.processing) }, ...(originSession ? { originSession } : {}) }, { signal });
+        return { reference: { kind: 'audio', id: saved.id, sha256: saved.sha256 }, status: result.status };
+      },
+      async execute({ type, settings }, { signal, originSession }) {
+        if (type === 'audio-separation') {
+          const sources = [settings.source, settings.reference, settings.interference].filter(Boolean);
+          const ports = {
+            async readAuthorized(id, options) {
+              const ref = sources.find(source => source.id === id);
+              if (!ref) throw new Error('Audio source is not authorized.');
+              return (await goalAudioStorage.read(ref, options)).bytes;
+            },
+            async save(bytes, options) {
+              if (originSession && !await authorizeMediaOrigin(originSession)) throw new Error('Media origin changed.');
+              const saved = await audioGallery.registerGenerated(bytes, { kind: 'audio', label: 'Agent ' + settings.stem,
+                source: 'mix', parents: sources, ...(originSession ? { originSession } : {}) }, options);
+              return { kind: 'audio', id: saved.id, sha256: saved.sha256 };
+            }
+          };
+          return settings.reference
+            ? createAudioReferenceSeparation(ports)({ id: settings.source.id, referenceId: settings.reference.id,
+              ...(settings.interference ? { interferenceId: settings.interference.id } : {}), stem: settings.stem }, { signal })
+            : createAudioStemSeparation(ports)({ id: settings.source.id, stem: settings.stem }, { signal });
+        }
+        if (type === 'composition' || type === 'video-edit' || type === 'audio-mix') {
+          if (originSession && !await authorizeMediaOrigin(originSession)) throw new Error('Media origin is not authorized.');
+          const sources = type === 'composition' ? [...settings.scenes, ...(settings.audio ?? [])].map(item => item.source)
+            : type === 'video-edit' ? [settings.source] : settings.tracks.map(item => item.source);
+          const canRead = ref => sources.some(source => source.kind === ref.kind && source.id === ref.id && source.sha256 === ref.sha256);
+          if (type === 'audio-mix') {
+            const mix = createAudioMixing({
+              readAuthorized: async (id, options) => {
+                const ref = sources.find(source => source.id === id);
+                if (!ref || !canRead(ref)) throw new Error('Audio source is not authorized.');
+                return (await goalAudioStorage.read(ref, options)).bytes;
+              },
+              save: async ({ bytes }, options) => {
+                if (originSession && !await authorizeMediaOrigin(originSession)) throw new Error('Media origin changed.');
+                const saved = await audioGallery.registerGenerated(bytes, { kind: 'audio', label: 'Agent mix', source: 'mix',
+                  parents: [...new Map(sources.map(ref => [ref.id, ref])).values()], ...(originSession ? { originSession } : {}),
+                  settings: { normalize: settings.normalize, tracks: JSON.stringify(settings.tracks.map(track => ({
+                    source: track.source, offsetMs: track.offsetMs ?? 0, gain: track.gain ?? 1, loopMs: track.loopMs ?? null
+                  }))) } }, options);
+                return { kind: 'audio', id: saved.id, sha256: saved.sha256 };
+              }
+            });
+            return mix(settings.tracks.map(({ source, ...track }) => ({ id: source.id, ...track })), { signal, normalize: settings.normalize });
+          }
+          const installed = await mediaAssetReader.inspect('ffmpeg-windows');
+          if (!installed) throw new Error('FFmpeg is not installed.');
+          const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
+          const ffmpeg = nodePaths.join(installed.directory, files[0]), ffprobe = nodePaths.join(installed.directory, files[1]);
+          if (type === 'composition') {
+            const runtime = createMediaCompositionRuntime({ directory: userDataRoot, canRead, authorizeSource: canRead,
+              ffmpeg, ffprobe, run: runCpuMediaProcess });
+            return runtime.render(settings, { signal, originSession, authorizeOrigin: authorizeMediaOrigin });
+          }
+          const runtime = createVideoEditRuntime({ ffmpeg, ffprobe, outputRoot: userDataRoot,
+            videoRoot: nodePaths.join(userDataRoot, 'generated-videos'), canRead, run: runCpuMediaProcess });
+          return runtime.edit({ source: settings.source, edit: settings.edit, originSession }, { signal });
+        }
+        if (type === 'upscale' || type === 'background-removal') {
+          const result = await (type === 'upscale' ? generatedImages.upscale(settings, { signal })
+            : generatedImages.removeBackground(settings, { signal }));
+          return { kind: 'image', id: result.id, sha256: result.sha256 };
+        }
+        if (type === 'image') {
+          const result = await generatedImages.generate({ ...settings, ...(originSession ? { originSession } : {}) }, { signal });
+          return { kind: 'image', id: result.id, sha256: result.sha256, ...(result.candidates ? { candidates: result.candidates } : {}) };
+        }
+        if (type === 'video') {
+          const images = new Map(), videos = new Map(), audios = new Map();
+          for (const ref of [settings.image, settings.endImage].filter(Boolean)) {
+            const record = await generatedImages.read(ref.id);
+            if (record.metadata.sha256 !== ref.sha256) throw new Error('Video image changed.');
+            images.set(ref.id, ref.sha256);
+          }
+          for (const ref of [settings.continueVideo, settings.transform?.source].filter(Boolean)) {
+            await videoCheckpointStorage.read(ref, { signal }); videos.set(ref.id, ref.sha256);
+          }
+          if (settings.lipSync) {
+            const ref = settings.lipSync.audio;
+            await goalAudioStorage.read(ref, { signal }); audios.set(ref.id, ref.sha256);
+          }
+          const installed = await mediaAssetReader.inspect('ffmpeg-windows');
+          if (!installed) throw new Error('FFmpeg is not installed.');
+          const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
+          const runtime = createManagedVideoGeneration({ directory: userDataRoot, installer: mediaAssetReader, catalog: mediaCatalog, run: runCpuMediaProcess,
+            backendManager: comfyManager, gpuLeases, stageCheckpoint, resourceCoordinator: mediaResources, checkCapacity: checkImageCapacity,
+            ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]),
+            canReadImage: ref => images.get(ref.id) === ref.sha256, canReadVideo: ref => videos.get(ref.id) === ref.sha256,
+            canReadAudio: ref => audios.get(ref.id) === ref.sha256, readAudio: (ref, options) => goalAudioStorage.read(ref, options) });
+          return runtime.generate({ ...settings, ...(originSession ? { originSession } : {}) }, { signal });
+        }
+        let bytes, metadata;
+        if (type === 'music') {
+          const output = await musicGenerate({ music: settings.music, vocal: settings.vocal ?? null }, { signal });
+          const part = settings.part ?? 'mix';
+          bytes = part === 'mix' ? output.bytes : output.stems[part];
+          const { prompt, ...parameters } = settings.music;
+          metadata = { kind: 'music', label: 'Agent music', source: 'music', modelId: 'Ataraxia', version: '1', prompt,
+            settings: { ...parameters, ...(part !== 'mix' ? { stem: part } : {}),
+              ...(settings.vocal ? { vocal: JSON.stringify(settings.vocal) } : {}) } };
+        } else if (type === 'speech') {
+          const output = await speechGenerate(settings.segments, { signal, processing: settings.processing });
+          bytes = output.bytes;
+          const backend = settings.segments[0].backend === 'windows' ? 'Windows SAPI' : 'VOICEVOX';
+          metadata = { kind: 'audio', label: backend, source: 'speech', modelId: backend,
+            prompt: settings.segments.map(segment => segment.text).join(''), settings: {
+              segments: JSON.stringify(settings.segments.map(({ text, speaker, pauseMs, settings, morph, backend }) =>
+                ({ length: text.length, speaker, pauseMs, settings, ...(morph ? { morph } : {}), ...(backend ? { backend } : {}) }))),
+              processing: JSON.stringify(settings.processing) } };
+        } else {
+          bytes = synthesizeSoundEffect(settings);
+          metadata = { kind: 'audio', label: 'Agent effect', source: 'effect', modelId: 'Ataraxia', prompt: '', settings };
+        }
+        signal?.throwIfAborted();
+        const saved = await audioGallery.registerGenerated(bytes, { ...metadata, ...(originSession ? { originSession } : {}) }, { signal });
+        return { kind: 'audio', id: saved.id, sha256: saved.sha256 };
+      }
+    });
+    const conversationGeneration = createConversationMediaGeneration({
+      classify: createConversationGenerationClassifier(visualPlanningPorts), visual: applyVisual, agent: agentMedia,
+      createPoseReference: (people, width, height, options) => generatedImages.importReference(renderOpenPoseMap(people, width, height), options),
+      authorize: authorizeMediaOrigin, notify: notifyMediaCompleted
+    });
+    prepareConversationVisualAssets = input => isGuiSmokeMode() ? { items: [], onlyVisual: false } : conversationGeneration.prepare(input);
+    applyConversationVisualAssets = input => isGuiSmokeMode() ? [] : conversationGeneration(input);
+    const disposeAgentMedia = registerAgentMediaIpc({ ipcMain, getMainWindow: () => mainWindow, agent: agentMedia,
+      authorizeOrigin: authorizeMediaOrigin,
+      async confirmConnection(window, connection, instruction) {
+        if (isGuiSmokeMode()) return false;
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['送信する', '取消'], defaultId: 1, cancelId: 1,
+          message: '生成条件の作成をモデルに依頼しますか？', detail: connection.endpoint + '\n' + connection.model
+            + '\n管理モデルとワークフローの識別子も送信します。\n' + instruction });
+        return result.response === 0;
+      },
+      async confirmGeneration(window, request) {
+        if (isGuiSmokeMode()) return false;
+        const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['生成する', '取消'], defaultId: 1, cancelId: 1,
+          message: '表示した条件でローカル生成しますか？', detail: JSON.stringify(request, null, 2) });
+        return result.response === 0;
+      } });
+    mediaDisposers.push(disposeAgentMedia);
     const disposeVideoGeneration = registerVideoGenerationIpc({ ipcMain, getMainWindow: () => mainWindow,
       listImages: options => generatedImages.list(options), listVideos: options => videoReferenceStorage.list(options),
       listAudio: options => goalAudioStorage.list(options),
-      createQueue: ports => createQueuedVideoGeneration({ directory: userDataRoot, ...ports, verify: videoCheckpointStorage.read }),
+      createQueue: ports => createQueuedVideoGeneration({ directory: userDataRoot, ...ports, verify: videoCheckpointStorage.read,
+        onCompleted: notifyMediaCompleted }),
       async verifySources(request, options) {
         for (const ref of [request.image, request.endImage].filter(Boolean)) {
           const record = await generatedImages.read(ref.id);
@@ -13230,7 +13606,7 @@ async function start() {
         const installed = await mediaAssetReader.inspect('ffmpeg-windows');
         if (!installed) throw new Error('FFmpeg is not installed.');
         const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
-        return createManagedVideoGeneration({ directory: userDataRoot, installer: mediaAssetReader, run: runCpuMediaProcess,
+        return createManagedVideoGeneration({ directory: userDataRoot, installer: mediaAssetReader, catalog: mediaCatalog, run: runCpuMediaProcess,
           backendManager: comfyManager, gpuLeases, stageCheckpoint, resourceCoordinator: mediaResources, checkCapacity: checkImageCapacity,
           ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]),
           canReadImage, canReadVideo, canReadAudio, readAudio: (ref, options) => goalAudioStorage.read(ref, options) });
@@ -13292,7 +13668,8 @@ async function start() {
         const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['生成する', '取消'],
           defaultId: 1, cancelId: 1, message: 'ローカルで画像を生成しますか？',
           detail: request.width + ' × ' + request.height + ' / ' + request.steps + ' ステップ / ' + (request.count ?? 1) + ' 枚'
-            + (request.lora ? '\nLoRA: ' + request.lora.id + ' / ' + request.lora.strength : '')
+            + (request.loras?.length ? '\nLoRA: ' + request.loras.map(item => item.id + ' / ' + item.strength).join(', ')
+              : request.lora ? '\nLoRA: ' + request.lora.id + ' / ' + request.lora.strength : '')
             + (request.control ? '\nControlNet: ' + request.control.id + ' / ' + request.control.imageId
               + ' / ' + request.control.strength + ' / ' + request.control.start + '–' + request.control.end : '')
             + (request.postprocess?.background ? '\n背景透明化: ' + request.postprocess.background.color + ' / ' + request.postprocess.background.tolerance : '')
@@ -13315,6 +13692,7 @@ async function start() {
         .catch(error => logger.writeError('media-jobs-shutdown', error)).finally(() => app.quit());
     });
   const openRelatedDirectory = createRelatedDirectoryOpener({ pathApi: nodePaths, repositoryRoot, configurationRoot,
+    getModelStorageDirectory: resolveApplicationModelsDirectory,
     getConfig: () => appConfig, getModelSettings: modelSettingsApplication.getSettings, folderId: guiBackgroundStore.folderId,
     listProjects: projectStore.listProjectNames, listSessions: sessionStore.listSessions, paths, projectRoot,
     inspectPath: target => fileSystem.inspectPath(target), openPath: target => isGuiSmokeMode() ? '' : shell.openPath(target) });
@@ -13764,6 +14142,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.configurationOperations = await mainWindow.webContents.executeJavaScript(
           `(${inspectApplicationConfiguration.toString()})(${guiObservedWaitExpression})`, true);
         result.configurationOperations.persisted = await verifySmokeConfigurationPersisted(mainWindow);
+        result.initialSetup = await mainWindow.webContents.executeJavaScript(`(${inspectInitialSetup.toString()})(${waitForGuiDomState.toString()})`, true);
         await mainWindow.webContents.executeJavaScript(`(() => {
           if (document.querySelector('#settings-panel').hidden) document.querySelector('#settings-view-toggle').click();
         })()`, true);
@@ -14376,12 +14755,13 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         result.speechGeneration = await mainWindow.webContents.executeJavaScript(`(${inspectSpeechGeneration.toString()})()`, true);
         result.audioMixing = await mainWindow.webContents.executeJavaScript(`(${inspectAudioMixing.toString()})()`, true);
         result.videoEditing = await mainWindow.webContents.executeJavaScript(`(${inspectVideoEditing.toString()})()`, true);
+        if (result.videoEditing !== true) console.log('Video editing smoke checks:', JSON.stringify(result.videoEditing));
         result.mixedMediaGoal = await mainWindow.webContents.executeJavaScript(`(${inspectMixedMediaGoal.toString()})()`, true);
         const failedHiddenChecks = findFailedGuiSmokeChecks([
           ['core-generation-policy', () => result.coreGenerationPolicyUpdated !== true],
           ['mixedMediaGoal', () => result.mixedMediaGoal !== true],
           ['videoEditing', () => result.videoEditing !== true],
-          ['audioMixing', () => result.audioMixing !== true],
+          ['audioMixing', () => !result.audioMixing],
           ['speechGeneration', () => result.speechGeneration !== true],
           ['zoomEvaluation-0', () => !result.zoomEvaluation],
           ['projectSearchSpacing-1', () => !result.projectSearchSpacing],
@@ -14404,12 +14784,11 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
           ['commandPolicy-18', () => !result.commandPolicy?.passed],
           ['configurationOperations-19', () => !result.configurationOperations?.passed],
           ['configurationOperations-20', () => !result.configurationOperations.persisted],
+          ['initialSetup', () => !result.initialSetup?.passed],
           ['settingsReset-cancel', () => !result.configurationOperations?.resetCancelledUnchanged],
-          ['settingsReview-values', () => !result.configurationOperations?.reviewValues],
-          ['settingsReview-default', () => !result.configurationOperations?.reviewDefaultSelected],
-          ['settingsReview-cancel', () => !result.configurationOperations?.reviewCancelPreserved],
-          ['settingsReview-scope', () => !result.configurationOperations?.reviewScopeShown],
-          ['settingsReview-save', () => !result.configurationOperations?.reviewSaved],
+          ['settingsDirect-noDialog', () => !result.configurationOperations?.directChangeNoDialog],
+          ['settingsDirect-save', () => !result.configurationOperations?.directChangeSaved],
+          ['settingsDirect-restore', () => !result.configurationOperations?.directChangeRestored],
           ['projectDuplicateRejected-21', () => !assessProjectDuplicateRejection(result.projectDuplicateRejected)],
           ['modelParameterMirror-22', () => !result.modelParameterMirror?.passed],
           ['modelParameterMirror-23', () => !result.modelParameterMirror.restored],
@@ -14561,7 +14940,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             Object.fromEntries(Object.entries(result.mediaTools ?? {}).filter(([, value]) => value === false))) : '';
           const webFailure = failedHiddenChecks.includes('webResearch-35') ? ' ' + JSON.stringify(
             Object.fromEntries(Object.entries(result.webResearch ?? {}).filter(([, value]) => value === false))) : '';
-          throw new Error('Hidden UI smoke contract failed: ' + failedHiddenChecks.join(', ') + emojiFailure + mediaFailure + webFailure);
+          throw new Error('Hidden UI smoke contract failed: ' + failedHiddenChecks.join(', ') + emojiFailure + mediaFailure + webFailure + (failedHiddenChecks.includes('modelParameterMirror-23') ? ' ' + JSON.stringify(result.modelParameterMirror) : ''));
         }
         result.focusAudit = assertHiddenFocus();
         result.stageTimings = hiddenMeasurements.finish();

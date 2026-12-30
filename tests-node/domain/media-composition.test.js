@@ -1,4 +1,22 @@
 import test from 'node:test';
+import { defaultMediaExportSettings, mediaExportArguments, validateMediaExportSettings } from '../../src/domain/media-export-settings.js';
+
+test('媒体別の書き出し形式と品質を検証し安全なエンコーダー引数へ変換する', () => {
+  for (const [kind, format, expected] of [
+    ['image', 'jpeg', 'mjpeg'], ['image', 'webp', 'libwebp'], ['image', 'png', 'png'],
+    ['video', 'mp4', 'libx264'], ['video', 'webm', 'libvpx-vp9'],
+    ['audio', 'wav', 'pcm_s24le'], ['audio', 'mp3', 'libmp3lame'], ['music', 'flac', 'flac'],
+  ]) {
+    const settings = { ...defaultMediaExportSettings(kind), format, bitDepth: 24 };
+    assert.ok(mediaExportArguments(kind, settings).includes(expected));
+  }
+  assert.ok(mediaExportArguments('video', { format: 'mp4', width: 1280, height: 720, fps: 30, quality: 90 })
+    .includes('scale=1280:720'));
+  for (const settings of [{ format: 'mp4' }, { quality: 101 }, { width: 128 }, { width: 65, height: 64 },
+    { fps: 1000 }, { format: '../../x' }, { extra: '-y' }]) {
+    assert.throws(() => validateMediaExportSettings('image', settings));
+  }
+});
 import assert from 'node:assert/strict';
 import { validateMediaComposition, replaceCompositionScene, replaceCompositionAudio } from '../../src/domain/media-composition.js';
 import { createMediaCompositionApplication } from '../../src/application/media-composition.js';

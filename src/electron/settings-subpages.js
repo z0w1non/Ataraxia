@@ -1,7 +1,6 @@
 export const settingsSubpages = Object.freeze({
   'model-connection': [
-    ['connection', '接続方式'], ['models', 'モデル管理'], ['runtime', 'ローカル実行環境'],
-    ['profiles', '接続プロファイル'],
+    ['connection', '接続'], ['models', 'モデル管理'], ['runtime', '実行環境'],
   ],
   'media-generation': [
     ['environment', '実行環境'], ['media-models', 'モデル管理'], ['image', '画像生成'],
@@ -17,5 +16,6 @@ export const settingsSubpages = Object.freeze({
 export function resolveSettingsSubpage(page, requested, previous) {
   const items = settingsSubpages[page];
   if (!items) return null;
+  if (page === 'model-connection' && requested === 'profiles') requested = 'connection';
   return [requested, previous].find(value => items.some(([id]) => id === value)) ?? items[0][0];
 }

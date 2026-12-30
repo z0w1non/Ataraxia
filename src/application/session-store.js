@@ -688,15 +688,16 @@ export function createSessionStore({
     return structuredClone(metadata);
   }
 
-  function mutatePromptVersionMetadata(projectName, sessionId, mutate) {
+  function mutatePromptVersionMetadata(projectName, sessionId, mutate, { workflow = false } = {}) {
     if (typeof mutate !== 'function') throw new TypeError('Prompt version mutation must be a function.');
-    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
+    const operation = async () => {
         const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
         const updated = await mutate(structuredClone(metadata));
         if (!updated || typeof updated !== 'object' || Array.isArray(updated)) throw new TypeError('Prompt version metadata mutation returned an invalid object.');
         await fileSystem.writeJsonAtomically(metadataPath, updated);
         return structuredClone(updated);
-    });
+    };
+    return workflow ? enqueueMetadataMutation(operation) : enqueueIdleSessionMutation(projectName, sessionId, operation);
   }
 
   function setKnowledgeEvidence(projectName, sessionId, input) {
@@ -855,12 +856,13 @@ export function createSessionStore({
     return workflow ? enqueueMetadataMutation(operation) : enqueueIdleSessionMutation(projectName, sessionId, operation);
   }
 
-  function setSessionRoleplaySelection(projectName, sessionId, selection) {
-    return enqueueIdleSessionMutation(projectName, sessionId, async () => {
+  function setSessionRoleplaySelection(projectName, sessionId, selection, { workflow = false } = {}) {
+    const operation = async () => {
       const { metadata, metadataPath } = await resolveSessionMetadata(projectName, sessionId);
       await fileSystem.writeJsonAtomically(metadataPath, { ...metadata, roleplay_selection: structuredClone(selection) });
       return structuredClone(selection);
-    });
+    };
+    return workflow ? enqueueMetadataMutation(operation) : enqueueIdleSessionMutation(projectName, sessionId, operation);
   }
 
   function setSessionRagSettings(projectName, sessionId, ragSettings) {

@@ -202,13 +202,13 @@ test('主要操作は個別または集約の実行時判定へ対応する', as
   }
 });
 
-test('設定変更確認は値・取消・初期値・保存の個別判定を持つ', async () => {
+test('設定の直接変更は確認なしの保存と復元を個別に判定する', async () => {
   const contracts = JSON.parse(uiContractsSource);
   const item = contracts.find((entry) => entry.id === 'UIOP-015');
   const main = guiMainSource;
   const checks = collectUiSmokeGateChecks(main);
-  assert.deepEqual(item?.smokeChecks, ['configurationOperations.reviewValues', 'configurationOperations.reviewDefaultSelected',
-    'configurationOperations.reviewCancelPreserved', 'configurationOperations.reviewScopeShown', 'configurationOperations.reviewSaved']);
+  assert.deepEqual(item?.smokeChecks, ['configurationOperations.directChangeNoDialog', 'configurationOperations.directChangeSaved',
+    'configurationOperations.directChangeRestored']);
   assert.ok(item.smokeChecks.every((key) => checks.has(key)));
 });
 

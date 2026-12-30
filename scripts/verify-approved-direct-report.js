@@ -1,3 +1,4 @@
+import { readModelStorageDirectory } from './model-storage-directory.js';
 import { createReadStream } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -68,7 +69,7 @@ const execute = createRoleExecutionApplication({ countTokens: async (_config, me
 try {
   const executablePath = await realpath('runtime/koboldcpp/koboldcpp.exe');
   if (await fingerprint(executablePath) !== '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9') throw Error('Executable fingerprint changed');
-  const root = await realpath(process.env.MODELS_DIRECTORY);
+  const root = await realpath(readModelStorageDirectory());
   for (const [name, relative, sha] of models) {
     if (retry && name !== 'gemma') continue;
     const model = await realpath(path.join(root, relative));

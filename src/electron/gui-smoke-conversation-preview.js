@@ -40,6 +40,34 @@ export async function inspectConversationPreviewPersistence({ document, runtime,
     render(session, 2, { ...model, body: '更新' });
     if (list.querySelector('.conversation-media-preview audio') !== audio || audio.paused || audio.currentTime < position) return false;
     render({ ...session, id: 'session-two' }, 3);
-    return !list.querySelector('.conversation-media-preview audio');
+    if (list.querySelector('.conversation-media-preview audio')) return false;
+    const { connectConversationGeneratedMedia } = await import('./conversation-generated-media.js');
+    const host = document.createElement('section');
+    const panel = document.createElement('section'), items = document.createElement('div');
+    const more = document.createElement('button');
+    more.type = 'button';
+    const status = document.createElement('p');
+    panel.append(items, more, status); host.append(panel); document.body.append(host);
+    const events = new EventTarget();
+    const selectors = new Map([['#conversation-generated-media', panel], ['#conversation-generated-media-items', items],
+      ['#conversation-generated-media-more', more], ['#conversation-generated-media-status', status]]);
+    const adapter = { querySelector: selector => selectors.get(selector), createElement: tag => document.createElement(tag),
+      addEventListener: (...args) => events.addEventListener(...args), removeEventListener: (...args) => events.removeEventListener(...args) };
+    let context = { project: 'sample', session: 'session-one' };
+    const originSession = context;
+    const dispose = connectConversationGeneratedMedia({ document: adapter, getContext: () => context, format: String,
+      images: { list: async () => [] }, videos: { list: async () => [] },
+      audio: { list: async () => [{ id: 'audio-one', metadata: { originSession, kind: 'audio' } }],
+        preview: async () => 'data:audio/wav;base64,' + btoa(binary) } });
+    try {
+      const generatedDeadline = Date.now() + 3000;
+      while (!items.querySelector('audio[src]') && Date.now() < generatedDeadline) await new Promise(resolve => setTimeout(resolve, 10));
+      const generated = items.querySelector('audio[src]');
+      if (!generated || !generated.controls || panel.hidden) return false;
+      generated.muted = true; await generated.play();
+      context = { project: 'sample', session: 'session-two' };
+      events.dispatchEvent(new Event('gui-background-context-changed'));
+      return !items.querySelector('audio') && generated.paused;
+    } finally { dispose(); host.remove(); }
   } finally { view.dispose(); list.remove(); }
 }

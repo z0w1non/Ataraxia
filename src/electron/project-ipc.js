@@ -79,6 +79,7 @@ const updateCommandPolicyChannel = 'ataraxia:commands:update-policy';
 const getModelSettingsChannel = 'ataraxia:models:get-settings';
 const updateModelSettingsChannel = 'ataraxia:models:update-settings';
 const createModelProfileChannel = 'ataraxia:models:create-profile';
+const resetModelProfilesChannel = 'ataraxia:models:reset-profiles';
 const updateModelProfileChannel = 'ataraxia:models:update-profile';
 const deleteModelProfileChannel = 'ataraxia:models:delete-profile';
 const testModelConnectionChannel = 'ataraxia:models:test-connection';
@@ -105,6 +106,7 @@ const searchApplicationConfigReferencesChannel = 'ataraxia:application-config:se
 const setApplicationConfigChannel = 'ataraxia:application-config:set';
 const openDataDirectoryChannel = 'ataraxia:application-config:open-data-directory';
 const resetApplicationConfigChannel = 'ataraxia:application-config:reset';
+const resetBackendExecutionChannel = 'ataraxia:application-config:reset-backend-execution';
 const getQuickRequestsChannel = 'ataraxia:quick-requests:get';
 const getResponseRefinementsChannel = 'ataraxia:response-refinements:get';
 const setResponseRefinementsChannel = 'ataraxia:response-refinements:set';
@@ -216,6 +218,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       || typeof modelSettingsApplication?.getSettings !== 'function'
       || typeof modelSettingsApplication?.updateSettings !== 'function'
       || typeof modelSettingsApplication?.createProfile !== 'function'
+      || typeof modelSettingsApplication?.resetProfiles !== 'function'
       || typeof modelSettingsApplication?.updateProfile !== 'function'
       || typeof modelSettingsApplication?.deleteProfile !== 'function'
       || typeof modelSettingsApplication?.testConnection !== 'function'
@@ -1156,6 +1159,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     assertTrustedSender(event);
     return modelSettingsApplication.createProfile(profile);
   });
+  ipcMain.handle(resetModelProfilesChannel, async (event) => {
+    assertTrustedSender(event);
+    return modelSettingsApplication.resetProfiles();
+  });
   ipcMain.handle(updateModelProfileChannel, async (event, profile) => {
     assertTrustedSender(event);
     return modelSettingsApplication.updateProfile(profile);
@@ -1278,6 +1285,14 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
           return result;
       });
     }
+    ipcMain.handle('ataraxia:application-config:set-many', async (event, changes) => {
+      assertTrustedSender(event);
+      if (!Array.isArray(changes) || changes.some(({ path } = {}) => typeof path !== 'string'
+          || ['gui.background_image', 'gui.background_view', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)
+          || path.startsWith('gui.background_view.'))) throw new TypeError('Use the dedicated settings controls.');
+      // まとめて保存する設定は、他の編集中の値を失わないよう再起動を利用者に委ねる。
+      return configurationSettings.setMany(changes);
+    });
     ipcMain.handle(setApplicationConfigChannel, async (event, path, value) => {
       assertTrustedSender(event);
       if (['gui.background_image', 'gui.background_view', 'gui.background_folders', 'gui.panel_opacity', 'gui.panel_blur', 'gui.panel_blur_disabled'].includes(path)
@@ -1287,6 +1302,10 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       const result = await configurationSettings.set(path, value);
       if (typeof path === 'string' && path.startsWith('koboldcpp.')) setImmediate(restartApplication);
       return result;
+    });
+    ipcMain.handle(resetBackendExecutionChannel, async (event, backend) => {
+      assertTrustedSender(event);
+      return configurationSettings.resetBackendExecution(backend);
     });
     ipcMain.handle(resetApplicationConfigChannel, async (event) => {
       assertTrustedSender(event);
@@ -1538,12 +1557,11 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       ipcMain.removeHandler(koboldCppProcessStartChannel);
       ipcMain.removeHandler(koboldCppProcessStopChannel);
       ipcMain.removeHandler(koboldCppProcessStatusChannel);
-      void koboldcppProcessApplication.stop();
     }
+    // 所有プロセスの停止はアプリ終了時の shutdown に集約する。
     if (llamaCppApplication) {
       for (const channel of ['ataraxia:models:llama-cpp-status', 'ataraxia:models:install-llama-cpp',
         'ataraxia:models:start-llama-cpp', 'ataraxia:models:stop-llama-cpp']) ipcMain.removeHandler(channel);
-      void llamaCppApplication.stop();
     }
     if (mcpServerApplication) {
       for (const [operationId, controller] of activeMcpToolCalls) {
@@ -1655,6 +1673,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     ipcMain.removeHandler(getModelSettingsChannel);
     ipcMain.removeHandler(updateModelSettingsChannel);
     ipcMain.removeHandler(createModelProfileChannel);
+    ipcMain.removeHandler(resetModelProfilesChannel);
     ipcMain.removeHandler(updateModelProfileChannel);
     ipcMain.removeHandler(deleteModelProfileChannel);
     ipcMain.removeHandler(testModelConnectionChannel);
@@ -1738,7 +1757,9 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       ipcMain.removeHandler('ataraxia:configuration-change:' + name);
     }
       ipcMain.removeHandler(setApplicationConfigChannel);
+      ipcMain.removeHandler('ataraxia:application-config:set-many');
       ipcMain.removeHandler(resetApplicationConfigChannel);
+      ipcMain.removeHandler(resetBackendExecutionChannel);
     ipcMain.removeHandler(getQuickRequestsChannel);
     ipcMain.removeHandler(getResponseRefinementsChannel);
     ipcMain.removeHandler(setResponseRefinementsChannel);

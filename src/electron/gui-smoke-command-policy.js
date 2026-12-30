@@ -11,7 +11,7 @@ export async function inspectCommandPolicy(waitForDom) {
   const input = document.querySelector('#command-policy-json');
   const save = document.querySelector('#command-policy-save');
   const status = document.querySelector('#command-policy-status');
-  await waitFor(() => input.value && !save.disabled, 'load');
+  await waitFor(() => input.value, 'load');
   const ruleGroup = document.querySelector('#command-policy-rules fieldset');
   const referenceGroup = document.querySelector('fieldset.settings-group.ui-group');
   if (!ruleGroup || !referenceGroup) throw new Error('Group frame is missing.');
@@ -61,9 +61,9 @@ export async function inspectCommandPolicy(waitForDom) {
     await waitFor(() => !save.disabled && status.textContent !== previousStatus && Boolean(status.textContent), 'invalid JSON rejection');
     invalidRejected = equal(await read(), candidate);
   } finally {
-    await waitFor(() => !save.disabled, 'save ready for restoration');
+    const previousStatus = status.textContent;
     write(JSON.stringify(original, null, 2));
-    await waitFor(() => !save.disabled, 'restore');
+    await waitFor(() => !save.disabled && status.textContent !== previousStatus, 'restore');
     restored = equal(await read(), original);
   }
   return { loaded: true, saved: changed, invalidRejected, restored, ruleCount: original.length,

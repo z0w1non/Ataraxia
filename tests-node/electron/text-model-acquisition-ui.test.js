@@ -86,3 +86,46 @@ test('GPU 系列と容量見込みの絞り込みは取得候補の元の番号�
   assert.equal(element('gpu-fit').checked, false); assert.equal(element('gpu').disabled, true);
   ui.dispose();
 });
+
+import { connectInitialSetup } from '../../src/electron/initial-setup-ui.js';
+test('初期セットアップは取得確認と互換性検査の後だけ設定を変更する', async () => {
+  function element() {
+    return { value: '', checked: false, children: [], listeners: new Map(),
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; this.value = children[0]?.value ?? ''; },
+      querySelectorAll(selector) {
+        const inputs = this.children.map(child => child.children?.[0]).filter(Boolean);
+        return selector === 'input:checked' ? inputs.filter(input => input.checked) : inputs;
+      },
+      addEventListener(key, fn) { this.listeners.set(key, fn); },
+      removeEventListener(key) { this.listeners.delete(key); } };
+  }
+  const controls = new Map(['backend', 'model', 'features', 'preview', 'start', 'cancel', 'details', 'status', 'launch']
+    .map(key => [key, element()]));
+  const get = key => controls.get(key), click = key => get(key).listeners.get('click')();
+  const calls = [];
+  get('backend').value = 'llama-cpp'; get('launch').checked = true;
+  const ui = connectInitialSetup({ document: {
+    querySelector: key => get(key.replace('#initial-setup-', '')),
+    createElement: () => element(), createTextNode: text => ({ text })
+  }, translate: key => key, onConfigured: async () => calls.push('refresh'), api: {
+    textModels: { list: async () => [{ file: 'Qwen3-4B-Q4_K_M.gguf', label: 'Qwen', bytes: 100, license: 'Apache-2.0' }],
+      catalogPreview: async () => ({ id: 'preview', sha256: 'hash', directory: '/models' }),
+      install: async input => { assert.deepEqual(input, { id: 'preview', select: true }); calls.push('model'); } },
+    initialSetup: { inspect: async () => ({ installed: true }), select: async id => calls.push(id) },
+    models: { startKoboldCpp: async () => { calls.push('start'); return { state: 'running' }; } },
+    managedMediaAssets: { status: async () => ({ installed: true }), registerModel: async () => calls.push('register') }
+  } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(get('start').disabled, true);
+  const feature = get('features').children.map(label => label.children[0]).find(input => input.value === 'transcription');
+  feature.checked = true;
+  await click('preview'); assert.equal(get('status').textContent, 'setup_kobold_required');
+  get('backend').value = 'koboldcpp';
+  await click('preview'); assert.match(get('details').textContent, /\/models/u);
+  assert.equal(get('start').disabled, false);
+  await click('start');
+  assert.deepEqual(calls, ['model', 'koboldcpp', 'register', 'start', 'refresh']);
+  assert.equal(get('status').textContent, 'setup_complete');
+  ui.dispose();
+});

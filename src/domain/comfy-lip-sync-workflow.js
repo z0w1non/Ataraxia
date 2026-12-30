@@ -1,4 +1,5 @@
 import { validateLtxVideoRequest } from './comfy-video-workflow.js';
+import { applyVideoLoras } from './comfy-video-loras.js';
 import { joinSpeechWaves } from './speech-plan.js';
 
 // 映像の長さと同じ先頭区間を PCM で取り出す。短い音声は補完しない。
@@ -14,7 +15,7 @@ export function trimLipSyncAudio(bytes, frames) {
 }
 
 // LTX 2.3 の映像潜在変数を、固定した音声潜在変数と一緒にサンプリングする。
-export function createComfyLipSyncWorkflow(request, { checkpoint, textEncoder, prefix, imageName, audioName } = {}) {
+export function createComfyLipSyncWorkflow(request, { checkpoint, textEncoder, prefix, imageName, audioName, loras } = {}) {
   const settings = validateLtxVideoRequest(request);
   if (settings.transform || settings.lipSync || settings.steps !== 8 || settings.cfg !== 1
       || ![checkpoint, textEncoder].every(name => typeof name === 'string' && /^[a-f0-9]{64}\.safetensors$/u.test(name))
@@ -22,7 +23,7 @@ export function createComfyLipSyncWorkflow(request, { checkpoint, textEncoder, p
       || !/^ataraxia-input-[a-f0-9-]{36}\.png$/u.test(imageName ?? '')
       || !/^ataraxia-input-[a-f0-9-]{36}\.wav$/u.test(audioName ?? '')) throw new TypeError('Invalid lip sync workflow.');
   const node = (class_type, inputs) => ({ class_type, inputs });
-  return {
+  const graph = {
     '1': node('CheckpointLoaderSimple', { ckpt_name: checkpoint }),
     '2': node('LTXAVTextEncoderLoader', { ckpt_name: checkpoint, text_encoder: textEncoder, device: 'default' }),
     '3': node('CLIPTextEncode', { clip: ['2', 0], text: settings.prompt }),
@@ -47,4 +48,6 @@ export function createComfyLipSyncWorkflow(request, { checkpoint, textEncoder, p
     '22': node('VAEDecode', { samples: ['21', 0], vae: ['1', 2] }),
     '7': node('SaveImage', { images: ['22', 0], filename_prefix: prefix })
   };
+  graph['19'].inputs.model = applyVideoLoras(graph, request, loras);
+  return graph;
 }

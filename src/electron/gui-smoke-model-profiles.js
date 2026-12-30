@@ -59,9 +59,9 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
     throw new Error('Capacity diagnostics did not display the expected observations.');
   }
   document.querySelector('#settings-tab-model-connection')?.click();
-  document.querySelector('[data-settings-subpage-button="profiles"]')?.click();
+  document.querySelector('[data-settings-subpage-button="connection"]')?.click();
   const editorForm = document.querySelector('#model-profile-editor-form');
-  const managerSelect = document.querySelector('#model-profile-manage-select');
+  const managerSelect = document.querySelector('#model-profile-select');
   const profileName = document.querySelector('#model-profile-name');
   const profileHost = document.querySelector('#model-profile-host');
   const profilePort = document.querySelector('#model-profile-port');
@@ -103,21 +103,22 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
       input: { left: inputRect.left, top: inputRect.top, right: inputRect.right, bottom: inputRect.bottom } };
   });
   const modelProfileEndpointFieldsLayout = getComputedStyle(editorForm).display === 'grid'
-    && !getComputedStyle(editorForm).gridTemplateColumns.trim().includes(' ')
     && profileEndpointFieldsGeometry.every((field, index) => {
       const input = document.getElementById(field.id);
       const label = editorForm.querySelector('label[for="' + field.id + '"]');
+      const parent = input.parentElement.getBoundingClientRect();
       const previous = profileEndpointFieldsGeometry[index - 1]?.input;
       const nextLabel = profileEndpointFieldIds[index + 1]
         ? editorForm.querySelector('label[for="' + profileEndpointFieldIds[index + 1] + '"]')?.getBoundingClientRect()
         : null;
+      const sameRow = Math.min(field.label.bottom, field.input.bottom) - Math.max(field.label.top, field.input.top) > 1;
+      const fits = parent.width >= field.label.right - field.label.left + 12 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+        + (parseFloat(getComputedStyle(input.parentElement).columnGap) || 0);
       return label?.nextElementSibling === input
-        && field.label.bottom <= field.input.top
-        && field.input.left >= editorFormRect.left && field.input.right <= editorFormRect.right
-        && Math.abs(field.input.left - editorFormRect.left) <= 1
-        && Math.abs(field.input.right - editorFormRect.right) <= 1
-        && (!previous || previous.bottom <= field.label.top)
-        && (!nextLabel || field.input.bottom <= nextLabel.top);
+        && field.input.left >= parent.left - 1 && field.input.right <= parent.right + 1
+        && (fits ? sameRow && field.input.left >= field.label.right - 1 : sameRow || field.input.top >= field.label.bottom - 1)
+        && (!previous || previous.bottom <= field.label.top + 1)
+        && (!nextLabel || field.input.bottom <= nextLabel.top + 1);
     });
   const profileEndpointFieldsGeometryReport = {
     valid: modelProfileEndpointFieldsLayout,
@@ -126,11 +127,24 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
     fields: profileEndpointFieldsGeometry,
     viewport: { width: innerWidth, height: innerHeight },
   };
-  document.querySelector('#model-profile-new-llama').click();
-  const llamaPresetApplied = profileName.value === 'llama.cpp' && profilePort.value === '8080'
-    && profileProtocol.value === 'openai-chat-completions' && profileModel.value === 'local'
-    && profileGeneratePath.value === '/v1/chat/completions' && profileTokenPath.value === '/tokenize'
-    && profileTokenFormat.value === 'llama-cpp' && profileTokenField.value === 'tokens'
+  const llamaProfile = initialProfiles.find(profile => profile.token_count_request_format === 'llama-cpp');
+  if (!llamaProfile) throw new Error('Default llama.cpp profile is missing.');
+  setValue(managerSelect, llamaProfile.id);
+  const otherProfile = initialProfiles.find(profile => profile.id !== llamaProfile.id);
+  if (!otherProfile) throw new Error('An alternate connection profile is required.');
+  setValue(managerSelect, otherProfile.id);
+  const selectedProfileReflected = profileName.value === otherProfile.name
+    && profilePort.value === String(otherProfile.port) && profileProtocol.value === otherProfile.protocol
+    && profileTokenFormat.value === otherProfile.token_count_request_format;
+  setValue(managerSelect, llamaProfile.id);
+  const resetButton = document.querySelector('#model-profiles-reset');
+  const resetDialog = document.querySelector('#model-profiles-reset-dialog');
+  resetButton.click();
+  const resetCancelled = resetDialog.open && document.querySelector('#model-profiles-reset-cancel') === document.activeElement;
+  document.querySelector('#model-profiles-reset-cancel').click();
+  const llamaPresetApplied = resetCancelled && !resetDialog.open && profileName.value === llamaProfile.name
+    && profilePort.value === String(llamaProfile.port) && profileProtocol.value === llamaProfile.protocol
+    && profileModel.value === llamaProfile.model_id && profileTokenFormat.value === llamaProfile.token_count_request_format
     && JSON.stringify((await window.ataraxia.models.getSettings()).connection_profiles) === JSON.stringify(initialProfiles);
   document.querySelector('#model-profile-new').click();
   setValue('#model-profile-name', 'Synthetic profile');
@@ -149,6 +163,9 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   let crudDeadline = Date.now() + 5000;
   await waitUntil(() => profileStatus.textContent === targetLocale.gui_connection_profile_added_you_can_enable_it_from_the_selection_list, crudDeadline);
   const profileId = managerSelect.value;
+  const profileCreated = managerSelect.options.length === initialOptionCount + 1 && Boolean(profileId)
+    && mediaAudio.checked && mediaImage.checked && editorForm.checkValidity()
+    && profileStatus.textContent === targetLocale.gui_connection_profile_added_you_can_enable_it_from_the_selection_list;
   const alternateProfile = (await window.ataraxia.models.getSettings()).connection_profiles
     .find((profile) => profile.id !== profileId);
   if (!alternateProfile) throw new Error('No alternate connection profile is available for selection smoke.');
@@ -157,9 +174,6 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   setValue(managerSelect, profileId);
   const createdProfileReselected = managerSelect.value === profileId && profileName.value === 'Synthetic profile';
   const profileSelectionRoundTrip = alternateProfileSelected && createdProfileReselected;
-  const profileCreated = managerSelect.options.length === initialOptionCount + 1 && Boolean(profileId)
-    && mediaAudio.checked && mediaImage.checked && editorForm.checkValidity()
-    && profileStatus.textContent === targetLocale.gui_connection_profile_added_you_can_enable_it_from_the_selection_list;
   const createdProfile = (await window.ataraxia.models.getSettings()).connection_profiles
     .find((profile) => profile.id === profileId);
   const modelProfileMediaTypesRoundTrip = createdProfile?.input_media_types?.includes('audio')
@@ -180,6 +194,29 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   const profileEdited = profileStatus.textContent === targetLocale.gui_connection_profile_saved
     && managerSelect.selectedOptions[0].textContent.includes('Synthetic profile edited');
   const profileEditStatus = profileStatus.textContent;
+  const useConnection = document.querySelector('#model-settings-save-connection');
+  const discardDialog = document.querySelector('#model-profile-discard-dialog');
+  const savedProfileCanBeUsed = !useConnection.disabled;
+  setValue(profileName, 'Unsaved synthetic profile');
+  const unsavedProfileCannotBeUsed = useConnection.disabled;
+  setValue(managerSelect, alternateProfile.id);
+  const discardCancel = document.querySelector('#model-profile-discard-cancel');
+  const discardConfirm = document.querySelector('#model-profile-discard-confirm');
+  const discardOpened = discardDialog.open && document.activeElement === discardCancel;
+  const cancelledDiscard = new Promise(resolve => discardDialog.addEventListener('close', resolve, { once: true }));
+  discardCancel.click();
+  await cancelledDiscard;
+  const cancelPreservedEdits = managerSelect.value === profileId && profileName.value === 'Unsaved synthetic profile';
+  setValue(managerSelect, alternateProfile.id);
+  const confirmedDiscard = new Promise(resolve => discardDialog.addEventListener('close', resolve, { once: true }));
+  discardConfirm.click();
+  await confirmedDiscard;
+  await waitUntil(() => managerSelect.value === alternateProfile.id, Date.now() + 3000);
+  const discardSwitched = profileName.value === alternateProfile.name;
+  setValue(managerSelect, profileId);
+  const discardRestored = profileName.value === 'Synthetic profile edited' && !useConnection.disabled;
+  const discardPassed = savedProfileCanBeUsed && unsavedProfileCannotBeUsed && discardOpened
+    && cancelPreservedEdits && discardSwitched && discardRestored;
   profileTestConnection.click();
   crudDeadline = Date.now() + 3000;
   const expectedConnection = messages.connection.replace('{0}', 'Synthetic profile edited')
@@ -189,8 +226,9 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   const profileDeleteEnabled = !profileDelete.disabled;
   profileDelete.click();
   const profileDeleteDialogOpened = deleteDialog.open;
-  const deleteCancelFocused = profileDeleteDialogOpened && document.activeElement === deleteCancel
-    && deleteMessage.textContent.includes('Synthetic profile edited');
+  const deleteFocusActual = document.activeElement === deleteCancel;
+  const deleteMessageMatches = deleteMessage.textContent.includes('Synthetic profile edited');
+  const deleteCancelFocused = profileDeleteDialogOpened && deleteFocusActual && deleteMessageMatches;
   const profileDeleteDialogLayout = inspectConfirmationLayout(deleteDialog, deleteCancel, deleteConfirm);
   deleteCancel.click();
   const afterCancelProfiles = (await window.ataraxia.models.getSettings()).connection_profiles;
@@ -208,11 +246,22 @@ export async function inspectModelProfileManagement(waitForDom, messages) {
   const profileDeleted = !deleteDialog.open && managerSelect.options.length === initialOptionCount
     && [...managerSelect.options].every((option) => option.value !== profileId)
     && JSON.stringify(remainingProfiles) === JSON.stringify(initialProfiles);
-  const passed = llamaPresetApplied && profileCreated && profileEdited && profileSelectionRoundTrip && modelProfileMediaTypesRoundTrip
+  const passed = selectedProfileReflected && discardPassed && llamaPresetApplied && profileCreated && profileEdited && profileSelectionRoundTrip && modelProfileMediaTypesRoundTrip
     && modelProfileEndpointPathsRoundTrip && modelProfileEndpointFieldsLayout && connectionTestPassed
     && profileDeleteEnabled && profileDeleteDialogOpened && profileDeleteDialogLayout.valid
     && deleteCancelFocused && profileDeleteCancelled && deleteBusyEscapeBlocked && profileDeleted;
-  return { passed, llamaPresetApplied, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
+  if (!passed) console.warn('Connection profile checks failed: ' + JSON.stringify({ selectedProfileReflected,
+    savedProfileCanBeUsed, unsavedProfileCannotBeUsed, discardOpened, cancelPreservedEdits, discardSwitched, discardRestored,
+    llamaPresetApplied, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
+    modelProfileEndpointPathsRoundTrip, modelProfileEndpointFieldsLayout, connectionTestPassed, profileDeleteEnabled,
+    profileDeleteDialogOpened, deleteCancelFocused, profileDeleteCancelled, deleteBusyEscapeBlocked, profileDeleted,
+    deleteDialogLayout: profileDeleteDialogLayout.valid, deleteFocusActual, deleteMessageMatches,
+    remainingCount: remainingProfiles.length, initialCount: initialProfiles.length,
+    remainingHasCreated: remainingProfiles.some(profile => profile.id === profileId),
+    selectCount: managerSelect.options.length }));
+  return { passed, selectedProfileReflected, discardPassed, savedProfileCanBeUsed, unsavedProfileCannotBeUsed,
+    discardOpened, cancelPreservedEdits, discardSwitched, discardRestored,
+    initialProfileCount: initialProfiles.length, llamaPresetApplied, profileCreated, profileEdited, profileSelectionRoundTrip, modelProfileMediaTypesRoundTrip,
     profileEditStatus, connectionTestPassed, profileDeleteEnabled, modelProfileEndpointPathsRoundTrip,
     modelProfileEndpointFieldsLayout, profileEndpointFieldsGeometryReport, profileDeleteDialogOpened,
     profileDeleteDialogLayout, deleteCancelFocused, profileDeleteCancelled, profileDeleted, deleteBusyEscapeBlocked };

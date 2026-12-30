@@ -71,9 +71,9 @@ export async function connectGuiBackground({ document, api, translate, reactRunt
     })]);
     folderView.updateElements([reactRuntime.createElement(reactRuntime.BackgroundFolders, {
       folders: state.folders, label: (item) => translate('背景画像の探索ディレクトリを登録解除') + ': ' + item.name,
-      openLabel: translate('保存済みフォルダを開く'),
+      openLabel: translate('保存済みディレクトリを開く'),
       onOpen: item => { void openDirectory({ kind: 'background', id: item.id })
-        .catch(() => { status.textContent = translate('フォルダを開けませんでした。'); }); },
+        .catch(() => { status.textContent = translate('ディレクトリを開けませんでした。'); }); },
       onRemove: (item, remove) => {
         const restoreFocus = document.activeElement === remove;
         clearAutomatic();

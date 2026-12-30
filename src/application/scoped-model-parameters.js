@@ -1,4 +1,4 @@
-import { MODEL_REQUEST_PARAMETER_RULES, validateModelRequestParameters } from '../domain/model-request-parameters.js';
+import { MODEL_REQUEST_PARAMETER_RULES, offsetModelSeed, validateModelRequestParameters } from '../domain/model-request-parameters.js';
 
 const field = 'scoped_model_parameters';
 const invalid = () => Object.assign(new TypeError('Invalid scoped model parameters.'), { code: 'SCOPED_PARAMETERS_INVALID' });
@@ -19,7 +19,7 @@ export function createScopedModelParameters({ readProject, readSession, mutatePr
   if (![readProject, readSession, mutateProject, mutateSession].every(port => typeof port === 'function')) throw invalid();
   function check(project, session) { if (!identity(project) || (session !== undefined && !identity(session))) throw invalid(); }
   const read = metadata => metadata?.[field] === undefined ? {} : validateScopedModelParameters(metadata[field]);
-  async function resolve({ project, session, config, sessionPreset, request = {} }) {
+  async function resolve({ project, session, config, sessionPreset, request = {}, seedOffset = 0 }) {
     check(project, session);
     const [projectData, sessionData] = await Promise.all([readProject(project), session ? readSession(project, session) : null]);
     const layers = [['global', config?.override ?? {}], ['project', read(projectData)],
@@ -31,7 +31,9 @@ export function createScopedModelParameters({ readProject, readSession, mutatePr
     }
     validateModelRequestParameters(values);
     if (values.max_tokens !== undefined && values.context_size !== undefined && values.max_tokens > values.context_size) throw invalid();
-    return { config: { ...structuredClone(config), override: values }, sources };
+    offsetModelSeed(undefined, seedOffset); // 差分の範囲を検証する。
+    return { config: { ...structuredClone(config), override: values,
+      ...(seedOffset ? { generation_seed_offset: seedOffset } : {}) }, sources };
   }
   async function set({ project, session, scope, expected, value }) {
     check(project, session);

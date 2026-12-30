@@ -70,10 +70,36 @@ export function createRoleplayFormatSourceRole(kind, sources) {
       + 'A statement that a kind must be unmarked is an explicit marking instruction. An explicit free order is an order instruction. '
       + 'For example, "Continue speaking" gives no punctuation instruction. "Put dialogue in brackets [ ]" specifies dialogue marks only. '
       + '"Narration before dialogue" specifies order only. Apply these distinctions to the supplied language. '
-      + 'Select none if no source instructs this property. Do not infer a formatting instruction from the scene.',
-    output_schema: { type: 'object', additionalProperties: false, required: ['result', 'source_id'], properties: {
+      + 'Copy the shortest exact clause that assigns the instruction to this kind, excluding clauses about other kinds. '
+      + 'When no source instructs this property, select none and return an empty quote. '
+      + 'Do not infer a formatting instruction from the scene.',
+    output_schema: { type: 'object', additionalProperties: false, required: ['result', 'source_id', 'quote'], properties: {
       result: { type: 'string' }, source_id: { type: 'string', enum: ['none', ...sources.map(source => source.id)] },
+      quote: { type: 'string', maxLength: 512 },
     } } };
+}
+
+export function selectRoleplayFormatSource({ source_id, quote }, sources) {
+  if (source_id === 'none' && quote === '') return [];
+  const source = sources.find(item => item.id === source_id);
+  if (!source || typeof quote !== 'string' || !quote.trim() || !source.text.includes(quote)) {
+    throw Object.assign(new TypeError('Copy an exact instruction clause from the selected source.'), { code: 'ROLEPLAY_FORMAT_INVALID' });
+  }
+  return [{ ...source, text: quote }];
+}
+
+export function createRoleplaySeparatorSourceRole(sources) {
+  const role = createRoleplayFormatSourceRole('dialogue', sources);
+  return { ...role, id: 'roleplay_format_source_separator',
+    purpose: 'Select an explicit instruction for the text placed between successive response segments. '
+      + 'Enclosing marks around dialogue or narration are not separators. Select none unless a source explicitly '
+      + 'assigns a separator between segments. Prefer current over session over project. '
+      + 'Copy the shortest exact instruction clause into quote, or use none and an empty quote.' };
+}
+
+export function resolveRoleplaySeparator(separator, selection, sources) {
+  const selected = selectRoleplayFormatSource(selection, sources);
+  return selected[0]?.text.includes(separator) ? separator : '\n';
 }
 
 export function createRoleplayFormatPartRole(kind, sources) {
@@ -191,10 +217,11 @@ export function createRoleplayFormatRole() {
   return { id: 'roleplay_format', system_prompt: '',
     purpose: 'Interpret the voice, spacing and required kinds of a roleplay response. Read current_request and presentation_conditions. '
       + 'Set separator to the requested spacing between segments, or a newline by default. '
+      + 'Enclosing marks are never separators. Set forbidden only when a kind is explicitly excluded. '
       + 'Describe the requested character voice in voice. Use the character description only for defaults. '
       + 'Session conditions override conflicting project conditions, and explicit current instructions override conflicting defaults, including voice. '
       + 'Set dialogue_policy and narration_policy to required, optional or forbidden according to the requested scene. '
-      + 'For a request for only spoken words, forbid narration. For an explicitly requested action, require narration. '
+      + 'For a request for only spoken words, forbid narration. For explicitly requested action or narration, require narration. '
       + 'For an ordinary reply require dialogue unless the user requests narration alone. '
       + 'Do not write the scene or infer new formatting requirements. Return the settings.',
     input_schema: { type: 'object', additionalProperties: false,
@@ -251,7 +278,7 @@ export function createRoleplayPresentationSchema(outputSchema, format) {
   return schema;
 }
 
-export function normalizeRoleplayPresentation(value, originalSchema, format) {
+export function normalizeRoleplayPresentation(value, originalSchema, format, onSegments) {
   if (format) assertRoleplayFormat(format);
   assertJsonSchema(value, createRoleplayPresentationSchema(originalSchema, format));
   const { presentation, ...result } = value;
@@ -265,17 +292,28 @@ export function normalizeRoleplayPresentation(value, originalSchema, format) {
       throw Object.assign(new TypeError('Roleplay segments do not follow the requested order.'), { code: 'ROLEPLAY_ORDER_INVALID' });
     }
   }
-  const response_text = presentation.segments.map(segment => {
+  const rendered = presentation.segments.map(segment => {
     if (!format || segment.kind === 'other') return (segment.prefix ?? '') + segment.text + (segment.suffix ?? '');
     const [prefix, suffix] = format[segment.kind + '_template'].split('{text}');
     let text = segment.text;
     // モデルが指定された外側の区切りも含めた場合は二重に描画しない。
     if (prefix && suffix && text.length > prefix.length + suffix.length
         && text.startsWith(prefix) && text.endsWith(suffix)) text = text.slice(prefix.length, -suffix.length);
+    const otherKind = segment.kind === 'dialogue' ? 'narration' : 'dialogue';
+    const [otherPrefix, otherSuffix] = format[otherKind + '_template'].split('{text}');
+    if (!text.trim() || (otherPrefix && otherSuffix && (otherPrefix !== prefix || otherSuffix !== suffix)
+        && text.trim().startsWith(otherPrefix) && text.trim().endsWith(otherSuffix))) {
+      throw Object.assign(new TypeError('Return nonempty segment text without the other kind’s enclosing marks. '
+        + 'Use the kind matching the text and leave enclosing marks to the application.'), { code: 'ROLEPLAY_SEGMENT_INVALID' });
+    }
     return prefix + text + suffix;
-  }).join(format ? format.separator : presentation.separator);
+  });
+  const separator = format ? format.separator : presentation.separator;
+  const response_text = rendered.join(separator);
   if (!response_text.trim() || response_text.length > 65536) throw new TypeError('Invalid roleplay presentation length.');
   result.response_text = response_text;
   assertJsonSchema(result, originalSchema);
+  onSegments?.(rendered.map((text, index) => ({ id: 'S' + (index + 1), kind: presentation.segments[index].kind,
+    text: text + (index < rendered.length - 1 ? separator : '') })));
   return result;
 }

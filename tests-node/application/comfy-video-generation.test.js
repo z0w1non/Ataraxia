@@ -9,6 +9,43 @@ const settings = { prompt: 'Synthetic', width: 512, height: 320, frames: 9, step
 const image = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
 const video = { ...image, kind: 'video' };
 
+test('動画LoRAは全資産の照合後に配置し未検証資産があれば起動しない', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd()), selected = [], staged = [];
+  try {
+    const runtime = createManagedVideoGeneration({ directory: isolated.root,
+      installer: { inspect: async () => ({ directory: isolated.root }) },
+      catalog: { select: async query => {
+        selected.push(query.modelId);
+        return query.modelId === 'first' ? { model: { sha256: 'a'.repeat(64), bytes: 1,
+          locations: [{ ref: 'synthetic' }], ram_bytes: 1, vram_bytes: 1 } } : { model: null };
+      } },
+      backendManager: { acquire: async () => assert.fail('unexpected backend') },
+      resourceCoordinator: { acquireMedia: async () => assert.fail('unexpected resources') },
+      checkCapacity: async () => assert.fail('unexpected capacity check'),
+      stageCheckpoint: async item => { staged.push(item); }, ffmpeg: process.execPath, ffprobe: process.execPath,
+      canReadImage: () => false });
+    await assert.rejects(runtime.generate({ ...settings, loras: [{ id: 'first', strength: 1 }, { id: 'missing', strength: 0.5 }] }), /verified video LoRA/u);
+    assert.deepEqual(selected, ['first', 'missing']);
+    assert.deepEqual(staged, []);
+  } finally { isolated.cleanup(); }
+});
+
+test('Wan 動画は拡散モデル、エンコーダー、VAE を個別に照合して配置する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd()), inspected = [], staged = [];
+  try {
+    const runtime = createManagedVideoGeneration({ directory: isolated.root,
+      installer: { inspect: async id => { inspected.push(id); return { directory: isolated.root }; } },
+      backendManager: { acquire: async () => { throw new Error('stop before backend'); } },
+      resourceCoordinator: { acquireMedia: async () => ({ release: async () => {} }) },
+      checkCapacity: async () => ({ status: 'available', gpu_ids: ['GPU-123'] }),
+      stageCheckpoint: async descriptor => { staged.push(descriptor.kind); return 'staged'; },
+      ffmpeg: process.execPath, ffprobe: process.execPath, canReadImage: () => true });
+    await assert.rejects(runtime.generate({ ...settings, modelId: 'wan22-ti2v-5b' }), /stop before backend/u);
+    assert.deepEqual(inspected, ['wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae']);
+    assert.deepEqual(staged, ['diffusion_model', 'text_encoder', 'vae']);
+  } finally { isolated.cleanup(); }
+});
+
 test('動画の容量待ちは観測結果を返し、モデル配置と起動を行わない', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
   try {

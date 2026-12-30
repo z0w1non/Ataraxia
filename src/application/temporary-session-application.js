@@ -67,7 +67,10 @@ export function createTemporarySessionApplication({ createId, createTask, readSo
       const operation = (async () => {
         try {
           controller.signal.throwIfAborted();
-          const config = await getConfig(session.source);
+          const baseConfig = await getConfig(session.source);
+          const regenerationCount = regenerate ? (session.last.regenerationCount ?? 0) + 1 : 0;
+          const config = regenerate ? { ...baseConfig,
+            generation_seed_offset: (regenerationCount * 1_000_003) % 2_147_483_648 } : baseConfig;
           session.workflowEnabled = config.core_workflow_enabled !== false;
           const result = await session.runner({ projectName: session.source?.project ?? 'Temporary', sessionId: id,
             request, config, signal: controller.signal });
@@ -75,7 +78,7 @@ export function createTemporarySessionApplication({ createId, createTask, readSo
           if (!result.complete || typeof result.response_text !== 'string') throw new Error('Temporary workflow did not complete.');
           session.messages = commitTemporaryChatTurn(session.messages, request, result.response_text);
           const hasEffects = hasNewEffects(before, session.capture());
-          session.last = { request, execution: before, messages: baseMessages, hasEffects };
+          session.last = { request, execution: before, messages: baseMessages, hasEffects, regenerationCount };
           return { status: 'complete', messages: snapshot(session), answer: result.response_text, canRegenerate: !hasEffects };
         } catch {
           session.reconciliationRequired = hasNewEffects(before, session.capture());

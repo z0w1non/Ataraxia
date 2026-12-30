@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import { registerMediaCompositionIpc } from '../../src/electron/media-composition-ipc.js';
 import { registerVideoGenerationIpc } from '../../src/electron/video-generation-ipc.js';
 
+test('書き出しは列挙済み素材と有効な設定を要求し失効後は保存しない', async () => {
+  const handlers = new Map(), ipcMain = { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const source = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
+  let permitted = true, exported = 0;
+  const dispose = registerMediaCompositionIpc({ ipcMain, getMainWindow: () => ({ webContents: { id: 1, getURL: () => 'file:///app' } }),
+    authorizeOrigin: async () => permitted, chooseExport: async () => 'synthetic.jpeg',
+    getRuntime: async () => ({ list: async () => [{ ...source, originSession: { project: 'sample', session: 'session-test' } }],
+      exportSource: async (ref, settings) => { exported++; assert.deepEqual(ref, source); assert.equal(settings.format, 'jpeg'); return 'synthetic.jpeg'; } }) });
+  const call = (name, value) => handlers.get('ataraxia:media-composition:' + name)(event, value);
+  assert.throws(() => call('export', { source, settings: { format: 'jpeg' } }), /authorized/u);
+  await call('list');
+  assert.throws(() => call('export', { source, settings: { format: 'mp4' } }));
+  assert.equal(await call('export', { source, settings: { format: 'jpeg' } }), 'synthetic.jpeg');
+  permitted = false;
+  await assert.rejects(call('export', { source, settings: { format: 'jpeg' } }), /authorized/u);
+  assert.equal(exported, 1); dispose();
+});
+
 test('合成素材の生成元が失効した場合は一覧と既存参照から利用できない', async () => {
   const handlers = new Map(), ipcMain = { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) };
   const window = { webContents: { id: 1, getURL: () => 'file:///app' } };

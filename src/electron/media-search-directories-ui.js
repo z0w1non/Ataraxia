@@ -25,7 +25,7 @@ export function connectMediaSearchDirectories({ input, choose, translate }) {
   const add = button('探索ディレクトリを追加', 'folder-add', async () => {
     if (input.disabled) return;
     try { const path = await choose(); if (path && !input.disabled) save([...read(), path]); }
-    catch { status.textContent = translate('フォルダを選択できませんでした。'); }
+    catch { status.textContent = translate('ディレクトリを選択できませんでした。'); }
   });
   function sync() {
     const paths = read(); list.replaceChildren();

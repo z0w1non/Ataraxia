@@ -39,11 +39,13 @@ test('合格済み本文を保持して失敗箇所を修復し再検査する',
     assert.deepEqual(args.input.protected_segment_ids, ['S1']);
     return { result: '修復', patches: { 'check-2': '訂正。' } };
   };
-  assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '根拠。誤り。', request: '依頼', plan, config: {},
+  assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '根拠。誤り。', request: '依頼', plan, config: { generation_seed_offset: 20 },
     onAnswerQuality: value => assessments.push(value) }), '根拠。訂正。');
   assert.deepEqual(calls.map(call => call.role.id), ['answer_quality_requirements', ...Array(3).fill('answer_quality_review'),
     'answer_quality_repair', ...Array(3).fill('answer_quality_review')]);
   assert.deepEqual(assessments.map(item => item.repair_attempts), [0, 1]);
+  assert.deepEqual(calls.filter(call => call.role.id === 'answer_quality_review').map(call => call.config.generation_seed_offset),
+    [20, 20, 20, 1029, 1029, 1029]);
   assert.deepEqual(assessments[0].checks.map(item => item.status), ['pass', 'fail', 'fail']);
   assert.deepEqual(assessments[1].checks.map(item => item.status), ['pass', 'pass', 'pass']);
 });
@@ -76,6 +78,40 @@ test('合格区間と失敗箇所が重なる場合は本文を保持して不�
     return { result: '追加', patches: { 'check-2': '不足分。' } };
   };
   assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '保持する。', request: '依頼', plan, config: {} }), '保持する。不足分。');
+});
+
+test('局所修復が成立しない場合は原文を保持する追記を再検査する', async () => {
+  const repairs = [];
+  let repaired = false;
+  const executeRole = async args => {
+    if (args.role.id === 'answer_quality_requirements') return requirements();
+    if (args.role.id === 'answer_quality_review') return review(args.input.checks, repaired);
+    repairs.push(args);
+    if (repairs.length === 1) throw Object.assign(new Error('Invalid patch'), { code: 'ANSWER_QUALITY_PATCH_INVALID' });
+    assert.equal(args.input.failures[0].segment_id, '');
+    assert.deepEqual(args.input.protected_segment_ids, ['S1', 'S2']);
+    args.validateResult({ result: '追記', patches: { 'check-2': '訂正。' } });
+    repaired = true;
+    return { result: '追記', patches: { 'check-2': '訂正。' } };
+  };
+  assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '根拠。誤り。', request: '依頼', plan, config: {} }), '根拠。誤り。訂正。');
+  assert.equal(repairs.length, 2);
+  assert.notEqual(repairs[0].config.generation_seed_offset, repairs[1].config.generation_seed_offset);
+});
+
+test('描画区間が本文と一致する場合だけ検査に使用する', async () => {
+  const initialSegments = [{ id: 'S1', kind: 'dialogue', text: '「一文。二文。」' }];
+  for (const valid of [true, false]) {
+    const answer = valid ? '「一文。二文。」' : '別の本文。';
+    const executeRole = async ({ role, input }) => {
+      if (role.id === 'answer_quality_requirements') return requirements();
+      if (valid) assert.deepEqual(input.segments, initialSegments);
+      else assert.equal(input.segments.map(segment => segment.text).join(''), answer);
+      return { result: '確認', checks: Object.fromEntries(input.checks.map(({ id }) => [id,
+        { status: 'pass', segment_ids: ['S1'], feedback: '' }])) };
+    };
+    assert.equal(await reviewAndRepairAnswer({ executeRole, answer, initialSegments, request: '依頼', plan, config: {} }), answer);
+  }
 });
 
 test('回答ロールの実行経路で検査と修復を行う', async () => {

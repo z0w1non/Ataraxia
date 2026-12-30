@@ -96,7 +96,7 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
   assert.match(projectUi, /control\.dataset\.configFormat === 'json'[\s\S]*?JSON\.parse\(control\.value\)/u);
   assert.match(main, /resolveKoboldCppRuntimePaths\(\{ configurationRoot,[\s\S]{0,100}settings: appConfig\.koboldcpp/u);
   assert.match(main, /createKoboldCppManagedInstallationInspector\(\{[\s\S]{0,300}resolveExecutable: resolveInstalledKoboldCppExecutable/u);
-  assert.match(main, /getSettings: async \(\) => structuredClone\(appConfig\.koboldcpp\)/u);
+  assert.match(main, /getSettings: async \(\) => applyKoboldExecutionResources\(structuredClone\(appConfig\.koboldcpp\)/u);
   assert.match(main, /release_tag: installation\.releaseTag, sha256: installation\.sha256/u);
   assert.match(main, /configurationSettings\.update\(\(current\) => \{[\s\S]*?koboldcpp: \{ \.\.\.current\.koboldcpp, paths: \{ \.\.\.current\.koboldcpp\.paths, \.\.\.modelPaths \}/u,
     'モデル設定保存は同じ設定取引を使い、実行ファイル設定を保持する');
@@ -111,7 +111,9 @@ test('初期設定の全項目が意味に沿った設定画面の入力経路�
     assert.equal(Object.hasOwn(modelFieldControls, leaf), true, `Missing explicit KoboldCpp control mapping: ${leaf}`);
   }
   for (const leaf of leafPaths(defaults)) {
-    if (['koboldcpp.', 'role_contracts.', 'agent_harness.', 'gui_themes.', 'model_parameter_presets.']
+    // ロール・モデル別の項目名は実行時データであり、固定の設定欄を要求しない。
+    if (['koboldcpp.', 'role_contracts.', 'agent_harness.', 'gui_themes.', 'model_parameter_presets.',
+      'generation_profiles.roles.', 'generation_profiles.models.']
       .some((prefix) => leaf.startsWith(prefix))) continue;
     assert.equal(covered.has(leaf), true, `Missing GUI setting: ${leaf}`);
   }
