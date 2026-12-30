@@ -19,6 +19,28 @@ function serializeRoleFixture(result) {
     interpretation: { modes: ['work'], generation_style: 'balanced', ...result.interpretation, answer_review: result.interpretation?.answer_review ?? 'direct' } } : result);
 }
 
+test('要求されたファイル操作を実行しなかった工程は完了と報告しない', async () => {
+  for (const execute of [false, true]) {
+    let commits = 0;
+    const { app } = setup(async ({ role, validateResult }) => {
+      if (role.id === 'core') return { result: 'plan', role_text: '選択',
+        interpretation: { modes: ['work'], generation_style: 'precise', artifact: {
+          headings: [], require_order: false, max_lines: 0, bullet_labels: [], bullet_count: 0, bullets_per_heading: 0,
+          actions: [{ path: 'service.json', action: 'modify' }], unknowns_heading: '', forbidden_paths: [] } },
+        workflow: { roles: execute ? [{ role: 'executor', display_name: '実行' }] : [] } };
+      if (role.id === 'executor') return { result: '変更', role_text: '実行', commands: [], file_changes: [] };
+      const answer = { result: '変更済み', role_text: '完了', response_text: 'service.json を変更しました。' };
+      return (await validateResult(answer))?.normalizedResult ?? answer;
+    }, { commitStageResult: async () => { commits++; return { files_changed: ['service.json'],
+      file_operations: [{ path: 'service.json', action: 'modify' }], commands_run: [] }; } });
+    const result = await app({ sessionId: 'session-a', task: fixture(),
+      request: 'service.json を変更してください。' });
+    if (execute) assert.match(result.response_text, /^service\.json を変更しました。/u);
+    else assert.match(result.response_text, /service\.json.*確認できません/u);
+    assert.equal(commits, execute ? 1 : 0);
+  }
+});
+
 test('長い会話では関連履歴を一度選び各ロールへ共有し元の履歴を変更しない', async () => {
   const messages = [{ role: 'user', content: '採用条件は青です。' },
     ...Array.from({ length: 30 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: '別件'.repeat(35) })),

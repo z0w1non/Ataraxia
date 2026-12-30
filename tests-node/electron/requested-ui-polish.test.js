@@ -46,7 +46,7 @@ test('表示設定の範囲入力とモデル選択行に領域と余白を定�
   assert.match(html, /class="select-file-control"/u);
   assert.match(css, /\.display-setting-control\s*\{[^}]*display:\s*grid[^}]*gap:/u);
   assert.match(css, /\.select-file-control\s*\{[^}]*display:\s*grid[^}]*gap:/u);
-  assert.match(css, /\.help-tooltip\s*\{[^}]*font-size:\s*0\.875rem/u);
+  assert.match(css, /\.session-hover-preview,\s*\.help-tooltip-content\s*\{[^}]*font-size:\s*0\.875rem/u);
   assert.ok(/\.icon-button\[data-icon\]::before\s*\{[^}]*background-color:\s*currentColor/u.test(css), '絵文字を含むアイコンをcurrentColorで描画してください');
 });
 

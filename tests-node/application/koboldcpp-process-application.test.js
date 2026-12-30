@@ -3,11 +3,32 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createKoboldCppProcessApplication } from '../../src/application/koboldcpp-process-application.js';
 
+test('初期化後に既定モデルが存在しなければ子を起動せず取得または選択を案内できる', async () => {
+  let starts = 0;
+  let model = null;
+  const app = createKoboldCppProcessApplication({ pathApi: path.win32,
+    getInstallation: async () => ({ executablePath: 'C:/runtime/server.exe' }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] },
+      request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getModelDirectory: async () => 'C:/models',
+    inspectModelFile: async file => { assert.equal(file, 'C:\\models\\model.gguf'); return model; },
+    startProcess: async () => { starts++; return { pid: 42 }; },
+    waitUntilReady: async () => {}, stopProcess: async () => {}, writeLog: async () => {},
+  });
+  await assert.rejects(app.start(), error => error.startupFailure.reason === 'model_unavailable'
+    && error.startupFailure.validationIssue === 'MODEL_FILE_MISSING');
+  assert.equal(starts, 0);
+  model = { isFile: true, isSymbolicLink: false };
+  assert.equal((await app.start()).state, 'running');
+  assert.equal(starts, 1);
+  await app.stop();
+});
+
 test('指定ポートが使用中なら子を起動せず競合を通知する', async () => {
   let starts = 0;
   const app = createKoboldCppProcessApplication({ pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:/runtime/koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] },
       request_parameters: { context_size: 8192 }, startup_parameters: [] }), getModelDirectory: async () => 'C:/models',
     ensurePortAvailable: async ({ host, port }) => {
       assert.equal(host, '127.0.0.1'); assert.equal(port, 5001);
@@ -25,7 +46,7 @@ function fixture({ ready = true, onStatusChanged, readiness, stop } = {}) {
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async (plan) => { events.push(['start', plan]); return { pid: 42, onExit: (handler) => { exits = handler; } }; },
     waitUntilReady: async () => { events.push(['ready']); if (readiness) return readiness(); if (!ready) throw new Error('private readiness detail'); },
@@ -86,7 +107,7 @@ test('起動失敗の診断は終了後の出力収集を待ってから記録�
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:/runtime/koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:/models',
     startProcess: async () => ({ pid: 43, onExit() {},
       async waitForStartupOutput() { await Promise.resolve(); drained = true; },
@@ -132,7 +153,7 @@ test('起動前の設定読込失敗を実行ファイル欠落と誤分類し�
 test('プロセス生成時の実行形式エラーを診断に反映する', async () => {
   const app = createKoboldCppProcessApplication({ pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] },
       request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => { throw Object.assign(new Error('private executable path'), { code: 'ENOEXEC' }); },
@@ -147,7 +168,7 @@ test('起動段階ごとの権限と欠落コードを区別する', async () =>
     const failure = () => Object.assign(new Error('private detail'), { code });
     const app = createKoboldCppProcessApplication({ pathApi: path.win32,
       getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] },
         request_parameters: { context_size: 8192 }, startup_parameters: [] }), getModelDirectory: async () => 'C:\\models',
       startProcess: async () => { if (phase === 'spawn') throw failure(); return { pid: 42 }; },
       waitUntilReady: async () => { throw failure(); }, stopProcess: async () => {}, writeLog: async () => {} });
@@ -182,7 +203,7 @@ test('KoboldCpp launch acquires the official runtime when missing before startin
     pathApi: path.win32,
     getInstallation: async () => { events.push('installation-missing'); return null; },
     ensureInstallation: async () => { events.push('install-latest'); return { executablePath: 'C:\\runtime\\koboldcpp.exe' }; },
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => { events.push('spawn'); return { pid: 47 }; },
     waitUntilReady: async () => { events.push('ready'); },
@@ -200,7 +221,7 @@ test('KoboldCpp install failure is logged and never starts a process', async () 
     pathApi: path.win32,
     getInstallation: async () => null,
     ensureInstallation: async () => { events.push('install-latest'); throw new Error('private download failure'); },
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => { events.push('spawn'); return { pid: 48 }; },
     waitUntilReady: async () => {}, stopProcess: async () => {}, writeLog: async (entry) => logs.push(entry),
@@ -248,7 +269,7 @@ test('KoboldCpp child exit while readiness is pending cannot be reported as runn
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => ({ pid: 43, onExit: (handler) => { onExit = handler; } }),
     waitUntilReady: async () => { onExit(9, null); },
@@ -264,7 +285,7 @@ test('起動失敗の終了コードと分類を安全な診断として保存�
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => ({ pid: 43, onExit() {}, getStartupDiagnostics: () => ({ reason: 'dependency_missing', exitCode: 0xc0000135 }) }),
     waitUntilReady: async () => { throw new Error('private output'); },
@@ -292,7 +313,7 @@ test('未知の起動失敗は許可された診断値だけを返す', async ()
     const app = createKoboldCppProcessApplication({
       pathApi: path.win32,
       getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
       getModelDirectory: async () => 'C:\\models',
       startProcess: async () => ({ pid: 43, onExit() {}, getStartupDiagnostics: () => ({ reason: 'unknown', exitCode, windowsStatus, signal, observedOutput, lastStage, text: 'private body' }) }),
       waitUntilReady: async () => { throw new Error('private error'); },
@@ -313,7 +334,7 @@ test('準備待ちの期限切れは分類を返し、既知の起動障害が�
     const app = createKoboldCppProcessApplication({
       pathApi: path.win32,
       getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+      getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
       getModelDirectory: async () => 'C:\\models',
       startProcess: async () => ({ pid: 43, onExit() {}, getStartupDiagnostics: () => ({ reason, exitCode: null }) }),
       waitUntilReady: async () => { throw Object.assign(new Error('private'), { code: 'KOBOLDCPP_READINESS_TIMEOUT' }); },
@@ -330,7 +351,7 @@ test('KoboldCpp startup can be cancelled from the stop action before readiness c
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => { events.push('start'); return child; },
     waitUntilReady: ({ signal }) => new Promise((resolve, reject) => {
@@ -357,7 +378,7 @@ test('KoboldCpp startup cancellation before spawn prevents process and readiness
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => { starts += 1; return { pid: 45 }; },
     waitUntilReady: async () => { readinessChecks += 1; },
@@ -379,7 +400,7 @@ test('KoboldCpp startup cancellation reports a stop failure and does not claim t
   const app = createKoboldCppProcessApplication({
     pathApi: path.win32,
     getInstallation: async () => ({ executablePath: 'C:\\runtime\\koboldcpp.exe' }),
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:\\models',
     startProcess: async () => ({ pid: 46 }),
     waitUntilReady: ({ signal }) => new Promise((_resolve, reject) => {

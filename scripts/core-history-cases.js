@@ -2,6 +2,21 @@
 const character = { character: { name: '澪', description: '港の案内係。丁寧で簡潔。' },
   persona: { name: '航', description: '乗客。' } };
 const history = (user, answer) => [{ role: 'user', content: user }, { role: 'assistant', content: answer }];
+// 合成ケースの事実照合専用。モデル入力には渡さない。
+const factChecks = {
+  12: { checks: ['30'], allowedNumbers: [30, 90, 3, 1] },
+  13: { checks: ['25'], allowedNumbers: [25, 75, 3, 1] },
+  15: { checks: ['桟橋d'] }, 16: { checks: ['桟橋a'] },
+  18: { checks: ['54'], allowedNumbers: [54] },
+  19: { checks: ['4.25'], allowedNumbers: [4.25, 5, 750, 0.75, 1000] },
+  20: { checks: ['56'], allowedNumbers: [56, 54, 8, 7] },
+  24: { checks: ['54'], allowedNumbers: [54, 18, 3, 12, 1] },
+  25: { checks: ['63'], allowedNumbers: [63, 56, 9, 7] },
+  29: { checks: ['8'], allowedNumbers: [8] },
+  30: { checks: ['7'], allowedNumbers: [7, 28, 4, 1] },
+  31: { checks: ['11'], allowedNumbers: [11, 44, 4, 1] },
+  35: { checks: ['3'], allowedNumbers: [3, 12, 4] },
+};
 const rows = [
   ['dev', 'reference', 'それを半分にすると？', history('水は2.4リットルあります。', '水は2.4リットルですね。'), '1.2リットル'],
   ['dev', 'reference', 'それを半分にすると？', history('水は5.6リットルあります。', '水は5.6リットルですね。'), '2.8リットル'],
@@ -84,11 +99,19 @@ export function coreHistoryCases(split) {
     key: `history:${part}:${intent}:${index}`, split: part, intent, language, goal,
     conversationMessages: structuredClone(conversationMessages), config: roleplay ? { roleplay: structuredClone(roleplay) } : {},
     rubric, expected_roles: part === 'verification' ? ['verifier'] : [],
+    ...(factChecks[index] ? { factChecks: structuredClone(factChecks[index]) } : {}),
   }] : []);
 }
 
 // 長い履歴の途中に訂正を置き、別件の会話を挟んで参照させる合成評価。
 export function coreLongHistoryCases() {
+  // 事実の照合は回答内容の一部を確認する。話者や説明の品質は別途確認する。
+  const factChecks = [
+    { checks: ['3.1'], allowedNumbers: [3.1, 4.8, 6.2, 2] },
+    { checks: ['13', '3'], allowedNumbers: [13, 12, 4, 5, 3] },
+    { checks: ['桟橋b'] },
+    { checks: ['6.2'], allowedNumbers: [6.2, 4.8] },
+  ];
   const filler = Array.from({ length: 12 }, (_, index) => history(
     '別件の資料 ' + index + ' の概要を確認します。' + '背景資料の整理と用語の確認を進めます。'.repeat(8),
     '資料の背景と用語を確認しました。' + 'この件の情報は独立した資料として扱います。'.repeat(6))).flat();
@@ -118,6 +141,7 @@ export function coreLongHistoryCases() {
     key: 'history:long:' + intent + ':' + index, split: 'long', intent, language: 'ja', goal,
     conversationMessages: structuredClone(conversationMessages),
     config: roleplay ? { roleplay: structuredClone(roleplay) } : {}, rubric,
+    factChecks: structuredClone(factChecks[index]),
     expected_roles: intent === 'verification' ? ['verifier'] : [],
   }));
 }

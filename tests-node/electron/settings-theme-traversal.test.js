@@ -67,7 +67,7 @@ test('設定の機能別検査は左メニュー順に従い、共通検査を�
   const navigation = html.match(/<nav id="settings-navigation"[\s\S]*?<\/nav>/u)?.[0];
   assert.ok(navigation);
   const tabs = [...navigation.matchAll(/data-settings-page="([^"]+)"/gu)].map((match) => match[1]);
-  const stagesByTab = { application: ['configuration'], display: ['display-settings'], background: [], roleplay: [], 'structured-state': [],
+  const stagesByTab = { application: ['configuration'], features: [], display: ['display-settings'], background: [], roleplay: [], 'structured-state': [],
     'model-connection': ['model-profiles', 'text-model-acquisition'], 'media-generation': [], generation: ['model-parameters', 'model-presets', 'model-preset-import'],
     mcp: [], 'command-policy': ['command-policy'], openapi: [], 'lan-web': [], 'web-search': [] };
   assert.deepEqual(tabs, Object.keys(stagesByTab), 'タブ変更時は機能別検査の割当を見直す');

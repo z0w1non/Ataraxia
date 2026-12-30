@@ -32,7 +32,7 @@ test('Web実行は既存の会話経路に接続し不明なセッションを�
 });
 
 test('Web依頼は合成応答で実際の会話ワークフローを完了して保存する', async () => {
-  const { copyFile } = await import('node:fs/promises');
+  const { readFile, writeFile } = await import('node:fs/promises');
   const { runAtaraxiaCli } = await import('../../scripts/ataraxia-cli.js');
   const { createNodeAgentRuntime } = await import('../../src/composition/node-agent-runtime.js');
   const workspace = await createOwnedWorkspace(os.tmpdir(), randomUUID().replaceAll('-', ''));
@@ -44,7 +44,9 @@ test('Web依頼は合成応答で実際の会話ワークフローを完了し�
     const created = await runAtaraxiaCli({ ...common, args: ['new', 'Synthetic', '--project', 'Synthetic',
       '--config', path.join(repositoryRoot, 'config.json')] });
     const userDataRoot = path.join(workspace.path, 'Ataraxia');
-    await copyFile(path.join(repositoryRoot, 'config.json'), path.join(userDataRoot, 'config.json'));
+    const config = JSON.parse(await readFile(path.join(repositoryRoot, 'config.json'), 'utf8'));
+    config.koboldcpp.connection_profiles[0].local_backend = 'llama-cpp';
+    await writeFile(path.join(userDataRoot, 'config.json'), JSON.stringify(config));
     runtime = await createLocalWebRequestRuntime({ userDataRoot, repositoryRoot, createRuntime: async (options) => {
       const agent = await createNodeAgentRuntime({ ...options, countTokens: async () => 1,
         sendCompletion: async (_config, completion) => {

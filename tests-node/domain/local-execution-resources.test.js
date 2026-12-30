@@ -31,7 +31,7 @@ test('resource tuning bounds batches and preserves explicit arguments', () => {
 test('llama automatic GPU fitting and explicit startup parameters coexist', () => {
   const settings = { active_connection_profile_id: 'local', connection_profiles: [{ id: 'local', local_backend: 'llama-cpp',
     host: '127.0.0.1', port: 8080, protocol: 'openai-chat-completions', model_id: 'local' }],
-  paths: { model_file: 'model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 4096 },
+  paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 4096 },
   llama_cpp: { build: 'vulkan', startup_parameters: [{ name: 'threads', value: 3 }] } };
   const plan = createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32,
     automaticResources: true, resourceObservation: { availableThreads: 12, freeRam: 3 * 1024 ** 3 } });

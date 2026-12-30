@@ -23,8 +23,10 @@ test('HTTPS開始条件と待受失敗の理由を画面に表示する', async 
     addresses: [], devices: [], port: 8443, running: false, certificateSelected: false, keySelected: false };
   const calls = [];
   const notifications = [];
+  let failingOperation;
   initializeLanWebUi(document, async operation => {
     calls.push(operation);
+    if (operation === failingOperation) throw new Error('Synthetic failure');
     if (operation === 'create-certificate') {
       state.certificateSelected = state.keySelected = true;
       state.generatedCertificate = { fingerprint: 'AA:BB', expiresAt: 2000000000000, address: state.address };
@@ -54,6 +56,14 @@ test('HTTPS開始条件と待受失敗の理由を画面に表示する', async 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.at(-1), 'start');
   assert.match(notifications.at(-1), /ポートが使用中/u);
+  failingOperation = 'create-certificate';
+  get('create-cert').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notifications.at(-1), 'gui_lan_create_failed');
+  failingOperation = 'export-certificate';
+  get('export-cert').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notifications.at(-1), 'gui_lan_export_failed');
   assert.equal(classifyLanWebStartFailure({ code: 'EADDRINUSE' }), 'LAN_PORT_IN_USE');
   assert.equal(classifyLanWebStartFailure({ code: 'EACCES' }), 'LAN_BIND_FAILED');
   assert.equal(classifyLanWebStartFailure(new Error('private detail')), 'LAN_START_FAILED');

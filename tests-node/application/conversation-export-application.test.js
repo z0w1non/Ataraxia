@@ -24,7 +24,7 @@ test('存在しないSessionのexportは他Sessionのデータを読まない', 
   let reads = 0;
   const application = createConversationExportApplication({
     listSessions: async () => [{ id: 'another', title: 'Other' }],
-    getConversation: async () => { reads += 1; return { artifact_type: 'conversation', entries: [] }; },
+    getConversation: async () => { reads += 1; return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
     getExecutionData: async () => { reads += 1; return { state: { history: [] } }; },
   });
   await assert.rejects(application.exportSession('ProjectA', 'missing', 'json'), { code: 'SESSION_NOT_FOUND' });

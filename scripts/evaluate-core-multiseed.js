@@ -1,6 +1,6 @@
 import { readModelStorageDirectory } from './model-storage-directory.js';
 import { createReadStream } from 'node:fs';
-import { appendFile, open, readFile, realpath } from 'node:fs/promises';
+import { appendFile, open, readFile, realpath, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { execFile } from 'node:child_process';
@@ -19,7 +19,7 @@ import { createWorkflowExecutionApplication } from '../src/application/workflow-
 import { createSessionTaskTemplate } from '../src/application/session-task-template.js';
 import { loadCoreWorkflowCorpus } from '../tests-node/support/core-workflow-corpus.js';
 import { collectRelativeModuleSpecifiers } from '../tests-node/test-infrastructure/source-dependency-audit.js';
-import { fingerprintCoreSources, getInstalledCoreRoles, scoreCoreRoles, selectCoreCases, sha256, summarizeCoreTrials } from './core-multiseed-cases.js';
+import { fingerprintCoreSources, getInstalledCoreRoles, scoreCoreRoles, selectCoreCases, sha256, summarizeCoreTrials, parseEvaluationRoleTemperatures, withEvaluationRoleTemperatures } from './core-multiseed-cases.js';
 import { compactCorePrompt, guidedCorePrompt, independentCorePrompt, answerBoundaryCorePrompt, demonstratedCorePrompt, expandedExamplesCorePrompt, bilingualExamplesCorePrompt } from './core-multiseed-prompt-candidate.js';
 import { decisionCorePrompt, createDecisionSchema, convertCoreDecision } from './core-role-decision-experiment.js';
 import { reviewCorePrompt, addCoreDraft } from './core-review-prompt-experiment.js';
@@ -46,6 +46,10 @@ import { withPreviousCorePurposes } from './core-legacy-catalog-experiment.js';
 import { selectCoreConsensus } from './core-consensus-experiment.js';
 import { retainSelectedWorkMode } from './core-mode-consistency-experiment.js';
 import { extractOutcomesPrompt, outcomeExtractionSchema, withExtractedOutcomes } from './core-staged-outcomes-experiment.js';
+import { outcomeMapInterpretationPrompt, outcomeMapSelectionPrompt, createOutcomeInterpretationSchema,
+  createOutcomeMapSchema, assembleOutcomeMap } from './core-outcome-map-experiment.js';
+import { evidenceBoundaryInstruction } from './core-evidence-boundary-experiment.js';
+import { checkArtifactExecutionPlan } from './core-artifact-execution-experiment.js';
 import { planOnlyPrompt, interpretationOnlySuffix, splitCoreSchemas, joinCoreContracts } from './core-split-contract-experiment.js';
 import { omitCoreSummary, restoreCoreSummary } from '../src/domain/core-role-selection-schema.js';
 import { groundCoreRoleSchema, readGroundedCoreRoles } from './core-grounded-roles-experiment.js';
@@ -56,12 +60,19 @@ import { coreScenarioCases, scenarioScopeInstruction, scenarioCoreInstruction, s
 import { directAnswerCharacterPrompt as scenarioCharacterPrompt } from '../src/domain/direct-answer-instructions.js';
 import { bindCoreRoleSelectionSchema } from './core-catalog-schema-experiment.js';
 import { coreHistoryCases, coreLongHistoryCases } from './core-history-cases.js';
+import { corePrimaryCases } from './core-primary-cases.js';
+import { createCoreSyntheticWorkspace, checkCoreSyntheticWorkspace } from './core-synthetic-workspace.js';
 import { coreRoleplayFormatCases } from './core-roleplay-format-cases.js';
 import { coreRoleplayOrderCases } from './core-roleplay-order-cases.js';
+import { coreRoleplayOperationCases, checkRoleplayOperation } from './core-roleplay-operation-cases.js';
 import { isAllowedEvaluationSeed } from './core-evaluation-seeds.js';
+import { selectExperimentalRoute } from './core-calibrated-routing-experiment.js';
 
 const root = process.env.MODELS_DIRECTORY ?? readModelStorageDirectory();
 const models = {
+  // ローカルに存在する MoE の固定指紋。派生モデルの結果は元モデルへ外挿しない。
+  gemma26moe: ['Gemma-4/Abliterated/Huihui-gemma-4-26B-A4B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf', '4b4f9d4b448fca16230f08d50c18a95c81ecfaefede95d3bdfcf1880b4b620f5'],
+  qwen30moe: ['Qwen/Qwen3-30B-A3B-ERP-v0.1-Q4_K_M.gguf', '4f3be78636fbe12398cc1206bc6e17a9c6147a571a0cb6f97531f452b1a94803'],
   gemma: ['Gemma-4/Base/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf', 'cc9ff072e0a8203429ed854e6662c17a6c2bc1e5dca5b475dd4736caaacbc165'],
   qwen: ['Qwen/huihui-ai_Qwen3-14B-abliterated-Q4_K_M.gguf', 'd76889059a3bfab30bc565012a0184827ff2bdc10197f6babc24541b98451dbe'],
   huihui: ['Gemma-4/Abliterated/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated-Q4_K.gguf', '8cfe39c96b966b2bc99d908315404914e9128fb35e134ca36f1a199507d6da6b'],
@@ -87,16 +98,34 @@ const evaluationTemperature = process.env.CORE_EVALUATION_TEMPERATURE === undefi
 if (evaluationTemperature !== null && (!Number.isFinite(evaluationTemperature) || evaluationTemperature < 0 || evaluationTemperature > 2)) {
   throw new Error('Invalid Core evaluation temperature.');
 }
-const reporterVariant = process.env.REPORTER_EVALUATION_VARIANT ?? 'baseline';
+const reporterVariant = process.env.REPORTER_EVALUATION_VARIANT ?? (suite.startsWith('primary_') ? 'quality' : 'baseline');
 const coreSchemaVariant = process.env.CORE_EVALUATION_SCHEMA ?? 'product';
+const workspacePolicy = process.env.CORE_EVALUATION_SIMULATE_WORKSPACE === '1' ? 'synthetic' : 'forbidden';
+if (workspacePolicy === 'synthetic' && !suite.startsWith('primary_')) throw new Error('Synthetic workspace requires a primary suite.');
 if (!['product', 'catalog'].includes(coreSchemaVariant)) throw new Error('Invalid Core schema variant.');
 if (!['baseline', 'quality', 'scoped', 'persona', 'character', 'named'].includes(reporterVariant)) throw new Error('Invalid reporter evaluation variant.');
-const executeAnswers = suite.startsWith('answer_') || suite.startsWith('scenario_') || suite.startsWith('history_') || ['adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria'].includes(suite);
+const executeAnswers = suite.startsWith('answer_') || suite.startsWith('scenario_') || suite.startsWith('primary_') || suite.startsWith('history_') || ['adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria'].includes(suite);
 if (!['product', 'configured', 'candidate', 'greedy'].includes(generationPolicy)) throw new Error('Invalid Core generation policy.');
-  if (!['baseline', 'compact', 'guided', 'decision', 'reviewed', 'japanese', 'per_role', 'outcome', 'last_goal', 'catalog_only', 'independent', 'answer_boundary', 'demonstrated', 'expanded', 'bilingual', 'role_id', 'decomposition', 'responsibilities', 'scenario_scope', 'coverage_review', 'compact_ids', 'role_strings', 'minimal_product', 'work_gate', 'decision_first', 'boundary_examples', 'position_plan', 'legacy_catalog', 'legacy_verifier', 'consensus', 'roles_authoritative', 'staged_outcomes', 'split_contract', 'compact_summary', 'grounded_roles', 'grounded_roles_keep'].includes(promptVariant)) throw new Error('Invalid prompt variant.');
+  if (!['baseline', 'compact', 'guided', 'decision', 'reviewed', 'japanese', 'per_role', 'outcome', 'last_goal', 'catalog_only', 'independent', 'answer_boundary', 'demonstrated', 'expanded', 'bilingual', 'role_id', 'decomposition', 'responsibilities', 'scenario_scope', 'coverage_review', 'compact_ids', 'role_strings', 'minimal_product', 'work_gate', 'decision_first', 'boundary_examples', 'position_plan', 'legacy_catalog', 'legacy_verifier', 'consensus', 'roles_authoritative', 'staged_outcomes', 'split_contract', 'compact_summary', 'grounded_roles', 'grounded_roles_keep', 'outcome_map', 'evidence_boundary', 'artifact_execution'].includes(promptVariant)) throw new Error('Invalid Core prompt variant.');
 const deadline = process.env.CORE_EVALUATION_DEADLINE_MS ? Number(process.env.CORE_EVALUATION_DEADLINE_MS) : null;
 const maxCalls = process.env.CORE_EVALUATION_MAX_CALLS ? Number(process.env.CORE_EVALUATION_MAX_CALLS) : null;
-if (!root || !path.isAbsolute(root) || !['probe', 'smoke', 'pilot', 'development', 'held_out', 'all', 'general_probe', 'general_dev', 'general_reserved', 'general_boundary', 'adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria', 'planning_dev', 'planning_holdout', 'planning_confirmation', 'coverage_dev', 'coverage_confirm', 'reliability_dev', 'reliability_holdout', 'answer_dev', 'answer_confirm', 'scenario_dev', 'scenario_confirm', 'history_dev', 'history_confirm', 'history_verification', 'history_style', 'history_order', 'history_long'].includes(suite)
+const gpuLayers = process.env.CORE_EVALUATION_GPU_LAYERS === undefined ? -1 : Number(process.env.CORE_EVALUATION_GPU_LAYERS);
+if (!Number.isSafeInteger(gpuLayers) || gpuLayers < -1 || gpuLayers > 999) throw new Error('Invalid GPU layer count.');
+const secondaryName = process.env.CORE_EVALUATION_SECONDARY_MODEL ?? null;
+const calibrationPath = process.env.CORE_EVALUATION_ROUTING_CALIBRATION ?? null;
+const secondaryRoles = (process.env.CORE_EVALUATION_SECONDARY_ROLES ?? '').split(',').filter(Boolean);
+const secondaryModes = (process.env.CORE_EVALUATION_SECONDARY_MODES ?? '').split(',').filter(Boolean);
+const secondaryGpuLayers = process.env.CORE_EVALUATION_SECONDARY_GPU_LAYERS === undefined
+  ? 0 : Number(process.env.CORE_EVALUATION_SECONDARY_GPU_LAYERS);
+if ((calibrationPath && (!secondaryName || !suite.startsWith('primary_') || !path.isAbsolute(calibrationPath)))
+    || (secondaryName && (!resolveModel(secondaryName) || names.length !== 1 || secondaryName === names[0] || !secondaryRoles.length))
+    || (!secondaryName && (secondaryRoles.length || secondaryModes.length)) || new Set(secondaryRoles).size !== secondaryRoles.length
+    || secondaryModes.some(mode => !['work', 'conversation', 'roleplay'].includes(mode))
+    || secondaryRoles.some(id => !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(id))
+    || !Number.isSafeInteger(secondaryGpuLayers) || secondaryGpuLayers < 0 || secondaryGpuLayers > 999) {
+  throw new Error('Invalid secondary model routing experiment.');
+}
+if (!root || !path.isAbsolute(root) || !['probe', 'smoke', 'pilot', 'development', 'held_out', 'all', 'general_probe', 'general_dev', 'general_reserved', 'general_boundary', 'adaptive_final', 'adaptive_validation', 'adaptive_chat', 'adaptive_criteria', 'planning_dev', 'planning_holdout', 'planning_confirmation', 'coverage_dev', 'coverage_confirm', 'reliability_dev', 'reliability_holdout', 'answer_dev', 'answer_confirm', 'scenario_dev', 'scenario_confirm', 'history_dev', 'history_confirm', 'history_verification', 'history_style', 'history_order', 'history_ops', 'history_long', 'primary_dev', 'primary_holdout'].includes(suite)
     || !names.length || new Set(names).size !== names.length || names.some(name => !resolveModel(name))
     || (deadline !== null && (!Number.isSafeInteger(deadline) || deadline <= Date.now()))
     || (maxCalls !== null && (!Number.isSafeInteger(maxCalls) || maxCalls < 1))) {
@@ -109,7 +138,7 @@ if (!seeds.length || new Set(seeds).size !== seeds.length || seeds.some(seed => 
   throw new Error('Invalid evaluation seeds.');
 }
 const corpus = await loadCoreWorkflowCorpus();
-let cases = suite === 'history_long' ? coreLongHistoryCases() : suite === 'history_order' ? coreRoleplayOrderCases() : suite === 'history_style' ? coreRoleplayFormatCases()
+let cases = suite.startsWith('primary_') ? corePrimaryCases(suite === 'primary_dev' ? 'dev' : 'holdout') : suite === 'history_ops' ? coreRoleplayOperationCases() : suite === 'history_long' ? coreLongHistoryCases() : suite === 'history_order' ? coreRoleplayOrderCases() : suite === 'history_style' ? coreRoleplayFormatCases()
   : suite.startsWith('reliability_') ? coreReliabilityCases(suite === 'reliability_dev' ? 'dev' : 'holdout')
   : suite.startsWith('history_') ? coreHistoryCases(suite === 'history_dev' ? 'dev' : suite === 'history_verification' ? 'verification' : 'confirm')
   : suite.startsWith('scenario_') ? coreScenarioCases(suite === 'scenario_dev' ? 'dev' : 'confirm')
@@ -119,8 +148,15 @@ let cases = suite === 'history_long' ? coreLongHistoryCases() : suite === 'histo
   : suite === 'adaptive_criteria' ? adaptiveCriteriaHoldout : suite === 'adaptive_chat' ? adaptiveChatHoldout : suite === 'adaptive_validation' ? adaptiveValidationHoldout : suite === 'adaptive_final' ? adaptiveHoldout : suite.startsWith('general_') ? coreGeneralCases(suite === 'general_reserved' ? 'reserved' : 'development')
   : corpus.flatMap(({ name, benchmark }) => selectCoreCases(benchmark, suite)
     .map(item => ({ ...item, key: name + ':' + item.id })));
+if (process.env.CORE_PRIMARY_CASE_INDICES) {
+  if (!suite.startsWith('primary_')) throw new Error('Primary selection requires a primary suite.');
+  const indices = process.env.CORE_PRIMARY_CASE_INDICES.split(',').map(Number);
+  if (!indices.length || indices.some(index => !Number.isInteger(index) || index < 0 || index >= cases.length)
+      || new Set(indices).size !== indices.length) throw new Error('Invalid primary case indices.');
+  cases = cases.filter((_, index) => indices.includes(index));
+}
 if (process.env.CORE_HISTORY_STYLE_INDICES) {
-  if (suite !== 'history_style') throw new Error('Style selection requires history_style.');
+  if (!['history_style', 'history_order', 'history_ops'].includes(suite)) throw new Error('Style selection requires a roleplay suite.');
   const indices = process.env.CORE_HISTORY_STYLE_INDICES.split(',').map(Number);
   if (!indices.length || indices.some(index => !Number.isInteger(index) || index < 0 || index >= cases.length)
       || new Set(indices).size !== indices.length) throw new Error('Invalid style case indices.');
@@ -149,6 +185,11 @@ if (suite === 'smoke') {
     && item.language === (index % 2 ? 'ja' : 'en')) ?? cases.find(item => item.intent === intent)).filter(Boolean);
 }
 const config = JSON.parse((await readFile('config.json', 'utf8')).replace(/^\uFEFF/u, ''));
+const knownRoutingRoles = new Set(['core', 'answer', ...config.role_contracts.generic_agent.roles.map(role => role.id)]);
+if (secondaryRoles.some(role => !knownRoutingRoles.has(role))) throw new Error('Unknown secondary role.');
+const roleTemperatures = parseEvaluationRoleTemperatures(process.env.CORE_EVALUATION_ROLE_TEMPERATURES,
+  [...config.role_contracts.generic_agent.roles.map(role => role.id), 'answer']);
+if (Object.keys(roleTemperatures).length && profilePolicy !== 'adaptive') throw new Error('Role temperatures require adaptive profiles.');
 const ledger = path.resolve('runtime', `core-multiseed-${randomUUID()}.jsonl`);
 const file = await open(ledger, 'wx');
 await file.close();
@@ -158,7 +199,7 @@ const productRoots = ['src/application/role-execution-application.js', 'src/appl
 const evaluatorFiles = ['scripts/evaluate-core-multiseed.js', 'scripts/core-multiseed-cases.js',
     'src/platform/koboldcpp-chat-template.js', 'src/domain/koboldcpp-chat-messages.js',
   'src/platform/completion-http-adapter.js',
-  'scripts/core-evaluation-catalog.js', 'scripts/core-work-design-cases.js', 'scripts/core-coverage-cases.js', 'scripts/core-coverage-review-experiment.js', 'scripts/core-minimal-planning-prompt.js', 'scripts/core-work-gate-experiment.js', 'scripts/core-output-order-experiment.js', 'scripts/core-boundary-examples-experiment.js', 'scripts/core-decomposition-prompt.js', 'scripts/core-answer-quality-cases.js', 'scripts/core-scenario-cases.js', 'scripts/core-catalog-schema-experiment.js', 'scripts/core-history-cases.js', 'scripts/core-roleplay-format-cases.js', 'scripts/core-roleplay-order-cases.js',
+  'scripts/core-evaluation-catalog.js', 'scripts/core-work-design-cases.js', 'scripts/core-coverage-cases.js', 'scripts/core-coverage-review-experiment.js', 'scripts/core-minimal-planning-prompt.js', 'scripts/core-work-gate-experiment.js', 'scripts/core-output-order-experiment.js', 'scripts/core-boundary-examples-experiment.js', 'scripts/core-decomposition-prompt.js', 'scripts/core-answer-quality-cases.js', 'scripts/core-scenario-cases.js', 'scripts/core-catalog-schema-experiment.js', 'scripts/core-history-cases.js', 'scripts/core-roleplay-format-cases.js', 'scripts/core-roleplay-order-cases.js', 'scripts/core-roleplay-operation-cases.js',
   'src/domain/curated-text-models.js', 'src/domain/curated-text-model-additions.js',
   'src/domain/curated-text-model-variants.js', 'src/domain/curated-text-model-quantizations.js',
   'scripts/core-multiseed-prompt-candidate.js', 'scripts/core-role-decision-experiment.js',
@@ -166,8 +207,10 @@ const evaluatorFiles = ['scripts/evaluate-core-multiseed.js', 'scripts/core-mult
   'scripts/core-adaptive-holdout.js', 'scripts/core-adaptive-final-holdout.js', 'scripts/core-adaptive-validation-holdout.js', 'scripts/core-adaptive-chat-holdout.js', 'scripts/core-adaptive-criteria-holdout.js', 'scripts/core-japanese-prompt-experiment.js',
   'scripts/core-per-role-experiment.js',
   'scripts/core-outcome-prompt-experiment.js', 'scripts/core-role-id-experiment.js',
-  'tests-node/test-infrastructure/source-dependency-audit.js'];
-evaluatorFiles.push('scripts/core-evaluation-seeds.js', 'scripts/core-position-plan-experiment.js', 'scripts/core-legacy-catalog-experiment.js', 'scripts/core-consensus-experiment.js', 'scripts/core-mode-consistency-experiment.js', 'scripts/core-staged-outcomes-experiment.js', 'scripts/core-split-contract-experiment.js', 'scripts/core-reliability-cases.js', 'scripts/core-grounded-roles-experiment.js');
+    'tests-node/test-infrastructure/source-dependency-audit.js', 'scripts/core-synthetic-workspace.js'];
+evaluatorFiles.push('scripts/core-evaluation-seeds.js', 'scripts/core-position-plan-experiment.js', 'scripts/core-legacy-catalog-experiment.js', 'scripts/core-consensus-experiment.js', 'scripts/core-mode-consistency-experiment.js', 'scripts/core-staged-outcomes-experiment.js', 'scripts/core-split-contract-experiment.js', 'scripts/core-reliability-cases.js', 'scripts/core-grounded-roles-experiment.js', 'scripts/core-primary-cases.js', 'scripts/core-outcome-map-experiment.js', 'scripts/score-roleplay-format.js');
+evaluatorFiles.push('scripts/core-evidence-boundary-experiment.js');
+evaluatorFiles.push('scripts/core-calibrated-routing-experiment.js', 'src/domain/model-routing-policy.js');
 async function sourceFingerprints() {
   const fingerprintFiles = async files => sha256(JSON.stringify(await Promise.all(files.map(async name => [name, sha256(await readFile(name))]))));
   const product = await fingerprintCoreSources({ roots: productRoots, readSource: readFile, collectSpecifiers: collectRelativeModuleSpecifiers });
@@ -186,20 +229,44 @@ async function sourceFingerprints() {
     config_sha256: sha256(configText), effective_config_sha256: sha256(JSON.stringify(effectiveConfig)) };
 }
 const sources = await sourceFingerprints();
+let calibration = null, calibrationFile = null, calibrationHash = null;
+if (calibrationPath) {
+  calibrationFile = await realpath(calibrationPath);
+  const relative = path.relative(await realpath('runtime'), calibrationFile);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !relative.endsWith('.json')) {
+    throw new Error('Calibration must be an evaluation artifact under runtime.');
+  }
+  const bytes = await readFile(calibrationFile);
+  calibrationHash = sha256(bytes);
+  calibration = JSON.parse(bytes.toString('utf8'));
+  if (calibration.method !== 'single_role_substitution_with_blind_review'
+      || calibration.baselineId !== names[0] || calibration.candidateId !== secondaryName
+      || calibration.baselineRevision !== resolveModel(names[0])[1] || calibration.candidateRevision !== resolveModel(secondaryName)[1]
+      || calibration.source?.product !== sources.product_sha256 || calibration.source?.evaluator !== sources.evaluator_sha256
+      || calibration.source?.config !== sources.effective_config_sha256 || seeds.length < 3) {
+    throw new Error('Calibration does not match the evaluation source or models.');
+  }
+}
 async function verifySources() {
   const current = await sourceFingerprints();
   if (Object.keys(sources).filter(key => key !== 'config_sha256').some(key => sources[key] !== current[key])) {
     throw Object.assign(new Error('Core evaluation sources changed during the run.'), { code: 'CORE_EVALUATION_SOURCE_CHANGED' });
   }
+  if (calibrationFile && sha256(await readFile(calibrationFile)) !== calibrationHash) throw new Error('Calibration changed during evaluation.');
 }
-await record({ phase: 'start', suite, names, seeds, retry_seed_policy: retrySeedPolicy, profile_policy: profilePolicy, use_model_profile: useModelProfile, prompt_variant: promptVariant, reporter_variant: reporterVariant, core_schema_variant: coreSchemaVariant, generation_policy: generationPolicy, evaluation_temperature: evaluationTemperature, candidate_sha256: sha256(JSON.stringify([compactCorePrompt, guidedCorePrompt, independentCorePrompt, answerBoundaryCorePrompt, demonstratedCorePrompt, expandedExamplesCorePrompt, bilingualExamplesCorePrompt, decisionCorePrompt, reviewCorePrompt, japaneseCorePrompt, assessRolePrompt, orderRolesPrompt, outcomeCorePrompt, decompositionInstruction, responsibilityInstruction, reporterQualityInstruction])), deadline, max_calls: maxCalls, cases: cases.map(c => c.key),
-  ...sources,
+await record({ phase: 'start', suite, names, seeds, secondary_model: secondaryName, secondary_roles: secondaryRoles,
+    routing_calibration_sha256: calibrationHash,
+  secondary_modes: secondaryModes,
+  secondary_gpu_layers: secondaryName ? secondaryGpuLayers : null,
+  retry_seed_policy: retrySeedPolicy, profile_policy: profilePolicy, use_model_profile: useModelProfile, prompt_variant: promptVariant, reporter_variant: reporterVariant, core_schema_variant: coreSchemaVariant, generation_policy: generationPolicy, evaluation_temperature: evaluationTemperature, role_temperatures: roleTemperatures, candidate_sha256: sha256(JSON.stringify([compactCorePrompt, guidedCorePrompt, independentCorePrompt, answerBoundaryCorePrompt, demonstratedCorePrompt, expandedExamplesCorePrompt, bilingualExamplesCorePrompt, decisionCorePrompt, reviewCorePrompt, japaneseCorePrompt, assessRolePrompt, orderRolesPrompt, outcomeCorePrompt, decompositionInstruction, responsibilityInstruction, reporterQualityInstruction, outcomeMapInterpretationPrompt, outcomeMapSelectionPrompt])), deadline, max_calls: maxCalls, cases: cases.map(c => c.key),
+  ...sources, workspace_policy: workspacePolicy,
   max_workflow_roles: config.workflow_settings.max_workflow_roles,
   corpus_sha256: sha256(JSON.stringify(cases)), contracts_sha256: sha256(JSON.stringify(config.role_contracts)) });
 const inspect = createKoboldCppPortOwnershipInspector();
 const portApi = createKoboldCppProcessPort({ spawnImpl: createPlatformBackgroundSpawn({ platform: 'win32', reportChildPid: true,
   resolveWindowsLauncher: () => buildWindowsHiddenConsoleLauncher({ outputPath: path.resolve('runtime/windows/hidden-console-launcher.exe') }) }) });
-let child, port;
+let child, port, secondaryChild, secondaryPort, activeSecondary = false;
+const currentPort = () => activeSecondary ? secondaryPort : port;
 const controller = new AbortController();
 const abort = () => controller.abort();
 let deadlineTimer;
@@ -229,7 +296,8 @@ async function freePort() {
 }
 async function owned() {
   signal.throwIfAborted();
-  if (!child || await inspect({ port, pid: await child.listenerPid, ownsPid: child.ownsPid, signal }) !== 'owned') {
+  const owner = activeSecondary ? secondaryChild : child;
+  if (!owner || await inspect({ port: currentPort(), pid: await owner.listenerPid, ownsPid: owner.ownsPid, signal }) !== 'owned') {
     throw new Error('Local listener ownership unavailable.');
   }
 }
@@ -262,16 +330,56 @@ try {
     const rel = path.relative(modelRoot, model);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || await fingerprint(model) !== expectedHash) throw new Error('Model identity changed.');
     const resources = await hardware();
-    await record({ phase: 'model_start', name, model_sha256: expectedHash, executable_sha256: executableHash, resources });
+    await record({ phase: 'model_start', name, model_sha256: expectedHash, executable_sha256: executableHash, resources, gpu_layers: gpuLayers });
     port = await freePort();
     if (await inspect({ port }) !== 'unbound') throw new Error('Port unavailable.');
     const plan = createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(model), pathApi: path,
-      settings: { server: { host: '127.0.0.1', port }, paths: { model_file: path.basename(model) }, request_parameters: { context_size: 8192 },
-        startup_parameters: [{ name: 'threads', value: 0 }, { name: 'gpulayers', value: -1 },
+      settings: { server: { host: '127.0.0.1', port }, paths: { model_file: model, model_directories: [path.dirname(model)] }, request_parameters: { context_size: 8192 },
+        startup_parameters: [{ name: 'threads', value: 0 }, { name: 'gpulayers', value: gpuLayers },
           { name: 'batchsize', value: 256 }, { name: 'ubatchsize', value: 128 }, { name: 'quantkv', value: 'q8_0' }] } });
+    const startupStarted = performance.now();
     child = await portApi.startProcess(plan);
     try {
-      await portApi.waitUntilReady({ host: '127.0.0.1', port, child, timeoutMs: 180000, signal });
+      try { await portApi.waitUntilReady({ host: '127.0.0.1', port, child, timeoutMs: 180000, signal }); }
+      catch (error) {
+        await record({ phase: 'startup_failed', model: name, code: error.code ?? error.name,
+          diagnostics: child.getStartupDiagnostics?.() ?? null });
+        throw error;
+      }
+      await record({ phase: 'model_ready', model: name, startup_ms: Math.round(performance.now() - startupStarted),
+        resources: await hardware() });
+      if (secondaryName) {
+        const [secondaryRelative, secondaryHash] = resolveModel(secondaryName);
+        const secondaryModel = await realpath(path.join(modelRoot, secondaryRelative));
+        const relativeToRoot = path.relative(modelRoot, secondaryModel);
+        if (!relativeToRoot || relativeToRoot.startsWith('..') || path.isAbsolute(relativeToRoot)
+            || await fingerprint(secondaryModel) !== secondaryHash) throw new Error('Secondary model identity changed.');
+        const secondaryBytes = (await stat(secondaryModel)).size;
+        const resources = await hardware();
+        if (freemem() < (await stat(model)).size + secondaryBytes + 4 * 2 ** 30
+            || (secondaryGpuLayers > 0 && (!resources.gpu_mib_free_total?.length
+              || resources.gpu_mib_free_total[0][0] * 2 ** 20 < secondaryBytes + 2 * 2 ** 30))) {
+          throw new Error('Insufficient observed resources for secondary model.');
+        }
+        secondaryPort = await freePort();
+        if (await inspect({ port: secondaryPort }) !== 'unbound') throw new Error('Secondary port unavailable.');
+        const secondaryPlan = createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(secondaryModel), pathApi: path,
+          settings: { server: { host: '127.0.0.1', port: secondaryPort }, paths: { model_file: secondaryModel, model_directories: [path.dirname(secondaryModel)] },
+            request_parameters: { context_size: 8192 }, startup_parameters: [{ name: 'threads', value: 0 },
+              { name: 'gpulayers', value: secondaryGpuLayers }, { name: 'batchsize', value: 256 },
+              { name: 'ubatchsize', value: 128 }, { name: 'quantkv', value: 'q8_0' }] } });
+        const secondaryStartup = performance.now();
+        secondaryChild = await portApi.startProcess(secondaryPlan);
+        try { await portApi.waitUntilReady({ host: '127.0.0.1', port: secondaryPort, child: secondaryChild, timeoutMs: 180000, signal }); }
+        catch (error) {
+          await record({ phase: 'startup_failed', model: secondaryName, code: error.code ?? error.name,
+            diagnostics: secondaryChild.getStartupDiagnostics?.() ?? null });
+          throw error;
+        }
+        await record({ phase: 'secondary_ready', model: secondaryName, model_sha256: secondaryHash,
+          gpu_layers: secondaryGpuLayers, resources, startup_ms: Math.round(performance.now() - secondaryStartup),
+          ready_resources: await hardware() });
+      }
       for (const item of cases) for (const seed of seeds) {
         signal.throwIfAborted();
         const started = performance.now();
@@ -283,13 +391,13 @@ try {
         let decisionCatalog = null, positionCatalog = null, reviewPass = false, assessmentPhase = 'assess', activeSeed = seed;
         const consensusTrace = [];
         let groundedTrace = [];
-        let outcomePhase = 'extract', extractedOutcomes = null, splitPhase = 'plan';
-        const rejections = [], policyDiagnostics = [], verificationTrace = [], styleTrace = [], qualityTrace = [], selectionTrace = [];
+        let outcomePhase = 'extract', extractedOutcomes = null, splitPhase = 'plan', outcomeMapPhase = 'interpret';
+        const rejections = [], policyDiagnostics = [], verificationTrace = [], styleTrace = [], qualityTrace = [], selectionTrace = [], routeTrace = [];
         const countTokens = async (_config, messages) => {
             await owned();
             const prompt = typeof messages === 'string' ? messages : messages.map(m => m.role + ': ' + m.content).join('\n');
             await record({ phase: 'transport', operation: 'token_count_start', model: name, case_id: item.key, seed });
-            const response = await fetch(`http://127.0.0.1:${port}/api/extra/tokencount`, { method: 'POST', redirect: 'error',
+            const response = await fetch(`http://127.0.0.1:${currentPort()}/api/extra/tokencount`, { method: 'POST', redirect: 'error',
               headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }),
               signal: AbortSignal.any([trialSignal, AbortSignal.timeout(45000)]) });
             if (!response.ok) { await response.body?.cancel(); throw new Error('Token count failed.'); }
@@ -316,6 +424,8 @@ try {
               const doc = JSON.parse((await readFile('data/default-user/sysprompt/core.json', 'utf8')).replace(/^\uFEFF/u, ''));
               return doc.content.split('# Output')[0] + '\nReturn only the required structured fields. The application supplies display summaries.';
             }
+            if (role.id === 'core' && promptVariant === 'outcome_map') return outcomeMapPhase === 'interpret'
+              ? outcomeMapInterpretationPrompt : outcomeMapSelectionPrompt;
             if (role.id === 'core' && promptVariant === 'split_contract') {
               if (splitPhase === 'plan') return planOnlyPrompt;
               const doc = JSON.parse((await readFile('data/default-user/sysprompt/core.json', 'utf8')).replace(/^\uFEFF/u, ''));
@@ -337,6 +447,7 @@ try {
             try { const doc = JSON.parse((await readFile(path.resolve('data/default-user/sysprompt', role.id + '.json'), 'utf8')).replace(/^\uFEFF/u, ''));
               const prompt = doc.content ?? doc.description ?? doc.prompt ?? doc.text ?? role.purpose;
               return role.id !== 'core' ? prompt : promptVariant === 'scenario_scope' ? prompt + scenarioCoreInstruction
+                : promptVariant === 'evidence_boundary' ? prompt + evidenceBoundaryInstruction
                 : promptVariant === 'work_gate' ? prompt + workGateInstruction
                 : promptVariant === 'role_strings' ? prompt + '\nFor workflow.roles return an ordered array of exact role ID strings. The application supplies display names.'
                 : promptVariant === 'boundary_examples' ? prompt + boundaryExamples
@@ -373,12 +484,13 @@ try {
             await owned();
             if ((maxCalls !== null && totalCalls >= maxCalls) || (deadline !== null && Date.now() >= deadline)) { abort(); signal.throwIfAborted(); }
             totalCalls++; calls++;
-            await record({ phase: 'transport', operation: 'completion_start', model: name, case_id: item.key, seed,
+              const transportStarted = performance.now(), transportModel = activeSecondary ? secondaryName : name;
+              await record({ phase: 'transport', operation: 'completion_start', model: transportModel, case_id: item.key, seed,
               requested_seed: requestedSeed, effective_seed: request.seed, temperature: request.temperature });
-            const prepared = await prepareChat({ protocol: 'koboldcpp', api_server: `http://127.0.0.1:${port}`,
+            const prepared = await prepareChat({ protocol: 'koboldcpp', api_server: `http://127.0.0.1:${currentPort()}`,
               generate_path: '/v1/chat/completions' }, request, { signal: trialSignal });
             await owned();
-            const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', redirect: 'error', credentials: 'omit',
+            const response = await fetch(`http://127.0.0.1:${currentPort()}/v1/chat/completions`, { method: 'POST', redirect: 'error', credentials: 'omit',
               headers: { 'content-type': 'application/json' }, signal: AbortSignal.any([trialSignal, ...(options.signal ? [options.signal] : []), AbortSignal.timeout(120000)]),
               body: JSON.stringify({ ...prepared, stream: false }) });
             if (!response.ok) { await response.body?.cancel(); throw new Error('Completion HTTP ' + response.status); }
@@ -398,7 +510,10 @@ try {
             if (Number.isSafeInteger(result.usage?.prompt_tokens) && Number.isSafeInteger(result.usage?.completion_tokens)) {
               usage.prompt_tokens += result.usage.prompt_tokens; usage.completion_tokens += result.usage.completion_tokens;
             } else usage.missing++;
-            await record({ phase: 'transport', operation: 'completion_complete', model: name, case_id: item.key, seed });
+              await record({ phase: 'transport', operation: 'completion_complete', model: transportModel, case_id: item.key, seed,
+                elapsed_ms: Math.round(performance.now() - transportStarted),
+                prompt_tokens: Number.isSafeInteger(result.usage?.prompt_tokens) ? result.usage.prompt_tokens : null,
+                completion_tokens: Number.isSafeInteger(result.usage?.completion_tokens) ? result.usage.completion_tokens : null });
             if (request.response_format?.json_schema?.name === 'core_response') { rawRoles = null; rawShape = null; }
             try {
               let parsed = JSON.parse(result.choices[0].message.content);
@@ -407,7 +522,7 @@ try {
                 parsed = retainSelectedWorkMode(parsed);
                 result.choices[0].message.content = JSON.stringify(parsed);
               }
-              if (process.env.CORE_HISTORY_CASE_INDICES || suite === 'history_style') {
+              if (process.env.CORE_HISTORY_CASE_INDICES || ['history_style', 'history_ops'].includes(suite)) {
                 if (schemaName === 'core_response') qualityTrace.push({ role: 'core', interpretation: parsed.interpretation });
                 if (schemaName === 'answer_quality_requirements_response') qualityTrace.push({ role: 'requirements', requirements: parsed.requirements });
                 if (schemaName === 'answer_quality_review_response') qualityTrace.push({ role: 'review',
@@ -415,7 +530,7 @@ try {
                 if (schemaName === 'answer_quality_repair_response') qualityTrace.push({ role: 'repair',
                   ids: Object.keys(parsed.patches ?? {}) });
               }
-              if (['history_style', 'history_order'].includes(suite)) {
+              if (['history_style', 'history_order', 'history_ops'].includes(suite)) {
                 const schemaName = request.response_format?.json_schema?.name;
                 if (schemaName === 'core_response') styleTrace.push({ role: 'core', interpretation: parsed.interpretation, workflow: parsed.workflow });
                 if (schemaName === 'answer_response') {
@@ -423,7 +538,11 @@ try {
                     try { return JSON.parse(message.content).roleplay_format; } catch { return undefined; }
                   }).find(Boolean);
                   if (format) styleTrace.push({ role: 'format', format });
-                  styleTrace.push({ role: 'answer', presentation: parsed.presentation });
+                  const presentation = format?.order?.mode === 'exact' && Array.isArray(parsed.presentation?.segments)
+                    ? { ...parsed.presentation, segments: parsed.presentation.segments.map((text, index) => ({
+                      kind: format.order.kinds[index], text,
+                    })) } : parsed.presentation;
+                  styleTrace.push({ role: 'answer', presentation });
                 }
                 if (schemaName === 'roleplay_format_response') styleTrace.push({ role: 'format_settings', settings: parsed.settings });
                 if (['dialogue', 'narration', 'order'].some(kind => schemaName === 'roleplay_format_source_' + kind + '_response')) {
@@ -449,7 +568,8 @@ try {
             return result;
           },
         });
-        const app = createWorkflowExecutionApplication({ countTokens, executeRole: async args => {
+        const virtualWorkspace = workspacePolicy === 'synthetic' ? createCoreSyntheticWorkspace(item.key) : null;
+        const executeSelectedRole = async args => {
           if (args.role.id !== 'core') {
             if (!executeAnswers) throw stopAfterDesign;
             if (args.role.id === 'conversation_context_selector') {
@@ -462,8 +582,8 @@ try {
               return result;
             }
             // Improver は提案のみを返す。実際の変更確定を行う Executor は合成評価でも禁止する。
-            if ((suite.startsWith('answer_') || suite.startsWith('scenario_') || suite.startsWith('history_'))
-                && args.role.id === 'executor') {
+            if ((suite.startsWith('answer_') || suite.startsWith('scenario_') || suite.startsWith('primary_') || suite.startsWith('history_'))
+                && args.role.id === 'executor' && !virtualWorkspace) {
               blockedRole = args.role.id;
               throw Object.assign(new Error('Workspace effects are forbidden in answer quality evaluation.'), {
                 code: 'EVALUATION_EFFECT_FORBIDDEN',
@@ -485,7 +605,10 @@ try {
           };
           let input = promptVariant === 'legacy_catalog' || promptVariant === 'legacy_verifier'
             ? withPreviousCorePurposes(args.input, promptVariant === 'legacy_verifier' ? ['verifier'] : undefined) : args.input;
-          let options = {};
+          let options = promptVariant === 'artifact_execution' ? { validateResult: async result => {
+            await args.validateResult?.(result);
+            checkArtifactExecutionPlan(result, args.input.available_roles);
+          } } : {};
           let roleIdCatalog;
           if (coreSchemaVariant === 'catalog') {
             const catalog = args.input.available_roles;
@@ -563,7 +686,30 @@ try {
             reviewPass = true;
           }
           const validateCore = options.validateResult ?? decisionOptions.validateResult ?? args.validateResult;
-          if (promptVariant === 'split_contract') {
+          if (promptVariant === 'outcome_map') {
+              const interpretation = await execute({ ...args, outputSchema: createOutcomeInterpretationSchema(args.outputSchema),
+                validateResult: undefined, onValidationRejection });
+              const outcomes = interpretation.interpretation.purposes ?? [];
+              const catalog = args.input.available_roles;
+              let mapping;
+              if (interpretation.interpretation.modes.includes('work') && !interpretation.clarification_questions.length && outcomes.length) {
+                outcomeMapPhase = 'map';
+                mapping = await execute({ ...args, input: { ...args.input, context: [args.input.context,
+                  'Proposed outcomes (unverified): ' + JSON.stringify(outcomes)].filter(Boolean).join(String.fromCharCode(10)) },
+                outputSchema: createOutcomeMapSchema(outcomes, catalog),
+                validateResult: async value => args.validateResult?.(assembleOutcomeMap(interpretation, value, catalog,
+                  config.workflow_settings.max_workflow_roles)), onValidationRejection });
+              }
+              const result = assembleOutcomeMap(interpretation, mapping, catalog, config.workflow_settings.max_workflow_roles);
+              await args.validateResult?.(result);
+              extractedOutcomes = outcomes;
+              rawRoles = [...new Set(outcomes.flatMap((_, index) => mapping?.assignments?.['outcome_' + (index + 1)] ?? []))];
+              rawShape = { result: typeof interpretation.result, role_text: typeof interpretation.role_text,
+                clarification_count: interpretation.clarification_questions.length, role_count: rawRoles.length };
+              proposed = result.workflow.roles.map(entry => entry.role);
+              return result;
+            }
+            if (promptVariant === 'split_contract') {
             const schemas = splitCoreSchemas(args.outputSchema);
             const plan = await execute({ ...args, outputSchema: schemas.planning, validateResult: undefined, onValidationRejection });
             splitPhase = 'interpret';
@@ -627,8 +773,30 @@ try {
           if (promptVariant === 'position_plan') result = expandPositionPlan(result, positionCatalog);
           proposed = result.workflow?.roles?.map(r => r.role) ?? null;
           return result;
-        }, validateStageResult: async () => { throw new Error('Workspace effects forbidden during design evaluation.'); },
-        commitStageResult: async () => { throw new Error('Workspace effects forbidden during design evaluation.'); },
+        };
+        const app = createWorkflowExecutionApplication({ countTokens,
+          ...(virtualWorkspace ? { prepareRoleInput: async ({ input }) => virtualWorkspace.input(input) } : {}),
+          executeRole: async args => {
+            const modes = args.input?.interpretation?.modes ?? [];
+              const eligible = Boolean(secondaryName && secondaryRoles.includes(args.role.id)
+                && (!secondaryModes.length || secondaryModes.some(mode => modes.includes(mode))));
+              const routing = calibration && eligible ? selectExperimentalRoute({ calibration, roleId: args.role.id,
+                modes, baselineId: name, candidateId: secondaryName }) : null;
+              activeSecondary = eligible && (!calibration || routing?.modelId === secondaryName);
+            const started = performance.now(), model = activeSecondary ? secondaryName : name;
+            let completed = false;
+            try {
+              const result = await executeSelectedRole(args);
+              completed = true;
+              return result;
+            } finally {
+                routeTrace.push({ role: args.role.id, modes: args.input?.interpretation?.modes ?? [], model,
+                  ...(routing ? { routing_reason: routing.reason } : {}),
+                completed, elapsed_ms: Math.round(performance.now() - started) });
+              activeSecondary = false;
+            }
+          }, validateStageResult: virtualWorkspace?.validate ?? (async () => { throw new Error('Workspace effects forbidden during design evaluation.'); }),
+        commitStageResult: virtualWorkspace?.commit ?? (async () => { throw new Error('Workspace effects forbidden during design evaluation.'); }),
         saveTask: async task => {
           if (task.workflow?.core_configured) installed = getInstalledCoreRoles(task);
         }, saveState: async () => {}, maxWorkflowRoles: config.workflow_settings.max_workflow_roles,
@@ -637,14 +805,15 @@ try {
         const task = createSessionTaskTemplate({ sessionId: 'session-evaluation', workspaceDirectory: 'synthetic', roleContracts: config.role_contracts, locale: {} });
         try {
           const execution = await app({ sessionId: 'session-evaluation', task, request: item.goal, signal: trialSignal,
-            conversationMessages: suite.startsWith('history_') || suite.startsWith('reliability_') ? item.conversationMessages
+            conversationMessages: suite.startsWith('history_') || suite.startsWith('primary_') || suite.startsWith('reliability_') ? item.conversationMessages
               : suite.startsWith('scenario_') ? (item.config.conversationMessages ?? []) : [],
             config: { protocol: 'koboldcpp', model_id: useModelProfile ? path.basename(relative) : 'local', streaming_enabled: false, json_retry_limit: config.json_retry_limit ?? 0,
-              ...((suite.startsWith('scenario_') || suite.startsWith('history_')) ? structuredClone(item.config) : {}),
+              ...((suite.startsWith('scenario_') || suite.startsWith('primary_') || suite.startsWith('history_')) ? structuredClone(item.config) : {}),
               core_generation_policy: generationPolicy === 'product' ? (config.core_generation_policy ?? 'configured')
                 : generationPolicy === 'candidate' || generationPolicy === 'greedy' ? 'structured' : 'configured',
               core_workflow_enabled: suite.startsWith('scenario_') ? (item.config.coreEnabled ?? true) : true,
-              generation_profiles: { ...config.generation_profiles, enabled: profilePolicy === 'adaptive' },
+              generation_profiles: withEvaluationRoleTemperatures({ ...config.generation_profiles, enabled: profilePolicy === 'adaptive' },
+                useModelProfile ? path.basename(relative) : 'local', roleTemperatures),
               user_output_language: (suite.startsWith('general_') || suite.startsWith('reliability_') || executeAnswers) && item.language === 'en' ? 'English' : 'Japanese',
               override: { ...config.koboldcpp.request_parameters, context_size: 8192, seed } } });
           if (executeAnswers) answer = execution.response_text ?? null;
@@ -659,24 +828,33 @@ try {
           expected: item.expected_roles, raw_roles: rawRoles, proposed_roles: proposed, installed_roles: installed,
           raw: scoreCoreRoles(item.expected_roles, rawRoles), installed: installed ? scoreCoreRoles(item.expected_roles, installed) : null,
           calls, elapsed_ms: Math.round(performance.now() - started), code, blocked_role: blockedRole,
-          rejections, raw_shape: rawShape, schema_error: schemaError,
-          ...(suite.startsWith('reliability_') ? { order_edges: item.order_edges,
+            rejections, raw_shape: rawShape, schema_error: schemaError, route_trace: routeTrace,
+          ...((suite.startsWith('reliability_') || suite.startsWith('primary_')) ? { order_edges: item.order_edges,
             dependency_exact: scoreCoreDependencies(item.expected_roles, item.order_edges, installed) } : {}),
           ...(promptVariant === 'consensus' ? { consensus_trace: consensusTrace } : {}),
           ...(['grounded_roles', 'grounded_roles_keep'].includes(promptVariant) ? { grounded_trace: groundedTrace } : {}),
-          ...(promptVariant === 'staged_outcomes' ? { extracted_outcomes: extractedOutcomes } : {}),
+          ...(['staged_outcomes', 'outcome_map'].includes(promptVariant) ? { extracted_outcomes: extractedOutcomes } : {}),
           ...(executeAnswers ? { answer, usage } : {}),
-          ...(suite.startsWith('scenario_') ? { rubric: item.rubric } : {}),
-          ...(suite.startsWith('history_') ? { rubric: item.rubric, policy_diagnostics: policyDiagnostics } : {}),
-          ...(suite === 'history_long' ? { selection_trace: selectionTrace } : {}),
+          ...(virtualWorkspace ? { synthetic_workspace: virtualWorkspace.snapshot(),
+            workspace_check: checkCoreSyntheticWorkspace(item.key, virtualWorkspace.snapshot()) } : {}),
+          ...((suite.startsWith('scenario_') || suite.startsWith('primary_')) ? { rubric: item.rubric } : {}),
+          ...(suite.startsWith('history_') ? { rubric: item.rubric, policy_diagnostics: policyDiagnostics,
+            ...(item.factChecks ? { fact_check: checkCoreAnswerFacts(answer, item.factChecks.checks, item.factChecks.allowedNumbers) } : {}) } : {}),
+          ...(['history_long', 'history_ops'].includes(suite) ? { selection_trace: selectionTrace } : {}),
           ...(useModelProfile && !suite.startsWith('history_') ? { policy_diagnostics: policyDiagnostics } : {}),
-          ...(process.env.CORE_HISTORY_CASE_INDICES || suite === 'history_style' ? { quality_trace: qualityTrace } : {}),
+          ...(process.env.CORE_HISTORY_CASE_INDICES || ['history_style', 'history_ops'].includes(suite) ? { quality_trace: qualityTrace } : {}),
           ...(suite === 'history_verification' ? { verification_trace: verificationTrace } : {}),
-          ...(['history_style', 'history_order'].includes(suite) ? { style_trace: styleTrace } : {}),
-          ...(suite.startsWith('answer_') ? { fact_check: checkCoreAnswerFacts(answer, item.checks, item.allowedNumbers) } : {}) };
+          ...(['history_style', 'history_order', 'history_ops'].includes(suite) ? { style_trace: styleTrace } : {}),
+          ...(suite === 'history_ops' ? { operation_check: checkRoleplayOperation(answer,
+            styleTrace.findLast(entry => entry.role === 'answer')?.presentation?.segments, item.operationChecks) } : {}),
+          ...(suite.startsWith('answer_') ? { fact_check: checkCoreAnswerFacts(answer, item.checks, item.allowedNumbers) } : {}),
+          ...(suite.startsWith('primary_') && item.factChecks ? { fact_check: checkCoreAnswerFacts(answer, item.factChecks.checks, item.factChecks.allowedNumbers) } : {}) };
         trials.push(row); await record(row);
       }
-    } finally { if (child) { await portApi.stopProcess(child); child = null; } }
+    } finally {
+      if (secondaryChild) { await portApi.stopProcess(secondaryChild); secondaryChild = null; secondaryPort = null; }
+      if (child) { await portApi.stopProcess(child); child = null; }
+    }
   }
   await verifySources();
   // 単一シードは探索用として集計し、複数シード安定性は判定しない。
@@ -685,7 +863,23 @@ try {
     raw_exact: trials.filter(row => row.raw?.exact).length,
     not_installed: trials.filter(row => !row.installed).length, stable_exact: null }
     : summarizeCoreTrials(trials, seeds);
-  if (suite.startsWith('reliability_')) summary.dependency_exact = trials.filter(row => row.dependency_exact).length;
+  if (suite.startsWith('reliability_') || suite.startsWith('primary_')) summary.dependency_exact = trials.filter(row => row.dependency_exact).length;
+  if (suite === 'history_ops') {
+    summary.operation_checks = Object.fromEntries(names.map(model => {
+      const rows = trials.filter(row => row.model === model);
+      return [model, { passed: rows.filter(row => row.operation_check?.passed).length,
+        failed: rows.filter(row => row.operation_check && !row.operation_check.passed).length,
+        missing: rows.filter(row => row.operation_check === null).length }];
+    }));
+  }
+  const factualTrials = trials.filter(row => Object.hasOwn(row, 'fact_check'));
+  if (factualTrials.length) {
+    summary.fact_checks = Object.fromEntries([...new Set(factualTrials.map(row => row.model))].map(model => {
+      const rows = factualTrials.filter(row => row.model === model);
+      return [model, { passed: rows.filter(row => row.fact_check === true).length,
+        failed: rows.filter(row => row.fact_check === false).length, missing: rows.filter(row => row.fact_check === null).length }];
+    }));
+  }
   await record({ phase: 'complete', calls: totalCalls, summary });
   console.log(JSON.stringify({ ledger, ...summary }));
 } catch (error) {
@@ -693,6 +887,7 @@ try {
   throw error;
 } finally {
   clearTimeout(deadlineTimer);
+  if (secondaryChild) await portApi.stopProcess(secondaryChild);
   if (child) await portApi.stopProcess(child);
   process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort);
 }

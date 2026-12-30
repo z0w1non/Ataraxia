@@ -75,27 +75,14 @@
     "startup_parameters": []
   },
   "koboldcpp": {
-    "server": {
-      "host": "127.0.0.1",
-      "port": 8080,
-      "generate_path": "/v1/chat/completions",
-      "protocol": "openai-chat-completions",
-      "model_id": "local",
-      "token_count_path": "/tokenize",
-      "token_count_request_format": "llama-cpp",
-      "token_count_response_field": "tokens",
-      "embedding_model_id": "",
-      "embedding_path": "/v1/embeddings",
-      "input_media_types": []
-    },
     "paths": {
       "install_directory": "runtime/koboldcpp",
       "model_directories": [],
       "transcription_model_directories": [],
       "embedding_model_directories": [],
-      "model_file": "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
-      "transcription_model_file": "ggml-base.bin",
-      "embedding_model_file": "bge-m3-Q8_0.gguf",
+      "model_file": "",
+      "transcription_model_file": "",
+      "embedding_model_file": "",
       "executable": "runtime/koboldcpp/koboldcpp.exe"
     },
     "startup_parameters": [
@@ -118,7 +105,7 @@
     "connection_profiles": [
       {
         "id": "llama-default",
-        "local_backend": "llama-cpp",
+        "local_backend": "unconfigured",
         "name": "llama.cpp",
         "host": "127.0.0.1",
         "port": 8080,
@@ -134,7 +121,7 @@
       },
       {
         "id": "local-default",
-        "local_backend": "koboldcpp",
+        "local_backend": "unconfigured",
         "name": "KoboldCpp",
         "host": "127.0.0.1",
         "port": 5001,

@@ -25,7 +25,10 @@ export function checkCoreAnswerFacts(answer, checks, allowedNumbers) {
   if (typeof answer !== 'string' || !checks.length) return null;
   const normalized = answer.normalize('NFKC').toLowerCase();
   if (Array.isArray(allowedNumbers)) {
-    const numbers = [...normalized.matchAll(/(?<![\d.])\d+(?:\.\d+)?(?![\d.])/gu)].map(match => Number(match[0]));
+    // 桁区切りを含む表記は一つの数として照合する。
+    const numericText = normalized.replace(/\{,\}/gu, ',').replace(/(?<=\d),(?=\d{3}(?:\D|$))/gu, '')
+      .replace(/(?<=\d)\\,(?=\d)/gu, '');
+    const numbers = [...numericText.matchAll(/(?<![\d.])\d+(?:\.\d+)?(?!\d|\.\d)/gu)].map(match => Number(match[0]));
     return checks.every(check => numbers.includes(Number(check))) && numbers.every(number => allowedNumbers.includes(number));
   }
   return checks.every(check => normalized.includes(check));

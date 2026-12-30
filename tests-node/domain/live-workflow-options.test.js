@@ -27,7 +27,7 @@ test('確認質問の実評価は待機と副作用の不在を要求する', ()
 
 test('実モデル評価の起動計画は指定GGUFのディレクトリを使用する', () => {
   const settings = withLiveModelPaths({ server: { port: 12345 }, request_parameters: { context_size: 8192 },
-    startup_parameters: [], paths: { model_directories: [], transcription_model_file: 'old.bin', embedding_model_file: 'old.gguf' } },
+    startup_parameters: [], paths: { model_file: path.resolve('synthetic', 'model.gguf'), model_directories: [path.resolve('synthetic')], transcription_model_file: 'old.bin', embedding_model_file: 'old.gguf' } },
   { path: path.resolve('synthetic', 'model.gguf') }, { path: path.resolve('synthetic', 'koboldcpp.exe') });
   const plan = createKoboldCppLaunchPlan({ settings, executablePath: settings.paths.executable,
     modelDirectory: path.resolve('synthetic'), pathApi: path });

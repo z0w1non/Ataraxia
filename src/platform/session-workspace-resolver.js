@@ -15,7 +15,6 @@ export function createSessionWorkspaceResolver({ root, fileSystem, paths } = {})
       || typeof paths?.pathApi?.isAbsolute !== 'function'
       || typeof paths?.pathApi?.join !== 'function'
       || typeof paths?.pathApi?.sep !== 'string'
-      || typeof paths?.normalizeLegacySessionWorkspace !== 'function'
       || typeof paths?.isWithinDirectory !== 'function') {
     throw new TypeError('Session workspace resolver requires filesystem and path ports.');
   }
@@ -26,8 +25,7 @@ export function createSessionWorkspaceResolver({ root, fileSystem, paths } = {})
         || typeof sessionId !== 'string' || !sessionIdPattern.test(sessionId)) {
       throw new TypeError('Workspace resolution requires a valid project and session identity.');
     }
-    const storedWorkingDirectory = task?.working_directory;
-    const workingDirectory = paths.normalizeLegacySessionWorkspace(storedWorkingDirectory, sessionId) ?? storedWorkingDirectory;
+    const workingDirectory = task?.working_directory;
     if (typeof workingDirectory !== 'string' || !workingDirectory.trim()
         || pathApi.isAbsolute(workingDirectory) || /^[A-Za-z]:/.test(workingDirectory)) {
       throw Object.assign(new TypeError('Task workspace must be a safe relative directory.'), { code: 'WORKSPACE_PATH_INVALID' });

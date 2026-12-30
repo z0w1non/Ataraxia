@@ -2,14 +2,14 @@ import { managedMediaAssetIds, mediaModelAssets, resolveManagedMediaAsset } from
 
 const id = 'comfyui-nvidia';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
-const channels = ['status', 'install', 'repair', 'cancel', 'register'];
+const channels = ['status', 'install', 'repair', 'cancel', 'cancel-asset', 'register'];
 function assetId(value = id) {
   if (!managedMediaAssetIds.includes(value)) throw new TypeError('Unknown media asset.');
   return value;
 }
 
 // 配布元と保存先は Main が固定し、画面からの URL やコマンドを受け取らない。
-export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, confirm, registerModel }) {
+export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, confirm, registerModel, isRegistered }) {
   if (![getMainWindow, createInstaller, confirm].every(port => typeof port === 'function')) {
     throw new TypeError('Managed media IPC ports are required.');
   }
@@ -24,12 +24,20 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
   ipcMain.handle('ataraxia:media-assets:status', async (event, requestedId) => {
     trusted(event);
     const selected = assetId(requestedId);
-    if (active) return { busy: true };
-    const result = await installer.inspect(selected);
-    const resumeId = result ? null : await installer.partial?.(selected) ?? null;
     const asset = resolveManagedMediaAsset(selected);
-    return { busy: false, installed: Boolean(result), version: result?.version ?? null,
-      availableVersion: asset.version, bytes: asset.bytes, expandedBytes: asset.expandedBytes, license: asset.license, resumeId };
+    const metadata = { availableVersion: asset.version, bytes: asset.bytes, expandedBytes: asset.expandedBytes, license: asset.license };
+    if (active?.selected === selected) return { ...metadata, busy: true, progress: active.progress ?? null };
+    try {
+      const result = await installer.reconcile?.(selected)
+        ?? await installer.inspect(selected, { reportIntegrity: true });
+      const model = mediaModelAssets.find(item => item.id === selected && ['transcription', 'embedding'].includes(item.kind));
+      const registered = result && model && isRegistered ? await isRegistered(model.kind, result.directory, asset.entry) : null;
+      const resumeId = result ? null : await installer.partial?.(selected) ?? null;
+      return { ...metadata, busy: false, installed: Boolean(result), registered, version: result?.version ?? null, resumeId };
+    } catch (error) {
+      return { ...metadata, busy: false, installed: false,
+        ...(error?.code === 'ASSET_INTEGRITY_FAILED' || error instanceof SyntaxError ? { needsRepair: true } : { unavailable: true }) };
+    }
   });
   const installAsset = async (event, resumeId, requestedId, token, repair = false) => {
     const window = trusted(event);
@@ -38,17 +46,24 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
     if (token !== undefined && (typeof token !== 'string' || !uuid.test(token))) throw new TypeError('Invalid operation token.');
     if (active) return { ok: false, code: 'ASSET_BUSY' };
     const controller = new AbortController();
-    active = { controller, token };
+    active = { controller, token, selected, progress: null };
+    const sendProgress = progress => {
+      if (!window.isDestroyed()) {
+        try { window.webContents.send('ataraxia:media-assets:progress', { ...progress, assetId: selected }); }
+        catch { /* 進捗通知先は既に閉じている場合がある。 */ }
+      }
+    };
     try {
       const result = await installer(selected, { signal: controller.signal, resumeId, repair, keepPartial: !repair, onProgress: progress => {
-        // 画面の破棄と送信が競合しても、取得・検証・切替の結果を変更しない。
-        if (!window.isDestroyed()) {
-          try { window.webContents.send('ataraxia:media-assets:progress', progress); }
-          catch { /* 進捗通知先は既に閉じている場合がある。 */ }
-        }
+        if (active?.controller === controller) active.progress = progress;
+        if (progress.phase !== 'complete') sendProgress(progress);
       } });
+      if (active?.controller === controller) active = null;
+      sendProgress({ phase: 'complete' });
       return { ok: true, version: result.version };
     } catch (error) {
+      if (active?.controller === controller) active = null;
+      sendProgress({ phase: 'failed' });
       return { ok: false, code: controller.signal.aborted ? 'CANCELLED' : error?.code ?? 'ASSET_INSTALL_FAILED',
         resumeId: typeof error?.resumeId === 'string' && uuid.test(error.resumeId) ? error.resumeId : undefined };
     } finally { if (active?.controller === controller) active = null; }
@@ -59,6 +74,13 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
     trusted(event);
     if (active && active.token === token) active.controller.abort();
   });
+  ipcMain.handle('ataraxia:media-assets:cancel-asset', async (event, requestedId) => {
+    trusted(event);
+    const selected = assetId(requestedId);
+    if (active?.selected !== selected) return false;
+    active.controller.abort();
+    return true;
+  });
   ipcMain.handle('ataraxia:media-assets:register', async (event, requestedId, select = false) => {
     trusted(event);
     const model = mediaModelAssets.find(item => item.id === requestedId && ['transcription', 'embedding'].includes(item.kind));
@@ -66,8 +88,8 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
     if (active) throw new Error('Media asset installation is active.');
     const installed = await installer.inspect(model.id);
     if (!installed) throw new Error('Model is not installed.');
-    return select === true
-      ? registerModel(model.kind, installed.directory, { select: true, file: resolveManagedMediaAsset(model.id).entry })
+    return select === true || select === 'companion'
+      ? registerModel(model.kind, installed.directory, { select: true, companion: select === 'companion', file: resolveManagedMediaAsset(model.id).entry })
       : registerModel(model.kind, installed.directory);
   });
   return () => {

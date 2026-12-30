@@ -241,7 +241,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
     && main.includes("'合成prompt (smoke_prompt)'")
     && main.includes('localePromptInitialFocusClose'),
   'prompt dialog文言・取得status・focusを確認し、server提供名は原文で保持してください');
-  assert.match(html, /<p id="mcp-prompt-schema-label">広告された引数schema（読み取り専用）<\/p>\s*<pre id="mcp-prompt-schema" aria-labelledby="mcp-prompt-schema-label"><\/pre>/u,
+  assert.match(html, /<p data-i18n="gui_advertised_argument_schema_read_only" id="mcp-prompt-schema-label">[^<]+<\/p>\s*<pre id="mcp-prompt-schema" aria-labelledby="mcp-prompt-schema-label"><\/pre>/u,
     'prompt schemaの読み取り専用表示へ有効なアクセシブル名を関連付けてください');
 });
 

@@ -250,7 +250,7 @@ try {
       log({ phase: 'start', model: model.id, backend, calls });
       if (backend === 'koboldcpp') {
         const plan = createKoboldCppLaunchPlan({ executablePath: executable, modelDirectory: path.dirname(model.file), pathApi: path,
-          settings: { server: { host: '127.0.0.1', port }, paths: { model_file: path.basename(model.file) },
+          settings: { server: { host: '127.0.0.1', port }, paths: { model_file: model.file, model_directories: [path.dirname(model.file)] },
             request_parameters: { context_size: 8192 }, startup_parameters: [
               { name: 'threads', value: 0 }, { name: 'gpulayers', value: -1 }, { name: 'batchsize', value: 256 },
               { name: 'ubatchsize', value: 128 }, { name: 'quantkv', value: 'q8_0' }] } });

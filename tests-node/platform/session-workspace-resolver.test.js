@@ -72,12 +72,12 @@ test('rejects traversal segments with either Windows path separator', async () =
   }
 });
 
-test('maps legacy PowerShell absolute workspace paths to the current Session workspace after relocation', async () => {
+test('rejects obsolete absolute workspace paths after relocation', async () => {
   const { resolver, workspacePath } = setup();
   const legacyWindowsPath = path.win32.join('F:\\Ataraxia', 'projects', 'OldProject', 'sessions', 'session-a', 'workspace');
   const legacyPosixPath = path.posix.join('/legacy/Ataraxia', 'projects', 'OldProject', 'sessions', 'session-a', 'workspace');
-  assert.equal(await resolver({ projectName: 'Research', sessionId: 'session-a', task: { working_directory: legacyWindowsPath } }), workspacePath);
-  assert.equal(await resolver({ projectName: 'Research', sessionId: 'session-a', task: { working_directory: legacyPosixPath } }), workspacePath);
+  await assert.rejects(resolver({ projectName: 'Research', sessionId: 'session-a', task: { working_directory: legacyWindowsPath } }), { code: 'WORKSPACE_PATH_INVALID' });
+  await assert.rejects(resolver({ projectName: 'Research', sessionId: 'session-a', task: { working_directory: legacyPosixPath } }), { code: 'WORKSPACE_PATH_INVALID' });
 });
 
 test('rejects traversal, absolute paths, symbolic workspace roots, and unknown Sessions', async () => {

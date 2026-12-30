@@ -54,7 +54,7 @@ export async function inspectCommandPolicy(waitForDom) {
     timeout.value = String(rule.timeout_seconds);
     timeout.dispatchEvent(new Event('input', { bubbles: true }));
     save.click();
-    await waitFor(() => !save.disabled && status.textContent !== initialStatus, 'save');
+    await waitFor(() => save.disabled && status.textContent !== initialStatus, 'save');
     changed = equal(await read(), candidate);
     const previousStatus = status.textContent;
     write('{invalid');
@@ -63,7 +63,11 @@ export async function inspectCommandPolicy(waitForDom) {
   } finally {
     const previousStatus = status.textContent;
     write(JSON.stringify(original, null, 2));
-    await waitFor(() => !save.disabled && status.textContent !== previousStatus, 'restore');
+    if (!await waitForDom(() => save.disabled && status.textContent !== previousStatus, { timeoutMs: 8000 })) {
+      throw new Error('Command policy restore did not complete. ' + JSON.stringify({ disabled: save.disabled,
+        statusChanged: status.textContent !== previousStatus, inputRestored: input.value === JSON.stringify(original, null, 2),
+        storedRestored: equal(await read(), original) }));
+    }
     restored = equal(await read(), original);
   }
   return { loaded: true, saved: changed, invalidRejected, restored, ruleCount: original.length,

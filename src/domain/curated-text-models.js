@@ -32,6 +32,7 @@ variants.push(...additionalQuantizationRows.map(([family, repository, revision, 
   repository, revision, file, bytes, sha256, license, base, distribution, kvBytesPerToken, purposes]));
 // 第三者による量子化でも、元の系列の公式モデルを使用する候補を区別する。
 const officialUpstreamRepositories = new Set([
+  'ggml-org/gemma-4-26B-A4B-it-GGUF',
   'mradermacher/granite-8b-code-instruct-4k-i1-GGUF',
   'bartowski/Llama-3.2-3B-Instruct-GGUF', 'bartowski/Mistral-7B-Instruct-v0.3-GGUF',
   'bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF', 'unsloth/Llama-3.3-70B-Instruct-GGUF',

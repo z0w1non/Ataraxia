@@ -58,7 +58,11 @@ test('パネル境界の細い角丸線はホバー時だけ表示する', () =>
 test('ツールチップは吹き出し尾を表示せず、内容をスクロール領域内に保つ', () => {
   assert.doesNotMatch(css, /#shared-tooltip::before|tooltip-tail\.svg|data-tail-position/u);
   has(css, /\.help-tooltip\s*\{[^}]*overflow:\s*visible/su);
-  has(css, /\.help-tooltip-content\s*\{[^}]*border-radius:\s*1rem/su);
+  has(css, /\.session-hover-preview,\s*\.help-tooltip-content\s*\{[^}]*border-radius:\s*1rem/su);
+  const shared = css.match(/\.session-hover-preview,\s*\.help-tooltip-content\s*\{([^}]*)\}/u)?.[1] ?? '';
+  for (const property of ['background', 'color', 'font-size', 'line-height', 'padding', 'border', 'overflow-wrap']) {
+    assert.match(shared, new RegExp('(?:^|\\s)' + property + ':', 'u'));
+  }
   assert.doesNotMatch(tooltip, /data-tail-position/u);
 });
 

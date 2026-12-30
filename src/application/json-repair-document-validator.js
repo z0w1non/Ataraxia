@@ -29,7 +29,7 @@ export function createJsonRepairDocumentValidator({ templateSeeds, validateParam
             : {};
         return validateJsonRepairRecord(kind, value, recordIdentity, { validateParameters });
       }
-      if (kind === 'config' || kind === 'kobold_settings') {
+      if (kind === 'config') {
         const seed = createJsonRepairSeed(kind, { templateSeed: templateSeeds[kind] });
         return validateJsonRepairSettingsDocument(kind, value, seed, { validateParameters });
       }

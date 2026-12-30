@@ -23,6 +23,8 @@ const expectations = [
   { dialogue: ['「', '」'], narration: 'plain' },
 ];
 
+export function expectedRoleplayFormat(index) { return expectations[index]; }
+
 export function checkRoleplayFormat(text, expectation) {
   if (typeof text !== 'string' || !text.trim() || !expectation) return false;
   const { dialogue, narration } = expectation;

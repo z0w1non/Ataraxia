@@ -158,18 +158,12 @@ test('保存済み設定が欠けていても初期値を補完し、利用者�
   { gui: { recent_sessions_max: 8 }, context_compression: { enabled: false, target_tokens: 512 } });
 });
 
-test('旧configの画面設定と連携設定を新しい意味別階層へ移し、既存値を保つ', () => {
-  const defaults = { gui: { theme: 'system', font_scale: 100, recent_sessions_max: 5 },
-    integrations: { web_search: { enabled: false, endpoint: '', maximum_results: 5 }, mcp_servers: [], openapi_servers: [] } };
-  const migrated = mergeApplicationConfig(defaults, { gui_theme: 'dark', gui_font_scale: 120,
-    web_search: { enabled: true, endpoint: 'https://search.example.test', maximum_results: 3 },
-    mcp_servers: [{ id: 'local' }] });
-  assert.deepEqual(migrated.gui, { theme: 'dark', font_scale: 120, recent_sessions_max: 5 });
-  assert.equal(migrated.integrations.web_search.enabled, true);
-  assert.equal(migrated.integrations.web_search.maximum_results, 3);
-  assert.deepEqual(migrated.integrations.mcp_servers, [{ id: 'local' }]);
-  assert.equal(Object.hasOwn(migrated, 'gui_theme'), false);
-  assert.equal(Object.hasOwn(migrated, 'web_search'), false);
+test('旧configの平坦なキーを現行設定へ適用しない', () => {
+  const defaults = { gui: { theme: 'system', font_scale: 100 }, integrations: { mcp_servers: [] } };
+  const result = mergeApplicationConfig(defaults, { gui_theme: 'dark', gui_font_scale: 120, mcp_servers: [{ id: 'local' }] });
+  assert.deepEqual(result.gui, defaults.gui);
+  assert.deepEqual(result.integrations, defaults.integrations);
+  assert.equal(mergeApplicationConfig(defaults, { gui: { theme: 'dark' } }).gui.theme, 'dark');
 });
 
 test('設定値を複製して読み取り、単一設定を保存する', async () => {

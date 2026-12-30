@@ -63,7 +63,7 @@ test('セッション検索構文は検索入力欄のhover/focus tooltipで参�
   assert.doesNotMatch(placeholder, /OR|tag:|project:|pinned:|archived:|case:/u,
     '折りたたまれた検索演算子をplaceholderへ出さないでください');
   assert.doesNotMatch(html, /<label[^>]*>セッションを検索<\/label>|語句を入力してセッションを検索します/u);
-  assert.match(input, /data-tooltip='複数の語はすべて一致します。ORで候補を分け/u,
+  assert.match(input, /data-tooltip='複数の語はすべて一致します。候補のいずれかを検索するには OR/u,
     '検索構文を検索入力欄の自前tooltipに設定してください');
   assert.doesNotMatch(html, /session-search-syntax-trigger|session-search-syntax-help/u,
     '検索入力欄の横に説明用アイコンや別個のtooltipを置かないでください');

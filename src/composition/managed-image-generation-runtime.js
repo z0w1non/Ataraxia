@@ -88,7 +88,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         }
       }
       const detailerModel = requestedDetailer ? await selectAsset(requestedDetailer.id, 'image-face-detailer', signal, !!request.originSession) : null;
-      if (workflow?.assets && ((workflow.assets.loras ?? (workflow.assets.lora ? [workflow.assets.lora] : []))
+      if (workflow?.assets && ((workflow.assets.loras ?? [])
         .some((asset, index) => asset.sha256 !== loraModels[index]?.sha256)
           || (workflow.assets.control && workflow.assets.control.sha256 !== controlModel?.sha256))) {
         throw new Error('Workflow asset fingerprint mismatch.');

@@ -22,11 +22,10 @@ export function validateImageLora(value) {
   return { id: value.id, strength: value.strength };
 }
 
-// 旧単独指定も読み取り、指定順を保持する。二重指定は拒否する。
 export function imageLoras(value = {}) {
-  if (value.loras !== undefined && value.lora != null) throw new TypeError('Conflicting LoRA settings.');
+  if (Object.hasOwn(value, 'lora')) throw new TypeError('Use the LoRA list.');
   if (value.loras !== undefined && !Array.isArray(value.loras)) throw new TypeError('Invalid LoRA list.');
-  return (value.loras ?? (value.lora == null ? [] : [value.lora])).map(item => {
+  return (value.loras ?? []).map(item => {
     const selected = validateImageLora(item);
     if (!selected) throw new TypeError('Invalid image LoRA.');
     return selected;
@@ -68,7 +67,7 @@ export function validateImageEdit(edit, width, height) {
       || w < 8 || h < 8 || x + w > width || y + h > height) throw new TypeError('Invalid image region.');
   return { mode: 'region', denoise: edit.denoise, region: { x, y, width: w, height: h } };
 }
-export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, referenceName, lora, loras, control, detailer } = {}) {
+export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, referenceName, loras = [], control, detailer } = {}) {
   if (!request || !boundedText(request.prompt) || !request.prompt.trim() || !boundedText(request.negative ?? '')
       || !Number.isSafeInteger(request.width) || !Number.isSafeInteger(request.height)
       || request.width < 64 || request.height < 64 || request.width > 2048 || request.height > 2048
@@ -113,7 +112,7 @@ export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, re
     }
   }
   const requestedLoras = imageLoras(request);
-  const verifiedLoras = loras ?? (lora ? [lora] : []);
+  const verifiedLoras = loras;
   if (verifiedLoras.length !== requestedLoras.length) throw new TypeError('Verified LoRAs are required.');
   let previousLora = '1';
   for (const [index, asset] of verifiedLoras.entries()) {

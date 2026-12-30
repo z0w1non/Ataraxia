@@ -121,10 +121,7 @@ export function inspectImageWorkflow(graph) {
     if (typeof filename !== 'string' || !/^[a-f0-9]{64}\.safetensors$/u.test(filename)) throw new TypeError('Invalid workflow LoRA.');
     loras.push({ id: 'selected', filename, sha256: filename.slice(0, 64), strength: input.strength_model });
   }
-  if (loras.length === 1) {
-    const { sha256, strength } = loras[0];
-    assets.lora = { sha256, strength }; request.lora = { id: 'selected', strength };
-  } else if (loras.length) {
+  if (loras.length) {
     assets.loras = loras.map(({ sha256, strength }) => ({ sha256, strength }));
     request.loras = loras.map(({ id, strength }) => ({ id, strength }));
   }

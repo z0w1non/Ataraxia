@@ -339,10 +339,11 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
       try {
         stored = JSON.parse(input.value);
         status.textContent = '保存成功';
+        this.disabled = true;
       } catch {
         status.textContent = '保存失敗';
+        this.disabled = false;
       }
-      this.disabled = false;
     });
   } };
   const elements = {
@@ -371,6 +372,6 @@ test('許可規則の表示検査は保存結果を待ち、不正入力後も�
     structuredClone, Event: class {}, JSON,
   });
   assert.equal(result.passed, true);
-  assert.equal(notifications, 5);
+  assert.equal(notifications, 4);
   assert.deepEqual(stored, original);
 });

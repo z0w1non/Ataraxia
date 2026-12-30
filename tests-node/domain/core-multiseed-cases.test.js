@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fingerprintCoreSources, getInstalledCoreRoles, scoreCoreRoles, selectCoreCases, summarizeCoreTrials } from '../../scripts/core-multiseed-cases.js';
+import { fingerprintCoreSources, getInstalledCoreRoles, scoreCoreRoles, selectCoreCases, summarizeCoreTrials, parseEvaluationRoleTemperatures, withEvaluationRoleTemperatures } from '../../scripts/core-multiseed-cases.js';
+import { resolveRoleGeneration } from '../../src/domain/generation-profiles.js';
+import { createOutcomeInterpretationSchema, createOutcomeMapSchema, assembleOutcomeMap } from '../../scripts/core-outcome-map-experiment.js';
+
+test('成果対応表は選択済みの責務だけを依存順に組み立てる', () => {
+  const base = { type: 'object', required: ['interpretation', 'workflow', 'clarification_questions'],
+    properties: { interpretation: { type: 'object', required: ['modes'], properties: { purposes: { type: 'array' } } },
+      workflow: { type: 'object' }, clarification_questions: { type: 'array' } } };
+  const schema = createOutcomeInterpretationSchema(base);
+  assert.equal(schema.properties.workflow, undefined);
+  assert.equal(schema.properties.interpretation.properties.purposes.minItems, 1);
+  assert.ok(base.properties.workflow);
+  const roles = [{ id: 'verify', display_name: 'Verify', after_if_selected: ['change'] }, { id: 'change', display_name: 'Change' }];
+  const interpretation = { result: 'r', role_text: 'r', clarification_questions: [],
+    interpretation: { modes: ['work'], purposes: ['Change', 'Verify'] } };
+  const mapping = { assignments: { outcome_1: ['verify', 'change'], outcome_2: ['verify'] } };
+  assert.deepEqual(createOutcomeMapSchema(interpretation.interpretation.purposes, roles).properties.assignments.required,
+    ['outcome_1', 'outcome_2']);
+  assert.deepEqual(assembleOutcomeMap(interpretation, mapping, roles, 3).workflow.roles.map(item => item.role), ['change', 'verify']);
+  assert.throws(() => assembleOutcomeMap(interpretation, mapping, roles, 1));
+  assert.throws(() => assembleOutcomeMap(interpretation, { assignments: { outcome_1: ['unknown'], outcome_2: [] } }, roles, 3));
+  assert.throws(() => assembleOutcomeMap(interpretation, { assignments: { outcome_1: ['change', 'change'], outcome_2: [] } }, roles, 3));
+  assert.deepEqual(assembleOutcomeMap({ ...interpretation, clarification_questions: [{ id: 'q', question: '?' }] }, undefined, roles, 3).workflow.roles, []);
+  assert.deepEqual(assembleOutcomeMap({ ...interpretation, interpretation: { modes: ['conversation'], purposes: ['Talk'] } }, undefined, roles, 3).workflow.roles, []);
+});
 import { installDesignedWorkflow } from '../../src/domain/workflow-model.js';
 import { collectRelativeModuleSpecifiers } from '../test-infrastructure/source-dependency-audit.js';
 import { auditCoreMultiseed, compareCoreMultiseed } from '../../scripts/audit-core-multiseed.js';
@@ -12,6 +36,22 @@ import { adaptiveChatHoldout } from '../../scripts/core-adaptive-chat-holdout.js
 import { adaptiveCriteriaHoldout } from '../../scripts/core-adaptive-criteria-holdout.js';
 import { adaptiveHoldout as developmentCases } from '../../scripts/core-adaptive-holdout.js';
 import { compareAdaptiveWorkflow } from '../../scripts/compare-adaptive-workflow.js';
+
+test('評価用温度は有効なロールだけを許可し対象モデルに限定して適用する', () => {
+  const roles = ['core', 'answer', 'planner'];
+  assert.deepEqual(parseEvaluationRoleTemperatures(undefined, roles), {});
+  assert.deepEqual(parseEvaluationRoleTemperatures('{"planner":0.2,"answer":0.7}', roles), { answer: 0.7, planner: 0.2 });
+  for (const invalid of ['null', '[]', '{"core":0.2}', '{"unknown":0.2}', '{"answer":-1}', '{"answer":3}', '{"answer":"0.2"}']) {
+    assert.throws(() => parseEvaluationRoleTemperatures(invalid, roles));
+  }
+  const original = { enabled: true, roles: { answer: { temperature: 0.1 } },
+    models: { model: { parameters: { temperature: 0.4 }, roles: { answer: { top_p: 0.8 } } } } };
+  const profiles = withEvaluationRoleTemperatures(original, 'model', { answer: 0.7 });
+  assert.deepEqual(resolveRoleGeneration({ generation_profiles: profiles, model_id: 'model' }, { id: 'answer' }, {}).override,
+    { temperature: 0.7, top_p: 0.8 });
+  assert.equal(original.models.model.roles.answer.temperature, undefined);
+  assert.equal(resolveRoleGeneration({ generation_profiles: profiles, model_id: 'other' }, { id: 'answer' }, {}).override.temperature, 0.1);
+});
 
 test('用途別比較は対応する完全な試行だけを集計し条件差を拒否する', () => {
   const run = profile_policy => [

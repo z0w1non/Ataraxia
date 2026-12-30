@@ -16,7 +16,21 @@ const startMessages = {
   LAN_START_FAILED: 'HTTPS公開を開始できませんでした。診断ログを確認してください。',
 };
 
-export function initializeLanWebUi(document, invoke, translate = value => value, notify = () => {}) {
+const operationFailureKeys = Object.freeze({
+  status: 'gui_lan_status_failed',
+  configure: 'gui_lan_save_failed',
+  start: 'gui_lan_start_failed',
+  stop: 'gui_lan_stop_failed',
+  'choose-certificate': 'gui_lan_certificate_failed',
+  'choose-key': 'gui_lan_key_failed',
+  'create-certificate': 'gui_lan_create_failed',
+  'export-certificate': 'gui_lan_export_failed',
+  issue: 'gui_lan_issue_failed',
+  revoke: 'gui_lan_revoke_failed',
+  'set-requests': 'gui_lan_permissions_failed',
+});
+
+export function initializeLanWebUi(document, invoke, translate = value => value, notify = () => {}, translateKey = key => key) {
   const elements = {
     "status": document.querySelector('#lan-web-status'),
     "url": document.querySelector('#lan-web-url'),
@@ -125,10 +139,7 @@ export function initializeLanWebUi(document, invoke, translate = value => value,
       announceReadiness();
       if (operation === 'issue') url.value = result.state.origin + '/#token=' + encodeURIComponent(result.token);
     } catch {
-      notify(translate(operation === 'create-certificate'
-        ? '証明書と秘密鍵を作成できませんでした。待受IPと保存先を確認してください。'
-        : operation === 'export-certificate' ? '公開証明書を保存できませんでした。新しい保存先を選択してください。'
-          : 'Webアクセスの操作に失敗しました。設定を確認してください。'));
+      notify(translateKey(operationFailureKeys[operation] ?? 'gui_lan_status_failed'));
     }
     finally { busy = false; controls(); }
   }

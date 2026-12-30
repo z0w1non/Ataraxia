@@ -8,6 +8,10 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
   const phase = async (name, asset, plan, operation, signal) => executePhase({
     phase: name, asset, plan, operation
   }, { signal });
+  const reconcileAsset = (asset, signal) => storage.reconcile?.(asset, { signal, executeExtraction: async operation => {
+    const plan = structuredClone(await storage.plan(asset, { signal }));
+    return phase('extraction', asset, plan, operation, signal);
+  } }) ?? null;
   async function install(id, { signal, resumeId, keepPartial = false, repair = false, onProgress } = {}) {
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) throw new TypeError('Invalid asset ID.');
     if (busy.has(id)) throw Object.assign(new Error('Asset installation is already active.'), { code: 'ASSET_BUSY' });
@@ -27,6 +31,10 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
       const installed = await storage.inspect(asset, { signal });
       signal?.throwIfAborted();
       if (installed && !repair) return installed;
+      if (!repair && typeof storage.reconcile === 'function') {
+        const recovered = await reconcileAsset(asset, signal);
+        if (recovered) return recovered;
+      }
       const permission = await authorize(asset, { signal });
       signal?.throwIfAborted();
       if (permission !== true) throw Object.assign(new Error('Asset approval required.'), { code: 'ASSET_APPROVAL_REQUIRED' });
@@ -61,13 +69,26 @@ export function createManagedAssetInstallation({ resolveAsset, authorize, execut
       finally { busy.delete(id); }
     }
   }
-  install.inspect = async (id, { signal } = {}) => {
+  install.inspect = async (id, { signal, reportIntegrity = false } = {}) => {
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) throw new TypeError('Invalid asset ID.');
     signal?.throwIfAborted();
     const asset = await resolveAsset(id);
     if (asset?.id !== id) throw new TypeError('Invalid trusted asset descriptor.');
     signal?.throwIfAborted();
-    return storage.inspect(asset, { signal });
+    return storage.inspect(asset, { signal, reportIntegrity });
+  };
+  // 明示的な導入確認時だけ、手動配置から管理台帳を再構築する。取得は行わない。
+  install.reconcile = async (id, { signal } = {}) => {
+    if (typeof storage.reconcile !== 'function') return install.inspect(id, { signal });
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) throw new TypeError('Invalid asset ID.');
+    if (busy.has(id)) throw Object.assign(new Error('Asset installation is already active.'), { code: 'ASSET_BUSY' });
+    busy.add(id);
+    try {
+      signal?.throwIfAborted();
+      const asset = structuredClone(await resolveAsset(id));
+      if (asset?.id !== id) throw new TypeError('Invalid trusted asset descriptor.');
+      return await reconcileAsset(asset, signal);
+    } finally { busy.delete(id); }
   };
   install.partial = async (id, { signal } = {}) => {
     if (typeof storage.partial !== 'function') return null;

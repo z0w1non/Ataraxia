@@ -692,6 +692,9 @@ export async function inspectModelComparison(projectName, sessionId, messages, w
   const initial = await window.ataraxia.conversation.get(projectName, sessionId);
   const originalCandidateId = [...initial.entries].reverse().find((entry) => entry.kind === 'user_query')?.active_candidate_id;
   let compareModelsButton = comparisonButton();
+  const comparisonRequestId = compareModelsButton?.dataset.compareModelsRequestId;
+  const comparisonFocusTarget = () => [...document.querySelectorAll('#conversation-entries button[data-compare-models-entry-index]')]
+    .find(button => button.dataset.compareModelsRequestId === comparisonRequestId);
   compareModelsButton?.focus();
   compareModelsButton?.click();
   const comparisonDialog = document.querySelector('#model-comparison-dialog');
@@ -704,12 +707,12 @@ export async function inspectModelComparison(projectName, sessionId, messages, w
   const comparisonSelectedTwo = comparisonProfiles.filter((checkbox) => checkbox.checked).length === 2
     && !document.querySelector('#model-comparison-run').disabled;
   document.querySelector('#model-comparison-cancel').click();
-  await waitForDom(() => !comparisonDialog.open && document.activeElement === comparisonButton(),
+  await waitForDom(() => !comparisonDialog.open && document.activeElement === comparisonFocusTarget(),
     { timeoutMs: 3000, characterData: false, events: ['focusin'] });
   const conversationAfterComparisonCancel = await window.ataraxia.conversation.get(projectName, sessionId);
   const comparisonCancelChecks = {
     dialogClosed: !comparisonDialog.open,
-    focusReturned: document.activeElement === comparisonButton(),
+    focusReturned: Boolean(comparisonFocusTarget()) && document.activeElement === comparisonFocusTarget(),
     noCandidates: !conversationAfterComparisonCancel.entries.some((entry) => entry.response_candidates
       ?.some((item) => item.generation_metadata?.operation === 'model_comparison')),
     originalRetained: [...conversationAfterComparisonCancel.entries].reverse()

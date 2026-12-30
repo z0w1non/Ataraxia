@@ -77,6 +77,8 @@ export function createDocumentInventory(entries, sources = entries) {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (args.length && !(args.length === 1 && args[0] === '--check')) throw new TypeError('引数は --check のみ指定できます。');
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const gitFiles = (...args) => execFileSync('git', ['ls-files', '-z', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
     .split('\0').filter(Boolean);
@@ -87,6 +89,7 @@ async function main() {
   const sources = [];
   const uninspected = [];
   for (const file of files) {
+    if (/^(?:projects|runtime|dist|node_modules)\//u.test(file)) continue;
     if (!/\.(?:md|json|ya?ml|ps1|js|mjs|cs|ts|xaml)$/iu.test(file) || file === 'docs/DOCUMENT_INVENTORY.json') continue;
     const full = path.join(root, file);
     const isDocument = file.endsWith('.md') || /^docs\/.*\.json$/iu.test(file) || /^\.github\/workflows\/.*\.ya?ml$/iu.test(file);
@@ -111,8 +114,8 @@ async function main() {
   const report = { ...createDocumentInventory(entries, sources), uninspected,
     scope: 'Git追跡・未追跡のMarkdown、docsのJSON、ワークフローYAML。生成棚卸し自身、無視対象、依存物、ユーザーデータは除外。',
     referenceLimits: '相対Markdownリンクとバッククォート内の明示パスを集計。動的参照・意味的重複は読取レビューが必要。更新時刻は走査時のファイル時刻。' };
-  await writeFile(path.join(root, 'docs/DOCUMENT_INVENTORY.json'), JSON.stringify(report, null, 2) + '\n');
-  console.log(JSON.stringify({ documents: report.documents.length, unclassified: report.unclassified }));
+  if (!args.includes('--check')) await writeFile(path.join(root, 'docs/DOCUMENT_INVENTORY.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify({ documents: report.documents.length, unclassified: report.unclassified, uninspected }));
   if (report.unclassified.length || uninspected.length) process.exitCode = 1;
 }
 

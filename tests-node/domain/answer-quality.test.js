@@ -1,7 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAnswerQualityPatches, bindAnswerRequirements, planAnswerQuality, segmentAnswer, validateAnswerQualityReview } from '../../src/domain/answer-quality.js';
+import { applyAnswerQualityPatches, bindAnswerRequirements, createAnswerQualityRole, planAnswerQuality, renderRoleplayQualityPatches, segmentAnswer, validateAnswerQualityReview } from '../../src/domain/answer-quality.js';
 import { resolveRoleGeneration } from '../../src/domain/generation-profiles.js';
+
+test('役柄の修復は元の区間種別と区切りを使い、禁止された並びを拒否する', () => {
+  const format = { dialogue_template: '「{text}」', narration_template: '*{text}*', separator: '\n',
+    dialogue_policy: 'required', narration_policy: 'optional', order: { mode: 'exact', kinds: ['narration', 'dialogue'] } };
+  const segments = [{ id: 'S1', kind: 'narration', text: '*示す*\n' }, { id: 'S2', kind: 'dialogue', text: '「誤り」' }];
+  const failures = [{ id: 'check-1', segment_id: 'S2' }];
+  assert.deepEqual(renderRoleplayQualityPatches({ patches: { 'check-1': '訂正' } }, failures, segments, format),
+    { patches: { 'check-1': '「訂正」' }, kinds: { 'check-1': 'dialogue' } });
+  assert.throws(() => renderRoleplayQualityPatches({ patches: { 'check-1': '追記' }, patch_kinds: { 'check-1': 'narration' } },
+    [{ id: 'check-1', segment_id: '' }], segments, format), { code: 'ANSWER_QUALITY_PATCH_INVALID' });
+  const role = createAnswerQualityRole('repair', [{ id: 'check-1', segment_id: '' }], segments, format);
+  assert.deepEqual(role.output_schema.properties.patch_kinds.properties['check-1'].enum, ['dialogue', 'narration']);
+});
+
+test('品質検査の指示を判定対象の次元に限定する', () => {
+  const segments = segmentAnswer('回答。');
+  const content = createAnswerQualityRole('review', [{ id: 'a', dimension: 'content' }], segments);
+  const format = createAnswerQualityRole('review', [{ id: 'b', dimension: 'format' }], segments);
+  assert.match(content.purpose, /formatting defect alone cannot fail/u);
+  assert.match(format.purpose, /Do not fail this check for factual or speaker issues/u);
+});
 
 test('会話を軽量に保ち、複合作業と役柄に検査を構成する', () => {
   assert.equal(planAnswerQuality({ interpretation: { modes: ['conversation'], criteria: ['自然に応答'] } }), null);

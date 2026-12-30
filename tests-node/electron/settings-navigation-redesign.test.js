@@ -49,13 +49,16 @@ test('実行環境の表示は接続から独立し起動可否だけが連動�
   const settings = connectLocalRuntimeSettings({ addEventListener(_event, listener) { change = () => listener({ target: selector }); }, querySelector: id => ({
     ...buttons, '#local-runtime-backend': selector, '#local-runtime-active': status,
   })[id], querySelectorAll: () => panels });
+  settings.synchronize({ local_backend: 'unconfigured' });
+  assert.deepEqual(panels.map(panel => panel.hidden), [true, false]);
+  assert.equal(settings.canStart('llama-cpp'), false);
   settings.synchronize({ local_backend: 'llama-cpp', protocol: 'openai-chat-completions' });
   assert.deepEqual(panels.map(panel => panel.hidden), [true, false]);
   settings.reveal({ closest: () => panels[0] });
-  settings.synchronize({ protocol: 'koboldcpp' });
+  settings.synchronize({ local_backend: 'koboldcpp', protocol: 'koboldcpp' });
   assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
   assert.equal(buttons['#llama-cpp-toggle'].disabled, true);
-  settings.synchronize({ protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp' });
+  settings.synchronize({ local_backend: 'llama-cpp', protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp' });
   assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
   assert.equal(buttons['#koboldcpp-toggle'].disabled, true);
   assert.equal(buttons['#llama-cpp-toggle'].disabled, false);
@@ -70,7 +73,7 @@ test('実行環境の表示は接続から独立し起動可否だけが連動�
   buttons['#koboldcpp-toggle'].dataset.icon = 'kobold-stop';
   settings.updateActions();
   assert.equal(buttons['#koboldcpp-toggle'].disabled, false);
-  settings.synchronize({ protocol: 'openai-chat-completions', token_count_request_format: 'messages' });
+  settings.synchronize({ local_backend: 'external', protocol: 'openai-chat-completions', token_count_request_format: 'messages' });
   assert.deepEqual(panels.map(panel => panel.hidden), [false, true]);
   assert.equal(settings.canStart('llama-cpp'), false);
   assert.match(status.textContent, /起動管理なし/u);
@@ -306,7 +309,7 @@ test('Settings hide the project pane and show sibling navigation', () => {
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['application', 'display-settings', 'landscape', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
+  const tabIcons = ['application', 'application', 'display-settings', 'landscape', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));

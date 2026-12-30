@@ -141,8 +141,7 @@ export function createConversationStore({ root, fileSystem, paths, now, createId
       }
       const instant = now();
       const timestamp = instant instanceof Date ? instant.toISOString() : new Date(instant).toISOString();
-      let legacyIds = current.entries.filter((entry) => !entry.entry_id).length;
-      const requestIdProvider = goal ? () => legacyIds-- > 0 ? createId() : goal.requestId : createId;
+      const requestIdProvider = goal ? () => goal.requestId : createId;
       const conversation = createRequestConversation(current, body, timestamp, { ...options, createId: requestIdProvider });
       const requestIndex = conversation.entries.findLastIndex((entry) => entry.kind === 'user_query');
       if (goal) {

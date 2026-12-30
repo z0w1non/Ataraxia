@@ -106,6 +106,7 @@ test('メディア入力スキーマは用途別の項目と音声種別を保�
 test('構造化フォームは数値の編集と外部更新を元の入力へ反映する', () => {
   class Element {
     constructor(tag = '') { this.tagName = tag.toUpperCase(); this.children = []; this.listeners = new Map(); }
+    focus() { this.focused = true; }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
     setAttribute() {}
@@ -130,5 +131,15 @@ test('構造化フォームは数値の編集と外部更新を元の入力へ�
     number = findNumber(field); assert.equal(number.value, 7);
     input.value = '{'; refreshStructuredJsonForm(input);
     assert.equal(findNumber(field), undefined);
+    const host = field.children[0], mode = host.children[0], editor = host.children[1], status = host.children[3];
+    assert.equal(input.hidden, true);
+    mode.dispatchEvent({ type: 'click' });
+    assert.equal(input.hidden, false); assert.equal(editor.hidden, true);
+    mode.dispatchEvent({ type: 'click' });
+    assert.equal(input.hidden, false); assert.equal(status.hidden, false);
+    input.value = '{"count":6}'; input.dispatchEvent({ type: 'input' });
+    mode.dispatchEvent({ type: 'click' });
+    assert.equal(input.hidden, true); assert.equal(editor.hidden, false);
+    assert.equal(findNumber(field).value, 6);
   } finally { globalThis.MutationObserver = originalObserver; }
 });

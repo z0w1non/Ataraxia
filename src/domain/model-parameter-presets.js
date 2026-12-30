@@ -39,56 +39,6 @@ function normalizeUserData(value, builtIns, validateParameters) {
   return { schema_version: 1, active_preset_id: typeof data.active_preset_id === 'string' ? data.active_preset_id : '', presets: users, overrides };
 }
 
-export function migrateLegacyModelParameterPresets({ legacyPresetData, userData, builtIns, validateParameters } = {}) {
-  if (!Array.isArray(builtIns) || typeof validateParameters !== 'function') {
-    throw invalid('Legacy model parameter preset migration requires built-ins and parameter validation.');
-  }
-  const normalizedBuiltIns = builtIns.map((preset) => ({
-    id: normalizeId(preset?.id), name: normalizeName(preset?.name),
-    request_parameters: validateParameters(requireObject(preset?.request_parameters, 'Built-in preset parameters')),
-  }));
-  const normalized = normalizeUserData(userData, normalizedBuiltIns, validateParameters);
-  if (legacyPresetData === undefined || legacyPresetData === null) return { userData: normalized, changed: false };
-  if (!legacyPresetData || typeof legacyPresetData !== 'object' || Array.isArray(legacyPresetData)
-      || !Array.isArray(legacyPresetData.presets) || legacyPresetData.presets.length > 256
-      || (legacyPresetData.active_preset_id !== undefined && typeof legacyPresetData.active_preset_id !== 'string')) {
-    throw invalid('Legacy model parameter preset data is malformed.');
-  }
-
-  const allBuiltInIds = new Set(normalizedBuiltIns.map(({ id }) => id.toLocaleLowerCase('en-US')));
-  const ids = new Set(normalized.presets.map(({ id }) => id.toLocaleLowerCase('en-US')));
-  const names = new Set([...normalizedBuiltIns, ...normalized.presets].map(({ name }) => name.toLocaleLowerCase('en-US')));
-  let changed = false;
-  for (const legacy of legacyPresetData.presets) {
-    if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) throw invalid('Legacy model preset is malformed.');
-    if (legacy.origin === 'builtin' || allBuiltInIds.has(String(legacy.id ?? '').toLocaleLowerCase('en-US'))) continue;
-    const id = normalizeId(legacy.id, { user: true });
-    const normalizedId = id.toLocaleLowerCase('en-US');
-    if (ids.has(normalizedId)) continue;
-    let name = normalizeName(legacy.name);
-    const baseName = name;
-    let suffix = 2;
-    while (names.has(name.toLocaleLowerCase('en-US'))) {
-      const tail = ` (${suffix++})`;
-      name = `${baseName.slice(0, Math.max(0, presetNameLimit - tail.length)).trimEnd()}${tail}`;
-    }
-    const requestParameters = validateParameters(requireObject(legacy.request_parameters, 'Legacy preset parameters'));
-    normalized.presets.push({ id, name, request_parameters: requestParameters });
-    ids.add(normalizedId);
-    names.add(name.toLocaleLowerCase('en-US'));
-    changed = true;
-  }
-
-  const activePresetId = legacyPresetData.active_preset_id;
-  const activeIdExists = typeof activePresetId === 'string'
-    && (ids.has(activePresetId.toLocaleLowerCase('en-US')) || allBuiltInIds.has(activePresetId.toLocaleLowerCase('en-US')));
-  if (!normalized.active_preset_id && activeIdExists) {
-    normalized.active_preset_id = activePresetId;
-    changed = true;
-  }
-  return { userData: normalized, changed };
-}
-
 export function initializeModelParameterPresetCatalog({ settings, builtIns, userData, validateParameters } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings) || typeof validateParameters !== 'function'
       || !Array.isArray(builtIns) || !builtIns.length || builtIns.length > 256) throw invalid('Model parameter preset initialization inputs are incomplete.');
@@ -124,22 +74,21 @@ export function initializeModelParameterPresetCatalog({ settings, builtIns, user
     allIds.add(id); allNames.add(name);
   }
   const settingsCopy = clone(settings);
-  let activePresetId = normalizedUserData.active_preset_id || settingsCopy.active_parameter_preset_id || '';
+  let activePresetId = normalizedUserData.active_preset_id || '';
   let active = all.find((preset) => preset.id === activePresetId);
   const currentParameters = validateParameters(requireObject(settingsCopy.request_parameters, 'Current model parameters'));
   if (!active) active = all.find((preset) => JSON.stringify(preset.request_parameters) === JSON.stringify(currentParameters));
   if (!active) {
-    let id = 'legacy-current'; let suffix = 1;
-    while (allIds.has(id.toLocaleLowerCase('en-US'))) id = `legacy-current-${suffix++}`;
-    let name = '以前の共有設定'; suffix = 1;
-    while (allNames.has(name.toLocaleLowerCase('en-US'))) name = `以前の共有設定 ${suffix++}`;
+    let id = 'current-settings'; let suffix = 1;
+    while (allIds.has(id.toLocaleLowerCase('en-US'))) id = `current-settings-${suffix++}`;
+    let name = '現在の設定'; suffix = 1;
+    while (allNames.has(name.toLocaleLowerCase('en-US'))) name = `現在の設定 ${suffix++}`;
     const preserved = { id, name, request_parameters: clone(currentParameters), origin: 'user' };
     all.push(preserved); normalizedUserData.presets.push({ id: preserved.id, name: preserved.name, request_parameters: clone(preserved.request_parameters) });
     allIds.add(id.toLocaleLowerCase('en-US')); allNames.add(name.toLocaleLowerCase('en-US'));
     active = preserved;
   }
   activePresetId = active.id;
-  if (Object.hasOwn(settingsCopy, 'active_parameter_preset_id')) settingsCopy.active_parameter_preset_id = activePresetId;
   settingsCopy.request_parameters = clone(active.request_parameters);
   normalizedUserData.active_preset_id = activePresetId;
   return { presets: all, userData: normalizedUserData, settings: settingsCopy, activePresetId };
@@ -164,7 +113,6 @@ export function applyModelParameterPresetOperation(current, operation, { validat
       const requestParameters = validateParameters(requireObject(operation.requestParameters ?? state.settings.request_parameters, 'New preset parameters'));
       const preset = { id, name, request_parameters: requestParameters, origin: 'user' };
       state.presets.push(preset); state.userData.presets.push({ id, name, request_parameters: clone(requestParameters) });
-      if (Object.hasOwn(state.settings, 'active_parameter_preset_id')) state.settings.active_parameter_preset_id = id;
       state.userData.active_preset_id = id;
       state.settings.request_parameters = clone(requestParameters); state.activePresetId = id;
       break;
@@ -194,7 +142,6 @@ export function applyModelParameterPresetOperation(current, operation, { validat
     case 'select': {
       const preset = requirePreset(operation.id);
       state.activePresetId = preset.id; state.userData.active_preset_id = preset.id;
-      if (Object.hasOwn(state.settings, 'active_parameter_preset_id')) state.settings.active_parameter_preset_id = preset.id;
       state.settings.request_parameters = clone(preset.request_parameters);
       break;
     }
@@ -205,7 +152,6 @@ export function applyModelParameterPresetOperation(current, operation, { validat
       state.userData.presets = state.userData.presets.filter((item) => item.id !== preset.id);
       if (state.activePresetId === preset.id) {
         const replacement = state.presets[0]; state.activePresetId = replacement.id;
-        if (Object.hasOwn(state.settings, 'active_parameter_preset_id')) state.settings.active_parameter_preset_id = replacement.id;
         state.userData.active_preset_id = replacement.id;
         state.settings.request_parameters = clone(replacement.request_parameters);
       }

@@ -9,7 +9,8 @@ const llamaValidationIssues = new Set(['LLAMA_PROFILE_INVALID', 'LLAMA_CONTEXT_I
 
 function getStartupFailure(child, error, phase) {
   const diagnostics = child?.getStartupDiagnostics?.();
-  const codeReason = error?.code === 'EADDRINUSE' ? 'address_in_use' : error?.code === 'LLAMA_EXECUTABLE_MISSING' ? 'executable_missing' : phase === 'spawn'
+  const codeReason = error?.code === 'MODEL_FILE_MISSING' ? 'model_unavailable'
+    : error?.code === 'EADDRINUSE' ? 'address_in_use' : error?.code === 'LLAMA_EXECUTABLE_MISSING' ? 'executable_missing' : phase === 'spawn'
     ? { ENOENT: 'executable_missing', EACCES: 'permission_denied', EPERM: 'permission_denied', ENOEXEC: 'invalid_image' }[error?.code]
     : phase === 'readiness' && error?.code === 'LOCAL_SOCKET_PERMISSION_DENIED' ? 'local_socket_denied' : undefined;
   const reason = codeReason ?? (diagnostics?.reason && diagnostics.reason !== 'unknown' ? diagnostics.reason
@@ -25,21 +26,22 @@ function getStartupFailure(child, error, phase) {
   const probes = phase === 'readiness' ? sanitizeKoboldCppReadinessProbes(error?.probes) : [];
   return { reason: startupFailureReasons.has(reason) ? reason : 'unknown',
     exitCode: Number.isSafeInteger(diagnostics?.exitCode) ? diagnostics.exitCode : null,
-    ...(llamaValidationIssues.has(error?.code) ? { validationIssue: error.code } : {}),
+    ...(llamaValidationIssues.has(error?.code) || error?.code === 'MODEL_FILE_MISSING' ? { validationIssue: error.code } : {}),
     ...(probes.length ? { readinessProbes: probes } : {}),
     ...(signal ? { signal } : {}), ...(observedOutput ? { observedOutput } : {}),
     ...(isKoboldCppStartupStage(diagnostics?.lastStage) ? { lastStage: diagnostics.lastStage } : {}),
     ...(windowsStatus !== null ? { windowsStatus } : {}) };
 }
 
-export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, ensurePortAvailable, writeLog, pathApi, onStatusChanged, createLaunchPlan = createKoboldCppLaunchPlan } = {}) {
-  for (const [name, port] of Object.entries({ getInstallation, getSettings, getModelDirectory, startProcess, waitUntilReady, stopProcess, writeLog })) {
+export function createKoboldCppProcessApplication({ getInstallation, ensureInstallation, getSettings, inspectModelFile, startProcess, waitUntilReady, stopProcess, ensurePortAvailable, writeLog, pathApi, onStatusChanged, createLaunchPlan = createKoboldCppLaunchPlan } = {}) {
+  for (const [name, port] of Object.entries({ getInstallation, getSettings, startProcess, waitUntilReady, stopProcess, writeLog })) {
     if (typeof port !== 'function') throw new TypeError(`KoboldCpp process application requires ${name}.`);
   }
   if (ensureInstallation !== undefined && typeof ensureInstallation !== 'function') {
     throw new TypeError('KoboldCpp process application requires ensureInstallation to be a function when provided.');
   }
   if (ensurePortAvailable !== undefined && typeof ensurePortAvailable !== 'function') throw new TypeError('Port availability check must be a function.');
+  if (inspectModelFile !== undefined && typeof inspectModelFile !== 'function') throw new TypeError('Model inspection must be a function.');
   if (onStatusChanged !== undefined && typeof onStatusChanged !== 'function') throw new TypeError('Status listener must be a function.');
   if (!pathApi || typeof pathApi.isAbsolute !== 'function') throw new TypeError('KoboldCpp process application requires the platform path adapter.');
   let active = null;
@@ -119,9 +121,14 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           if (!installation || typeof installation.executablePath !== 'string') throw new Error('KoboldCpp has not been installed.');
           const settings = await getSettings();
           if (request.controller.signal.aborted) return await cancelStartup();
-          const modelDirectory = await getModelDirectory();
+          const plan = createLaunchPlan({ settings, executablePath: installation.executablePath, pathApi });
+          if (inspectModelFile && plan.args?.[0] === '--model') {
+            const model = await inspectModelFile(plan.args[1]);
+            if (!model?.isFile || model.isSymbolicLink) {
+              throw Object.assign(new Error('The configured model file is missing or unavailable.'), { code: 'MODEL_FILE_MISSING' });
+            }
+          }
           if (request.controller.signal.aborted) return await cancelStartup();
-          const plan = createLaunchPlan({ settings, executablePath: installation.executablePath, modelDirectory, pathApi });
           await ensurePortAvailable?.({ host: plan.host, port: plan.port, signal: request.controller.signal });
           if (request.controller.signal.aborted) return await cancelStartup();
           phase = 'spawn';

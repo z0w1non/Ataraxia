@@ -55,7 +55,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
   const loraSelect = document.querySelector('#video-generation-lora');
   const loras = connectAdditionalLoras({ document, primary: loraSelect,
     strength: document.querySelector('#video-generation-lora-strength'),
-    add: document.querySelector('#video-generation-lora-add'), container: document.querySelector('#video-generation-lora-list'), format });
+    add: document.querySelector('#video-generation-lora-add'), container: document.querySelector('#video-generation-lora-list'), format, onChange: () => update() });
   async function refreshLoras() {
     if (!loras || typeof listModels !== 'function') return;
     try {
@@ -246,7 +246,6 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
     update();
   };
   model?.addEventListener('change', onModel);
-  loraSelect?.addEventListener('change', update);
   elements['lip-sync'].addEventListener('change', onLipSync);
   elements.image.addEventListener('change', update);
   elements.audio.addEventListener('change', update);
@@ -256,7 +255,6 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
   return () => {
     disposed = true;
     loras?.dispose();
-    loraSelect?.removeEventListener('change', update);
     model?.removeEventListener('change', onModel);
     if (jobPoll !== null) cancelInterval(jobPoll);
     reuse?.removeEventListener('click', restore);

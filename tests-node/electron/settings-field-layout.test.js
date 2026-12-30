@@ -67,5 +67,5 @@ test('設定全体のラベルと単一入力は折り返し可能な共有配�
   for (const id of ['koboldcpp-model-file-list', 'koboldcpp-transcription-model-list', 'koboldcpp-embedding-model-list']) {
     assert.match(html, new RegExp('<label[^>]*for="' + id + '"[\\s\\S]*?<select[^>]*id="' + id + '"', 'u'));
   }
-  assert.match(await read('docs/REQUIREMENTS.md'), /REQ-043[^\n]*プルダウン[^\n]*横並び/u);
+  assert.match(await read('docs/REQUIREMENTS.md'), /REQ-069[^\n]*プルダウン[^\n]*左/u);
 });

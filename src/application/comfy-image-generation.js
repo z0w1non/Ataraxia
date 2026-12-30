@@ -7,7 +7,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       || ['ensure', 'submit', 'wait', 'read', 'cancelOwned'].some(key => typeof backend?.[key] !== 'function')
       || typeof artifacts?.save !== 'function') throw new TypeError('Image generation ports are required.');
   let busy = false;
-  return async function generate(request, { signal, referenceName, workflow, lora, loras, control, detailer, reportStage = async () => {} } = {}) {
+  return async function generate(request, { signal, referenceName, workflow, loras = [], control, detailer, reportStage = async () => {} } = {}) {
     if (busy) throw Object.assign(new Error('Image backend is busy.'), { code: 'MEDIA_BACKEND_BUSY' });
     busy = true;
     let promptId, finished = false;
@@ -21,7 +21,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       const model = await resolveModel(request?.modelId);
       if (!model || !/^[a-f0-9]{64}$/u.test(model.sha256)) throw new TypeError('A verified image model is required.');
       const prefix = 'ataraxia-' + createId();
-      const verifiedLoras = loras ?? (lora ? [lora] : []), requestedLoras = imageLoras(request);
+      const verifiedLoras = loras, requestedLoras = imageLoras(request);
       if (verifiedLoras.length !== requestedLoras.length || verifiedLoras.some((asset, index) =>
         asset.id !== requestedLoras[index].id || asset.strength !== requestedLoras[index].strength || !/^[a-f0-9]{64}$/u.test(asset.sha256))) {
         throw new TypeError('LoRA selection mismatch.');
@@ -34,7 +34,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       const workflowGraph = createComfyImageWorkflow(request, { checkpoint: model.checkpoint, outputPrefix: prefix, referenceName, loras: verifiedLoras, control, detailer });
       if (workflow) {
         if (workflow.mode !== (request.edit?.mode ?? 'text')) throw new TypeError('Workflow mode mismatch.');
-        const workflowLoras = workflow.assets?.loras ?? (workflow.assets?.lora ? [workflow.assets.lora] : []);
+        const workflowLoras = workflow.assets?.loras ?? [];
         if (workflow.assets && (workflowLoras.length !== verifiedLoras.length || Boolean(workflow.assets.control) !== Boolean(control)
             || workflowLoras.some((asset, index) => asset.sha256 !== verifiedLoras[index]?.sha256 || asset.strength !== verifiedLoras[index]?.strength)
             || (control && (workflow.assets.control.sha256 !== control.sha256
@@ -66,8 +66,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
           modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}), seed: request.seed,
           prompt: request.prompt, negative: request.negative ?? '', steps: request.steps, cfg: request.cfg,
           parentId: request.parentId ?? null, edit: request.edit ?? null, originSession: request.originSession ?? null,
-          ...(request.loras !== undefined ? { loras: verifiedLoras.map(({ id, sha256, strength }) => ({ id, sha256, strength })) }
-            : { lora: verifiedLoras.length ? { id: verifiedLoras[0].id, sha256: verifiedLoras[0].sha256, strength: verifiedLoras[0].strength } : null }),
+          loras: verifiedLoras.map(({ id, sha256, strength }) => ({ id, sha256, strength })),
           control: control ? { id: control.id, imageId: control.imageId, strength: control.strength, start: control.start,
             end: control.end, sha256: control.sha256, imageSha256: control.imageSha256 } : null,
           detailer: detailer ?? null,

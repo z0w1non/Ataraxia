@@ -767,14 +767,6 @@
           "title": "rejects incomplete role contracts before producing a task template"
         },
         {
-          "path": "tests-node/application/session-core-migration.test.js",
-          "title": "予約Core段階の衝突と不足したシステムロールを変更前に拒否する"
-        },
-        {
-          "path": "tests-node/application/session-execution-store.test.js",
-          "title": "旧セッションはCore実行前に移行され、保存後の再読込でも開始形を維持する"
-        },
-        {
           "path": "tests-node/platform/role-prompt-resolver.test.js",
           "title": "role-contractsの全ロールIDが対応する実プロンプトJSONへ解決され本文を読み込める"
         },
@@ -3184,29 +3176,9 @@
       "id": "LTC-0172",
       "source_line": 2892,
       "legacy_title": "KoboldCpp import migrates presets to user storage and keeps settings clean",
-      "audit_state": "covered",
-      "test_refs": [
-        {
-          "path": "tests-node/application/koboldcpp-config-migration.test.js",
-          "title": "旧モデル設定をconfigへ移し、既定値・他の設定を保持して旧pathキーを除く"
-        },
-        {
-          "path": "tests-node/domain/model-parameter-presets.test.js",
-          "title": "migrates legacy shared parameters into a personal preset instead of replacing them with a built-in"
-        },
-        {
-          "path": "tests-node/application/koboldcpp-config-migration.test.js",
-          "title": "旧KoboldCpp importからuser storageへのプリセット移行を一続きで確認する"
-        },
-        {
-          "path": "tests-node/application/model-parameter-preset-application.test.js",
-          "title": "legacy preset migration is durably saved before the application becomes ready"
-        },
-        {
-          "path": "tests-node/domain/model-parameter-presets.test.js",
-          "title": "旧KoboldCpp presetをユーザー保存catalogへ移し、有効IDと既存内容を保つ"
-        }
-      ]
+      "audit_state": "retired",
+      "test_refs": [],
+      "gap": "現行仕様では旧KoboldCpp設定とプリセットを移行しないため、移行専用の検証を廃止した。"
     },
     {
       "id": "LTC-0173",
@@ -6803,10 +6775,6 @@
         {
           "path": "tests-node/projects/session-store.test.js",
           "title": "renames a session title and deletes only the requested inactive session"
-        },
-        {
-          "path": "tests-node/platform/session-workspace-resolver.test.js",
-          "title": "maps legacy PowerShell absolute workspace paths to the current Session workspace after relocation"
         },
         {
           "path": "tests-node/projects/session-store.test.js",

@@ -162,6 +162,8 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     if (collectChildProcessImports(await readAuditSource(path.join(repositoryRoot, file))).length) found.push(file);
   }
   const owners = [
+    ['scripts/development-validation.js', 'tests-node/test-infrastructure/development-validation.test.js', '検証範囲と配布の明示指定を検査する'],
+    ['scripts/development-review.js', 'tests-node/test-infrastructure/development-review.test.js', '監査は明示指定し、未知の引数を拒否する'],
     ['src/platform/windows-zip-inventory-extraction.js', 'tests-node/application/llama-cpp-backend.test.js', 'Windows ZIP extraction rejects unsupported platforms before accessing files'],
     ['scripts/compare-cpu-media-processing.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', 'CPUメディア比較の入口は明示した実行物と期限付き所有領域を要求する'],
     ['scripts/verify-approved-image-lineage.js', 'tests-node/test-infrastructure/legacy-source-classification.test.js', '画像派生比較の実測入口は明示実行と期限付き所有領域を要求する'],
@@ -234,6 +236,8 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/evaluate-model-routing-policy.js', 'domain/model-routing-evaluation', '開発集合だけで選択し保留集合では結果を独立集計する'],
+    ['scripts/update-development-plan.js', 'test-infrastructure/update-development-plan', '完了時は詳細・進捗・選択条件を履歴へ移し、入力を検査する'],
     ['src/platform/local-execution-resource-observation.js', 'platform/local-execution-resource-observation', 'GPU observation excludes software devices and tolerates unavailable loaders'],
     ['scripts/model-storage-directory.js', 'platform/models-directory', '設定されたモデル取得先を読み、未指定と不正な設定を区別する'],
     ['src/electron/video-edit-ipc.js', 'electron/video-edit-ipc', '動画編集IPCは選択済みの識別子だけを許可し派生元を維持する'],
@@ -241,7 +245,12 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/compare-cpu-media-processing.js', 'test-infrastructure/legacy-source-classification', 'CPUメディア比較の入口は明示した実行物と期限付き所有領域を要求する'],
     ['src/platform/lan-web-tls-material.js', 'platform/lan-web-tls-material', '生成した証明書と鍵は新規の専用領域にだけ保存する'],
     ['scripts/score-roleplay-format.js', 'domain/core-roleplay-format-cases', '書式採点は台詞と地の文の区切りを検査する'],
+    ['scripts/score-roleplay-operations.js', 'domain/core-roleplay-operation-cases', '運用採点は欠落、古い事実、順序違反を区別する'],
     ['scripts/compare-core-answer-quality.js', 'domain/core-general-cases', '回答比較は完全な対応試行と同一条件を要求する'],
+    ['scripts/compare-core-primary.js', 'domain/core-primary-cases', '主力評価の対比較は工程、回答、事実、欠測を区別する'],
+    ['scripts/compare-core-roleplay.js', 'domain/core-primary-cases', '役柄比較は書式違反と回答欠測を区別する'],
+    ['scripts/prepare-core-primary-review.js', 'domain/core-primary-cases', '対比較票は未記入を拒否し出所開示後に改善と安全性を別集計する'],
+    ['scripts/score-core-primary-review.js', 'domain/core-primary-cases', '対比較票は未記入を拒否し出所開示後に改善と安全性を別集計する'],
     ['scripts/compare-core-work-design.js', 'domain/core-work-design-comparison', '工程比較は完全な同条件の試行だけを集計する'],
     ['scripts/compare-adaptive-workflow.js', 'domain/core-multiseed-cases', '用途別比較は対応する完全な試行だけを集計し条件差を拒否する'],
     ['scripts/analyze-core-consensus.js', 'domain/core-multiseed-cases', 'Coreの過半数分析は欠測と三者不一致を成功に含めない'],

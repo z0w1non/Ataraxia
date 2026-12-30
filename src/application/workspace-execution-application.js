@@ -91,19 +91,6 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
       maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520 }));
   }
 
-  async function prepareLegacyRoleMedia({ projectName, sessionId, workflowRunId, permissionRequestId, task } = {}) {
-    if (typeof workspaceMediaFilePort?.discoverLegacy !== 'function') {
-      throw Object.assign(new Error('Legacy workspace media discovery is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
-    }
-    const workspaceRoot = await resolve({ projectName, sessionId, task });
-    const context = permissionContext({ projectName, sessionId, workflowRunId, permissionRequestId });
-    return withPermissions(context, [filePermission('search', '.')], () => workspaceMediaFilePort.discoverLegacy({ workspaceRoot, ...readOptions(context),
-      maxFileBytes: workspaceSettings.max_media_bytes ?? 10_485_760,
-      maxTotalBytes: workspaceSettings.max_total_media_bytes ?? 20_971_520,
-      mediaExtensions: workspaceSettings.media_extensions,
-      ignoredDirectories: workspaceSettings.ignored_directories ?? ['.git', '.svn'] }));
-  }
-
   function getAllowedCommands(task) {
     const approvedIds = new Set(getTaskApprovedCommandIds(commandSettings, task, hashText));
     return structuredClone((commandSettings.allowed_commands ?? []).filter((rule) => approvedIds.has(rule.id)));
@@ -451,6 +438,6 @@ export function createWorkspaceExecutionApplication({ resolveWorkspace, workspac
     }, signal);
   }
 
-  return Object.freeze({ prepareRoleInput, prepareRoleMedia, prepareLegacyRoleMedia, getAllowedCommands, validateStageResult,
+  return Object.freeze({ prepareRoleInput, prepareRoleMedia, getAllowedCommands, validateStageResult,
     validateVerifierResult, commitStageResult });
 }

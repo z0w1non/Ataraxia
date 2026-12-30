@@ -63,7 +63,7 @@ export const agentMediaCatalog = Object.freeze({
 });
 
 const allowedImage = ['modelId', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'parentId',
-  'count', 'priority', 'seriesDenoise', 'edit', 'lora', 'loras', 'control', 'detailer', 'workflowId', 'workflowVersion', 'postprocess'];
+  'count', 'priority', 'seriesDenoise', 'edit', 'loras', 'control', 'detailer', 'workflowId', 'workflowVersion', 'postprocess'];
 
 export function validateAgentMediaRequest(input, { validateImage } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)

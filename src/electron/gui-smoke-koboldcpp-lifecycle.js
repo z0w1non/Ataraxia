@@ -41,7 +41,20 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
     throw new Error('Connection profile switch did not complete: ' + JSON.stringify({ requested: id, selected: selector.value, disabled: save.disabled }));
   };
   try {
-    if (originalId !== kobold.id) await switchProfile(kobold.id);
+    if (!settings.model_file) {
+      const models = await window.ataraxia.models.listKoboldCppModelFiles('main');
+      const model = models.find(item => item.name === 'synthetic-model.gguf');
+      if (!model) throw new Error('Synthetic generation model is unavailable.');
+      await window.ataraxia.models.selectInstalledKoboldCppModelFile('main', model.path);
+    }
+    if (kobold.local_backend === 'unconfigured') {
+      await window.ataraxia.initialSetup.select('koboldcpp', kobold.id);
+      if (originalId !== kobold.id) {
+        const configured = await window.ataraxia.models.getSettings();
+        await window.ataraxia.models.updateSettings({ ...configured, active_connection_profile_id: originalId });
+      }
+    }
+    if (originalId !== kobold.id || kobold.local_backend === 'unconfigured') await switchProfile(kobold.id);
     runtimeSelector.value = 'koboldcpp';
     runtimeSelector.dispatchEvent(new Event('change', { bubbles: true }));
     if (panel.hidden) throw new Error('KoboldCpp runtime panel is unavailable.');
@@ -55,6 +68,7 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
       expected: icon, actual: toggle.dataset.icon, disabled: toggle.disabled, state: processIndicator.dataset.state, status: processStatus.textContent })); toggle.click(); } });
   const processStart = action('kobold-start');
   const processStop = action('kobold-stop');
+  await waitUntil(() => !processStart.disabled || !processStop.disabled, Date.now() + 5000);
   // 初期状態が接続済みの場合は合成プロセスを停止してから検査する。
   if (!processStop.disabled) {
     processStop.click();
@@ -63,7 +77,12 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
   }
   processStart.click();
   const processStartDeadline = Date.now() + 3000;
-  await waitUntil(() => processIndicator.dataset.state === 'connected', processStartDeadline);
+  if (!await waitUntil(() => processIndicator.dataset.state === 'connected', processStartDeadline)) {
+    const current = await window.ataraxia.models.getSettings();
+    const profile = current.connection_profiles.find(item => item.id === current.active_connection_profile_id);
+    throw new Error('Synthetic KoboldCpp startup failed: ' + JSON.stringify({ backend: profile?.local_backend,
+      runtime: runtimeSelector.value, status: processStatus.textContent, notice: notification.textContent }));
+  }
   const processStartedVisible = processStatus.textContent.includes('PID 4242') && processIndicator.dataset.state === 'connected' && !processStop.disabled;
   const snapshot = () => ({ text: processStatus.textContent, state: processIndicator.dataset.state,
     icon: toggle.dataset.icon, disabled: toggle.disabled });
@@ -144,7 +163,15 @@ export async function inspectKoboldCppProcessLifecycle(reportGuiSmokeStage = () 
     console.error('KoboldCpp lifecycle diagnostic: ' + JSON.stringify(diagnostics));
   return { processStartedVisible, processStoppedVisible, processStartupStopEnabled, processStartupStoppedVisible, processUnexpectedExitVisible, processStartupFailureVisible };
   } finally {
-    try { if (originalId !== kobold.id) await switchProfile(originalId); }
+    try {
+      const original = settings.connection_profiles.find(profile => profile.id === originalId);
+      if (original?.local_backend === 'unconfigured' && originalId !== kobold.id) {
+        // 後続の合成会話は生成接続を必要とする。
+        await window.ataraxia.models.updateProfile({ id: originalId, local_backend: original.protocol === 'koboldcpp' ? 'koboldcpp' : 'llama-cpp' });
+      }
+      if (originalId !== kobold.id) await switchProfile(originalId);
+      if (kobold.local_backend === 'unconfigured' && originalId !== kobold.id) await window.ataraxia.models.updateProfile({ id: kobold.id, local_backend: 'unconfigured' });
+    }
     finally { runtimeSelector.value = originalRuntime; runtimeSelector.dispatchEvent(new Event('change', { bubbles: true })); }
   }
 }

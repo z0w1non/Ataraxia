@@ -71,17 +71,11 @@ function validateConfig(value, validateParameters) {
 }
 
 function validateKoboldSettings(value, validateParameters) {
-  const { server, paths, startup_parameters: startupParameters, request_parameters: parameters } = value;
-  if (!record(server) || server.host !== '127.0.0.1'
-      || !Number.isSafeInteger(server.port) || server.port < 1 || server.port > 65535
-      || typeof server.generate_path !== 'string' || !server.generate_path.startsWith('/')
-      || typeof server.protocol !== 'string' || !server.protocol.trim()
-      || !Array.isArray(server.input_media_types)
-      || server.input_media_types.some((type) => !['image', 'audio'].includes(type))) return false;
+  const { paths, startup_parameters: startupParameters, request_parameters: parameters } = value;
   if (!record(paths) || ['install_directory', 'model_file', 'transcription_model_file',
     'embedding_model_file', 'executable'].some((name) => typeof paths[name] !== 'string')) return false;
   for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
-    if (Object.hasOwn(paths, key) && (!Array.isArray(paths[key]) || paths[key].length > 64
+    if ((!Array.isArray(paths[key]) || paths[key].length > 64
         || paths[key].some((directory) => typeof directory !== 'string' || !directory.trim())
         || new Set(paths[key]).size !== paths[key].length)) return false;
   }
@@ -97,11 +91,14 @@ function validateKoboldSettings(value, validateParameters) {
   }
   if (typeof value.thinking_enabled !== 'boolean' || typeof value.release_tag !== 'string'
       || typeof value.sha256 !== 'string' || (value.sha256 && !/^[a-f0-9]{64}$/iu.test(value.sha256))) return false;
-  if (Array.isArray(value.connection_profiles)) {
+  if (!Array.isArray(value.connection_profiles)) return false;
+  {
     if (value.connection_profiles.length < 1 || value.connection_profiles.length > 64
         || value.connection_profiles.some((profile) => !record(profile)
           || typeof profile.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(profile.id)
           || typeof profile.name !== 'string' || !profile.name.trim() || profile.name.length > 80
+          || !['unconfigured', 'koboldcpp', 'llama-cpp', 'external'].includes(profile.local_backend)
+          || !['koboldcpp', 'openai-chat-completions'].includes(profile.protocol)
           || typeof profile.host !== 'string' || !profile.host.trim() || !Number.isSafeInteger(profile.port)
           || profile.port < 1 || profile.port > 65535 || typeof profile.generate_path !== 'string'
           || !profile.generate_path.startsWith('/') || !Array.isArray(profile.input_media_types)
@@ -113,7 +110,6 @@ function validateKoboldSettings(value, validateParameters) {
 }
 
 export function validateJsonRepairSettingsDocument(kind, value, seed, { validateParameters } = {}) {
-  if (!['config', 'kobold_settings'].includes(kind) || !matchesSeedShape(seed, value)) return false;
-  if (kind === 'config') return validateConfig(value, validateParameters);
-  return validateKoboldSettings(value, validateParameters);
+  if (kind !== 'config' || !matchesSeedShape(seed, value)) return false;
+  return validateConfig(value, validateParameters);
 }

@@ -22,7 +22,9 @@ export function createLlamaCppInstallationApplication({ getRelease, readRecord, 
     if (!record) return null;
     const asset = restoreAsset(record);
     if (asset.id !== `llama-cpp-${build}`) throw new TypeError('llama.cpp installation record does not match the build.');
-    const installation = await runtimeFor(asset).inspect(asset.id, { signal });
+    const runtime = runtimeFor(asset);
+    const installation = await runtime.inspect(asset.id, { signal })
+      ?? await runtime.reconcile?.(asset.id, { signal });
     return installation ? { ...locate(installation.directory), releaseTag: asset.version } : null;
   };
   return Object.freeze({ inspect, install: async (build, { signal } = {}) => {
@@ -30,7 +32,8 @@ export function createLlamaCppInstallationApplication({ getRelease, readRecord, 
     if (pending) throw Object.assign(new Error('llama.cpp installation is in progress.'), { code: 'BACKEND_OPERATION_PENDING' });
     const operation = (async () => {
       const asset = await getRelease(build, { signal });
-      const installation = await runtimeFor(asset)(asset.id, { signal });
+      const runtime = runtimeFor(asset);
+      const installation = await runtime.reconcile?.(asset.id, { signal }) ?? await runtime(asset.id, { signal });
       signal?.throwIfAborted();
       await saveRecord(build, { tag: asset.version, build, bytes: asset.bytes, sha256: asset.sha256 });
       return { ...locate(installation.directory), releaseTag: asset.version };

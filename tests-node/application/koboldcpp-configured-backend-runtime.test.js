@@ -8,7 +8,7 @@ function fixture({ installation = { executablePath: 'C:/runtime/koboldcpp.exe' }
   const app = createKoboldCppConfiguredBackendRuntime({
     pathApi: path.win32,
     inspectInstallation: async () => installation,
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] },
       request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:/models',
     authorize: (request) => { events.push(request); return allowed; },

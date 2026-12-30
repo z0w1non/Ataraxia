@@ -6,6 +6,18 @@ import path from 'node:path';
 import { createLocaleTextTranslator, createLocalizedTemplateTag, localizeStaticDocument, formatUiTranslation, resolveUiLiteralTranslations } from '../../src/electron/ui-localization.js';
 import { conversationExportTranslations } from '../../src/electron/gui-smoke-conversation-export.js';
 import { conversationCheckTranslations } from '../../src/electron/gui-smoke-conversation-checks.js';
+import { requiredSetupModelFile, requiredSetupLibraries } from '../../src/domain/required-setup-items.js';
+
+test('セットアップの案内は両言語で現行の必須資産を示す', async () => {
+  for (const language of ['ja', 'en']) {
+    const locale = JSON.parse(await readFile(new URL('../../locales/' + language + '.json', import.meta.url), 'utf8'));
+    const guidance = locale.setup_registration_note;
+    for (const name of [requiredSetupModelFile, ...requiredSetupLibraries.map(library => library.name)]) {
+      assert.ok(guidance.includes(name), language + ' / ' + name);
+    }
+    assert.doesNotMatch(guidance, /Phi-4-mini-instruct-Q4_K_M/u);
+  }
+});
 
 test('GUI検査の表示文言は言語辞書を参照し欠落時は拒否する', () => {
   assert.deepEqual(resolveUiLiteralTranslations('ja', {}, ['保存']), { 保存: '保存' });
@@ -296,7 +308,7 @@ test('設定タブは同じ日本語を持つ別のキーに影響されず、�
     querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
   localizeStaticDocument(document, 'en', ja, en);
   assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
-    ['application', 'General'], ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['model-connection', 'LLM'], ['media-generation', 'Media generation'],
+    ['application', 'General'], ['features', 'Add features'], ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['model-connection', 'LLM'], ['media-generation', 'Media generation'],
     ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
     ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['lan-web', 'Web access'], ['web-search', 'Web search settings'],
   ]);

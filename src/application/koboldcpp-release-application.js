@@ -1,6 +1,6 @@
 import { resolveKoboldCppReleaseAsset } from '../domain/koboldcpp-release.js';
 
-export function createKoboldCppReleaseApplication({ getLatestRelease, downloadAndVerify, saveInstallation, onStatusChanged } = {}) {
+export function createKoboldCppReleaseApplication({ getLatestRelease, downloadAndVerify, saveInstallation, inspectLocalAsset, onStatusChanged } = {}) {
   for (const [name, port] of Object.entries({ getLatestRelease, downloadAndVerify, saveInstallation })) {
     if (typeof port !== 'function') throw new TypeError(`KoboldCpp release application requires ${name}.`);
   }
@@ -28,7 +28,10 @@ export function createKoboldCppReleaseApplication({ getLatestRelease, downloadAn
         const asset = resolveKoboldCppReleaseAsset(release, { platform, arch, build });
         // このポートは取得・検証・実行ファイルの配置をまとめて行う。
         publish('acquiring', 'download_verify_install');
-        const actualHash = await downloadAndVerify(asset, destinationDirectory, { signal });
+        // 公式メタデータと一致する配置済み実行物は取得せずに台帳へ登録する。
+        const localHash = await inspectLocalAsset?.(asset, destinationDirectory, { signal });
+        const actualHash = localHash === asset.sha256 ? localHash
+          : await downloadAndVerify(asset, destinationDirectory, { signal });
         signal?.throwIfAborted();
         publish('verifying', 'validate_checksum');
         if (typeof actualHash !== 'string' || !/^[a-f\d]{64}$/iu.test(actualHash)

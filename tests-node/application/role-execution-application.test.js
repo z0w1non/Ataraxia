@@ -38,7 +38,7 @@ test('再試行は固定シードを進め、自動シードと保存設定は�
         requests.push(request);
         return { choices: [{ finish_reason: 'stop', message: { content: requests.length === 1 ? 'invalid' : '{"result":"ok","role_text":"ok"}' } }] };
       }));
-      const config = { protocol, token_count_request_format: 'llama-cpp', json_retry_limit: 1,
+      const config = { local_backend: 'llama-cpp', protocol, token_count_request_format: 'llama-cpp', json_retry_limit: 1,
         user_output_language: 'English', override: { seed, temperature: 0.7 } };
       await execute({ role: role(), input: { goal: 'test' }, config });
       assert.deepEqual(requests.map(request => request.seed), expected);
@@ -51,7 +51,7 @@ test('再試行は固定シードを進め、自動シードと保存設定は�
     requests.push(request);
     return { choices: [{ finish_reason: 'stop', message: { content: requests.length === 1 ? 'invalid' : '{"result":"ok","role_text":"ok"}' } }] };
   }));
-  await execute({ role: role(), input: { goal: 'test' }, config: { protocol: 'koboldcpp', json_retry_limit: 1,
+  await execute({ role: role(), input: { goal: 'test' }, config: { local_backend: 'koboldcpp', protocol: 'koboldcpp', json_retry_limit: 1,
     user_output_language: 'English', override: { seed: 42 }, generation_seed_offset: 1000003,
     generation_profiles: { enabled: true, roles: { test_role: { seed: 7 } } } } });
   assert.deepEqual(requests.map(request => request.seed), [1000010, 1000011]);
@@ -459,7 +459,7 @@ test('Coreだけが専用の生成設定を使い保存済み設定を変更し�
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
     sent.push(request); throw stop;
   }, { countTokens: async () => 10, resolveCoreGenerationConfig: coreGenerationConfig }));
-  const config = { protocol: 'koboldcpp', override: { context_size: 4096, max_tokens: 32,
+  const config = { local_backend: 'koboldcpp', protocol: 'koboldcpp', override: { context_size: 4096, max_tokens: 32,
     temperature: 1.5, top_p: 0.2, stop: ['{'], presence_penalty: 1, seed: 8 } };
   const original = structuredClone(config);
   for (const id of ['core', 'test_role']) {
@@ -484,7 +484,7 @@ test('Coreの実効設定診断は値の区別を示し停止文字列を記録�
     resolveCoreGenerationConfig: coreGenerationConfig,
     onCoreParameterResolution: (event) => diagnostics.push(event) });
   await assert.rejects(execute({ role: role({ id: 'core' }), input: { goal: 'x' },
-    config: { protocol: 'openai-chat-completions', override: { context_size: 1024, stop: ['private'], seed: 7 } } }),
+    config: { local_backend: 'external', protocol: 'openai-chat-completions', override: { context_size: 1024, stop: ['private'], seed: 7 } } }),
   (error) => error === stop);
   assert.equal(diagnostics[0].effective.max_tokens, 256);
   assert.equal(Object.hasOwn(diagnostics[0].effective, 'seed'), false);
@@ -499,7 +499,7 @@ test('既定のCoreはユーザーの生成設定を維持する', async () => {
     request = value; throw stop;
   }, { countTokens: async () => 10 }), onCoreParameterResolution: (event) => diagnostics.push(event) });
   await assert.rejects(execute({ role: role({ id: 'core' }), input: { goal: 'x' },
-    config: { protocol: 'koboldcpp', override: { context_size: 4096, max_tokens: 32, temperature: 1.5, stop: ['private'] } } }),
+    config: { local_backend: 'koboldcpp', protocol: 'koboldcpp', override: { context_size: 4096, max_tokens: 32, temperature: 1.5, stop: ['private'] } } }),
   (error) => error === stop);
   assert.equal(request.temperature, 1.5);
   assert.equal(request.max_tokens, 32);
@@ -509,7 +509,7 @@ test('既定のCoreはユーザーの生成設定を維持する', async () => {
 });
 
 test('Core専用方針は選択時だけ生成設定を変え元の設定を保持する', () => {
-  const config = { protocol: 'koboldcpp', core_generation_policy: 'structured', override: { context_size: 4096, temperature: 1, seed: 123 } };
+  const config = { local_backend: 'koboldcpp', protocol: 'koboldcpp', core_generation_policy: 'structured', override: { context_size: 4096, temperature: 1, seed: 123 } };
   const resolved = resolveConfiguredCoreGeneration(config);
   assert.equal(resolved.override.temperature, 0.1);
   assert.equal(resolved.override.seed, 123);
@@ -994,7 +994,7 @@ test('Executorの項目補完が箇条書きの説明を返したら対象項目
     return { choices: [{ finish_reason: 'stop', message: { content } }] };
   }));
   const result = await execute({ role: role({ id: 'executor', output_schema: schema }),
-    input: { goal: '実装資料がないため計画を作成する。' }, config: { json_retry_limit: 2, protocol: 'koboldcpp',
+    input: { goal: '実装資料がないため計画を作成する。' }, config: { local_backend: 'koboldcpp', json_retry_limit: 2, protocol: 'koboldcpp',
       thinking_enabled: true, override: { max_tokens: 2048 } }, validateResult: (value) => {
       if (value.artifact_evaluations.互換性.assessment === '不足') throw Object.assign(new Error('不足'), {
         code: 'ARTIFACT_EVALUATION_DETAIL_MISSING', missingEvaluationItems: ['互換性', '依存関係'],
@@ -1268,7 +1268,7 @@ test('prompt inspection matches the final HTTP bodies on each completion and tok
   } });
   const execute = createRoleExecutionApplication(dependencies(sendCompletion, { countTokens }));
   await execute({ role: role(), input: { goal: 'Inspect final request' }, phase: 'Research',
-    config: { api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
+    config: { local_backend: 'koboldcpp', api_server: 'http://127.0.0.1:5001', generate_path: '/v1/chat/completions',
       token_count_path: '/api/tokenize', protocol: 'koboldcpp', model_id: 'synthetic-model',
       json_retry_limit: 1, thinking_enabled: true, override: { context_size: 4096, max_tokens: 256, temperature: 0.7 } },
     onPromptInspectionEvent: (event) => events.push(event) });
@@ -1924,7 +1924,6 @@ test('書式の事前解釈に失敗しても区間の生成経路を維持す�
     config: { roleplay: { character: { name: '汐' } }, project_common_prompt: '台詞を「」で囲む。' } });
   assert.equal(result.response_text, '「こちらです。」');
 });
-
 test('共通条件がなくても今回指定された役柄の書式を解釈する', async () => {
   const calls = [];
   const execute = createRoleExecutionApplication(dependencies(async (_config, request) => {
@@ -2202,7 +2201,7 @@ test('reports bounded tokenizer adapter input and measured result without endpoi
     choices: [{ message: { content: '{"result":"found","role_text":"調査しました"}' } }],
   }), { countTokens: async () => 13 }));
   await execute({ role: role(), input: { goal: 'Inspect tokenizer request' }, phase: 'Research',
-    config: { api_server: 'http://127.0.0.1:5001/?api_key=synthetic-secret', token_count_path: '/api/tokenize',
+    config: { local_backend: 'koboldcpp', api_server: 'http://127.0.0.1:5001/?api_key=synthetic-secret', token_count_path: '/api/tokenize',
       protocol: 'koboldcpp', model_id: 'synthetic-model', override: { context_size: 8192, max_tokens: 256 } },
     onPromptInspectionEvent: (event) => events.push(event) });
   const tokenizerEvents = events.filter((event) => event.event_kind.startsWith('tokenizer_'));
@@ -2434,7 +2433,7 @@ test('uses configured model parameters and bounds the retry policy', async () =>
   }));
   await execute({
     role: role(), input: { goal: 'x' },
-    config: { user_output_language: 'English', protocol: 'koboldcpp', model_id: 'local-model', thinking_enabled: true,
+    config: { local_backend: 'koboldcpp', user_output_language: 'English', protocol: 'koboldcpp', model_id: 'local-model', thinking_enabled: true,
       override: { temperature: 0.7, max_tokens: 200 } },
   });
   assert.equal(sent.model, 'local-model');
@@ -2452,7 +2451,7 @@ test('OpenAI-compatible role requests include the selected model and omit Kobold
   }));
   await execute({
     role: role(), input: { goal: 'Send a local request' },
-    config: { user_output_language: 'English',
+    config: { local_backend: 'external', user_output_language: 'English',
       protocol: 'openai-chat-completions', model_id: 'lmstudio/qwen3', json_retry_limit: 0,
       override: { max_tokens: 512, temperature: 0.2, top_p: 0.8, top_k: 40,
         repetition_penalty: 1.1, chat_template_kwargs: { enable_thinking: true }, reasoning_effort: 'high' },
@@ -2473,7 +2472,7 @@ test('llama.cpp sends its sampler settings without KoboldCpp template options', 
     sent = request;
     return { choices: [{ message: { content: '{"result":"ok","role_text":"done"}' } }] };
   }));
-  await execute({ role: role(), input: { goal: 'Check' }, config: { user_output_language: 'English', protocol: 'openai-chat-completions',
+  await execute({ role: role(), input: { goal: 'Check' }, config: { local_backend: 'llama-cpp', user_output_language: 'English', protocol: 'openai-chat-completions',
     token_count_request_format: 'llama-cpp', model_id: 'local', json_retry_limit: 0,
     override: { max_tokens: 512, top_k: 40, repetition_penalty: 1.1, seed: 7 } } });
   assert.equal(sent.model, 'local');
@@ -2492,7 +2491,7 @@ test('llama.cpp prompt inspection shows the actual translated HTTP body', async 
       { headers: { 'content-type': 'application/json' } });
   } });
   const execute = createRoleExecutionApplication(dependencies(sendCompletion, { countTokens: async () => 12 }));
-  await execute({ role: role(), input: { goal: 'Check' }, config: { api_server: 'http://127.0.0.1:8080',
+  await execute({ role: role(), input: { goal: 'Check' }, config: { local_backend: 'llama-cpp', api_server: 'http://127.0.0.1:8080',
     generate_path: '/v1/chat/completions', protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', user_output_language: 'English',
     model_id: 'local', json_retry_limit: 0, override: { context_size: 4096, max_tokens: 512, repetition_penalty: 1.1 } },
   onPromptInspectionEvent: (event) => events.push(event) });
@@ -2889,7 +2888,7 @@ test('直接回答の空の結果要約は実際の回答から補い、空の�
 });
 
 test('Coreの比較で改善が確認できない場合は設定を保持する', () => {
-  const config = { protocol: 'koboldcpp', override: { temperature: 0.7, stop: ['end'], seed: 9 } };
+  const config = { local_backend: 'koboldcpp', protocol: 'koboldcpp', override: { temperature: 0.7, stop: ['end'], seed: 9 } };
   assert.equal(resolveConfiguredCoreGeneration(config), config);
   assert.deepEqual(config.override, { temperature: 0.7, stop: ['end'], seed: 9 });
 });

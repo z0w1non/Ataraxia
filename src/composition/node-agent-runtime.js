@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { resolveEmbeddingProfile } from '../domain/default-connection-profiles.js';
 import * as fsPromises from 'node:fs/promises';
 import { createWorkspaceMediaFilePort } from '../platform/workspace-media-file-port.js';
 import { createProjectStore } from '../application/project-store.js';
@@ -11,14 +12,13 @@ import { createProjectKnowledgeNoteStore } from '../application/project-knowledg
 import { createKnowledgeNoteRetrievalApplication } from '../application/knowledge-note-retrieval-application.js';
 import { createSessionApplication } from '../application/session-application.js';
 import { createSessionExecutionStore } from '../application/session-execution-store.js';
-import { createSessionTaskRoleDefinitions } from '../application/session-task-template.js';
 import { createSessionSnapshotStore } from '../application/session-snapshot-store.js';
 import { matchesSessionTurnSnapshotReference } from '../domain/session-snapshot.js';
 import { createSessionSnapshotManagementApplication } from '../application/session-snapshot-management.js';
 import { createSessionRecoveryManagementApplication } from '../application/session-recovery-management.js';
 import { createModelSettingsApplication, validateModelRequestParameters } from '../application/model-settings-application.js';
 import { resolveModelsDirectory } from '../platform/models-directory.js';
-import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
+import { mergeApplicationConfig } from '../application/configuration-settings.js';
 import { getRoleContracts } from './role-contract-loader.js';
 import { createModelParameterPresetApplication } from '../application/model-parameter-preset-application.js';
 import { createSessionModelParameterPresetApplication } from '../application/session-model-parameter-preset-application.js';
@@ -67,16 +67,6 @@ import { createNodeCommandRegexMatcher } from '../platform/node-command-regex-ma
 import { createNodeSessionExecutionLock } from '../platform/node-session-execution-lock.js';
 import { createNodeProjectMutationLock } from '../platform/node-project-mutation-lock.js';
 import { checkLocalWebModel, createLocalWebExecutionGuard } from '../application/local-web-execution-guard.js';
-
-async function readOrFallback(fileSystem, selectedPath, fallbackPath) {
-  try { return await fileSystem.readJson(selectedPath); }
-  catch (error) { if (error?.code !== 'ENOENT') throw error; return fileSystem.readJson(fallbackPath); }
-}
-
-function resolveConfiguredPath(pathApi, configurationRoot, configured, fallbackName) {
-  if (typeof configured !== 'string' || !configured.trim()) return pathApi.join(configurationRoot, fallbackName);
-  return pathApi.isAbsolute(configured) ? pathApi.resolve(configured) : pathApi.resolve(configurationRoot, configured);
-}
 
 export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, configurationPath,
   applicationConfig, fileSystem, paths, logger, workflowLogger = logger, platform = process.platform,
@@ -160,33 +150,9 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
       defaults.koboldcpp.paths[key] = [initialModelsDirectory];
     }
   }
-  const legacyModelSettingsPath = resolveConfiguredPath(pathApi, configurationRoot,
-    applicationConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
-  let legacyModelSettings;
-  if (!Object.hasOwn(applicationConfig, 'koboldcpp')) {
-    try { legacyModelSettings = await fileSystem.readJson(legacyModelSettingsPath); }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  }
-  const oldModelPaths = applicationConfig.koboldcpp?.paths;
-  const missingModelDirectories = oldModelPaths && ['model_directories', 'transcription_model_directories', 'embedding_model_directories'].some((key) => !Object.hasOwn(oldModelPaths, key));
-  const configMigration = migrateKoboldCppConfig({ defaults, savedConfiguration: applicationConfig,
-    legacySettings: legacyModelSettings });
+  const currentConfiguration = mergeApplicationConfig(defaults, applicationConfig);
   for (const key of Object.keys(applicationConfig)) delete applicationConfig[key];
-  Object.assign(applicationConfig, configMigration.configuration);
-  const persistConfigurationMigration = async () => {
-    if (restrictedLocalWeb) return;
-    if (!configMigration.needsPersist && !missingModelDirectories) return;
-    await fileSystem.ensureDirectory(configurationRoot);
-    await fileSystem.writeJsonAtomically(configurationPath, applicationConfig);
-    if (configMigration.importedLegacySettings || configMigration.removedLegacyPath) {
-      const defaultLegacySettingsPath = pathApi.resolve(userDataRoot, 'koboldcpp-settings.json');
-      if (pathApi.resolve(legacyModelSettingsPath) === defaultLegacySettingsPath) {
-        const legacyFile = await fileSystem.inspectPath(legacyModelSettingsPath);
-        if (legacyFile?.isFile && !legacyFile.isSymbolicLink) await fileSystem.deleteFile(legacyModelSettingsPath);
-      }
-    }
-  };
-  if (configMigration.legacyModelParameterPresetData === null) await persistConfigurationMigration();
+  Object.assign(applicationConfig, currentConfiguration);
   const modelSettings = applicationConfig.koboldcpp;
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
@@ -208,7 +174,6 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   catch (error) { if (error?.code !== 'ENOENT') throw error; userPresetData = { schema_version: 1, active_preset_id: '', presets: [], overrides: [] }; }
   const modelParameterPresetApplication = createModelParameterPresetApplication({
     settings: modelSettings, builtIns: parameterPresetCatalog.presets, userData: userPresetData,
-    legacyPresetData: configMigration.legacyModelParameterPresetData ?? undefined,
     validateParameters: validateModelRequestParameters, createId, hashText: hashUtf8Sha256,
     saveUserData: async (candidate) => {
       await fileSystem.ensureDirectory(userDataRoot);
@@ -221,7 +186,6 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
     },
   });
   await modelParameterPresetApplication.ready();
-  if (configMigration.legacyModelParameterPresetData !== null) await persistConfigurationMigration();
   const sessionModelParameterPresetApplication = createSessionModelParameterPresetApplication({
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
   });
@@ -284,7 +248,7 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const getEmbeddingProfile = async () => {
     if (restrictedLocalWeb) return null;
     const settings = modelSettingsApplication.getSettings();
-    const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
+    const profile = resolveEmbeddingProfile(settings.connection_profiles, settings.active_connection_profile_id);
     return profile?.embedding_model_id ? profile : null;
   };
   const embedWorkspaceTexts = createWorkspaceEmbeddingPort();
@@ -421,7 +385,6 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
   const getMaxWorkflowRoles = getMaxWorkflowRolesAdapter ?? (async () => applicationConfig.workflow_settings.max_workflow_roles);
   const workflowApplication = createAgentWorkflowRuntime({
     resolveSystemPrompt,
-    sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale }),
     sessionExecutionStore, sessionStore, projectStore, conversationApplication, sessionModelParameterPresetApplication, agentProfileApplication,
     structuredStateApplication,
     configurationSettingReferenceApplication,

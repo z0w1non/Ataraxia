@@ -148,13 +148,6 @@ test('背景の取り込みと追加フォルダを分離し、登録外の画�
     await fs.writeFile(invalid, 'not an image');
     await assert.rejects(store.importFiles([invalid]));
     assert.equal((await store.list([])).length, 1);
-    const migrated = createGuiBackgroundStore({ directory: path.join(root, 'migrated'), fileSystem: fs,
-      platform: process.platform, pathApi: createNodePathAdapter().pathApi });
-    await migrated.migrateLegacy(folder);
-    const legacyId = migrated.folderId(image);
-    assert.ok((await migrated.list([])).some((entry) => entry.id === legacyId && entry.name === 'sample.png'));
-    assert.deepEqual(await fs.readFile(image), png);
-    await migrated.migrateLegacy(folder);
   } finally {
     const actual = await fs.realpath(root);
     const temp = await fs.realpath(os.tmpdir());

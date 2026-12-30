@@ -147,7 +147,74 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
     await visit(content);
     if (expected.size) throw integrity();
   }
+  async function compareManualContent(source, verified, signal) {
+    await noLinks(source);
+    async function visit(relative = '') {
+      const original = path.join(source, relative), reference = path.join(verified, relative);
+      const entries = await readdir(original, { withFileTypes: true });
+      const expected = (await readdir(reference, { withFileTypes: true }))
+        .filter(entry => relative || entry.name !== inventoryName);
+      if (entries.length !== expected.length) throw integrity();
+      for (const entry of entries) {
+        signal?.throwIfAborted();
+        const match = expected.find(item => item.name === entry.name);
+        if (!match || entry.isDirectory() !== match.isDirectory() || entry.isFile() !== match.isFile()) throw integrity();
+        const child = path.join(relative, entry.name);
+        if (entry.isDirectory()) await visit(child);
+        else {
+          const a = await hashFile(path.join(source, child), signal);
+          const b = await hashFile(path.join(verified, child), signal);
+          if (a.bytes !== b.bytes || a.sha256 !== b.sha256) throw integrity();
+        }
+      }
+    }
+    await visit();
+  }
   return Object.freeze({
+    // 手動配置は管理領域の隣に置く。入力を変更せず、検証済みの内容だけを管理領域へ登録する。
+    async reconcile(asset, { signal, executeExtraction = operation => operation() } = {}) {
+      const installed = await this.inspect(asset, { signal });
+      if (installed) return installed;
+      const manual = root + '-manual';
+      const source = path.join(manual, asset.id);
+      try { await realDirectory(manual); await realDirectory(source); }
+      catch (error) { if (absent(error)) return null; throw error; }
+      // 配布アーカイブの公式ハッシュを検証する。展開物だけでは配布元を証明できない。
+      let payload = path.join(source, 'payload');
+      if (asset.format === 'file') {
+        try { await regularFile(payload); }
+        catch (error) {
+          if (!absent(error)) throw error;
+          payload = path.join(source, ...asset.entry.split('/'));
+        }
+      }
+      const info = await regularFile(payload);
+      if (info.size !== asset.bytes) throw integrity();
+      const observed = await hashFile(payload, signal);
+      if (observed.sha256 !== asset.sha256 || observed.bytes !== asset.bytes) throw integrity();
+      await ensureRoot();
+      const id = randomUUID(), directory = path.join(root, 'stage-' + id);
+      await mkdir(directory);
+      await writeFile(path.join(directory, '.owner'), JSON.stringify({ owner, id, sha256: asset.sha256 }), { flag: 'wx' });
+      const stage = Object.freeze({ id, directory, sha256: asset.sha256 });
+      stages.add(stage);
+      try {
+        await executeExtraction(async () => {
+          signal?.throwIfAborted();
+          await copyFile(payload, path.join(directory, 'payload'), 1);
+          await this.verify(stage, asset, { signal });
+          await this.extract(stage, asset, { signal });
+          await this.verify(stage, asset, { signal, extracted: true });
+          if (asset.format !== 'file') {
+            const content = path.join(source, 'content');
+            try { await realDirectory(content); }
+            catch (error) { if (absent(error)) return; throw error; }
+            await compareManualContent(content, path.join(directory, 'content'), signal);
+          }
+        });
+        return await this.activate(stage, asset, { signal });
+      } finally { await this.discard(stage); }
+    },
     async partial(asset, { signal } = {}) {
       try { await realDirectory(root); } catch (error) { if (absent(error)) return null; throw error; }
       await regularFile(path.join(root, '.owner'));
@@ -175,7 +242,7 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
       candidates.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id, 'en'));
       return candidates[0]?.id ?? null;
     },
-    async inspect(asset, { signal } = {}) {
+    async inspect(asset, { signal, reportIntegrity = false } = {}) {
       filesFor(asset); trustedUrl(asset.url, asset.hosts);
       if (!asset.platforms.includes(process.platform) || (asset.architectures && !asset.architectures.includes(process.arch))
           || (asset.format === 'file' && !asset.magic && asset.signature !== 'safetensors')
@@ -189,7 +256,10 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
       try { await regularFile(pointer); } catch (error) { if (absent(error)) return null; throw error; }
       const current = JSON.parse(await readFile(pointer, 'utf8'));
       if (current.owner !== owner || current.id !== asset.id) throw integrity();
-      if (current.sha256 !== asset.sha256 || current.version !== asset.version) return null;
+      if (current.sha256 !== asset.sha256 || current.version !== asset.version) {
+        if (reportIntegrity) throw integrity();
+        return null;
+      }
       const prefix = 'version-' + asset.sha256 + '-';
       if (typeof current.directory !== 'string' || !current.directory.startsWith(prefix)
           || !uuid.test(current.directory.slice(prefix.length))) throw integrity();
@@ -200,7 +270,14 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
           await verifyInventory(directory, asset, signal, current.inventorySha256);
         } else await verifyContent(directory, asset, signal);
       }
-      catch (error) { signal?.throwIfAborted(); if (absent(error) || error.code === 'ASSET_INTEGRITY_FAILED') return null; throw error; }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (absent(error) || error.code === 'ASSET_INTEGRITY_FAILED') {
+          if (reportIntegrity) throw integrity();
+          return null;
+        }
+        throw error;
+      }
       return { id: asset.id, version: asset.version, directory };
     },
     async plan(asset) {

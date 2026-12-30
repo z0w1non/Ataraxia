@@ -24,16 +24,9 @@ export function createModelCompletionConfig(applicationConfig = {}, settings = {
       && !['configured', 'structured'].includes(applicationConfig.core_generation_policy)) {
     throw new TypeError('Invalid Core generation policy.');
   }
-  const profileCatalogPresent = Array.isArray(settings.connection_profiles);
-  const profiles = profileCatalogPresent ? settings.connection_profiles : [];
-  let profile;
-  if (profiles.length > 0) {
-    profile = profiles.find((candidate) => candidate?.id === settings.active_connection_profile_id);
-    if (!profile) throw new TypeError('The active model connection profile is not defined.');
-  } else if (!profileCatalogPresent) {
-    profile = settings.server;
-  }
-  if (!profile || typeof profile !== 'object') throw new TypeError('A model server or active profile is required.');
+  if (!Array.isArray(settings.connection_profiles)) throw new TypeError('Model connection profiles are required.');
+  const profile = settings.connection_profiles.find((candidate) => candidate?.id === settings.active_connection_profile_id);
+  if (!profile || typeof profile !== 'object') throw new TypeError('The active model connection profile is not defined.');
   const protocol = profile.protocol ?? 'koboldcpp';
   if (!['koboldcpp', 'openai-chat-completions'].includes(protocol)) {
     throw new TypeError('Model protocol is unsupported.');

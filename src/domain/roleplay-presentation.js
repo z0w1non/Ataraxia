@@ -235,7 +235,6 @@ export function createRoleplayFormatRole() {
     output_schema: { type: 'object', additionalProperties: false, required: ['result', 'settings'],
       properties: { result: string, settings: structuredClone(settingsSchema) } } };
 }
-
 export function assertRoleplayFormat(format) {
   for (const key of ['dialogue_template', 'narration_template']) {
     if (typeof format?.[key] !== 'string' || format[key].split('{text}').length !== 2) {
@@ -248,6 +247,13 @@ export function assertRoleplayFormat(format) {
   if (format.order && !['free', 'first', 'last', 'ends', 'grouped', 'exact'].includes(format.order.mode)) {
     throw Object.assign(new TypeError('Invalid roleplay order.'), { code: 'ROLEPLAY_FORMAT_INVALID' });
   }
+  if (format.order) {
+    const { mode, kinds } = format.order;
+    const valid = Array.isArray(kinds) && kinds.every(kind => ['dialogue', 'narration'].includes(kind))
+      && (mode === 'free' ? kinds.length === 0 : ['first', 'last'].includes(mode) ? kinds.length === 1
+        : mode === 'ends' ? kinds.length === 2 : mode === 'exact' ? kinds.length > 0 : kinds.length >= 2);
+    if (!valid) throw Object.assign(new TypeError('Invalid roleplay order kinds.'), { code: 'ROLEPLAY_FORMAT_INVALID' });
+  }
   if (format.order && ['dialogue', 'narration'].some(kind =>
     format[kind + '_policy'] === 'forbidden' && format.order.kinds.includes(kind))) {
     throw Object.assign(new TypeError('Roleplay order includes a forbidden kind.'), { code: 'ROLEPLAY_FORMAT_INVALID' });
@@ -255,7 +261,7 @@ export function assertRoleplayFormat(format) {
 
 }
 
-// 区切りと文章はモデルが選ぶ。描画時に言語や特定の書式を推測しない。
+// 厳密な順序が指定された場合、区間種別は位置から決定する。
 export function createRoleplayPresentationSchema(outputSchema, format) {
   if (!outputSchema?.properties?.response_text || !Array.isArray(outputSchema.required)) {
     throw new TypeError('A final answer schema is required.');
@@ -267,12 +273,16 @@ export function createRoleplayPresentationSchema(outputSchema, format) {
   const segmentProperties = { kind: { type: 'string', enum: kinds },
     text: { type: 'string', minLength: 1, maxLength: 16384 } };
   if (!format) Object.assign(segmentProperties, { prefix: { type: 'string', maxLength: 32 }, suffix: { type: 'string', maxLength: 32 } });
+  const exactKinds = format?.order?.mode === 'exact' ? format.order.kinds : null;
+  const segments = exactKinds
+    ? { type: 'array', minItems: exactKinds.length, maxItems: exactKinds.length, items: segmentProperties.text }
+    : { type: 'array', minItems: 1, maxItems: 64, items: {
+      type: 'object', additionalProperties: false, required: Object.keys(segmentProperties), properties: segmentProperties,
+    } };
   schema.properties.presentation = { type: 'object', additionalProperties: false,
     required: format ? ['segments'] : ['separator', 'segments'], properties: {
       ...(format ? {} : { separator: { type: 'string', maxLength: 16 } }),
-      segments: { type: 'array', minItems: 1, maxItems: 64, items: {
-        type: 'object', additionalProperties: false, required: Object.keys(segmentProperties), properties: segmentProperties,
-      } },
+      segments,
     } };
   schema.required = [...schema.required.filter(key => key !== 'response_text'), 'presentation'];
   return schema;
@@ -281,7 +291,10 @@ export function createRoleplayPresentationSchema(outputSchema, format) {
 export function normalizeRoleplayPresentation(value, originalSchema, format, onSegments) {
   if (format) assertRoleplayFormat(format);
   assertJsonSchema(value, createRoleplayPresentationSchema(originalSchema, format));
-  const { presentation, ...result } = value;
+  const { presentation: generatedPresentation, ...result } = value;
+  const presentation = format?.order?.mode === 'exact'
+    ? { segments: generatedPresentation.segments.map((text, index) => ({ kind: format.order.kinds[index], text })) }
+    : generatedPresentation;
   if (format) {
     for (const kind of ['dialogue', 'narration']) {
       if (format[kind + '_policy'] === 'required' && !presentation.segments.some(segment => segment.kind === kind)) {
@@ -293,7 +306,15 @@ export function normalizeRoleplayPresentation(value, originalSchema, format, onS
     }
   }
   const rendered = presentation.segments.map(segment => {
-    if (!format || segment.kind === 'other') return (segment.prefix ?? '') + segment.text + (segment.suffix ?? '');
+    if (!format || segment.kind === 'other') {
+      const prefix = segment.prefix ?? '', suffix = segment.suffix ?? '';
+      let text = segment.text;
+      // 生成側が宣言した囲みを本文にも含めた場合は一度だけ描画する。
+      if (prefix && suffix && text.length > prefix.length + suffix.length
+          && text.startsWith(prefix) && text.endsWith(suffix)) text = text.slice(prefix.length, -suffix.length);
+      if (!text.trim()) throw new TypeError('Roleplay segment text must not be empty.');
+      return prefix + text + suffix;
+    }
     const [prefix, suffix] = format[segment.kind + '_template'].split('{text}');
     let text = segment.text;
     // モデルが指定された外側の区切りも含めた場合は二重に描画しない。

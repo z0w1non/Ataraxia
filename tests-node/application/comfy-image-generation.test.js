@@ -150,7 +150,7 @@ test('LoRA指定時は検証済みの対応資産がなければ生成前に停�
       }, markUsed: async () => assert.fail() },
       installer: { inspect: async () => assert.fail() }, authorizeBackend: async () => assert.fail(),
       checkCapacity: async () => assert.fail() });
-    await assert.rejects(runtime.generate({ ...request, lora: { id: 'missing', strength: 1 } }), /verified image LoRA/u);
+    await assert.rejects(runtime.generate({ ...request, loras: [{ id: 'missing', strength: 1 }] }), /verified image LoRA/u);
     assert.deepEqual(selections, ['image', 'image-lora']);
   } finally { isolated.cleanup(); }
 });
@@ -332,7 +332,7 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
     assert.equal((await runtime.read(expanded.id)).metadata.width, 80);
     assert.equal(stopped, 3);
     outputWidth = 64;
-    const withLora = await runtime.generate({ ...request, lora: { id: lora.id, strength: 0.7 } });
+    const withLora = await runtime.generate({ ...request, loras: [{ id: lora.id, strength: 0.7 }] });
     assert.deepEqual((await runtime.read(withLora.id)).metadata.lora, { id: lora.id, sha256: lora.sha256, strength: 0.7 });
     assert.equal(stopped, 4); assert.equal(marked, 5);
     const reference = await runtime.importReference(png(64, 64));
@@ -401,7 +401,7 @@ test('画像生成は固定工程、所有接続、容量判定と実 PNG 検証
   expectedSampler = 'dpmpp_2m';
   await generate(request, { workflow: { id, version: 1, mode: 'text', sampling: { sampler: expectedSampler, scheduler: 'karras' } } });
   await assert.rejects(generate(request, { workflow: { sampling: { sampler: 'arbitrary', scheduler: 'normal' } } }));
-  await assert.rejects(generate(request, { workflow: { mode: 'text', assets: { lora: { sha256: 'a'.repeat(64), strength: 1 } },
+  await assert.rejects(generate(request, { workflow: { mode: 'text', assets: { loras: [{ sha256: 'a'.repeat(64), strength: 1 }] },
     sampling: { sampler: expectedSampler, scheduler: 'karras' } } }), /assets mismatch/u);
   assert.deepEqual(validateGeneratedPng(image), { format: 'png', width: 64, height: 64 });
   const damaged = Buffer.from(image); damaged[30] ^= 1;
@@ -501,15 +501,15 @@ test('追加モデル付き工程は指定条件と一致するときだけ選�
   const lora = { id: 'sample-lora', strength: 0.7, filename: 'a'.repeat(64) + '.safetensors' };
   const control = { id: 'sample-control', imageId: id, strength: 0.8, start: 0, end: 1,
     filename: 'b'.repeat(64) + '.safetensors', referenceName: 'ataraxia-input-' + id + '.png' };
-  const graph = createComfyImageWorkflow({ prompt: 'sample', width: 64, height: 64, seed: 1, steps: 2, cfg: 5, lora, control },
-    { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456', lora, control });
+  const graph = createComfyImageWorkflow({ prompt: 'sample', width: 64, height: 64, seed: 1, steps: 2, cfg: 5, loras: [lora], control },
+    { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456', loras: [lora], control });
   const input = { name: 'Sample', modelId: 'sample', automatic: true, graph };
   const inspection = await catalog.inspect(input);
   assert.equal(inspection.assets.lora.status, 'available'); assert.equal(inspection.assets.control.status, 'unavailable');
   await catalog.save(input);
   assert.equal(await catalog.resolve({ modelId: 'sample' }), null);
-  assert.equal((await catalog.resolve({ modelId: 'sample', lora, control })).id, id);
-  await assert.rejects(catalog.resolve({ id, modelId: 'sample', lora: { ...lora, strength: 1 }, control }), /assets mismatch/u);
+  assert.equal((await catalog.resolve({ modelId: 'sample', loras: [lora], control })).id, id);
+  await assert.rejects(catalog.resolve({ id, modelId: 'sample', loras: [{ ...lora, strength: 1 }], control }), /assets mismatch/u);
 });
 
 test('複数 LoRA の独自工程は順序と強度を照合する', async () => {

@@ -8,22 +8,16 @@ export function connectAgentMedia({ document, api, format, listModels, getOrigin
       || !['propose', 'run', 'cancel'].every(key => typeof api?.[key] === 'function')) return () => {};
   let busy = false, disposed = false;
   const lora = find('lora'), strength = find('lora-strength');
-  let appliedLora, priorLora;
   let priorFields, appliedFields;
   const loraList = connectAdditionalLoras({ document, primary: lora, strength, add: find('lora-add'),
     container: find('lora-list'), format, onChange: applyToProposal });
   function applyLora(request) {
-    if (loraList) {
-      const selected = loraList.read();
-      if (!selected.length) return request;
-      if (!['image', 'video'].includes(request?.type)) throw new TypeError('Invalid LoRA selection.');
-      const { lora: _lora, loras: _loras, ...settings } = request.settings;
-      return { ...request, settings: { ...settings, loras: selected } };
-    }
-    if (!lora?.value) return request;
-    if (request?.type !== 'image' || !strength?.value || !Number.isFinite(Number(strength.value))
-        || Number(strength.value) < -2 || Number(strength.value) > 2) throw new TypeError('Invalid LoRA selection.');
-    return { ...request, settings: { ...request.settings, lora: { id: lora.value, strength: Number(strength.value) } } };
+    const selected = loraList?.read() ?? (lora?.value ? [{ id: lora.value, strength: Number(strength?.value) }] : []);
+    if (!selected.length) return request;
+    if (!['image', 'video'].includes(request?.type) || selected.some(item => !Number.isFinite(item.strength)
+        || item.strength < -2 || item.strength > 2)) throw new TypeError('Invalid LoRA selection.');
+    const { loras: _loras, ...settings } = request.settings;
+    return { ...request, settings: { ...settings, loras: selected } };
   }
   function updateLora() {
     if (lora) lora.disabled = busy;
@@ -35,27 +29,17 @@ export function connectAgentMedia({ document, api, format, listModels, getOrigin
     try {
       const request = JSON.parse(proposal.value);
       if (!['image', 'video'].includes(request.type)) return;
-      if (loraList) {
-        const fields = value => ({ ...(value.lora !== undefined ? { lora: value.lora } : {}),
-          ...(value.loras !== undefined ? { loras: value.loras } : {}) });
+      {
+        const fields = value => value.loras !== undefined ? { loras: value.loras } : {};
         if (appliedFields && JSON.stringify(fields(request.settings)) === JSON.stringify(appliedFields)) {
-          delete request.settings.lora; delete request.settings.loras; Object.assign(request.settings, priorFields);
+          delete request.settings.loras; Object.assign(request.settings, priorFields);
         }
         priorFields = fields(request.settings);
         const updated = applyLora(request);
-        appliedFields = loraList.read().length ? fields(updated.settings) : undefined;
+        appliedFields = updated !== request ? fields(updated.settings) : undefined;
         proposal.value = JSON.stringify(updated, null, 2); refreshStructuredJsonForm(proposal);
         return;
       }
-      if (appliedLora && JSON.stringify(request.settings.lora) === JSON.stringify(appliedLora)) {
-        if (priorLora === undefined) delete request.settings.lora;
-        else request.settings.lora = priorLora;
-      }
-      priorLora = request.settings.lora;
-      const updated = applyLora(request);
-      appliedLora = lora?.value ? updated.settings.lora : undefined;
-      proposal.value = JSON.stringify(updated, null, 2);
-      refreshStructuredJsonForm(proposal);
     } catch { /* 編集中の JSON は生成時に検証する。 */ }
   }
   if (lora && strength && typeof listModels === 'function') {
@@ -69,8 +53,10 @@ export function connectAgentMedia({ document, api, format, listModels, getOrigin
         lora.append(option);
       }
     }).catch(() => { if (!disposed) status.textContent = format('gui_agent_media_lora_failed'); });
-    lora.addEventListener('change', applyToProposal);
-    strength.addEventListener('input', applyToProposal);
+    if (!loraList) {
+      lora.addEventListener('change', applyToProposal);
+      strength.addEventListener('input', applyToProposal);
+    }
   }
   function update() {
     instruction.disabled = proposal.disabled = propose.disabled = busy;
@@ -90,12 +76,9 @@ export function connectAgentMedia({ document, api, format, listModels, getOrigin
     const result = await api.propose(instruction.value);
     if (disposed) return;
     if (result) {
-      priorFields = { ...(result.settings?.lora ? { lora: result.settings.lora } : {}),
-        ...(result.settings?.loras ? { loras: result.settings.loras } : {}) };
-      priorLora = result.settings?.lora;
+      priorFields = result.settings?.loras ? { loras: result.settings.loras } : {};
       const updated = applyLora(result);
-      appliedFields = loraList?.read().length ? { loras: updated.settings.loras } : undefined;
-      appliedLora = lora?.value ? updated.settings.lora : undefined;
+      appliedFields = updated !== result ? { loras: updated.settings.loras } : undefined;
       proposal.value = JSON.stringify(updated, null, 2); refreshStructuredJsonForm(proposal);
     }
     status.textContent = format(result ? 'gui_agent_media_ready' : 'gui_agent_media_cancelled');

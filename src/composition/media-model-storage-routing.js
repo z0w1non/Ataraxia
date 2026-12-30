@@ -13,9 +13,8 @@ export function filterManagedModelInventory(entries, kind, modelsDirectory, path
   });
 }
 
-// 既存の管理資産はその場で利用する。新しいモデルだけをモデル保存先へ導入する。
-export function createMediaModelStorageRouting({ legacy, createModels, resolveDirectory }) {
-  if (![legacy, legacy?.inspect, legacy?.partial, createModels, resolveDirectory].every(value => typeof value === 'function')) {
+export function createMediaModelStorageRouting({ assets, createModels, resolveDirectory }) {
+  if (![assets, assets?.inspect, assets?.partial, createModels, resolveDirectory].every(value => typeof value === 'function')) {
     throw new TypeError('Media storage routing ports are required.');
   }
   const modelIds = new Set(mediaModelAssets.map(model => model.id));
@@ -26,29 +25,23 @@ export function createMediaModelStorageRouting({ legacy, createModels, resolveDi
     if (next !== directory) { models = createModels(next); directory = next; }
     return models;
   }
-  async function locate(id, signal) {
-    const target = current();
-    const result = target && await target.inspect(id, { signal });
-    if (result) return { installer: target, result };
-    const previous = await legacy.inspect(id, { signal });
-    if (previous) return { installer: legacy, result: previous };
-    return null;
-  }
   async function install(id, options = {}) {
-    if (!modelIds.has(id)) return legacy(id, options);
-    const target = await locate(id, options.signal);
-    let destination = target?.installer ?? current();
-    if (!target && options.resumeId && await legacy.partial(id, options) === options.resumeId) destination = legacy;
+    if (!modelIds.has(id)) return assets(id, options);
+    const destination = current();
     if (!destination) throw Object.assign(new Error('Model storage directory is required.'), { code: 'MODEL_STORAGE_DIRECTORY_UNSET' });
     return destination(id, options);
   }
   install.inspect = async (id, options = {}) => {
-    if (!modelIds.has(id)) return legacy.inspect(id, options);
-    return (await locate(id, options.signal))?.result ?? null;
+    if (!modelIds.has(id)) return assets.inspect(id, options);
+    return await current()?.inspect(id, options) ?? null;
+  };
+  install.reconcile = async (id, options = {}) => {
+    if (!modelIds.has(id)) return assets.reconcile?.(id, options) ?? null;
+    return await current()?.reconcile(id, options) ?? null;
   };
   install.partial = async (id, options = {}) => {
-    if (!modelIds.has(id)) return legacy.partial(id, options);
-    return await current()?.partial(id, options) ?? await legacy.partial(id, options);
+    if (!modelIds.has(id)) return assets.partial(id, options);
+    return await current()?.partial(id, options) ?? null;
   };
   return Object.freeze(install);
 }

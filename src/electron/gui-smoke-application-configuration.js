@@ -318,6 +318,8 @@ export async function inspectRecentSessionLimit(waitForState) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  const action = index => [...document.querySelectorAll('.settings-draft-actions')]
+    .find(row => row.dataset.settingsDraftGroup === input.dataset.settingsDraftGroup)?.querySelectorAll('button')[index]?.click();
   const openSettings = () => {
     if (document.querySelector('#settings-panel').hidden) toggle.click();
     document.querySelector('#settings-tab-display').click();
@@ -332,14 +334,16 @@ export async function inspectRecentSessionLimit(waitForState) {
     const disclosure = input.closest('details');
     if (disclosure && !disclosure.open) disclosure.querySelector(':scope > summary').click();
     write(0);
+    action(0);
     await waitFor(async () => !input.disabled && (await window.ataraxia.configuration.get()).gui.recent_sessions_max === 0
       && JSON.stringify((await window.ataraxia.sessions.recent()).map((entry) => [entry.projectName, entry.session.id])) === JSON.stringify(expected)
       && list.children.length === expected.length && details.hidden === (expected.length === 0));
     write(101);
-    await waitFor(() => !input.disabled && Number(input.value) === 0
-      && Boolean(document.querySelector('#application-config-status')?.textContent.trim()));
+    action(0);
+    await waitFor(() => !input.validity.valid);
     rejected = (await window.ataraxia.configuration.get()).gui.recent_sessions_max === 0
       && list.children.length === expected.length;
+    action(1);
     close.click();
     limited = !document.querySelector('#secondary-view').hidden && details.hidden === (expected.length === 0);
   } finally {
@@ -347,6 +351,7 @@ export async function inspectRecentSessionLimit(waitForState) {
     if (input.disabled) await waitFor(() => !input.disabled);
     if (Number(input.value) !== original || (await window.ataraxia.configuration.get()).gui.recent_sessions_max !== original) {
       write(original);
+      action(0);
       await waitFor(async () => !input.disabled && (await window.ataraxia.configuration.get()).gui.recent_sessions_max === original
         && list.children.length === before.length && !details.hidden);
     }
@@ -360,38 +365,46 @@ export async function inspectRecentSessionLimit(waitForState) {
 }
 
 export async function inspectInitialSetup(waitForDom) {
-  const panel = document.querySelector('#settings-panel');
-  const wasOpen = !panel.hidden;
+  const panel = document.querySelector('#settings-panel'), wasOpen = !panel.hidden;
   const previousTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
-  const backend = document.querySelector('#initial-setup-backend');
-  const model = document.querySelector('#initial-setup-model');
-  const preview = document.querySelector('#initial-setup-preview');
-  const start = document.querySelector('#initial-setup-start');
-  const details = document.querySelector('#initial-setup-details');
-  const feature = document.querySelector('#initial-setup-features input[value="transcription"]');
-  if (![backend, model, preview, start, details, feature].every(Boolean)) return { passed: false };
-  const originalBackend = backend.value, originalFeature = feature.checked;
-  const changeBackend = value => { backend.value = value; backend.dispatchEvent(new Event('change', { bubbles: true })); };
-  let reviewed = false, incompatibleBlocked = false, invalidated = false;
+  const preview = document.querySelector('#initial-setup-preview'), start = document.querySelector('#initial-setup-start');
+  const details = document.querySelector('#initial-setup-details'), table = document.querySelector('#initial-setup-features table');
+  let tableVisible = false, featureReview = false, reviewed = false, invalidated = false, stableProgressColumns = false;
+  const changed = [];
   try {
     if (!wasOpen) document.querySelector('#settings-view-toggle').click();
-    document.querySelector('#settings-tab-application').click();
-    await waitForDom(() => model.options.length > 0 && !preview.disabled, { timeoutMs: 5000 });
-    changeBackend('llama-cpp');
-    if (!feature.checked) feature.click();
-    preview.click();
-    incompatibleBlocked = start.disabled && Boolean(document.querySelector('#initial-setup-status').textContent);
-    changeBackend('koboldcpp');
-    preview.click();
-    await waitForDom(() => !start.disabled && Boolean(details.textContent), { timeoutMs: 5000 });
-    reviewed = !start.disabled && details.textContent.includes('SHA-256');
-    changeBackend(originalBackend);
-    invalidated = start.disabled && !details.textContent;
+    document.querySelector('#settings-tab-features').click();
+    await waitForDom(() => Boolean(table.querySelector('tbody tr[data-kind="asset"]')), { timeoutMs: 10000 });
+    const rows = [...table.querySelectorAll('tbody tr')];
+    tableVisible = table.getBoundingClientRect().height > 0 && table.querySelectorAll('thead th').length === 5
+      && rows.every(r => r.cells.length === 5 && !r.querySelector('[rowspan]')) && !table.querySelector('details, summary');
+    const amount = table.querySelector('.setup-feature-amount');
+    if (amount) {
+      const hidden = amount.hidden, original = amount.textContent;
+      const headers = [...table.querySelectorAll('thead th')];
+      try {
+        amount.hidden = false;
+        const samples = ['  9%    9.00 / 700.00 MB', ' 10%   70.00 / 700.00 MB', '100%  700.00 / 700.00 MB'];
+        const widths = samples.map(value => {
+          amount.textContent = value;
+          return headers.map(cell => cell.getBoundingClientRect().width);
+        });
+        stableProgressColumns = widths.every(sample => sample.every((width, index) => Math.abs(width - widths[0][index]) < 0.5));
+      } finally { amount.hidden = hidden; amount.textContent = original; }
+    }
+    const choose = row => { const i = row?.querySelector('input'); if (i && !i.disabled && !i.checked) { i.click(); changed.push(i); } };
+    choose(rows.find(r => r.dataset.kind === 'asset' && !r.querySelector('input').disabled));
+    preview.click(); await waitForDom(() => Boolean(details.textContent), { timeoutMs: 5000 });
+    featureReview = Boolean(details.textContent);
+    choose(rows.find(r => r.dataset.kind === 'connection')); choose(rows.find(r => r.dataset.kind === 'model'));
+    preview.click(); await waitForDom(() => Boolean(details.textContent), { timeoutMs: 5000 });
+    reviewed = !start.disabled;
+    for (const i of changed) if (i.checked) i.click();
+    invalidated = !start.disabled && !details.textContent;
   } finally {
-    changeBackend(originalBackend);
-    if (feature.checked !== originalFeature) feature.click();
-    if (wasOpen) previousTab?.click();
-    else document.querySelector('#settings-close').click();
+    for (const i of changed) if (i.checked) i.click();
+    if (wasOpen) previousTab?.click(); else document.querySelector('#settings-close').click();
   }
-  return { reviewed, incompatibleBlocked, invalidated, passed: reviewed && incompatibleBlocked && invalidated };
+  return { reviewed, invalidated, featureReview, tableVisible, stableProgressColumns,
+    passed: reviewed && invalidated && featureReview && tableVisible && stableProgressColumns };
 }

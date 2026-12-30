@@ -87,45 +87,63 @@ test('GPU 系列と容量見込みの絞り込みは取得候補の元の番号�
   ui.dispose();
 });
 
+import { curatedTextModels } from '../../src/domain/curated-text-models.js';
 import { connectInitialSetup } from '../../src/electron/initial-setup-ui.js';
-test('初期セットアップは取得確認と互換性検査の後だけ設定を変更する', async () => {
-  function element() {
-    return { value: '', checked: false, children: [], listeners: new Map(),
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; this.value = children[0]?.value ?? ''; },
-      querySelectorAll(selector) {
-        const inputs = this.children.map(child => child.children?.[0]).filter(Boolean);
-        return selector === 'input:checked' ? inputs.filter(input => input.checked) : inputs;
-      },
-      addEventListener(key, fn) { this.listeners.set(key, fn); },
-      removeEventListener(key) { this.listeners.delete(key); } };
+
+test('初期セットアップの表は独立した5列を表示する', async () => {
+  function element(tag = '') {
+    return { tag, value: '', checked: false, children: [], dataset: {}, listeners: new Map(), parentElement: {},
+      setAttribute(k,v) { this[k] = v; }, append(...c) { this.children.push(...c); },
+      replaceChildren(...c) { this.children = c; }, addEventListener(k,f) { this.listeners.set(k,f); },
+      removeEventListener(k) { this.listeners.delete(k); }, removeAttribute(k) { delete this[k]; } };
   }
-  const controls = new Map(['backend', 'model', 'features', 'preview', 'start', 'cancel', 'details', 'status', 'launch']
-    .map(key => [key, element()]));
-  const get = key => controls.get(key), click = key => get(key).listeners.get('click')();
+  const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-bar','launch','refresh'].map(k => [k, element()]));
   const calls = [];
-  get('backend').value = 'llama-cpp'; get('launch').checked = true;
-  const ui = connectInitialSetup({ document: {
-    querySelector: key => get(key.replace('#initial-setup-', '')),
-    createElement: () => element(), createTextNode: text => ({ text })
-  }, translate: key => key, onConfigured: async () => calls.push('refresh'), api: {
-    textModels: { list: async () => [{ file: 'Qwen3-4B-Q4_K_M.gguf', label: 'Qwen', bytes: 100, license: 'Apache-2.0' }],
-      catalogPreview: async () => ({ id: 'preview', sha256: 'hash', directory: '/models' }),
-      install: async input => { assert.deepEqual(input, { id: 'preview', select: true }); calls.push('model'); } },
+  let reportProgress;
+  const ui = connectInitialSetup({ document: { querySelector: k => controls.get(k.replace('#initial-setup-', '')), createElement: element },
+    translate: k => k, notify() {}, onConfigured: async () => {}, api: {
+    textModels: { list: async () => curatedTextModels,
+      catalogPreview: async () => ({ id: 'preview', sha256: 'hash' }), install: async () => calls.push('model') },
     initialSetup: { inspect: async () => ({ installed: true }), select: async id => calls.push(id) },
-    models: { startKoboldCpp: async () => { calls.push('start'); return { state: 'running' }; } },
-    managedMediaAssets: { status: async () => ({ installed: true }), registerModel: async () => calls.push('register') }
+    models: { getSettings: async () => ({ connection_profiles: [] }), listKoboldCppModelFiles: async () => [] },
+    managedMediaAssets: { status: async () => ({ installed: true }), onProgress: listener => { reportProgress = listener; return () => {}; } }
   } });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(get('start').disabled, true);
-  const feature = get('features').children.map(label => label.children[0]).find(input => input.value === 'transcription');
-  feature.checked = true;
-  await click('preview'); assert.equal(get('status').textContent, 'setup_kobold_required');
-  get('backend').value = 'koboldcpp';
-  await click('preview'); assert.match(get('details').textContent, /\/models/u);
-  assert.equal(get('start').disabled, false);
-  await click('start');
-  assert.deepEqual(calls, ['model', 'koboldcpp', 'register', 'start', 'refresh']);
-  assert.equal(get('status').textContent, 'setup_complete');
+  await new Promise(r => setImmediate(r));
+  const table = controls.get('features').children[0], headings = table.children[1].children[0].children;
+  assert.deepEqual(headings.slice(1).map(c => c.textContent), ['setup_column_name','setup_column_feature','setup_column_size','setup_column_status']);
+  const rows = table.children[2].children;
+  assert.ok(rows.every(r => r.children.length === 5 && !r.children.some(c => c.rowSpan)));
+  const input = r => r.children[0].children[0];
+  const initial = rows.slice(0, 3);
+  assert.ok([initial[0], initial[2]].every(r => input(r).checked && input(r).disabled));
+  assert.equal(input(initial[1]).checked, false);
+  assert.equal(input(initial[1]).disabled, false);
+  assert.deepEqual(initial.map(r => r.children[1].textContent), ['llama.cpp', 'KoboldCpp', 'gemma-4-12b-it-Q4_K_M.gguf']);
+  assert.equal(controls.get('start').disabled, false);
+  await controls.get('preview').listeners.get('click')();
+  assert.match(controls.get('details').textContent, /SHA-256/);
+  await controls.get('start').listeners.get('click')();
+  assert.deepEqual(calls, ['model', 'llama-cpp']);
+  const all = headings[0].children[0]; all.checked = true; all.listeners.get('change')();
+  assert.ok(table.children[2].children.filter(r => r.dataset.kind === 'asset').every(r => input(r).checked));
+  const asset = table.children[2].children.find(r => r.dataset.kind === 'asset');
+  const unrelated = table.children[2].children[0].children[4].children.find(c => c.className === 'setup-feature-state');
+  unrelated.textContent = 'unchanged';
+  const amount = asset.children[4].children.find(c => c.className === 'setup-feature-amount');
+  for (const bytes of [9e6, 10e6, 99e6, 100e6, 700e6]) {
+    reportProgress({ assetId: asset.dataset.id, phase: 'acquisition', bytes, total: 700e6 });
+    assert.equal(amount.hidden, false);
+    assert.match(amount.textContent, /700\.00 MB$/u);
+    assert.equal(unrelated.textContent, 'unchanged');
+  }
+  reportProgress({ assetId: asset.dataset.id, phase: 'acquisition', bytes: 999e6, total: 2e9 });
+  assert.match(amount.textContent, /2\.00 GB$/u);
+  reportProgress({ assetId: 'comfyui-nvidia', phase: 'acquisition', bytes: 350e6, total: 1970315900 });
+  const featureAmount = id => table.children[2].children.find(r => r.dataset.kind === 'feature' && r.dataset.id === id)
+    .children[4].children.find(c => c.className === 'setup-feature-amount').textContent;
+  assert.match(featureAmount('image-edit'), /^setup_progress_total /u);
+  assert.notEqual(featureAmount('image-edit'), featureAmount('video-ltx'));
+  reportProgress({ assetId: 'comfyui-nvidia', phase: 'complete' });
+  assert.equal(featureAmount('image-edit'), '');
   ui.dispose();
 });

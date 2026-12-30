@@ -131,24 +131,6 @@ export function createGuiBackgroundStore({ directory, fileSystem, platform, path
       }
       return id;
     },
-    async migrateLegacy(legacyDirectory) {
-      if (pathApi.resolve(legacyDirectory) === pathApi.resolve(directory)) return;
-      const marker = pathApi.join(directory, '.legacy-imported');
-      try { await fileSystem.lstat(marker); return; }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      let entries;
-      try { entries = await fileSystem.readdir(legacyDirectory, { withFileTypes: true }); }
-      catch (error) { if (error.code === 'ENOENT') return; throw error; }
-      for (const entry of entries) {
-        if (!entry.isFile() || !extensions.has(pathApi.extname(entry.name).toLowerCase())) continue;
-        const file = pathApi.join(legacyDirectory, entry.name);
-        try { await manage(file, folderId(file), '', entry.name.replace(/^[a-f0-9]{64}--/u, '')); }
-        catch (error) { if (error instanceof TypeError || ['ENOENT', 'EACCES', 'EPERM'].includes(error.code)) continue; throw error; }
-      }
-      await fileSystem.mkdir(directory, { recursive: true });
-      try { await fileSystem.writeFile(marker, '1', { flag: 'wx' }); }
-      catch (error) { if (error.code !== 'EEXIST') throw error; }
-    },
     async list(folders) { return [...await catalog(folders)].map(([id, entry]) => ({ id, name: entry.name,
       ...(entry.kind === 'video' ? { kind: 'video' } : {}) })); },
     async importFiles(files) {

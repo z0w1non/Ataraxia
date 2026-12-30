@@ -3,22 +3,7 @@ import { modelDirectoryKinds, resolveConfiguredModelPath } from './koboldcpp-mod
 export const isManagedKoboldCppFlag = name => ['model', 'host', 'port', 'contextsize', 'transcribemodel', 'whispermodel', 'embeddingsmodel',
   'routermode', 'autoswapmode', 'rpcmode'].includes(name.toLowerCase());
 
-function resolveModelFile(modelDirectory, configuredName, extensions, label, pathApi) {
-  if (typeof configuredName !== 'string' || !configuredName.trim()) throw new TypeError(`${label} model file is required.`);
-  if (pathApi.isAbsolute(configuredName)) {
-    throw new TypeError(`${label} model file must stay inside the configured model directory.`);
-  }
-  const root = pathApi.resolve(modelDirectory);
-  const target = pathApi.resolve(root, configuredName);
-  const relative = pathApi.relative(root, target);
-  if (!relative || relative === '..' || relative.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(relative)) {
-    throw new TypeError(`${label} model file must stay inside the configured model directory.`);
-  }
-  if (!extensions.includes(pathApi.extname(target).toLowerCase())) throw new TypeError(`${label} model file extension is unsupported.`);
-  return target;
-}
-
-export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirectory, pathApi } = {}) {
+export function createKoboldCppLaunchPlan({ settings, executablePath, pathApi } = {}) {
   if (!pathApi || typeof pathApi.isAbsolute !== 'function' || typeof pathApi.resolve !== 'function'
       || typeof pathApi.relative !== 'function' || typeof pathApi.extname !== 'function'
       || typeof pathApi.dirname !== 'function' || typeof pathApi.sep !== 'string' || !pathApi.sep) {
@@ -29,13 +14,9 @@ export function createKoboldCppLaunchPlan({ settings, executablePath, modelDirec
   if (typeof executablePath !== 'string' || !pathApi.isAbsolute(executablePath)) throw new TypeError('KoboldCpp executable path must be absolute.');
   const resolveFile = (kind, field, extensions) => {
     const directoryField = modelDirectoryKinds[kind].directories;
-    if (Object.hasOwn(settings.paths ?? {}, directoryField)) {
-      const file = resolveConfiguredModelPath(settings.paths[field], settings.paths[directoryField], pathApi);
-      if (!extensions.includes(pathApi.extname(file).toLowerCase())) throw new TypeError('Model file extension is unsupported.');
-      return file;
-    }
-    if (typeof modelDirectory !== 'string' || !pathApi.isAbsolute(modelDirectory)) throw new TypeError('KoboldCpp model directory must be absolute.');
-    return resolveModelFile(modelDirectory, settings.paths?.[field], extensions, field, pathApi);
+    const file = resolveConfiguredModelPath(settings.paths?.[field], settings.paths?.[directoryField], pathApi);
+    if (!extensions.includes(pathApi.extname(file).toLowerCase())) throw new TypeError('Model file extension is unsupported.');
+    return file;
   };
   const modelPath = resolveFile('main', 'model_file', ['.gguf']);
   const context = settings.request_parameters?.context_size;

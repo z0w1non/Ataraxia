@@ -288,7 +288,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
           ...(postUpscale.checked ? { upscale: { modelId: upscaleModel.value, scale: Number(upscaleScale.value) } } : {}) } } : {}),
         ...(() => {
           const selected = loraList?.read() ?? (e.lora.value ? [{ id: e.lora.value, strength: Number(e['lora-strength'].value) }] : []);
-          return selected.length > 1 ? { loras: selected } : selected.length ? { lora: selected[0] } : {};
+          return selected.length ? { loras: selected } : {};
         })(),
         ...(e.detailer.value ? { detailer: { id: e.detailer.value, confidence: Number(e['detailer-confidence'].value),
           denoise: Number(e['detailer-denoise'].value) } } : {}),
@@ -381,12 +381,8 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     }
     workflow.value = workflowId;
     e.count.value = '1';
-    if (loraList) loraList.set(item.loras ?? (item.lora ? [item.lora] : []));
-    else if (item.lora && ![...e.lora.options].some(option => option.value === item.lora.id)) {
-      const option = document.createElement('option'); option.value = item.lora.id; option.textContent = item.lora.id;
-      e.lora.append(option);
-    }
-    if (!loraList) { e.lora.value = item.lora?.id ?? ''; e['lora-strength'].value = String(item.lora?.strength ?? 1); }
+    if (loraList) loraList.set(item.loras ?? []);
+    if (!loraList) { e.lora.value = item.loras?.[0]?.id ?? ''; e['lora-strength'].value = String(item.loras?.[0]?.strength ?? 1); }
     e.detailer.value = item.detailer?.id ?? '';
     e['detailer-confidence'].value = String(item.detailer?.confidence ?? 0.35);
     e['detailer-denoise'].value = String(item.detailer?.denoise ?? 0.35);
@@ -416,7 +412,6 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   const onLora = () => controls();
   const onWorkflow = () => { pinnedWorkflow = null; controls(); };
   workflow.addEventListener('change', onWorkflow);
-  e.lora.addEventListener('change', onLora);
   e.detailer.addEventListener('change', onLora);
   e.series.addEventListener('change', onLora);
   e.control.addEventListener('change', onLora);
@@ -449,7 +444,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   retryJob.addEventListener('click', onRetryJob);
   cancelJob.addEventListener('click', onCancelJob);
   listeners.push(() => {
-    form.removeEventListener('submit', onSubmit); e.lora.removeEventListener('change', onLora);
+    form.removeEventListener('submit', onSubmit);
     e.detailer.removeEventListener('change', onLora);
     e.series.removeEventListener('change', onLora);
     e.control.removeEventListener('change', onLora); e['control-image'].removeEventListener('change', onLora); cancel.removeEventListener('click', onCancel);

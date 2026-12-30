@@ -811,7 +811,7 @@ test('snapshotがない再回答は作業ロールを再実行せず直接回答
       active_candidate_id: candidate.id, response_candidates: [candidate] }] }; },
     async addRequest(_project, _session, _body, options) {
       writes += 1;
-      assert.equal(options.preserveLegacyAnswer, true);
+      assert.equal(options.preserveLegacyAnswer, undefined);
       return { entries: [{ entry_id: 'request-1' }] };
     },
     async addAssistantReport() { return { entries: [] }; }, async updateRequestStatus() { writes += 1; },

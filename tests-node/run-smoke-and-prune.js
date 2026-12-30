@@ -21,7 +21,6 @@ const KOBOLDCPP_COMPLETION_SMOKE_TIMEOUT_MS = 10_000;
 const KOBOLDCPP_LOCAL_MODEL_SMOKE_TIMEOUT_MS = 540_000;
 const SAFE_STORAGE_SMOKE_TIMEOUT_MS = 10_000;
 const MODEL_COMPARISON_LOOPBACK_SMOKE_TIMEOUT_MS = 10_000;
-const LEGACY_PROJECT_MIGRATION_SMOKE_TIMEOUT_MS = 10_000;
 const PRUNE_TIMEOUT_MS = 2_500;
 const run = createSmokeChildRunner();
 
@@ -37,7 +36,7 @@ const allowedScripts = new Set([
   'run-electron-hidden-ui-smoke.js',
   'run-koboldcpp-process-smoke.js', 'run-koboldcpp-completion-smoke.js', 'run-workspace-embedding-loopback-smoke.js',
   'run-koboldcpp-local-model-smoke.js',
-  'run-legacy-project-migration-smoke.js', 'run-model-comparison-loopback-smoke.js',
+  'run-model-comparison-loopback-smoke.js',
   'run-electron-safe-storage-smoke.js',
 ]);
 const scriptName = process.argv[2];
@@ -45,7 +44,6 @@ if (!allowedScripts.has(scriptName)) throw new TypeError('Smoke script is not in
 
 const smokeTimeoutMs = scriptName === 'run-command-runner-smoke.js' ? COMMAND_RUNNER_SMOKE_TIMEOUT_MS
   : scriptName === 'run-node-cli-workflow-loopback-smoke.js' ? NODE_CLI_WORKFLOW_SMOKE_TIMEOUT_MS
-  : scriptName === 'run-legacy-project-migration-smoke.js' ? LEGACY_PROJECT_MIGRATION_SMOKE_TIMEOUT_MS
   : scriptName === 'run-koboldcpp-completion-smoke.js' ? KOBOLDCPP_COMPLETION_SMOKE_TIMEOUT_MS
   : scriptName === 'run-koboldcpp-local-model-smoke.js' ? KOBOLDCPP_LOCAL_MODEL_SMOKE_TIMEOUT_MS
   : scriptName === 'run-model-comparison-loopback-smoke.js' ? MODEL_COMPARISON_LOOPBACK_SMOKE_TIMEOUT_MS

@@ -1,20 +1,16 @@
-import { applyModelParameterPresetOperation, initializeModelParameterPresetCatalog,
-  migrateLegacyModelParameterPresets } from '../domain/model-parameter-presets.js';
+import { applyModelParameterPresetOperation, initializeModelParameterPresetCatalog } from '../domain/model-parameter-presets.js';
 import { convertExternalModelParameterPresets, validateReviewedExternalModelPresets } from '../domain/external-model-parameter-presets.js';
 
-export function createModelParameterPresetApplication({ settings, builtIns, userData, legacyPresetData, validateParameters,
+export function createModelParameterPresetApplication({ settings, builtIns, userData, validateParameters,
   saveUserData, saveSettings, createId, createReviewId, hashText } = {}) {
   if (!settings || !Array.isArray(builtIns) || typeof validateParameters !== 'function'
       || typeof saveUserData !== 'function' || typeof saveSettings !== 'function' || typeof createId !== 'function') {
     throw new TypeError('Model parameter preset application ports are incomplete.');
   }
   if (typeof hashText !== 'function') throw new TypeError('Model parameter preset application requires a SHA-256 port.');
-  const legacyMigration = migrateLegacyModelParameterPresets({ legacyPresetData, userData, builtIns, validateParameters });
   let state = initializeModelParameterPresetCatalog({ settings, builtIns,
-    userData: legacyMigration.userData, validateParameters });
-  const initialization = legacyMigration.changed
-    ? Promise.resolve().then(() => saveUserData(structuredClone(state.userData)))
-    : Promise.resolve();
+    userData, validateParameters });
+  const initialization = Promise.resolve();
   let queue = Promise.resolve();
   const pendingImports = new Map();
 

@@ -32,6 +32,7 @@ export const requestInterpretationSchema = {
   },
 };
 
+
 // 空の一覧を指す派生参照は成立しない。内容のある一覧との矛盾は検証へ残す。
 export function normalizeCoreInterpretationReferences(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;

@@ -9,12 +9,16 @@ const image = { type: 'image', settings: { modelId: 'sdxl-base-1', prompt: 'Land
 
 test('追加 LoRA 行は任意の順序と強度を復元し削除できる', () => {
   class Element {
-    constructor() { this.children = []; this.options = this.children; this.events = new Map(); this.value = ''; }
-    append(...items) { for (const item of items) { item.parent = this; this.children.push(item); } }
-    setAttribute() {}
+    children = []; events = new Map(); value = ''; attributes = {};
+    classList = { add() {}, remove() {} };
+    get options() { return this.children; }
+    append(...items) { for (const item of items) { item.remove(); item.parent = this; this.children.push(item); } }
+    replaceChildren() { for (const item of [...this.children]) item.remove(); }
+    before() {} after() {} focus() {}
+    setAttribute(key, value) { this.attributes[key] = value; }
     addEventListener(name, fn) { this.events.set(name, fn); }
     removeEventListener(name) { this.events.delete(name); }
-    remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+    remove() { if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; } }
   }
   const document = { createElement: () => new Element() };
   const primary = new Element(), strength = new Element(), add = new Element(), container = new Element();
@@ -24,10 +28,12 @@ test('追加 LoRA 行は任意の順序と強度を復元し削除できる', ()
   const values = models.map((model, index) => ({ id: model.id, strength: (index % 5 - 2) / 2 }));
   list.set(values);
   assert.deepEqual(list.read(), values);
-  container.children[0].children[2].events.get('click')();
-  assert.deepEqual(list.read(), [values[0], ...values.slice(2)]);
+  container.children[0].children[3].events.get('click')();
+  assert.deepEqual(list.read(), values.slice(1));
+  container.children[0].children[0].events.get('keydown')({ key: 'ArrowDown', preventDefault() {} });
+  assert.deepEqual(list.read(), [values[2], values[1], ...values.slice(3)]);
   add.events.get('click')();
-  assert.equal(container.children.length, 19);
+  assert.equal(container.children.length, 20);
   list.setBusy(true); assert.equal(add.disabled, true);
   list.dispose(); assert.equal(container.children.length, 0);
 });

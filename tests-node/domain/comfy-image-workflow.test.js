@@ -137,13 +137,13 @@ test('LoRAは検証済みの固定名と強度だけをモデルとCLIPへ接続
   const request = { prompt: 'synthetic', width: 64, height: 64, seed: 1, steps: 2, cfg: 5 };
   const options = { checkpoint: 'sample.safetensors', outputPrefix: 'ataraxia-1234567890123456' };
   const lora = { id: 'sample-lora', strength: 0.7, filename: 'a'.repeat(64) + '.safetensors' };
-  const graph = createComfyImageWorkflow({ ...request, lora: { id: lora.id, strength: lora.strength } }, { ...options, lora });
+  const graph = createComfyImageWorkflow({ ...request, loras: [{ id: lora.id, strength: lora.strength }] }, { ...options, loras: [lora] });
   assert.equal(graph['20'].class_type, 'LoraLoader');
   assert.deepEqual(graph['5'].inputs.model, ['20', 0]);
   assert.deepEqual(graph['2'].inputs.clip, ['20', 1]);
-  assert.throws(() => createComfyImageWorkflow({ ...request, lora }, { ...options, lora: { ...lora, filename: '../file.safetensors' } }));
-  assert.throws(() => createComfyImageWorkflow({ ...request, lora }, options));
-  assert.throws(() => createComfyImageWorkflow({ ...request, lora }, { ...options, lora: { ...lora, strength: 3 } }));
+  assert.throws(() => createComfyImageWorkflow({ ...request, loras: [lora] }, { ...options, loras: [{ ...lora, filename: '../file.safetensors' }] }));
+  assert.throws(() => createComfyImageWorkflow({ ...request, loras: [lora] }, options));
+  assert.throws(() => createComfyImageWorkflow({ ...request, loras: [lora] }, { ...options, loras: [{ ...lora, strength: 3 }] }));
 });
 
 test('ControlNetは検証済み資産と画像を条件接続し、不正な範囲とパスを拒否する', () => {
@@ -164,10 +164,10 @@ test('カスタム工程はLoRAとControlNetの接続と指紋を照合する', 
   const control = { id: 'sample-control', imageId: '12345678-1234-4234-8234-123456789abc', strength: 0.8,
     start: 0.1, end: 0.9, filename: 'b'.repeat(64) + '.safetensors',
     referenceName: 'ataraxia-input-12345678-1234-4234-8234-123456789abc.png' };
-  const graph = createComfyImageWorkflow({ prompt: 'sample', width: 64, height: 64, seed: 1, steps: 2, cfg: 5, lora, control },
-    { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456', lora, control });
+  const graph = createComfyImageWorkflow({ prompt: 'sample', width: 64, height: 64, seed: 1, steps: 2, cfg: 5, loras: [lora], control },
+    { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456', loras: [lora], control });
   assert.deepEqual(inspectImageWorkflow(graph).assets, {
-    lora: { sha256: 'a'.repeat(64), strength: 0.7 }, control: { sha256: 'b'.repeat(64), strength: 0.8, start: 0.1, end: 0.9 }
+    loras: [{ sha256: 'a'.repeat(64), strength: 0.7 }], control: { sha256: 'b'.repeat(64), strength: 0.8, start: 0.1, end: 0.9 }
   });
   const changed = structuredClone(graph); changed['20'].inputs.strength_clip = 2;
   assert.throws(() => inspectImageWorkflow(changed));

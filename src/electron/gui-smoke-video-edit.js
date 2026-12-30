@@ -16,8 +16,13 @@ export async function inspectVideoEditing() {
     const loraAdd = find('#video-generation-lora-add');
     const beforeLoras = loraList.children.length;
     loraAdd.click(); loraAdd.click();
-    const multipleLoras = loraList.children.length === beforeLoras + 2;
-    while (loraList.children.length > beforeLoras) loraList.lastElementChild.querySelector('button').click();
+    const multipleLoras = loraList.children.length === beforeLoras + 2
+      && [...loraList.children].every(row => row.querySelector('select') && row.querySelector('input')
+        && row.querySelector('[data-icon="trash"]') && row.querySelector('[data-icon="reorder"]'));
+    const firstRow = loraList.firstElementChild, lastRow = loraList.lastElementChild;
+    lastRow.querySelector('[data-icon="reorder"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    const reordered = loraList.lastElementChild !== lastRow && loraList.firstElementChild !== firstRow;
+    while (loraList.children.length > beforeLoras) loraList.lastElementChild.querySelector('[data-icon="trash"]').click();
     const generationRestore = find('#video-generation-reuse');
     const restoreInitiallyDisabled = Boolean(generationRestore?.checkVisibility() && generationRestore.disabled);
     const transform = find('#video-generation-transform');
@@ -96,7 +101,7 @@ export async function inspectVideoEditing() {
       imagePrompt.dispatchEvent(new Event('input', { bubbles: true }));
     }
     find('#video-edit-reveal').click();
-    const checks = { multipleLoras, restoreInitiallyDisabled, transformControls, lipSyncControls, generatedSubtitles, filtered,
+    const checks = { multipleLoras, reordered, restoreInitiallyDisabled, transformControls, lipSyncControls, generatedSubtitles, filtered,
       favorited, favoriteFiltered, cropVisible, saved, quality, drafted, imagePostprocess, imageComparisonControl };
     return Object.values(checks).every(Boolean) ? true : checks;
   } finally {

@@ -2100,6 +2100,7 @@ settingsDraftGroups = createSettingsDraftGroups({ document, controls: applicatio
       const value = control.dataset.configPath.split('.').reduce((current, key) => current?.[key], applicationConfig);
       setApplicationConfigControlValue(control, value);
     }
+    if (changes.some(change => change.path === 'gui.recent_sessions_max')) await refreshRecentSessions();
     if (changes.some(change => change.path === 'media_model_search_directories')) document.dispatchEvent(new Event('media-model-search-changed'));
   },
 });
@@ -5215,6 +5216,9 @@ function showKoboldCppStartupFailure(failure, backend = 'KoboldCpp') {
   if (Number.isSafeInteger(failure?.exitCode)) details.push([translate('終了コード'), failure.exitCode].join(': '));
   const knownLlamaValidation = backend === 'llama.cpp' && Object.hasOwn(llamaStartupValidationMessages, failure?.validationIssue);
   if (!knownLlamaValidation && reasons[failure?.reason]) details.push(translate(reasons[failure.reason]).replaceAll('KoboldCpp', backend));
+  if (failure?.validationIssue === 'MODEL_FILE_MISSING') {
+    details.push(translate('設定の初期セットアップで生成モデルを取得するか、モデル管理で存在するGGUFファイルを選択してください。'));
+  }
   if (Number.isSafeInteger(failure?.windowsStatus) && failure.windowsStatus >= 0xc0000000 && failure.windowsStatus <= 0xffffffff) {
     details.push([translate('Windows終了状態'), '0x' + failure.windowsStatus.toString(16).toUpperCase()].join(': '));
   }
@@ -8394,7 +8398,8 @@ const openApiSettingsEditor = connectTextCatalogEditor({
 });
 const disposeMcpUi = await initializeMcpSettingsUi(document, window.ataraxia, localizedUi.translate, reactRuntime, mcpSettingsEditor);
 const disposeOpenApiUi = await initializeOpenApiUi(document, window.ataraxia, localizedUi.translate, reactRuntime, openApiSettingsEditor);
-initializeLanWebUi(document, window.ataraxia.lanWeb, localizedUi.translate, message => operationToast.notify(message));
+initializeLanWebUi(document, window.ataraxia.lanWeb, localizedUi.translate, message => operationToast.notify(message),
+  key => formatUiTranslation(localeData.targetLocale, key));
 const capacityNumberFormat = new Intl.NumberFormat(localeData.language, { maximumFractionDigits: 2 });
 const mediaCapacityCheck = document.querySelector('#media-capacity-check');
 const mediaCapacityUi = connectMediaCapacityDiagnostics({
@@ -8415,10 +8420,15 @@ window.addEventListener('pagehide', managedMediaUi.dispose, { once: true });
 const mediaCatalogUi = connectMediaModelCatalog({ document, api: window.ataraxia.mediaModels, assets: window.ataraxia.managedMediaAssets,
   format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
 const initialSetupUi = connectInitialSetup({ document, api: window.ataraxia,
+  notify: message => operationToast.notify(message),
   translate: key => formatUiTranslation(localeData.targetLocale, key),
-  onConfigured: async () => {
+  onConfigured: async mode => {
     const settings = await window.ataraxia.models.getSettings();
-    renderModelSettings(settings);
+    if (mode === 'features') {
+      modelSettingsSnapshot = settings;
+      renderModelDirectories(settings);
+      renderModelSelectionStatuses(settings);
+    } else renderModelSettings(settings);
     await refreshKoboldCppModelInventory(settings);
   } });
 window.addEventListener('pagehide', initialSetupUi.dispose, { once: true });

@@ -135,7 +135,10 @@ contextBridge.exposeInMainWorld(
       }),
     initialSetup: Object.freeze({
       inspect: backend => ipcRenderer.invoke('ataraxia:initial-setup:inspect', backend),
-      select: backend => ipcRenderer.invoke('ataraxia:initial-setup:select', backend),
+      quote: backend => ipcRenderer.invoke('ataraxia:initial-setup:quote', backend),
+      select: (backend, profileId) => profileId === undefined
+        ? ipcRenderer.invoke('ataraxia:initial-setup:select', backend)
+        : ipcRenderer.invoke('ataraxia:initial-setup:select', backend, profileId),
     }),
     textModels: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:text-models:list'),
@@ -171,6 +174,7 @@ contextBridge.exposeInMainWorld(
       repair: id => ipcRenderer.invoke('ataraxia:media-assets:repair', id),
       install: (resumeId, id, token) => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId, id, token),
       cancel: token => ipcRenderer.invoke('ataraxia:media-assets:cancel', token),
+      cancelAsset: id => ipcRenderer.invoke('ataraxia:media-assets:cancel-asset', id),
       onProgress: listener => {
         const handler = (_event, progress) => listener(progress);
         ipcRenderer.on('ataraxia:media-assets:progress', handler);

@@ -5,9 +5,8 @@ export async function loadMediaPages(readPage) {
   let offset = 0;
   for (;;) {
     const page = await readPage(offset);
-    // テスト用または旧形式の一覧は一括結果として扱う。
-    const items = Array.isArray(page) && offset === 0 ? page : page?.records;
-    const next = Array.isArray(page) ? null : page?.nextOffset;
+    const items = page?.records;
+    const next = page?.nextOffset;
     if (!Array.isArray(items) || (next !== null && (!Number.isSafeInteger(next) || next <= offset || next > 100000))) {
       throw new Error('Invalid media page.');
     }

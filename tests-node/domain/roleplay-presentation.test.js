@@ -5,6 +5,23 @@ import { assertRoleplayFormat, assertRoleplayFormatEvidence, assertRoleplayForma
 const schema = { type: 'object', additionalProperties: false, required: ['result', 'role_text', 'response_text'],
   properties: { result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' } } };
 
+test('書式解釈を復旧できない場合も生成側の囲みを二重に描画しない', () => {
+  const value = { result: '完了', role_text: '案内', presentation: { separator: '\n', segments: [
+    { kind: 'dialogue', prefix: '「', suffix: '」', text: '「こちらです。」' },
+    { kind: 'narration', prefix: '*', suffix: '*', text: '*指す*' },
+  ] } };
+  assert.equal(normalizeRoleplayPresentation(value, schema).response_text, '「こちらです。」\n*指す*');
+});
+
+test('順序契約の種類数が不正なら描画前に拒否する', () => {
+  const format = { dialogue_template: '{text}', narration_template: '{text}', dialogue_policy: 'required',
+    narration_policy: 'optional', separator: '\n' };
+  for (const order of [{ mode: 'free', kinds: ['dialogue'] }, { mode: 'first', kinds: [] },
+    { mode: 'ends', kinds: ['dialogue'] }, { mode: 'grouped', kinds: ['dialogue'] }]) {
+    assert.throws(() => assertRoleplayFormat({ ...format, order }), { code: 'ROLEPLAY_FORMAT_INVALID' });
+  }
+});
+
 test('書式の引用は選択元の実在する範囲に限定し区間の区切りと混同しない', () => {
   const sources = createRoleplayFormatSources({ current: '台詞を「」で囲む。区間は「|」で区切る。' });
   const selected = { source_id: 'P1', quote: '台詞を「」で囲む。' };
@@ -42,11 +59,16 @@ test('書式の区切りは適用元の引用と一致し、指定された並�
   assert.throws(() => assertRoleplayFormatEvidence({ ...parts, dialogue_prefix: '', dialogue_suffix: '' }, evidence, context));
   assert.throws(() => assertRoleplayFormatEvidence(parts, { ...evidence, dialogue: { ...evidence.dialogue, quote: '架空の指定「」' } }, context));
   const format = compileRoleplayFormat(parts);
-  const value = { result: 'ok', role_text: '案内', presentation: { segments: [
-    { kind: 'dialogue', text: 'こちらです。' }, { kind: 'narration', text: '示す' }] } };
-  assert.throws(() => normalizeRoleplayPresentation(value, schema, format), { code: 'ROLEPLAY_ORDER_INVALID' });
-  assert.equal(normalizeRoleplayPresentation({ ...value, presentation: { segments: [...value.presentation.segments].reverse() } }, schema, format).response_text,
+  const value = { result: 'ok', role_text: '案内', presentation: { segments: ['示す', 'こちらです。'] } };
+  const segmentsSchema = createRoleplayPresentationSchema(schema, format).properties.presentation.properties.segments;
+  assert.equal(segmentsSchema.minItems, 2);
+  assert.equal(segmentsSchema.maxItems, 2);
+  assert.equal(segmentsSchema.items.type, 'string');
+  assert.throws(() => normalizeRoleplayPresentation({ ...value, presentation: { segments: ['示す'] } }, schema, format));
+  let segments;
+  assert.equal(normalizeRoleplayPresentation(value, schema, format, value => { segments = value; }).response_text,
     '*示す*\n「こちらです。」');
+  assert.deepEqual(segments.map(segment => segment.kind), ['narration', 'dialogue']);
 });
 
 test('順序制約は開始、終了、まとまり、厳密な並びを区別する', () => {

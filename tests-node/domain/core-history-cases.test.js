@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coreHistoryCases, coreLongHistoryCases } from '../../scripts/core-history-cases.js';
+import { checkCoreAnswerFacts } from '../../scripts/core-answer-quality-cases.js';
+
+test('長い履歴の照合は訂正後の事実と未回答を区別する', () => {
+  const cases = coreLongHistoryCases();
+  const check = (index, answer) => checkCoreAnswerFacts(answer, cases[index].factChecks.checks, cases[index].factChecks.allowedNumbers);
+  assert.equal(check(0, '3.1リットルです。'), true);
+  assert.equal(check(0, '2.4リットルです。'), false);
+  assert.equal(check(1, '合計13は不合格、件数3は合格です。'), true);
+  assert.equal(check(2, '桟橋Bへお進みください。'), true);
+  assert.equal(check(3, null), null);
+});
+
+test('履歴の対ケースは異なる正解を照合し、履歴中の誤答を正解扱いしない', () => {
+  const cases = coreHistoryCases('confirm');
+  const first = cases.find(item => item.key === 'history:confirm:reference:12');
+  const second = cases.find(item => item.key === 'history:confirm:reference:13');
+  const correction = cases.find(item => item.key === 'history:confirm:reference:25');
+  const score = (item, answer) => checkCoreAnswerFacts(answer, item.factChecks.checks, item.factChecks.allowedNumbers);
+  assert.equal(score(first, '30ページ'), true);
+  assert.equal(score(first, '90ページの3分の1は30ページです。'), true);
+  assert.equal(score(second, '30ページ'), false);
+  assert.equal(score(second, '25ページ'), true);
+  assert.equal(score(correction, '56です。'), false);
+  assert.equal(score(correction, '63です。'), true);
+  assert.equal(score(correction, null), null);
+});
 
 test('長い履歴の評価は訂正、検証条件、役柄を離れた発言から参照する', () => {
   const cases = coreLongHistoryCases();

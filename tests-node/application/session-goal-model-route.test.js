@@ -11,7 +11,7 @@ import { createSessionGoalControlExecutionApplication } from '../../src/applicat
 function fixture() {
   let time = 0;
   const application = { workflow_budget: { enabled: true, max_model_calls: 3, max_generated_tokens: 100, max_elapsed_ms: 1000 } };
-  const settings = { server: { host: 'localhost', port: 5001, generate_path: '/v1/chat/completions' } };
+  const settings = { active_connection_profile_id: 'test', connection_profiles: [{ id: 'test', local_backend: 'koboldcpp', protocol: 'koboldcpp', host: 'localhost', port: 5001, generate_path: '/v1/chat/completions' }] };
   const app = createSessionGoalModelRouteApplication({ getCompletionConfig: () => createModelCompletionConfig(application, settings),
     getWorkflowBudgetSettings: () => application.workflow_budget,
     monotonicNow: () => time, hashText: text => createHash('sha256').update(text).digest('hex') });
@@ -47,7 +47,7 @@ test('欠落、失効、設定変更、予算不足、送信中の引継ぎを�
   await assert.rejects(f.app.takeWorkflowBudgetUsage(f.input), { code: 'GOAL_MODEL_ROUTE_BUDGET' });
   route.modelBudget.finish(request, {});
   assert.equal(await f.app.checkRequestBudget(f.input), false);
-  f.settings.server.port = 5002;
+  f.settings.connection_profiles[0].port = 5002;
   await assert.rejects(f.app.resolveModel(f.input), { code: 'GOAL_MODEL_ROUTE_STALE' });
   await assert.rejects(f.app.resolveModel({ ...f.input, roleId: 'executor' }), { code: 'GOAL_MODEL_ROUTE_ROLE' });
   const controller = new AbortController(); controller.abort();

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { inspectApplicationConfiguration } from '../../src/electron/gui-smoke-application-configuration.js';
 import { createGuiObservedWait, waitForGuiSmokeState } from '../../src/electron/gui-smoke-state-wait.js';
+import { settingsDraftGroup } from '../../src/electron/settings-draft-groups.js';
 
 // 設定画面の操作と保存境界だけを再現し、実際のスモーク関数を実行する。
 function settingsHarness({ corruptReset = false } = {}) {
@@ -16,12 +17,12 @@ function settingsHarness({ corruptReset = false } = {}) {
     ['stream-fade', true], ['stream-interval', 20], ['stream-fade-duration', 120],
   ];
   const state = { api_type: 'openai', model_storage_directory: '', koboldcpp: { startup_parameters: [] }, gui: {} };
-  const nodes = new Map(), events = [], submissions = [];
+  const nodes = new Map(), events = [], submissions = [], rows = [];
   let reads = 0;
-  const document = { activeElement: null, getElementById: (id) => nodes.get(id),
+  const document = { activeElement: null, querySelectorAll: () => rows, getElementById: (id) => nodes.get(id),
     querySelector: (selector) => nodes.get(selector.slice(1)) };
   const add = (id, extra = {}) => {
-    const node = { id, value: '', disabled: false, parentElement: null,
+    const node = { id, value: '', disabled: false, parentElement: null, validity: { valid: true },
       getClientRects: () => [1], getAttribute: () => null, matches: () => true, closest: () => null,
       click() {}, dispatchEvent() {}, ...extra };
     nodes.set(id, node);
@@ -41,6 +42,7 @@ function settingsHarness({ corruptReset = false } = {}) {
     node.options = ['Japanese', 'English'].map((language) => ({ value: language, textContent: language }));
     node.dispatchEvent = (event) => {
       if (event.type !== 'change') return;
+      if (node.dataset.settingsDraftGroup) return;
       events.push(id);
       submissions.push({ id, value: node.value });
       const value = node.type === 'checkbox' ? node.checked : node.type === 'number' ? Number(node.value) : node.value;
@@ -95,6 +97,70 @@ function settingsHarness({ corruptReset = false } = {}) {
     }
   };
   add('startup-parameter-save', { click() { parameters.dispatchEvent(new Event('change')); } });
+  const groupStatuses = new Map();
+  for (const node of [...nodes.values()].filter(item => item.dataset?.configPath || item === parameters || item === storage)) {
+    if (!node.dataset) node.dataset = {};
+    const path = node.dataset.configPath ?? (node === parameters ? 'koboldcpp.startup_parameters' : 'model_storage_directory');
+    const group = settingsDraftGroup(path, node.type ?? 'text');
+    if (!group) continue;
+    node.dataset.settingsDraftGroup = group;
+    if (!groupStatuses.has(group)) groupStatuses.set(group, { textContent: '' });
+    const status = groupStatuses.get(group);
+    const getValue = () => path.split('.').reduce((value, key) => value?.[key], state);
+    const restore = () => {
+      const value = getValue();
+      if (node.type === 'checkbox') node.checked = value;
+      else node.value = node === parameters ? JSON.stringify(value, null, 2) : String(value ?? '');
+      node.validity.valid = true;
+    };
+    const commit = () => {
+      let value;
+      if (node === parameters) { events.push(node.id); submissions.push({ id: node.id, value: node.value }); }
+      try { value = node === parameters ? JSON.parse(node.value) : node.type === 'checkbox' ? node.checked
+        : node.type === 'number' ? Number(node.value) : node.value; } catch { status.textContent = '失敗'; return; }
+      if (JSON.stringify(value) === JSON.stringify(getValue())) return;
+      if (node !== parameters) { events.push(node.id); submissions.push({ id: node.id, value: node.value }); }
+      node.validity.valid = !(value === '../synthetic' || node.id === 'config-json-indent' && value === 9
+        || node.id === 'config-stream-interval' && value === 11 || node.id === 'config-stream-fade-duration' && value === 51);
+      if (!node.validity.valid || node === parameters && value[0]?.name === 'model') { status.textContent = '失敗'; return; }
+      const keys = path.split('.'); const key = keys.pop();
+      const target = keys.reduce((object, part) => object[part] ??= {}, state);
+      target[key] = value; status.textContent = '保存';
+    };
+    rows.push({ dataset: { settingsDraftGroup: group }, querySelector: () => status,
+      querySelectorAll: () => [{ click: commit }, { click: restore }] });
+  }
+  for (const id of new Set(rows.map(row => row.dataset.settingsDraftGroup))) {
+    const members = rows.filter(row => row.dataset.settingsDraftGroup === id);
+    if (members.length < 2) continue;
+    const first = members[0];
+    const originalActions = first.querySelectorAll();
+    first.querySelectorAll = () => [0, 1].map(index => ({ click() {
+      for (const member of members) if (member !== first) member.querySelectorAll()[index].click();
+      originalActions[index].click();
+    } }));
+  }
+  const unsaved = add('settings-unsaved-dialog', { open: false });
+  add('settings-panel', { hidden: false });
+  const closeListeners = [];
+  unsaved.addEventListener = (name, fn) => { if (name === 'close') closeListeners.push(fn); };
+  const appTab = add('settings-tab-application', { selected: true });
+  const displayTab = add('settings-tab-display', { selected: false });
+  let pendingTab;
+  for (const tab of [appTab, displayTab]) {
+    tab.getAttribute = () => String(tab.selected);
+    tab.click = () => {
+      if (nodes.get('config-project-name').value !== state.project_name) { unsaved.open = true; pendingTab = tab; return; }
+      appTab.selected = tab === appTab; displayTab.selected = tab === displayTab;
+    };
+  }
+  for (const action of ['cancel', 'discard', 'save']) add('settings-unsaved-' + action, { click() {
+    const row = rows.find(item => item.dataset.settingsDraftGroup === 'project_name');
+    if (action === 'discard') row.querySelectorAll()[1].click();
+    if (action === 'save') row.querySelectorAll()[0].click();
+    if (action !== 'cancel') { appTab.selected = pendingTab === appTab; displayTab.selected = pendingTab === displayTab; }
+    unsaved.open = false; closeListeners.splice(0).forEach(fn => fn());
+  } });
   const window = { ataraxia: { configuration: {
     get: async () => { reads++; return structuredClone(state); }, getDefault: async () => 'DefaultProject',
     set: async (id, value) => { submissions.push({ id, value }); throw new TypeError('Invalid API type'); },
@@ -122,7 +188,7 @@ test('設定スモークは保存と復元、初期化取消、不正入力の�
   assert.equal(result.fields.find((field) => field.id === 'config-project-name').rejected, true);
   assert.equal(result.fields.find((field) => field.id === 'koboldcpp-startup-parameters').rejected, true);
   assert.deepEqual(harness.state, before);
-  assert.ok(harness.reads() <= 67, '保存先の選択と復元以外の不要な再読取を増やさない');
+  assert.ok(harness.reads() <= 75, '保存・復元と画面移動の確認以外の不要な再読取を増やさない');
   assert.equal(harness.events.filter((id) => id === 'koboldcpp-startup-parameters').length, 2);
   for (const id of ['config-project-name', 'config-resources-user']) {
     assert.ok(harness.submissions.some((entry) => entry.id === id && entry.value === '../synthetic'));

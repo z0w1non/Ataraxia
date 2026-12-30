@@ -1,4 +1,4 @@
-const settingsPages = ['application', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
+const settingsPages = ['application', 'features', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
 
 export function shouldRunFullSettingsLayoutAudit(environment) {
   return environment?.ATARAXIA_FULL_LAYOUT_AUDIT === '1';

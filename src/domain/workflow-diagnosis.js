@@ -1,15 +1,14 @@
 const failureEvents = new Set([
-  'workflow-run-failed', 'workflow-role-failed', 'agent_runner_failed',
-  'agent_role_invocation_failed', 'core_workflow_install_failed', 'gui_run_action_failed',
+  'workflow-run-failed', 'workflow-role-failed', 'core_workflow_install_failed', 'gui_run_action_failed',
 ]);
-const startedEvents = new Set(['workflow-role-started', 'agent_role_invocation_started']);
-const completedEvents = new Set(['workflow-role-completed', 'agent_role_invocation_completed']);
+const startedEvents = new Set(['workflow-role-started']);
+const completedEvents = new Set(['workflow-role-completed']);
 
 function invalid(message) {
   return Object.assign(new TypeError(message), { code: 'WORKFLOW_DIAGNOSIS_NO_EVENTS' });
 }
 
-function timestamp(record) { return record.timestamp ?? record.timestamp_utc ?? ''; }
+function timestamp(record) { return record.timestamp ?? ''; }
 function compareTimestamps(left, right) {
   const leftValue = timestamp(left); const rightValue = timestamp(right);
   const leftEpoch = Date.parse(leftValue); const rightEpoch = Date.parse(rightValue);
@@ -18,29 +17,6 @@ function compareTimestamps(left, right) {
 }
 function processId(record) { return Number.isSafeInteger(record.process_id) ? record.process_id : 0; }
 function eventData(record) { return record.data && typeof record.data === 'object' && !Array.isArray(record.data) ? record.data : record; }
-
-function selectLegacyRun(events) {
-  const requests = events.filter((record) => record.event === 'gui_request_received').sort(compareTimestamps);
-  if (requests.length) {
-    const request = requests.at(-1);
-    const requestTime = timestamp(request);
-    const guiPid = processId(request);
-    const requestEvents = events.filter((record) => timestamp(record) >= requestTime && processId(record) === guiPid);
-    const agentStart = requestEvents.find((record) => record.event === 'gui_agent_process_started');
-    const agentPid = Number.isSafeInteger(eventData(agentStart ?? {}).process_id) ? eventData(agentStart).process_id : 0;
-    const selected = events.filter((record) => timestamp(record) >= requestTime
-      && (processId(record) === guiPid || (agentPid > 0 && processId(record) === agentPid)));
-    return { events: selected, started: requestTime, guiPid, agentPid };
-  }
-  const starts = events.filter((record) => record.event === 'agent_runner_started').sort(compareTimestamps);
-  if (starts.length) {
-    const start = starts.at(-1);
-    const started = timestamp(start);
-    const pid = processId(start);
-    return { events: events.filter((record) => timestamp(record) >= started && processId(record) === pid), started, guiPid: 0, agentPid: pid };
-  }
-  return { events: [...events].sort(compareTimestamps), started: '', guiPid: 0, agentPid: 0 };
-}
 
 function safeFailure(record) {
   const data = eventData(record);
@@ -185,25 +161,19 @@ export function diagnoseWorkflowLog(text, { logPath = '' } = {}) {
     agentPid = guiPid;
     selected = events.filter((record) => record.workflow_run_id === workflowRunId);
   } else {
-    const legacy = selectLegacyRun(events);
-    selected = legacy.events;
-    runStartedUtc = legacy.started;
-    guiPid = legacy.guiPid;
-    agentPid = legacy.agentPid;
+    throw invalid('有効なワークフロー実行イベントがありません。');
   }
-  if (!selected.some((record) => record.event === 'workflow-run-started' || record.event === 'agent_runner_started'
-      || record.event === 'gui_agent_process_started' || startedEvents.has(record.event))) {
+  if (!selected.some((record) => record.event === 'workflow-run-started')) {
     throw invalid('有効なワークフロー実行イベントがありません。');
   }
 
   const failed = selected.filter((record) => failureEvents.has(record.event)).at(-1) ?? null;
-  const finished = selected.filter((record) => record.event === 'agent_runner_finished' || record.event === 'workflow-run-completed').at(-1) ?? null;
+  const finished = selected.filter((record) => record.event === 'workflow-run-completed').at(-1) ?? null;
   const rolesStarted = selected.filter((record) => startedEvents.has(record.event))
     .map((record) => eventData(record).role).filter((role) => typeof role === 'string');
   const rolesCompleted = selected.filter((record) => completedEvents.has(record.event))
     .map((record) => eventData(record).role).filter((role) => typeof role === 'string');
-  const hasRun = selected.some((record) => record.event === 'workflow-run-started' || record.event === 'agent_runner_started'
-    || record.event === 'gui_agent_process_started' || startedEvents.has(record.event));
+  const hasRun = true;
   const failure = failed ? safeFailure(failed) : null;
   let summary = hasRun ? '実行エラーは記録されていません。' : 'エージェント実行イベントが見つかりません。';
   if (failure) summary = `実行中にエラーが記録されています: ${failure.error_code || failure.exception_type || failure.event}`;

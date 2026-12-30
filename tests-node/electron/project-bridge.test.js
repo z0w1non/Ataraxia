@@ -426,9 +426,11 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
   assert.equal(Object.keys(bridge).join(','), 'conversationMedia,lanWeb,agentMedia,videoGeneration,mixedMediaGoal,remoteMedia,mediaComposition,audioGallery,videoEdit,music,audioMix,speech,generatedImages,initialSetup,textModels,mediaModels,managedMediaAssets,agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporarySession,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
-  assert.deepEqual(Object.keys(bridge.initialSetup), ['inspect', 'select']);
+  assert.deepEqual(Object.keys(bridge.initialSetup), ['inspect', 'quote', 'select']);
   await bridge.initialSetup.inspect('llama-cpp');
   assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:inspect', 'llama-cpp']);
+  await bridge.initialSetup.quote('llama-cpp');
+  assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:quote', 'llama-cpp']);
   await bridge.initialSetup.select('koboldcpp');
   assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:select', 'koboldcpp']);
   assert.deepEqual(Object.keys(bridge.textModels), ['list', 'recommend', 'preview', 'catalogPreview', 'install', 'cancel', 'link', 'onProgress']);
@@ -527,7 +529,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.mediaModels), ['list', 'files', 'select', 'copy', 'move', 'removeLocation', 'register', 'unregister']);
   await bridge.mediaModels.files();
   assert.deepEqual(calls.at(-1), ['ataraxia:media-models:files']);
-  assert.deepEqual(Object.keys(bridge.managedMediaAssets), ['backendStatus', 'backendAction', 'status', 'registerModel', 'repair', 'install', 'cancel', 'onProgress']);
+  assert.deepEqual(Object.keys(bridge.managedMediaAssets), ['backendStatus', 'backendAction', 'status', 'registerModel', 'repair', 'install', 'cancel', 'cancelAsset', 'onProgress']);
+  await bridge.managedMediaAssets.cancelAsset('sdxl-base-1');
+  assert.deepEqual(calls.at(-1), ['ataraxia:media-assets:cancel-asset', 'sdxl-base-1']);
   await bridge.managedMediaAssets.registerModel('kobold-whisper-small-q5');
   assert.deepEqual(calls.at(-1), ['ataraxia:media-assets:register', 'kobold-whisper-small-q5']);
   await bridge.managedMediaAssets.backendStatus();
@@ -561,7 +565,9 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(Object.keys(bridge.responseRefinements), ['get', 'set']);
   assert.equal(await bridge.responseRefinements.get('Research'), 'Research');
   assert.equal(await bridge.responseRefinements.set('Research', []), 'Research');
-  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'applyChanges', 'applyExplicit', 'changeHistory', 'restoreChanges', 'set', 'chooseMediaModelDirectory', 'getLocation', 'reset', 'resetBackendExecution', 'openDataDirectory', 'openRelatedDirectory']);
+  assert.deepEqual(Object.keys(bridge.configuration), ['get', 'getDefault', 'searchReferences', 'applyChanges', 'applyExplicit', 'changeHistory', 'restoreChanges', 'set', 'setMany', 'chooseMediaModelDirectory', 'getLocation', 'reset', 'resetBackendExecution', 'openDataDirectory', 'openRelatedDirectory']);
+  await bridge.configuration.setMany([{ path: 'gui.auto_scroll', value: false }]);
+  assert.deepEqual(calls.at(-1), ['ataraxia:application-config:set-many', [{ path: 'gui.auto_scroll', value: false }]]);
   await bridge.configuration.getLocation();
   assert.deepEqual(calls.at(-1), ['ataraxia:application-config:location']);
   await bridge.configuration.chooseMediaModelDirectory();

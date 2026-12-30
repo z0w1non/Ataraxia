@@ -938,7 +938,9 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
     if (structuredRoleplay) {
       systemPrompt += '\n# Structured roleplay output\n'
         + 'Return presentation instead of response_text. Write the scene as ordered segments. '
-        + 'For each segment choose its kind and put its plain content in text. '
+        + (roleplayFormat?.order?.mode === 'exact'
+          ? 'Return one plain text string per entry in roleplay_format.order.kinds, in the same order. The application assigns each kind by position. '
+          : 'For each segment choose its kind and put its plain content in text. ')
         + 'The segments array is the actual reading order. Follow any requested beginning, ending, '
         + 'or sequence of dialogue and narration. Keep successive segments of the same kind together '
         + 'only when the request permits it. Do not add segments solely to alternate kinds. '
@@ -947,7 +949,10 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         + 'When the request asks for an action or description, include a narration segment describing that action in the scene.';
       if (roleplayFormat) {
         systemPrompt += '\nThe application applies the separately interpreted delimiters and separator. '
-          + 'Return only kind and plain text in each segment. Do not put dialogue or narration delimiters in text. '
+          + (roleplayFormat.order?.mode === 'exact'
+            ? 'Return strings in segments, without kind fields. '
+            : 'Return only kind and plain text in each segment. ')
+          + 'Do not put dialogue or narration delimiters in text. '
           + 'Write all segment text in the configured user output language, even if the character or history uses another language. '
           + 'Use the voice and segment policies in the presentation format data. '
           + 'Follow the segment order in roleplay_format.order when its mode is not free. '
@@ -1466,9 +1471,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
           result.result = result.response_text.trim();
         }
         candidateResult = structuredClone(result);
-        const legacyVerifierEvidence = role.id === 'verifier' && Array.isArray(result.evidence)
-          && outputSchema.properties?.evidence?.type === 'object';
-        if (!sectionRepair && !evaluationRepair) assertJsonSchema(result, legacyVerifierEvidence ? role.output_schema : outputSchema);
+        if (!sectionRepair && !evaluationRepair) assertJsonSchema(result, outputSchema);
         if (role.id === 'verifier') {
           result = normalizeVerifierCriterionEvidence(result);
           assertJsonSchema(result, role.output_schema);
@@ -1521,10 +1524,12 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         if (qualityPlan) {
           reviewingAnswer = true;
           const response_text = await reviewAndRepairAnswer({ executeRole, answer: result.response_text, initialSegments: roleplaySegments,
+            roleplayFormat,
             request: qualityRequest, plan: qualityPlan, config, conversationMessages, evidence: qualityEvidence,
             modelBudget, signal, onPromptInspectionEvent, onValidationRejection, onModelRetry, onModelTiming, onContextUsage, onAnswerQuality });
           result = { ...result, response_text };
           assertJsonSchema(result, outputSchema);
+          assertUserVisibleLanguage(result, projectedInput.user_output_language, role.id);
           if (!isMarkdownCodeSyntaxComplete(response_text)) throw new TypeError('Repaired answer contains incomplete Markdown code syntax.');
           await validateOutput(structuredClone(result), structuredClone(role));
           if (validateResult) {

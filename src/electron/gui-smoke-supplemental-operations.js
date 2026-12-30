@@ -344,6 +344,18 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       tab.click();
       const content = document.querySelector('#settings-page-' + page);
       let disclosure = Boolean(content?.querySelector('[data-static-group] > h3'));
+      if (page === 'features') {
+        await waitFor(() => content?.querySelectorAll('#initial-setup-features tbody tr').length >= 3, 'required setup rows');
+        const rows = [...content.querySelectorAll('#initial-setup-features tbody tr')].slice(0, 3);
+        disclosure = Boolean(content?.querySelector('#initial-setup-features')
+          && content.querySelector('#initial-setup-start')
+          && !content.querySelector('#initial-setup-features')?.closest('details')
+          && !content.querySelector('#initial-setup-start').disabled
+          && rows.every(row => {
+            const input = row.querySelector('input[type="checkbox"]');
+            return input?.checked && input.disabled;
+          }));
+      }
       if (page === 'lan-web') {
         const groups = [...content.querySelectorAll('details.ui-disclosure')];
         disclosure = groups.length === 2 && groups.every(group => {
@@ -487,7 +499,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
 }
 
 export function assessGuiSettingsNavigation(result) {
-  const expected = ['application', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
+  const expected = ['application', 'features', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
   return result?.restored === true && result.closed === true && result.searchGroupTransparent === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true

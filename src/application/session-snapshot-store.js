@@ -34,7 +34,6 @@ export function createSessionSnapshotStore({
       || typeof paths?.resolveProjectPathFromSession !== 'function'
       || typeof paths?.resolveProjectSettingsPathFromSession !== 'function'
       || typeof paths?.pathsEqual !== 'function'
-      || typeof paths?.normalizeLegacySessionWorkspace !== 'function'
       || typeof paths?.resolveWorkspaceFilePath !== 'function'
       || typeof paths?.resolveSnapshotBlobDirectory !== 'function'
       || typeof paths?.resolveSnapshotBlobPath !== 'function'
@@ -534,11 +533,9 @@ export function createSessionSnapshotStore({
     if (!paths.isWithinDirectory(sessionPath, taskPath) || !paths.isWithinDirectory(sessionPath, workspacePath)) {
       throw Object.assign(new Error('Session task or workspace path escaped its session.'), { code: 'UNSAFE_SNAPSHOT_PATH' });
     }
-    const storedTask = await readSafeJson(taskPath, 4_194_304, 'Session task');
-    const legacyWorkspace = paths.normalizeLegacySessionWorkspace(storedTask?.working_directory, sessionMetadata.id);
-    const task = legacyWorkspace ? { ...storedTask, working_directory: legacyWorkspace } : storedTask;
+    const task = await readSafeJson(taskPath, 4_194_304, 'Session task');
     if (task.name !== sessionMetadata.id || typeof task.working_directory !== 'string'
-        || (task.working_directory !== 'workspace' && !paths.pathsEqual(task.working_directory, workspacePath))) {
+        || task.working_directory !== 'workspace') {
       throw Object.assign(new Error('Session task does not target its own workspace.'), { code: 'SESSION_WORKSPACE_INVALID' });
     }
     const statePath = paths.resolveSessionFilePath(sessionPath, 'state.json');
@@ -833,13 +830,9 @@ export function createSessionSnapshotStore({
       }
     }
     await assertTreeHasNoLinks(workspacePath);
-    const storedRestoredTask = await readSafeJson(snapshot.task_path, 4_194_304, 'Snapshot task');
-    const legacyWorkspace = paths.normalizeLegacySessionWorkspace(storedRestoredTask?.working_directory, sessionId);
-    const restoredTask = legacyWorkspace
-      ? { ...storedRestoredTask, working_directory: legacyWorkspace }
-      : storedRestoredTask;
+    const restoredTask = await readSafeJson(snapshot.task_path, 4_194_304, 'Snapshot task');
     if (!restoredTask || restoredTask.name !== sessionId
-        || (restoredTask.working_directory !== 'workspace' && !paths.pathsEqual(restoredTask.working_directory, workspacePath))
+        || restoredTask.working_directory !== 'workspace'
         || !Array.isArray(restoredTask.roles) || !restoredTask.workflow || !Array.isArray(restoredTask.workflow.stages)) {
       throw Object.assign(new Error('Snapshot task targets a different Session workspace.'), { code: 'SNAPSHOT_TASK_INVALID' });
     }

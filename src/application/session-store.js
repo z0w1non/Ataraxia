@@ -141,7 +141,6 @@ export function createSessionStore({
       || typeof paths?.pathApi?.basename !== 'function'
       || typeof paths?.isWithinDirectory !== 'function'
       || typeof paths?.pathsEqual !== 'function'
-      || typeof paths?.normalizeLegacySessionWorkspace !== 'function'
       || roleContracts === null || typeof roleContracts !== 'object'
       || locale === null || typeof locale !== 'object' || typeof now !== 'function'
       || typeof createId !== 'function' || typeof onCleanupWarning !== 'function'
@@ -404,13 +403,11 @@ export function createSessionStore({
     const taskPath = paths.resolveSessionFilePath(sessionPath, metadata.task_file);
     const conversationPath = paths.resolveSessionFilePath(sessionPath, 'conversation.json');
     const workspacePath = paths.resolveWorkspacePath(sessionPath);
-    const storedTask = await fileSystem.readJson(taskPath);
-    const legacyWorkspace = paths.normalizeLegacySessionWorkspace(storedTask?.working_directory, sourceSessionId);
-    const task = legacyWorkspace ? { ...storedTask, working_directory: legacyWorkspace } : storedTask;
+    const task = await fileSystem.readJson(taskPath);
     const conversation = validateConversation(await fileSystem.readJson(conversationPath));
     if (task?.name !== sourceSessionId || typeof task.working_directory !== 'string'
         || !paths.isWithinDirectory(sessionPath, workspacePath)
-        || (task.working_directory !== 'workspace' && !paths.pathsEqual(task.working_directory, workspacePath))) {
+        || task.working_directory !== 'workspace') {
       throw Object.assign(new Error('Source task does not target its own workspace.'), { code: 'SESSION_WORKSPACE_INVALID' });
     }
     const workspaceInfo = await fileSystem.inspectPath?.(workspacePath);

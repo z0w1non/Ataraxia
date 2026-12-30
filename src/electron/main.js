@@ -1,4 +1,4 @@
-import { resolveLocalBackend } from '../domain/default-connection-profiles.js';
+import { resolveLocalBackend, resolveEmbeddingProfile } from '../domain/default-connection-profiles.js';
 import { getGuiSmokeDirectoryName, isOwnedCompactSmokeTemporaryRoot } from '../platform/gui-smoke-directory.js';
 import { createLanWebAccessApplication } from '../application/lan-web-access-application.js';
 import { createLanAccessPolicy } from '../platform/lan-web-access-policy.js';
@@ -83,7 +83,7 @@ import { registerLibraryJsonExportIpc } from './library-json-export-ipc.js';
 import { createModelSettingTrial } from '../application/model-setting-trial.js';
 import { observeLocalMemory } from '../platform/node-memory-observation.js';
 import { createElectronMediaGpuInventory } from '../platform/electron-media-gpu-inventory.js';
-import { migrateKoboldCppConfig } from '../application/koboldcpp-config-migration.js';
+import { mergeApplicationConfig } from '../application/configuration-settings.js';
 import { getRoleContracts } from '../composition/role-contract-loader.js';
 import { createProjectStore } from '../application/project-store.js';
 import { createSessionApplication } from '../application/session-application.js';
@@ -175,7 +175,7 @@ import { createPromptAutocompleteApplication } from '../application/prompt-autoc
 import { createFollowUpSuggestionsApplication } from '../application/follow-up-suggestions-application.js';
 import { createTemporaryChatApplication } from '../application/temporary-chat-application.js';
 import { createSessionExecutionStore } from '../application/session-execution-store.js';
-import { createSessionTaskRoleDefinitions, createSessionTaskTemplate } from '../application/session-task-template.js';
+import { createSessionTaskTemplate } from '../application/session-task-template.js';
 import { createTemporarySessionApplication } from '../application/temporary-session-application.js';
 import { createTemporarySessionRunner, createTemporaryWorkspaceExecution } from '../composition/temporary-session-runtime.js';
 import { registerTemporarySessionIpc } from './temporary-session-ipc.js';
@@ -251,6 +251,7 @@ import { createWorkspaceReferenceFilePort } from '../platform/workspace-referenc
 import { createAudioTranscriptionApplication, createImageCaptionApplication } from '../application/media-tools-application.js';
 import { createKoboldCppBuildSelectionApplication } from '../application/koboldcpp-build-selection-application.js';
 import { createKoboldCppReleaseApplication } from '../application/koboldcpp-release-application.js';
+import { resolveKoboldCppReleaseAsset } from '../domain/koboldcpp-release.js';
 import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adapter.js';
 import { createMediaCapacityObservation, createMediaCapacityRuntime } from '../composition/media-capacity-runtime.js';
 import { createManagedAssetRuntime } from '../composition/managed-asset-runtime.js';
@@ -340,6 +341,7 @@ import { applyKoboldExecutionResources, selectLlamaExecutionBuild } from '../dom
 import { createLocalExecutionObservation, createWindowsCudaLoaderObservation } from '../platform/local-execution-resource-observation.js';
 import { createLlamaCppReleaseHttpPort } from '../platform/llama-cpp-release-http.js';
 import { createKoboldCppManagedInstallationInspector } from '../application/koboldcpp-managed-installation-inspector.js';
+import { isKoboldCppReleaseAssetName } from '../domain/koboldcpp-release.js';
 import { findKoboldCppExecutable, resolveKoboldCppRuntimePaths } from '../composition/koboldcpp-runtime-paths.js';
 import { createKoboldCppProcessPort } from '../platform/koboldcpp-process-port.js';
 import { createPlatformBackgroundSpawn } from '../platform/background-process-spawn.js';
@@ -356,7 +358,6 @@ import { getCommandPolicyFingerprint, validateCommandPolicy } from '../domain/co
 import { createRoleExecutionApplication, resolveConfiguredCoreGeneration } from '../application/role-execution-application.js';
 import { resolveDesktopDataPaths } from '../platform/user-data-path.js';
 import { resolveNodeUserDataRoot } from '../platform/node-user-data-path.js';
-import { migrateDesktopData } from '../platform/migrate-desktop-data.js';
 import { isAllowedMainDocument, registerMainFrameMicrophonePermissionHandlers } from './navigation-policy.js';
 import { inspectMicrophoneWaveMedia } from './microphone-wave-diagnostics.js';
 import { registerProjectIpc } from './project-ipc.js';
@@ -367,7 +368,7 @@ import { createElectronRestart, registerElectronApplicationLifecycle, installWin
 import { resolveElectronStartupPresentation, createElectronStartupSplash } from './startup-presentation.js';
 import { verifyElectronCloseGuard } from './gui-smoke-close-guard.js';
 import { confirmPendingQueueDiscard } from './pending-queue-close-confirmation.js';
-import { resolveElectronConfigPath, resolveElectronConfiguredPath } from './config-path.js';
+import { resolveElectronConfigPath } from './config-path.js';
 import { createLogDirectoryOpener } from './log-directory-opener.js';
 
 const guiObservedWaitExpression = `(${createGuiObservedWait.toString()})(${waitForGuiSmokeState.toString()})`;
@@ -394,7 +395,6 @@ const bundledConfigPath = nodePaths.join(repositoryRoot, 'config.json');
 const bundledConfiguration = JSON.parse(readFileSync(bundledConfigPath, 'utf8').replace(/^\uFEFF/u, ''));
 const jsonRepairTemplateSeeds = {
   config: bundledConfiguration,
-  kobold_settings: bundledConfiguration.koboldcpp,
   harness: bundledConfiguration.agent_harness,
 };
 const validateRepairDocument = createJsonRepairDocumentValidator({
@@ -562,7 +562,7 @@ function classifyUserJsonForRepair(filePath, userDataRoot, projectRoot, applicat
   const name = nodePaths.basename(resolved).toLowerCase();
   if (within(userDataRoot)) {
     const kinds = new Map([
-      ['config.json', 'config'], ['koboldcpp-settings.json', 'kobold_settings'],
+      ['config.json', 'config'],
       ['model-parameter-presets.json', 'model_parameter_presets'],
       ['agent-profiles.json', 'agent_profiles'], ['personal-memories.json', 'personal_memories'],
       ['agent-harness.json', 'harness'],
@@ -1134,9 +1134,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             cancel: box(cancelBounds), confirm: box(confirmBounds) },
         };
       };
-      await waitForDom(() => Boolean(select?.options.length && save && !save.disabled), { timeoutMs: 8000 });
+      await waitForDom(() => Boolean(select?.options.length && save), { timeoutMs: 8000 });
       if (!details || !select?.options.length || !thinking || !parametersInput
-          || parameterFields.some((field) => !field) || !stopStrings || save.disabled) {
+          || parameterFields.some((field) => !field) || !stopStrings) {
         return { loaded: false, saved: false };
       }
       details.querySelector(':scope > summary')?.click();
@@ -1272,6 +1272,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       await waitForDom(() => status.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_model_import_unsaved'))}, { timeoutMs: 3000 });
       const presetImportBlockedWhileDirty = status.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_model_import_unsaved'))} && !presetImportDialog.open;
       document.querySelector('#settings-tab-generation')?.click();
+      const navigationDialog = document.querySelector('#settings-unsaved-dialog');
+      if (navigationDialog.open) {
+        document.querySelector('#settings-unsaved-save').click();
+        await waitForDom(() => !navigationDialog.open, { timeoutMs: 8000 });
+      }
       document.querySelector('#settings-navigation [data-settings-subpage-button="parameters"]')?.click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const generationPanel = document.querySelector('#settings-page-generation');
@@ -1280,7 +1285,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && document.querySelector('#model-parameter-editor')?.getClientRects().length > 0
         && document.querySelector('#model-parameter-temperature')?.form === document.querySelector('#model-settings-form');
       save.click();
-      await waitForDom(() => status.textContent === ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}, { timeoutMs: 8000 });
+      await waitForDom(() => !document.querySelector('#model-settings-form').dataset.saving
+        && status.textContent === ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}, { timeoutMs: 8000 });
+      if (status.textContent !== ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}) {
+        throw new Error('Generation settings save failed: ' + JSON.stringify({ status: status.textContent, disabled: save.disabled,
+          invalid: [...document.querySelector('#model-settings-form').elements].filter(item => !item.validity.valid).map(item => item.id) }));
+      }
         if (status.textContent === ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}) {
           const settingsAfterFieldSave = await window.ataraxia.models.getSettings();
           const modelParameterValuesPersisted = JSON.stringify(settingsAfterFieldSave.request_parameters)
@@ -1290,6 +1300,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             presetDeleteDialogLayout, presetDeleteCancelFocused, presetDeleteCancelled, presetDeleted,
             presetDeleteFocusReturned, presetDeleteFallbackApplied } =
             await (${inspectModelPresetManagement.toString()})(waitForDom);
+          const activeConnection = (await window.ataraxia.models.getSettings()).active_connection_profile_id;
+          const connectionSelect = document.querySelector('#model-profile-select');
+          connectionSelect.value = activeConnection;
+          connectionSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          await waitForDom(() => connectionSelect.value === activeConnection, { timeoutMs: 3000 });
           const { presetImportDialogOpened, presetImportCancelFocused, presetImportCancelled, personalPresetImported } =
             await (${inspectModelPresetImport.toString()})(${JSON.stringify(guiSmokeLiteralMessages)}, waitForDom);
           document.querySelector('#settings-tab-model-connection')?.click();
@@ -7266,6 +7281,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       if (!createInput || !createForm || !createButton) return { projectCreated: false };
       document.querySelector('#project-create-open').click();
       createInput.value = siblingName;
+      createInput.dispatchEvent(new Event('input', { bubbles: true }));
       createButton.click();
       const createdDeadline = Date.now() + 8000;
       let siblingRow;
@@ -7276,6 +7292,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             && !document.querySelector('#project-create-dialog').open) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
+      if (!siblingRow || document.querySelector('#project-create-dialog').open) throw new Error('Synthetic sibling project was not created.');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const targetRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((item) => item.dataset.projectName === targetName);
       const preservedSelectedSessionId = [...document.querySelectorAll('#project-list > li[data-project-name]')]
@@ -8567,9 +8585,11 @@ async function runGuiConfigResetSmoke(guiSmokeLiteralMessages) {
         document.querySelector('#settings-tab-generation').click();
         const control = document.querySelector('#config-json-retry-limit');
         control.value = '17';
-        control.dispatchEvent(new Event('change', { bubbles: true }));
+        control.dispatchEvent(new Event('input', { bubbles: true }));
+        const row = document.querySelector('[data-settings-draft-group="json_retry_limit"].settings-draft-actions');
+        row.querySelector('button').click();
         const deadline = Date.now() + 5000;
-        while (control.disabled && Date.now() < deadline) {
+        while (row.dataset.busy && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return !control.disabled && Number(control.value) === 17
@@ -8581,23 +8601,27 @@ async function runGuiConfigResetSmoke(guiSmokeLiteralMessages) {
         const tab = document.querySelector('#settings-tab-generation');
         tab.click();
         const control = document.querySelector('#config-json-retry-limit');
-        const status = document.querySelector('#application-config-status');
-        const expectedError = ${JSON.stringify(english ? 'Could not save the setting.' : '設定を保存できませんでした。')};
+        const row = document.querySelector('[data-settings-draft-group="json_retry_limit"].settings-draft-actions');
+        const [save, cancel] = row.querySelectorAll('button');
+        const status = row.querySelector('[role="status"]');
+        const expectedError = ${JSON.stringify(english ? 'Could not save settings. Check the values.' : '設定を保存できませんでした。入力内容を確認してください。')};
         status.textContent = '';
         let reviewOpened = false;
         const review = new MutationObserver(() => { if (document.querySelector('#settings-change-review[open]')) reviewOpened = true; });
         review.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
         try {
           control.value = '18';
-          control.dispatchEvent(new Event('change', { bubbles: true }));
-          await (${waitForGuiDomState.toString()})(() => !control.disabled && status.textContent === expectedError,
+          control.dispatchEvent(new Event('input', { bubbles: true }));
+          save.click();
+          await (${waitForGuiDomState.toString()})(() => !row.dataset.busy && status.textContent === expectedError,
             { timeoutMs: 5000, attributeFilter: ['disabled', 'open'] });
           if (reviewOpened) throw new Error('Direct setting change opened a review dialog.');
         } finally {
           review.disconnect();
         }
         const statusMatched = status.textContent === expectedError;
-        const failed = !control.disabled && Number(control.value) === 17 && statusMatched;
+        const failed = !save.disabled && Number(control.value) === 18 && statusMatched;
+        cancel.click();
         document.querySelector('#settings-tab-application').click();
         tab.click();
         const saved = await window.ataraxia.configuration.get();
@@ -8752,6 +8776,9 @@ async function runGuiColdStartSmoke(guiSmokeLiteralMessages) {
       await mainWindow.webContents.executeJavaScript(`(async () => {
         document.querySelector('#settings-view-toggle').click();
         document.querySelector('#settings-tab-model-connection').click();
+        const runtime = document.querySelector('#local-runtime-backend');
+        runtime.value = 'koboldcpp';
+        runtime.dispatchEvent(new Event('change', { bubbles: true }));
         const parameters = document.querySelector('#koboldcpp-startup-parameters');
         const config = await window.ataraxia.configuration.get();
         await window.ataraxia.guiTheme.setDisplaySettings({ panelSurface: { opacityPercent: 45, blurPixels: 12, blurDisabled: true } });
@@ -8762,7 +8789,17 @@ async function runGuiColdStartSmoke(guiSmokeLiteralMessages) {
           document.querySelector('#startup-parameter-save').click();
         }, 0);
       })()`, true);
-      setTimeout(() => { console.error('KoboldCpp settings did not restart the application.'); app.exit(1); }, 20000).unref();
+      // 一括保存は再起動を利用者に委ねるため、保存後に検証用の再起動を行う。
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        const saved = JSON.parse(await fsPromises.readFile(applicationConfigPath, 'utf8'));
+        if (saved.koboldcpp.startup_parameters.some(entry => entry.name === 'synthetic-restart-check' && entry.value === 1)) {
+          restartApplication();
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw new Error('KoboldCpp startup parameters were not saved before restart.');
       return;
     }
     if (marker.processId === process.pid || marker.configIdentity !== configIdentity) throw new Error('Cold-start relaunch identity changed.');
@@ -8810,7 +8847,7 @@ async function runGuiLocaleSmoke() {
       'セッションを既読にしました。', 'セッションをアーカイブしました。', 'セッションを復元しました。',
     ]);
     const expectedSettingsTabLabels = resolveUiTranslationKeys(englishUiMessages, [
-      'gui_settings_tab_application', 'gui_settings_tab_display', 'gui_settings_tab_background', 'gui_settings_tab_roleplay', 'gui_settings_tab_structured_state', 'gui_settings_tab_model_connection', 'gui_settings_tab_media_generation',
+      'gui_settings_tab_application', 'gui_settings_tab_features', 'gui_settings_tab_display', 'gui_settings_tab_background', 'gui_settings_tab_roleplay', 'gui_settings_tab_structured_state', 'gui_settings_tab_model_connection', 'gui_settings_tab_media_generation',
       'gui_settings_tab_generation', 'gui_settings_tab_mcp', 'gui_settings_tab_command_policy',
       'gui_settings_tab_openapi', 'gui_settings_tab_lan_web', 'gui_settings_tab_web_search',
     ]);
@@ -10906,15 +10943,6 @@ async function start() {
       return nodePaths.basename(destination);
     } });
   mediaDisposers.push(disposeSpeech);
-  if (!isGuiSmokeMode()) {
-    const localRoot = process.platform === 'win32' && nodePaths.isAbsolute(process.env.LOCALAPPDATA ?? '')
-      ? nodePaths.join(process.env.LOCALAPPDATA, 'Ataraxia') : undefined;
-    try {
-      await migrateDesktopData({ fileSystem: fsPromises, pathApi: nodePaths, destination: userDataRoot,
-        legacyUserRoot: localRoot, legacyExecutableDirectory: app.isPackaged ? nodePaths.dirname(process.execPath) : undefined,
-        customConfig: applicationConfigPath !== nodePaths.join(userDataRoot, 'config.json') });
-    } catch (error) { logger.writeError('desktop-data-migration-failed', error); }
-  }
   logger.write('application-start', {
     processId: process.pid,
     platform: process.platform,
@@ -11117,13 +11145,6 @@ async function start() {
   let savedAppConfig;
   try { savedAppConfig = await fileSystem.readJson(applicationConfigPath); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; savedAppConfig = {}; }
-  const legacyKoboldSettingsPath = resolveElectronConfiguredPath(configurationRoot,
-    savedAppConfig.koboldcpp_settings_path, 'koboldcpp-settings.json');
-  let legacyKoboldSettings;
-  if (!Object.hasOwn(savedAppConfig, 'koboldcpp')) {
-    try { legacyKoboldSettings = await fileSystem.readJson(legacyKoboldSettingsPath); }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  }
   const modelConfigDefaults = structuredClone(jsonRepairTemplateSeeds.config);
   const initialModelsDirectory = resolveModelsDirectory({ configuredDirectory: savedAppConfig.model_storage_directory ?? '',
     defaultDirectory: nodePaths.join(userDataRoot, 'models'), pathApi: nodePaths }) ?? nodePaths.join(userDataRoot, 'models');
@@ -11132,9 +11153,7 @@ async function start() {
       modelConfigDefaults.koboldcpp.paths[key] = [initialModelsDirectory];
     }
   }
-  const koboldConfigMigration = migrateKoboldCppConfig({ defaults: modelConfigDefaults,
-    savedConfiguration: savedAppConfig, legacySettings: legacyKoboldSettings });
-  const appConfig = koboldConfigMigration.configuration;
+  const appConfig = mergeApplicationConfig(modelConfigDefaults, savedAppConfig);
   function resolveApplicationModelsDirectory() {
     return resolveModelsDirectory({ configuredDirectory: appConfig.model_storage_directory ?? '',
       defaultDirectory: nodePaths.join(userDataRoot, 'models'), pathApi: nodePaths });
@@ -11145,24 +11164,6 @@ async function start() {
     for (const key of Object.keys(appConfig)) delete appConfig[key];
     Object.assign(appConfig, candidate);
   };
-  const persistKoboldConfigMigration = async () => {
-    const oldPaths = savedAppConfig.koboldcpp?.paths;
-    const missingModelDirectories = oldPaths && ['model_directories', 'transcription_model_directories', 'embedding_model_directories'].some((key) => !Object.hasOwn(oldPaths, key));
-    if (!koboldConfigMigration.needsPersist && !missingModelDirectories) return;
-    await saveApplicationConfig(appConfig);
-    if (koboldConfigMigration.importedLegacySettings || koboldConfigMigration.removedLegacyPath) {
-      const defaultLegacySettingsPath = nodePaths.resolve(userDataRoot, 'koboldcpp-settings.json');
-      const resolvedLegacyPath = nodePaths.resolve(legacyKoboldSettingsPath);
-      if (nodePaths.resolve(defaultLegacySettingsPath) === resolvedLegacyPath) {
-        const legacyFile = await fileSystem.inspectPath(resolvedLegacyPath);
-        if (legacyFile?.isFile && !legacyFile.isSymbolicLink) {
-          try { await fileSystem.deleteFile(resolvedLegacyPath); }
-          catch (error) { logger.writeError('legacy-koboldcpp-settings-retire-failed', error); }
-        }
-      }
-    }
-  };
-  if (koboldConfigMigration.legacyModelParameterPresetData === null) await persistKoboldConfigMigration();
   const configurationSettings = createConfigurationSettings({
     initial: appConfig,
     defaults: jsonRepairTemplateSeeds.config,
@@ -11762,7 +11763,6 @@ async function start() {
       success: true, protocol: profile.protocol, model_count: 1, model_available: true,
       model_id: profile.model_id, token_count: 7, embedding_model_id: profile.embedding_model_id ?? '',
     }) : diagnoseLocalModel,
-    resolveModelDirectory: resolveApplicationModelsDirectory,
     listModelFiles: (directory, extensions, kind) => isGuiSmokeMode()
       ? Promise.resolve([
         { name: 'synthetic-model.gguf', path: nodePaths.join(directory, 'synthetic-model.gguf') },
@@ -11795,7 +11795,7 @@ async function start() {
           .map((key) => [key, candidate.paths[key]]));
         return { ...current, koboldcpp: { ...current.koboldcpp, paths: { ...current.koboldcpp.paths, ...modelPaths },
           connection_profiles: candidate.connection_profiles, active_connection_profile_id: candidate.active_connection_profile_id,
-          thinking_enabled: candidate.thinking_enabled, request_parameters: candidate.request_parameters, server: candidate.server } };
+          thinking_enabled: candidate.thinking_enabled, request_parameters: candidate.request_parameters } };
       });
     },
   });
@@ -11810,7 +11810,7 @@ async function start() {
     getEmbeddingProfile: () => {
       if (isGuiSmokeMode()) return { host: '127.0.0.1', port: 5001, embedding_model_id: 'synthetic-related-search' };
       const settings = modelSettingsApplication.getSettings();
-      const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
+      const profile = resolveEmbeddingProfile(settings.connection_profiles, settings.active_connection_profile_id);
       return profile?.embedding_model_id ? { ...profile } : null;
     },
     embedTexts: (profile, texts, options) => embedWorkspaceTexts(profile, texts, options),
@@ -11867,7 +11867,6 @@ async function start() {
   }
   const modelParameterPresetApplication = createModelParameterPresetApplication({
     settings: modelSettings, builtIns: builtInParameterPresetCatalog.presets, userData: userParameterPresetData,
-    legacyPresetData: koboldConfigMigration.legacyModelParameterPresetData ?? undefined,
     validateParameters: validateModelRequestParameters, createId: randomUUID, createReviewId: randomUUID, hashText: hashUtf8Sha256,
     saveUserData: async (candidate) => {
       await fileSystem.ensureDirectory(userDataRoot);
@@ -11883,7 +11882,6 @@ async function start() {
     },
   });
   await modelParameterPresetApplication.ready();
-  if (koboldConfigMigration.legacyModelParameterPresetData !== null) await persistKoboldConfigMigration();
   const sessionModelParameterPresetApplication = createSessionModelParameterPresetApplication({
     sessionStore, modelParameterPresetApplication, validateParameters: validateModelRequestParameters,
   });
@@ -12177,6 +12175,15 @@ async function start() {
       : createKoboldCppReleaseHttpPort(),
     downloadAndVerify: isGuiSmokeMode() ? async (asset) => asset.sha256
       : createKoboldCppDownloadPort({ platform: process.platform, pathApi: paths.pathApi, pathsEqual: paths.pathsEqual }),
+    inspectLocalAsset: isGuiSmokeMode() ? undefined : async (asset, directory, { signal } = {}) => {
+      signal?.throwIfAborted();
+      const file = nodePaths.join(directory, asset.name);
+      const info = await fileSystem.inspectPath(file);
+      if (!info?.isFile || info.isSymbolicLink || info.isReparsePoint) return null;
+      const hash = await fileSystem.hashFile(file);
+      signal?.throwIfAborted();
+      return hash;
+    },
     saveInstallation: async (installation) => {
       if (isGuiSmokeMode()) return;
       await fileSystem.ensureDirectory(userDataRoot);
@@ -12219,13 +12226,29 @@ async function start() {
     }
     const state = await inspectManagedKoboldCpp({ signal });
     if (state.condition !== 'uninstalled') return state;
-    // 旧環境の実行物は既存の探索経路で扱い、管理台帳を勝手に作成しない。
+    // 保存済みの公式情報がある場合だけ、配置済み実行物から管理台帳を復元する。
     const runtimePaths = resolveKoboldCppRuntimePaths({ configurationRoot,
       settings: appConfig.koboldcpp, assetName: 'koboldcpp.exe', pathApi: nodePaths });
     const executablePath = await findKoboldCppExecutable({ runtimePaths,
       inspectPath: (filePath) => fileSystem.inspectPath(filePath) });
     signal?.throwIfAborted();
-    return executablePath ? { condition: 'available', installation: { assetName: nodePaths.basename(executablePath), executablePath } } : state;
+    if (!executablePath) return state;
+    const assetName = nodePaths.basename(executablePath);
+    const { release_tag: releaseTag, sha256 } = appConfig.koboldcpp;
+    if (isKoboldCppReleaseAssetName(assetName) && typeof releaseTag === 'string' && releaseTag.trim()
+        && releaseTag.length <= 160 && !/[\r\n\0]/u.test(releaseTag) && /^[a-f\d]{64}$/iu.test(sha256 ?? '')) {
+      const actual = await fileSystem.hashFile(executablePath);
+      signal?.throwIfAborted();
+      if (actual.toLowerCase() === sha256.toLowerCase()) {
+        const installation = { assetName, releaseTag, sha256: actual.toLowerCase(), executablePath };
+        await fileSystem.ensureDirectory(userDataRoot);
+        await fileSystem.writeJsonAtomically(nodePaths.join(userDataRoot, 'koboldcpp-installation.json'), installation);
+        return { condition: 'available', installation };
+      }
+    }
+    // 明示指定された独自実行ファイルは管理された公式版とは区別して使用する。
+    return executablePath === runtimePaths.configuredExecutablePath
+      ? { condition: 'available', installation: { assetName, executablePath } } : state;
   };
   const inspectKoboldCppInstallation = async () => {
     const state = await inspectKoboldCppInstallationState();
@@ -12239,6 +12262,7 @@ async function start() {
   };
   const koboldcppProcessService = createKoboldCppProcessApplication({
     pathApi: paths.pathApi,
+    inspectModelFile: isGuiSmokeMode() ? undefined : file => fileSystem.inspectPath(file),
     ensurePortAvailable: isGuiSmokeMode() ? undefined : koboldcppProcessPorts.ensurePortAvailable,
     onStatusChanged: (status) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ataraxia:models:koboldcpp-status-changed', status);
@@ -12252,11 +12276,13 @@ async function start() {
       if (!executablePath) throw new Error('Installed KoboldCpp executable is unavailable at the configured path.');
       return { ...installation, executablePath };
     },
-    getSettings: async () => applyKoboldExecutionResources(structuredClone(appConfig.koboldcpp),
-      { availableThreads: os.availableParallelism(), freeRam: os.freemem() }),
-    getModelDirectory: async () => {
-      const directory = resolveApplicationModelsDirectory();
-      return directory;
+    getSettings: async () => {
+      const settings = modelSettingsApplication.getSettings();
+      const profile = settings.connection_profiles.find(item => item.id === settings.active_connection_profile_id);
+      if (!profile || resolveLocalBackend(profile) !== 'koboldcpp') throw new Error('KoboldCpp connection is not selected.');
+      return applyKoboldExecutionResources({ ...structuredClone(appConfig.koboldcpp),
+        server: { host: profile.host, port: profile.port }, request_parameters: settings.request_parameters },
+      { availableThreads: os.availableParallelism(), freeRam: os.freemem() });
     },
     startProcess: isGuiSmokeMode() ? async () => ({ pid: 4242, onExit: (handler) => { guiSmokeKoboldCppExitHandler = handler; },
       getStartupDiagnostics: () => guiSmokeKoboldCppStartCount === 10 ? { reason: 'unknown', exitCode: 0xc1234567, windowsStatus: 0xc1234567, lastStage: 'model_loading' }
@@ -12340,6 +12366,7 @@ async function start() {
   const resolvedLlamaSettings = () => ({ ...llamaSettings(),
     llama_cpp: { ...appConfig.llama_cpp, build: llamaLaunchSelection?.build ?? 'cpu' } });
   const llamaService = createKoboldCppProcessApplication({
+    inspectModelFile: isGuiSmokeMode() ? undefined : file => fileSystem.inspectPath(file),
     getInstallation: async () => {
       llamaLaunchObservation = appConfig.llama_cpp.build === 'auto' ? await observeLlamaResources() : undefined;
       llamaLaunchSelection = await resolveLlamaBuild(llamaLaunchObservation);
@@ -12350,12 +12377,11 @@ async function start() {
     ensureInstallation: async ({ signal }) => {
       const settings = resolvedLlamaSettings();
       createLlamaCppLaunchPlan({ settings, executablePath: nodePaths.resolve(userDataRoot, 'llama-server.exe'),
-        modelDirectory: resolveApplicationModelsDirectory(), pathApi: nodePaths });
+        pathApi: nodePaths });
       if (appConfig.llama_cpp.executable?.trim()) throw Object.assign(new Error('Configured llama.cpp executable is unavailable.'), { code: 'ENOENT' });
       return llamaInstallation.install(llamaLaunchSelection.build, { signal });
     },
     getSettings: async () => ({ ...resolvedLlamaSettings(), resourceObservation: llamaLaunchObservation }),
-    getModelDirectory: async () => resolveApplicationModelsDirectory(),
     ensurePortAvailable: llamaPorts.ensurePortAvailable, startProcess: llamaPorts.startProcess,
     waitUntilReady: llamaPorts.waitUntilReady, stopProcess: llamaPorts.stopProcess,
     writeLog: async ({ event, ...details }) => logger.write('llama-cpp-process', {
@@ -12400,7 +12426,7 @@ async function start() {
     } });
   const getEmbeddingProfile = async () => {
     const settings = modelSettingsApplication.getSettings();
-    const profile = settings.connection_profiles.find((item) => item.id === settings.active_connection_profile_id);
+    const profile = resolveEmbeddingProfile(settings.connection_profiles, settings.active_connection_profile_id);
     return profile?.embedding_model_id ? { ...profile } : null;
   };
   conversationReferenceBackground = createConversationReferenceBackground({
@@ -12584,7 +12610,6 @@ async function start() {
   const runSessionWorkflow = createAgentWorkflowRuntime({
     configurationSettingReferenceApplication,
     resolveSystemPrompt,
-    sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale: interfaceLocale }),
     sessionExecutionStore,
     sessionStore,
     projectStore,
@@ -12644,7 +12669,7 @@ async function start() {
         dependencies: workspaceExecutionDependencies, createWorkspaceExecution: createWorkspaceExecutionApplication,
         getCatalog: name => knowledgeNoteStore.getCatalog(name), source, getMessages, hashText: hashUtf8Sha256,
         testRegex: createNodeBoundedRegexMatcher()
-      }) : {}, sessionTaskRoleDefinitions: createSessionTaskRoleDefinitions({ roleContracts, locale: interfaceLocale }),
+      }) : {},
       executeRole: isGuiSmokeMode() ? createGuiSmokeRole() : executeRole, maxWorkflowRoles: workflowSettings.max_workflow_roles,
       getMaxWorkflowRoles, createRequestId: () => randomBytes(16).toString('hex'),
       createWorkflowRunId: () => randomBytes(16).toString('hex'), now: () => new Date(), monotonicNow,
@@ -12975,8 +13000,6 @@ async function start() {
         return image.toPNG();
       } });
   if (!isGuiSmokeMode()) {
-    try { await guiBackgroundStore.migrateLegacy(nodePaths.join(userDataRoot, 'backgrounds')); }
-    catch (error) { logger.writeError('background-migration-failed', error); }
   }
   const guiBackgroundApplication = createGuiBackgroundApplication({
     makeThumbnail: createElectronBackgroundThumbnail(nativeImage),
@@ -13023,8 +13046,7 @@ async function start() {
     inspectLocalModel: async settings => {
       const profile = settings.connection_profiles.find(item => item.id === settings.active_connection_profile_id);
       if (!['koboldcpp', 'llama-cpp'].includes(resolveLocalBackend(profile))) return null;
-      const roots = settings.model_directories?.length ? settings.model_directories : [resolveApplicationModelsDirectory()];
-      const file = resolveConfiguredModelPath(settings.model_file, roots, nodePaths);
+      const file = resolveConfiguredModelPath(settings.model_file, settings.model_directories, nodePaths);
       return (await inspectModelStructure(file, { resourceShape: true })).resource_shape;
     },
   });
@@ -13100,17 +13122,35 @@ async function start() {
   mediaDisposers.push(registerInitialSetupIpc({
     ipcMain, getMainWindow: () => mainWindow, getDirectory: resolveApplicationModelsDirectory,
     inspectBackends: { 'llama-cpp': () => llamaCppApplication.inspectInstallation(), koboldcpp: inspectKoboldCppInstallation },
-    selectBackend: backend => {
-      const settings = modelSettingsApplication.getSettings();
-      const active = settings.connection_profiles.find(profile => profile.id === settings.active_connection_profile_id);
-      const profile = resolveLocalBackend(active) === backend ? active
-        : settings.connection_profiles.find(item => resolveLocalBackend(item) === backend);
-      if (!profile) throw new Error('Local connection profile is unavailable.');
-      return modelSettingsApplication.selectConnectionProfile(profile.id);
+    quoteBackends: {
+      'llama-cpp': async () => {
+        if (isGuiSmokeMode()) return { bytes: 25000000 };
+        const { build } = await resolveLlamaBuild();
+        const asset = await createLlamaCppReleaseHttpPort()(build);
+        return { bytes: asset.bytes, name: asset.url.split('/').at(-1), version: asset.version };
+      },
+      koboldcpp: async () => {
+        if (isGuiSmokeMode()) return { bytes: 700000000 };
+        const { build } = await koboldcppBuildSelectionApplication.selectBuild('auto');
+        const release = await createKoboldCppReleaseHttpPort()();
+        const asset = resolveKoboldCppReleaseAsset(release, { platform: process.platform, arch: process.arch, build });
+        const bytes = release.assets.find(item => item.name === asset.name)?.size;
+        if (!Number.isSafeInteger(bytes) || bytes < 1) throw new Error('Invalid release size.');
+        return { bytes, name: asset.name, version: asset.tagName };
+      },
     },
+    selectBackend: (backend, profileId) => modelSettingsApplication.configureLocalBackend(backend, profileId),
   }));
   const disposeManagedMediaAssets = registerManagedMediaAssetsIpc({
     ipcMain, getMainWindow: () => mainWindow,
+    isRegistered: (kind, directory, file) => {
+      const settings = modelSettingsApplication.getSettings();
+      const registered = (settings[kind + '_model_directories'] ?? []).some(root => nodePaths.relative(root, directory) === '');
+      const selected = settings[kind + '_model_file'];
+      const profile = resolveEmbeddingProfile(settings.connection_profiles, settings.active_connection_profile_id);
+      return registered && typeof selected === 'string' && nodePaths.basename(selected) === file
+        && (kind !== 'embedding' || profile?.embedding_model_id === file);
+    },
     registerModel: async (kind, directory, selection) => {
       const root = resolveApplicationModelsDirectory();
       const relative = root && nodePaths.relative(root, directory);
@@ -13121,18 +13161,18 @@ async function start() {
       if (selection?.select) {
         await modelSettingsApplication.selectInstalledModelFile(kind, nodePaths.join(directory, selection.file));
         if (kind === 'embedding') {
-          const profile = modelSettingsApplication.getActiveProfile();
-          if (resolveLocalBackend(profile) !== 'koboldcpp') throw new Error('KoboldCpp is required for the embedding model.');
-          await modelSettingsApplication.updateProfile({ id: profile.id, embedding_model_id: selection.file });
+          const active = modelSettingsApplication.getActiveProfile();
+          if (!active) throw new Error('An active connection profile is required for the embedding model.');
+          await modelSettingsApplication.updateProfile({ id: active.id, embedding_model_id: selection.file });
         }
       }
       return { status: 'added' };
     },
     createInstaller: ({ authorize }) => {
       const checkCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) });
-      const legacy = createManagedAssetRuntime({ root: mediaAssetRoot, checkCapacity,
+      const assets = createManagedAssetRuntime({ root: mediaAssetRoot, checkCapacity,
         authorize: asset => authorize({ ...asset, destination: mediaAssetRoot }) });
-      return mediaAssetReader = createMediaModelStorageRouting({ legacy, resolveDirectory: resolveApplicationModelsDirectory,
+      return mediaAssetReader = createMediaModelStorageRouting({ assets, resolveDirectory: resolveApplicationModelsDirectory,
         createModels: directory => {
           const root = nodePaths.join(directory, 'ataraxia-managed-media');
           return createManagedAssetRuntime({ root, createParent: true, checkCapacity,
@@ -13668,8 +13708,7 @@ async function start() {
         const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['生成する', '取消'],
           defaultId: 1, cancelId: 1, message: 'ローカルで画像を生成しますか？',
           detail: request.width + ' × ' + request.height + ' / ' + request.steps + ' ステップ / ' + (request.count ?? 1) + ' 枚'
-            + (request.loras?.length ? '\nLoRA: ' + request.loras.map(item => item.id + ' / ' + item.strength).join(', ')
-              : request.lora ? '\nLoRA: ' + request.lora.id + ' / ' + request.lora.strength : '')
+            + (request.loras?.length ? '\nLoRA: ' + request.loras.map(item => item.id + ' / ' + item.strength).join(', ') : '')
             + (request.control ? '\nControlNet: ' + request.control.id + ' / ' + request.control.imageId
               + ' / ' + request.control.strength + ' / ' + request.control.start + '–' + request.control.end : '')
             + (request.postprocess?.background ? '\n背景透明化: ' + request.postprocess.background.color + ' / ' + request.postprocess.background.tolerance : '')
@@ -14940,7 +14979,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
             Object.fromEntries(Object.entries(result.mediaTools ?? {}).filter(([, value]) => value === false))) : '';
           const webFailure = failedHiddenChecks.includes('webResearch-35') ? ' ' + JSON.stringify(
             Object.fromEntries(Object.entries(result.webResearch ?? {}).filter(([, value]) => value === false))) : '';
-          throw new Error('Hidden UI smoke contract failed: ' + failedHiddenChecks.join(', ') + emojiFailure + mediaFailure + webFailure + (failedHiddenChecks.includes('modelParameterMirror-23') ? ' ' + JSON.stringify(result.modelParameterMirror) : ''));
+          throw new Error('Hidden UI smoke contract failed: ' + failedHiddenChecks.join(', ') + emojiFailure + mediaFailure + webFailure + (failedHiddenChecks.includes('initialSetup') ? ' ' + JSON.stringify(result.initialSetup) : '') + (failedHiddenChecks.includes('modelParameterMirror-23') ? ' ' + JSON.stringify(result.modelParameterMirror) : ''));
         }
         result.focusAudit = assertHiddenFocus();
         result.stageTimings = hiddenMeasurements.finish();

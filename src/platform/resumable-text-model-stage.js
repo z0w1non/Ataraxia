@@ -18,6 +18,28 @@ async function digestFile(file) {
   return hash.digest('hex');
 }
 
+async function acquireLock(folder) {
+  const file = path.join(folder, 'active.lock');
+  const create = async () => {
+    const handle = await open(file, 'wx', 0o600);
+    await handle.writeFile(String(process.pid));
+    return handle;
+  };
+  try { return await create(); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const before = await regularFile(file);
+    const owner = await readFile(file, 'utf8');
+    if (!/^[1-9][0-9]*$/u.test(owner) || Number(owner) === process.pid) throw error;
+    try { process.kill(Number(owner), 0); throw error; }
+    catch (check) { if (check.code !== 'ESRCH') throw check; }
+    const after = await regularFile(file);
+    if (before.ino !== after.ino || before.mtimeMs !== after.mtimeMs || await readFile(file, 'utf8') !== owner) throw error;
+    await unlink(file);
+    return create();
+  }
+}
+
 // 取消や通信失敗時に所有マーカー付きの部分取得だけを残す。
 export async function prepareResumableTextModelStage(model, directory) {
   const root = path.resolve(directory);
@@ -45,7 +67,7 @@ export async function prepareResumableTextModelStage(model, directory) {
       const partial = path.join(candidate, 'model.partial');
       const info = await regularFile(partial);
       if (info.size > (model.bytes ?? 8 * 1024 ** 3)) continue;
-      lock = await open(path.join(candidate, 'active.lock'), 'wx', 0o600);
+      lock = await acquireLock(candidate);
       folder = candidate;
       break;
     } catch (error) {
@@ -58,7 +80,7 @@ export async function prepareResumableTextModelStage(model, directory) {
     await mkdir(folder);
     await writeFile(path.join(folder, 'owner.json'), identity, { flag: 'wx', mode: 0o600 });
     await writeFile(path.join(folder, 'model.partial'), '', { flag: 'wx', mode: 0o600 });
-    lock = await open(path.join(folder, 'active.lock'), 'wx', 0o600);
+    lock = await acquireLock(folder);
   }
   const partial = path.join(folder, 'model.partial');
   let handle, size;

@@ -40,7 +40,7 @@ export function validateGeneratedImageRequest(input) {
     parentId: input.parentId ?? null, ...(originSession ? { originSession } : {}), ...(input.count ? { count: input.count } : {}),
     ...(input.priority !== undefined ? { priority: input.priority } : {}),
     ...(input.seriesDenoise !== undefined ? { seriesDenoise: input.seriesDenoise } : {}),
-    ...(edit ? { edit } : {}), ...(input.loras !== undefined ? { loras } : loras.length ? { lora: loras[0] } : {}),
+    ...(edit ? { edit } : {}), ...(loras.length ? { loras } : {}),
     ...(control ? { control } : {}), ...(detailer ? { detailer } : {}),
     ...(input.workflowId ? { workflowId: input.workflowId } : {}),
     ...(input.workflowVersion !== undefined ? { workflowVersion: input.workflowVersion } : {}), ...(postprocess ? { postprocess } : {}) };

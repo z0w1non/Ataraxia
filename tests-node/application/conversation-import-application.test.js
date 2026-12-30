@@ -11,11 +11,11 @@ test('全入力のparseに成功した後だけ新Sessionを作成する', async
     createId: () => '00000000-0000-4000-8000-000000000001',
     createImportedSession: async (...args) => { calls.push(args); return { id: 'session-imported', title: args[1] }; },
   });
-  assert.deepEqual(application.getImportChoices(JSON.stringify({ artifact_type: 'conversation', entries: [] }), 'json'), [
+  assert.deepEqual(application.getImportChoices(JSON.stringify({ schema_version: 1, artifact_type: 'conversation', entries: [] }), 'json'), [
     { id: '', title: 'Imported conversation', source_format: 'ataraxia_json' },
   ]);
-  const result = await application.importIntoProject('Alpha', JSON.stringify({ artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: 'hello', timestamp: '2026-12-06T00:00:00Z' },
+  const result = await application.importIntoProject('Alpha', JSON.stringify({ schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: 'aa7ed631-a245-4f5a-84ac-53edeaed7a66', kind: 'user_query', body: 'hello', timestamp: '2026-12-06T00:00:00Z' },
   ] }), 'json');
   assert.equal(result.status, 'imported');
   assert.equal(result.session.id, 'session-imported');

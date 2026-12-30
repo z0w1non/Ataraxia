@@ -32,16 +32,9 @@ test('空のプロジェクト検索状態は一覧との間に余白を確保�
   assert.match(styles, /#project-panel\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/u);
 });
 
-test('スクロールバーは領域のホバー時だけ丸い棒として表示する', () => {
-  const rule = selector => styles.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`, 'u'))?.[1] ?? '';
-  const thumb = rule('::-webkit-scrollbar-thumb');
-  const hover = rule('\\*:hover');
-  assert.match(thumb, /background-color:\s*var\(--scrollbar-thumb-color,\s*transparent\)/u);
-  assert.match(thumb, /border-radius:\s*999px/u);
-  assert.match(rule('\\*'), /--scrollbar-thumb-color:\s*transparent/u);
-  assert.match(hover, /--scrollbar-thumb-color:\s*var\(--border/u);
-  assert.match(rule('::-webkit-scrollbar-track'), /background(?:-color)?:\s*transparent/u);
-  assert.match(rule('::-webkit-scrollbar-button'), /display:\s*none/u);
+test('スクロールバーのつまみは常時表示する', () => {
+  assert.match(styles, /--scrollbar-thumb-color: var\(--border/u);
+  assert.match(styles, /::-webkit-scrollbar-thumb:hover/u);
 });
 
 test('ヘルプツールチップはスクロール領域の外にある最上位レイヤーで表示する', () => {

@@ -95,17 +95,17 @@ test('accepts only one bounded finished response', () => {
 });
 
 test('seeds side chat from only visible completed turns and their selected response', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: 'visible question', turn_status: 'completed', active_candidate_id: 'chosen',
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: '8e7fe819-703e-43f8-84fd-456009fe685d', kind: 'user_query', body: 'visible question', turn_status: 'completed', active_candidate_id: 'chosen',
       response_candidates: [{ id: 'other', response_text: 'wrong' }, { id: 'chosen', response_text: 'chosen answer' }] },
-    { kind: 'user_query', body: 'excluded hidden', included_in_context: false, turn_status: 'completed',
+    { entry_id: '41c73ef1-b94b-41f4-8b29-493f15ec4976', kind: 'user_query', body: 'excluded hidden', included_in_context: false, turn_status: 'completed',
       active_candidate_id: 'candidate', response_candidates: [{ id: 'candidate', response_text: 'hidden answer' }] },
-    { kind: 'user_query', body: 'excluded incomplete', turn_status: 'running',
+    { entry_id: '18735c29-a4be-4bdc-8a5b-8cfef31cd235', kind: 'user_query', body: 'excluded incomplete', turn_status: 'running',
       active_candidate_id: 'candidate', response_candidates: [{ id: 'candidate', response_text: 'unfinished answer' }] },
-    { kind: 'user_query', body: 'excluded no selection', turn_status: 'completed',
+    { entry_id: '549e47a0-859b-4906-854d-e027c8576d84', kind: 'user_query', body: 'excluded no selection', turn_status: 'completed',
       response_candidates: [{ id: 'candidate', response_text: 'not selected' }] },
-    { kind: 'user_query', body: 'legacy question', turn_status: 'completed' },
-    { kind: 'assistant_report', body: 'legacy answer' },
+    { entry_id: '81eb47fb-3960-4030-8291-7ef5ee8e7bf9', kind: 'user_query', body: 'legacy question', turn_status: 'completed' },
+    { entry_id: '91c3f640-4863-4318-8c12-b806757e6f37', kind: 'assistant_report', body: 'legacy answer' },
   ] };
   assert.deepEqual(createTemporaryChatStateFromConversation(conversation), {
     schema_version: 1,
@@ -122,7 +122,7 @@ test('selects recent eligible side chat turns within the bounded context', () =>
     { kind: 'user_query', body: `question-${index}`, turn_status: 'completed', active_candidate_id: `c${index}`,
       response_candidates: [{ id: `c${index}`, response_text: `answer-${index}` }] },
   );
-  const state = createTemporaryChatStateFromConversation({ artifact_type: 'conversation', entries });
+  const state = createTemporaryChatStateFromConversation({ schema_version: 1, artifact_type: 'conversation', entries });
   assert.equal(state.messages.length, 40);
   assert.equal(state.messages[0].content, 'question-2');
   assert.equal(state.messages.at(-1).content, 'answer-21');

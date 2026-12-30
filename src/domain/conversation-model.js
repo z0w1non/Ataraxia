@@ -56,7 +56,7 @@ export function validateConversation(conversation) {
       || conversation.artifact_type !== 'conversation' || !Array.isArray(conversation.entries)) {
     throw Object.assign(new TypeError('Invalid conversation file.'), { code: 'CONVERSATION_INVALID' });
   }
-  if (conversation.schema_version !== undefined && conversation.schema_version !== 1) {
+  if (conversation.schema_version !== 1) {
     throw Object.assign(new TypeError('Conversation schema version is unsupported.'), { code: 'CONVERSATION_INVALID' });
   }
 
@@ -90,13 +90,11 @@ export function validateConversation(conversation) {
         throw Object.assign(new TypeError('Conversation parent must reference an earlier entry.'), { code: 'CONVERSATION_INVALID' });
       }
     }
-    if (Object.hasOwn(entry, 'entry_id')) {
-      validateEntryId(entry.entry_id, 'Conversation entry ID');
-      if (seenEntryIds.has(entry.entry_id)) {
-        throw Object.assign(new TypeError('Conversation contains duplicate entry IDs.'), { code: 'CONVERSATION_INVALID' });
-      }
-      seenEntryIds.add(entry.entry_id);
+    validateEntryId(entry.entry_id, 'Conversation entry ID');
+    if (seenEntryIds.has(entry.entry_id)) {
+      throw Object.assign(new TypeError('Conversation contains duplicate entry IDs.'), { code: 'CONVERSATION_INVALID' });
     }
+    seenEntryIds.add(entry.entry_id);
     if (Object.hasOwn(entry, 'response_candidates')) {
       if (!Array.isArray(entry.response_candidates)) {
         throw Object.assign(new TypeError('Conversation response candidates must be an array.'), { code: 'CONVERSATION_INVALID' });
@@ -139,7 +137,6 @@ export function validateConversation(conversation) {
   }
 
   const normalized = structuredClone(conversation);
-  normalized.schema_version ??= 1;
   return normalized;
 }
 
@@ -157,16 +154,6 @@ export function createConversationBranch(conversation, entryIndex, branchId, tim
   if (!isTimestamp(timestamp)) throw new TypeError('Conversation branch timestamp is invalid.');
 
   const branch = structuredClone(validated);
-  const reservedIds = new Set(branch.entries.map((entry) => entry.entry_id).filter((id) => typeof id === 'string'));
-  for (let index = 0; index <= entryIndex; index += 1) {
-    const entry = branch.entries[index];
-    if (typeof entry.entry_id === 'string') continue;
-    if (typeof createId !== 'function') throw new TypeError('A per-call ID provider is required for legacy branch entries.');
-    const generatedId = validateEntryId(createId(), 'Conversation branch entry ID');
-    if (reservedIds.has(generatedId)) throw new TypeError('Conversation branch ID provider returned a duplicate ID.');
-    entry.entry_id = generatedId;
-    reservedIds.add(generatedId);
-  }
   branch.entries = branch.entries.slice(0, entryIndex + 1);
   const parentBranchId = typeof branch.branch_id === 'string' && branch.branch_id.trim()
     ? branch.branch_id : 'main';
@@ -194,7 +181,6 @@ function validateRequest(body, timestamp) {
 export function createRequestConversation(conversation, body, timestamp, {
   replaceLatest = false,
   replaceCandidateId,
-  preserveLegacyAnswer = false,
   createId,
   attachments,
   referenceAttachments,
@@ -205,15 +191,7 @@ export function createRequestConversation(conversation, body, timestamp, {
     ? { schema_version: 1, artifact_type: 'conversation', entries: [] }
     : validateConversation(conversation);
   const entries = updated.entries;
-  const reservedIds = new Set(entries.map((entry) => entry.entry_id).filter((id) => typeof id === 'string'));
-  for (const entry of entries) {
-    if (typeof entry.entry_id === 'string') continue;
-    if (typeof createId !== 'function') throw new TypeError('A per-call entry ID provider is required for legacy entries.');
-    const entryId = validateEntryId(createId(), 'New conversation entry ID');
-    if (reservedIds.has(entryId)) throw new TypeError('Conversation entry ID provider returned a duplicate ID.');
-    entry.entry_id = entryId;
-    reservedIds.add(entryId);
-  }
+  const reservedIds = new Set(entries.map(entry => entry.entry_id));
   let latestQueryIndex = -1;
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     if (entries[index].kind === 'user_query') {
@@ -224,7 +202,6 @@ export function createRequestConversation(conversation, body, timestamp, {
 
   if (replaceLatest && latestQueryIndex >= 0) {
     assertNotGoalReplay(entries[latestQueryIndex]);
-    const priorAnswer = entries.slice(latestQueryIndex + 1).findLast(entry => entry.kind === 'assistant_report');
     entries.length = latestQueryIndex + 1;
     entries[latestQueryIndex] = {
       ...entries[latestQueryIndex],
@@ -239,21 +216,6 @@ export function createRequestConversation(conversation, body, timestamp, {
         throw new TypeError('The response candidate to replace is no longer selected.');
       }
       // 再生成中も既存の候補を保持し、成功した回答を末尾へ追加する。
-    }
-    if (preserveLegacyAnswer && priorAnswer && !entries[latestQueryIndex].response_candidates?.length) {
-      const request = entries[latestQueryIndex];
-      if (priorAnswer.response_candidates?.length) {
-        request.response_candidates = structuredClone(priorAnswer.response_candidates);
-        request.active_candidate_id = request.response_candidates.find(candidate => candidate.id === priorAnswer.active_candidate_id)?.id
-          ?? request.response_candidates.find(candidate => candidate.response_text === priorAnswer.body)?.id
-          ?? request.response_candidates[0].id;
-      } else {
-        if (typeof createId !== 'function') throw new TypeError('A candidate ID provider is required.');
-        const id = String(createId()).replaceAll('-', '').toLowerCase();
-        if (!/^[a-f0-9]{32}$/u.test(id)) throw new TypeError('Response candidate ID provider must return a 128-bit hexadecimal ID.');
-        request.response_candidates = [{ id, response_text: priorAnswer.body, created_at: priorAnswer.timestamp }];
-        request.active_candidate_id = id;
-      }
     }
   } else {
     if (typeof createId !== 'function') throw new TypeError('A per-call entry ID provider is required.');
@@ -469,7 +431,7 @@ export function findConversationAnswerForRequest(entries, requestIndex) {
   const nextRequest = entries.findIndex((entry, index) => index > requestIndex && entry.kind === 'user_query');
   return entries.slice(requestIndex + 1, nextRequest < 0 ? undefined : nextRequest)
     .findLast((entry) => entry.kind === 'assistant_report'
-      && (entry.parent_entry_id === request.entry_id || entry.parent_entry_id === undefined));
+      && entry.parent_entry_id === request.entry_id);
 }
 
 export function selectUncapturedConversationCandidate(conversation, entryIndex, requestId, candidateId) {

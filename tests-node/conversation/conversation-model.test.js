@@ -24,7 +24,7 @@ const queryId = '22222222-2222-4222-8222-222222222222';
 const thirdId = '33333333-3333-4333-8333-333333333333';
 
 test('回答編集は選択中候補と本文を同期し、古い本文と空文字を拒否する', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z',
       active_candidate_id: 'first', response_candidates: [{ id: 'first', response_text: '回答' }] },
     { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: '回答', timestamp: '2026-12-06T00:01:00Z' },
@@ -38,7 +38,7 @@ test('回答編集は選択中候補と本文を同期し、古い本文と空�
 });
 
 test('会話削除は対象と以降を削除し、変更済み対象と分岐起点の削除を拒否する', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z' },
     { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: '回答', timestamp: '2026-12-06T00:01:00Z' },
     { entry_id: thirdId, kind: 'user_query', body: '次', timestamp: '2026-12-06T00:02:00Z' },
@@ -137,7 +137,7 @@ test('rejects compared candidates after the source is no longer active or metada
 
 test('bounds persisted candidate elapsed time to a safe integer no longer than seven days', () => {
   const candidate = { id: 'a'.repeat(32), response_text: 'answer', generation_metadata: { elapsed_ms: 604_800_000 } };
-  const conversation = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request', timestamp: '2026-12-06T00:00:00Z',
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: 'ffddf7a6-c2ea-4465-8dd6-47271a065d85', kind: 'user_query', body: 'request', timestamp: '2026-12-06T00:00:00Z',
     response_candidates: [candidate], active_candidate_id: candidate.id }] };
   assert.equal(validateConversation(conversation).entries[0].response_candidates[0].generation_metadata.elapsed_ms, 604_800_000);
   for (const elapsed_ms of [-1, 604_800_001, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
@@ -147,7 +147,7 @@ test('bounds persisted candidate elapsed time to a safe integer no longer than s
 });
 
 test('validates every persisted response refinement and model comparison metadata field', () => {
-  const base = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+  const base = { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '5a388630-cd04-4359-819e-e225d6d5e849', kind: 'user_query', body: 'request',
     timestamp: '2026-12-06T00:00:00Z', response_candidates: [{ id: 'a'.repeat(32), response_text: 'answer',
       generation_metadata: { operation: 'response_refinement', protocol: 'koboldcpp', model_id: 'local-model',
         elapsed_ms: 12, source_candidate_id: 'b'.repeat(32) } }], active_candidate_id: 'a'.repeat(32) }] };
@@ -181,7 +181,7 @@ test('validates every persisted response refinement and model comparison metadat
 });
 
 test('creates an immutable conversation branch through the selected user request', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: 'first', timestamp: '2026-12-06T00:00:00Z' },
     { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: 'answer', timestamp: '2026-12-06T00:01:00Z' },
     { entry_id: thirdId, parent_entry_id: queryId, kind: 'user_query', body: 'second', timestamp: '2026-12-06T00:02:00Z' },
@@ -198,7 +198,7 @@ test('creates an immutable conversation branch through the selected user request
 });
 
 test('rejects invalid branch points and metadata before producing a branch', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: 'request', timestamp: '2026-12-06T00:00:00Z' },
     { entry_id: queryId, parent_entry_id: entryId, kind: 'assistant_report', body: 'answer', timestamp: '2026-12-06T00:01:00Z' },
   ] };
@@ -224,22 +224,14 @@ test('分岐の親と分岐元IDが実際の依頼に一致しない会話を拒
     { code: 'CONVERSATION_INVALID' });
 });
 
-test('assigns IDs to legacy entries in the retained branch prefix without changing the source', () => {
-  const legacy = { artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: 'old request', timestamp: '2026-12-06T00:00:00Z' },
-    { kind: 'assistant_report', body: 'old answer', timestamp: '2026-12-06T00:01:00Z' },
-  ] };
-  const generated = [entryId, queryId];
-  const branch = createConversationBranch(legacy, 0, 'legacy-branch', '2026-12-06T00:00:00Z', {
-    createId: () => generated.shift(),
-  });
-  assert.equal(branch.entries[0].entry_id, entryId);
-  assert.equal(branch.entries.length, 1);
+test('rejects branching from entries without stable IDs', () => {
+  const legacy = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'old', timestamp: '2026-12-06T00:00:00Z' }] };
+  assert.throws(() => createConversationBranch(legacy, 0, 'branch', '2026-12-06T00:00:00Z'));
   assert.equal(legacy.entries[0].entry_id, undefined);
 });
 
 test('validates existing conversation entries and stable parent ancestry', () => {
-  const conversation = {
+  const conversation = { schema_version: 1,
     artifact_type: 'conversation',
     entries: [
       { entry_id: entryId, kind: 'user_query', body: 'first', timestamp: '2026-12-06T00:00:00Z' },
@@ -248,13 +240,13 @@ test('validates existing conversation entries and stable parent ancestry', () =>
   };
   assert.equal(validateConversation(conversation).schema_version, 1);
   assert.throws(() => validateConversation({ ...conversation, entries: [conversation.entries[1], conversation.entries[0]] }), /parent/i);
-  assert.throws(() => validateConversation({ artifact_type: 'conversation', entries: [
+  assert.throws(() => validateConversation({ schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: 'self', timestamp: '2026-12-06T00:00:00Z', parent_entry_id: entryId },
   ] }), /earlier/i);
 });
 
 test('retains extensible entry kinds and unknown properties through persisted JSON round trips', () => {
-  const conversation = {
+  const conversation = { schema_version: 1,
     artifact_type: 'conversation',
     provider_extension: { version: 3, labels: ['alpha', 'beta'] },
     entries: [{ entry_id: entryId, kind: 'plugin.audit-event', body: 'Imported event', timestamp: '2026-12-06T00:00:00Z',
@@ -274,12 +266,12 @@ test('retains extensible entry kinds and unknown properties through persisted JS
   assert.deepEqual(conversation.provider_extension.labels, ['alpha', 'beta']);
 });
 
-test('migrates versionless conversations and rejects unsupported versions or malformed entry collections', () => {
-  const versionless = { artifact_type: 'conversation', entries: [] };
-  assert.deepEqual(validateConversation(versionless), { schema_version: 1, artifact_type: 'conversation', entries: [] });
-  assert.throws(() => validateConversation({ ...versionless, schema_version: 2 }), { code: 'CONVERSATION_INVALID' });
-  assert.throws(() => validateConversation({ ...versionless, entries: {} }), { code: 'CONVERSATION_INVALID' });
-  assert.throws(() => validateConversation({ artifact_type: 'conversation', entries: [null] }), { code: 'CONVERSATION_INVALID' });
+test('rejects versionless conversations and malformed entries', () => {
+  const legacy = { artifact_type: 'conversation', entries: [] };
+  assert.throws(() => validateConversation(legacy));
+  assert.throws(() => validateConversation({ ...legacy, schema_version: 2 }));
+  assert.throws(() => validateConversation({ ...legacy, schema_version: 1, entries: {} }));
+  assert.throws(() => validateConversation({ ...legacy, schema_version: 1, entries: [null] }));
 });
 
 test('changes only the selected response candidate favorite flag', () => {
@@ -300,7 +292,7 @@ test('changes only the selected response candidate favorite flag', () => {
 });
 
 test('attaches a validated snapshot reference to only the selected response candidate', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: 'request', timestamp: '2026-12-06T00:00:00Z',
       response_candidates: [{ id: 'candidate-a', response_text: 'answer' }] },
   ] };
@@ -343,17 +335,10 @@ test('adds a request with injected identity and links it to the prior entry', ()
   assert.equal(original.entries.length, 1);
 });
 
-test('assigns stable IDs to legacy entries before adding a linked request', () => {
-  const legacy = { artifact_type: 'conversation', entries: [
-    { kind: 'assistant_report', body: 'legacy', timestamp: '2026-12-06T00:00:00Z' },
-  ] };
-  const ids = [entryId, queryId];
-  const updated = createRequestConversation(legacy, 'next', '2026-12-06T00:02:00Z', {
-    createId: () => ids.shift(),
-  });
-  assert.equal(updated.entries[0].entry_id, entryId);
-  assert.equal(updated.entries[1].entry_id, queryId);
-  assert.equal(updated.entries[1].parent_entry_id, entryId);
+test('rejects requests added to conversations without entry IDs', () => {
+  const legacy = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { kind: 'assistant_report', body: 'legacy', timestamp: '2026-12-06T00:00:00Z' }] };
+  assert.throws(() => createRequestConversation(legacy, 'next', '2026-12-06T00:02:00Z', { createId: () => queryId }));
 });
 
 test('replaces the latest request and discards only its descendants', () => {
@@ -396,37 +381,19 @@ test('再生成では選択中を含むすべての回答候補を保持する',
   assert.equal(conversation.entries[0].active_candidate_id, 'selected');
 });
 
-test('旧回答の再生成では既存候補を移し、snapshotのない候補を安全に切り替える', () => {
+test('再生成は依頼の候補を使用し親IDのない回答は切り替えない', () => {
   const timestamp = '2026-12-06T00:00:00Z';
-  const conversation = { artifact_type: 'conversation', entries: [
-    { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp, turn_status: 'completed' },
-    { entry_id: queryId, kind: 'assistant_report', parent_entry_id: entryId, body: '二番', timestamp,
-      response_candidates: [{ id: 'one', response_text: '一番' }, { id: 'two', response_text: '二番' }], active_candidate_id: 'two' },
-  ] };
-  const running = createRequestConversation(conversation, '依頼', timestamp, { replaceLatest: true, preserveLegacyAnswer: true });
-  assert.deepEqual(running.entries[0].response_candidates, conversation.entries[1].response_candidates);
-  assert.equal(running.entries[0].active_candidate_id, 'two');
-  const selected = selectUncapturedConversationCandidate(conversationWithCandidates(conversation), 0, entryId, 'one');
-  assert.equal(selected.entries[1].body, '一番');
-  assert.equal(selected.entries[0].active_candidate_id, 'one');
-  assert.throws(() => selectUncapturedConversationCandidate(conversationWithCandidates(conversation), 0, entryId, 'missing'));
-});
-
-test('親IDのない旧回答も依頼の範囲内で候補を切り替える', () => {
-  const timestamp = '2026-12-06T00:00:00Z';
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp, turn_status: 'completed',
       response_candidates: [{ id: 'one', response_text: '一番' }, { id: 'two', response_text: '二番' }], active_candidate_id: 'two' },
-    { entry_id: queryId, kind: 'assistant_report', body: '二番', timestamp },
+    { entry_id: queryId, kind: 'assistant_report', parent_entry_id: entryId, body: '二番', timestamp },
   ] };
   const selected = selectUncapturedConversationCandidate(conversation, 0, entryId, 'one');
-  assert.equal(selected.entries[0].active_candidate_id, 'one');
   assert.equal(selected.entries[1].body, '一番');
-  assert.equal(conversation.entries[1].body, '二番');
-  const mismatched = structuredClone(conversation);
-  mismatched.entries.unshift({ entry_id: 'other', kind: 'user_query', body: '別の依頼', timestamp });
-  mismatched.entries[2].parent_entry_id = 'other';
-  assert.throws(() => selectUncapturedConversationCandidate(mismatched, 1, entryId, 'one'));
+  assert.equal(selected.entries[0].active_candidate_id, 'one');
+  const unlinked = structuredClone(conversation);
+  delete unlinked.entries[1].parent_entry_id;
+  assert.throws(() => selectUncapturedConversationCandidate(unlinked, 0, entryId, 'one'));
 });
 
 function conversationWithCandidates(conversation) {
@@ -471,7 +438,7 @@ test('edits a user query only when the saved body still matches and preserves th
 });
 
 test('復旧理由は許可された分類だけ保存し再実行時に消去する', () => {
-  const conversation = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: entryId, kind: 'user_query', body: 'request',
     timestamp: '2026-01-01T00:00:00Z', turn_status: 'running' }] };
   const failed = setConversationTurnStatus(conversation, 0, 'failed', { expectedStatus: 'running', recoveryReason: 'validation' });
   assert.equal(failed.entries[0].recovery_reason, 'validation');
@@ -480,7 +447,7 @@ test('復旧理由は許可された分類だけ保存し再実行時に消去�
 });
 
 test('復旧記録は制限された形式だけ保存し再実行時に消去する', () => {
-  const conversation = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: entryId, kind: 'user_query', body: 'request',
     timestamp: '2026-01-01T00:00:00Z', turn_status: 'running' }] };
   const evidence = { operations: [{ path: 'a.md', action: 'modify' }], omitted: 0, verification: 'unconfirmed' };
   const failed = setConversationTurnStatus(conversation, 0, 'failed', { recoveryEvidence: evidence });
@@ -492,7 +459,7 @@ test('復旧記録は制限された形式だけ保存し再実行時に消去�
 });
 
 test('最後の回答候補の削除は切替後の対象候補だけを除去する', () => {
-  const conversation = { artifact_type: 'conversation', entries: [
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
     { entry_id: entryId, kind: 'user_query', body: '依頼', timestamp: '2026-12-06T00:00:00Z',
       turn_status: 'completed', active_candidate_id: 'second', response_candidates: [
         { id: 'first', response_text: '最初' }, { id: 'second', response_text: '二番目' },

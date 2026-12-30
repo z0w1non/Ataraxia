@@ -39,7 +39,7 @@ test('画像品質評価は保存記録を照合し、許可設定内でのみ�
 test('画像品質評価は保存された否定指示と編集元が違う画像を合格にしない', async () => {
   const request = { modelId: 'model', prompt: 'synthetic', negative: 'blur', width: 64, height: 64, seed: 1, steps: 1, cfg: 1 };
   for (const mismatch of [{ negative: 'other' }, { parentId: 'unexpected' }, { edit: { mode: 'reference', denoise: 0.5 } },
-    { lora: { id: 'unexpected', strength: 1 } }]) {
+    { loras: [{ id: 'unexpected', strength: 1 }] }]) {
     const metadata = { ...request, ...mismatch, id: 'image', sha256: 'a'.repeat(64) };
     const run = createImageQualityEvaluation({ now: () => 0,
       images: { generate: async () => metadata, read: async () => ({ metadata, bytes: new Uint8Array(1) }) },

@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { migrateDesktopData } from '../../src/platform/migrate-desktop-data.js';
 import { resolveDesktopDataPaths } from '../../src/platform/user-data-path.js';
 
 test('配布版のプロジェクトと画像は利用者データ領域に置き、合成検証は専用領域を使う', () => {

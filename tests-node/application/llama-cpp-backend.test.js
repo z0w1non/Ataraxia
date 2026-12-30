@@ -13,6 +13,20 @@ const asset = createLlamaCppReleaseAsset(record);
 const release = { tag_name: record.tag, assets: [{ name: 'llama-b12345-bin-win-vulkan-x64.zip',
   size: record.bytes, digest: `sha256:${record.sha256}`, browser_download_url: asset.url }] };
 
+test('保存済みの公式情報で手動配置を照合し、取得せずに導入先を復元する', async () => {
+  const calls = [];
+  const app = createLlamaCppInstallationApplication({ pathApi: path.win32,
+    readRecord: async () => record, saveRecord: async () => { throw new Error('unexpected save'); },
+    getRelease: async () => { throw new Error('network forbidden'); },
+    createRuntime: resolve => Object.assign(async () => { throw new Error('download forbidden'); }, {
+      inspect: async () => null, reconcile: async id => {
+        calls.push(resolve(id).sha256); return { directory: 'C:/runtime/manual' };
+      }
+    }) });
+  assert.deepEqual(await app.inspect('vulkan'), { executablePath: 'C:\\runtime\\manual\\llama-server.exe', releaseTag: 'b12345' });
+  assert.deepEqual(calls, [record.sha256]);
+});
+
 test('official release selection rejects altered URLs and missing checksums', () => {
   assert.deepEqual(selectLlamaCppRelease([{ tag_name: 'v1.2.0' }, release], 'vulkan'), asset);
   for (const change of [{ browser_download_url: 'https://example.com/file.zip' }, { digest: '' }, { size: 0 }]) {
@@ -27,9 +41,9 @@ test('Windows ZIP extraction rejects unsupported platforms before accessing file
 });
 
 test('launch uses the active profile, loopback, model roots and selected build', () => {
-  const settings = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', host: '127.0.0.1',
+  const settings = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', local_backend: 'llama-cpp', host: '127.0.0.1',
     port: 8080, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', model_id: 'local' }],
-  paths: { model_file: 'test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, llama_cpp: { build: 'vulkan' } };
+  paths: { model_file: 'C:/models/test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 }, llama_cpp: { build: 'vulkan' } };
   const plan = createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 });
   assert.deepEqual(plan.args, ['--model', 'C:\\models\\test.gguf', '--host', '127.0.0.1', '--port', '8080',
     '--alias', 'local', '--ctx-size', '8192', '--n-gpu-layers', '99']);
@@ -47,15 +61,15 @@ test('launch uses the active profile, loopback, model roots and selected build',
 });
 
 test('llama startup reports specific invalid settings before spawning and logs the failure phase', async () => {
-  const base = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', host: '127.0.0.1',
+  const base = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', local_backend: 'llama-cpp', host: '127.0.0.1',
     port: 8080, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', model_id: 'local' }],
-    paths: { model_file: 'test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 } };
+  paths: { model_file: 'C:/models/test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 } };
   const cases = [
     [{ ...base, active_connection_profile_id: 'other' }, 'LLAMA_PROFILE_INVALID'],
     [{ ...base, request_parameters: { context_size: 0 } }, 'LLAMA_CONTEXT_INVALID'],
     [{ ...base, paths: { ...base.paths, model_file: '' } }, 'LLAMA_MODEL_REQUIRED'],
     [{ ...base, paths: { ...base.paths, model_file: '../outside.gguf' } }, 'LLAMA_MODEL_PATH_INVALID'],
-    [{ ...base, paths: { ...base.paths, model_file: 'test.bin' } }, 'LLAMA_MODEL_FORMAT_INVALID'],
+    [{ ...base, paths: { ...base.paths, model_file: 'C:/models/test.bin' } }, 'LLAMA_MODEL_FORMAT_INVALID'],
     [{ ...base, llama_cpp: { build: 'invalid' } }, 'LLAMA_BUILD_INVALID'],
     [{ ...base, llama_cpp: { startup_parameters: [{ name: 'host' }] } }, 'LLAMA_PARAMETERS_INVALID'],
   ];
@@ -67,7 +81,7 @@ test('llama startup reports specific invalid settings before spawning and logs t
       getSettings: async () => settings, getModelDirectory: async () => 'C:/models',
       startProcess: async () => { spawned = true; }, waitUntilReady: async () => {}, stopProcess: async () => {},
       writeLog: async entry => logs.push(entry) });
-    await assert.rejects(app.start(), error => error.startupFailure?.validationIssue === code);
+    await assert.rejects(app.start(), error => error.startupFailure?.validationIssue === code, code);
     assert.equal(spawned, false);
     assert.equal(logs.at(-1).phase, 'preparation');
     assert.equal(logs.at(-1).errorCode, code);
@@ -83,9 +97,9 @@ test('llama.cpp additional arguments preserve managed launch settings and reject
   }
   assert.equal(isValidLlamaCppStartupParameters([{ name: 'threads' }, { name: 'THREADS' }]), false);
   assert.equal(isValidLlamaCppStartupParameters([{ name: 'threads', value: null }]), false);
-  const settings = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', host: '127.0.0.1',
+  const settings = { active_connection_profile_id: 'llama', connection_profiles: [{ id: 'llama', local_backend: 'llama-cpp', host: '127.0.0.1',
     port: 8080, protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp', model_id: 'local' }],
-    paths: { model_file: 'test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 },
+  paths: { model_file: 'C:/models/test.gguf', model_directories: ['C:/models'] }, request_parameters: { context_size: 8192 },
     llama_cpp: { build: 'cpu', startup_parameters: valid } };
   const plan = createLlamaCppLaunchPlan({ settings, executablePath: 'C:/runtime/llama-server.exe', pathApi: path.win32 });
   assert.deepEqual(plan.args.slice(-3), ['--threads', '4', '--no-webui']);

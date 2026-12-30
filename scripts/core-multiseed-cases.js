@@ -4,6 +4,31 @@ import { isFinalAnswerRole } from '../src/domain/workflow-model.js';
 
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 
+// 評価専用のロール別温度を検証し、モデル内ロール設定として適用する。
+export function parseEvaluationRoleTemperatures(text, roleIds) {
+  if (text === undefined) return {};
+  const value = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid role temperatures.');
+  for (const [role, temperature] of Object.entries(value)) {
+    if (role === 'core' || !roleIds.includes(role) || !Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
+      throw new TypeError('Invalid role temperature: ' + role);
+    }
+  }
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function withEvaluationRoleTemperatures(profiles, modelId, temperatures) {
+  if (!Object.keys(temperatures).length) return profiles;
+  const next = structuredClone(profiles ?? {});
+  next.models ??= {};
+  const model = next.models[modelId] ??= {};
+  model.roles ??= {};
+  for (const [role, temperature] of Object.entries(temperatures)) {
+    model.roles[role] = { ...model.roles[role], temperature };
+  }
+  return next;
+}
+
 // Core実行経路の相対依存をたどり、途中の変更も評価条件の変化として検出する。
 export async function fingerprintCoreSources({ roots, readSource, collectSpecifiers }) {
   const pending = [...roots], hashes = new Map();

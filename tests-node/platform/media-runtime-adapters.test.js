@@ -35,6 +35,65 @@ import { validateGeneratedPng } from '../../src/platform/validate-generated-png.
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 import { syntheticFace } from '../../scripts/synthetic-lip-sync-face.js';
 
+test('手動配置は信頼済みハッシュを照合して登録し、元ファイルを保持する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = path.join(isolated.root, 'assets');
+    const source = path.join(root + '-manual', 'sample-model');
+    const bytes = Buffer.from('GGUFsynthetic');
+    const asset = { id: 'sample-model', version: 'v1', format: 'file', entry: 'model.gguf',
+      bytes: bytes.length, expandedBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
+      magic: '47475546', url: 'https://example.com/model', hosts: ['example.com'],
+      platforms: [process.platform] };
+    await mkdir(source, { recursive: true });
+    await writeFile(path.join(source, asset.entry), bytes);
+    const storage = createManagedAssetStorage({ root, fetchImpl: async () => { throw new Error('network forbidden'); } });
+    assert.equal(await storage.inspect(asset), null);
+    const result = await storage.reconcile(asset);
+    assert.equal(result.version, 'v1');
+    assert.deepEqual(await readFile(path.join(result.directory, asset.entry)), bytes);
+    assert.deepEqual(await readFile(path.join(source, asset.entry)), bytes);
+    assert.deepEqual(await storage.inspect(asset), result);
+    const bad = { ...asset, id: 'bad-model', sha256: 'a'.repeat(64) };
+    const badSource = path.join(root + '-manual', bad.id);
+    await mkdir(badSource, { recursive: true });
+    await writeFile(path.join(badSource, 'payload'), bytes);
+    await assert.rejects(storage.reconcile(bad), { code: 'ASSET_INTEGRITY_FAILED' });
+    assert.equal(await storage.inspect(bad), null);
+  } finally { isolated.cleanup(); }
+});
+
+test('手動配置アーカイブは検証後に展開し、管理用一覧を再構築する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const root = path.join(isolated.root, 'assets'), source = path.join(root + '-manual', 'sample-runtime');
+    const bytes = Buffer.from('PK\x03\x04synthetic');
+    const asset = { id: 'sample-runtime', version: 'v1', format: 'zip-inventory', bytes: bytes.length,
+      expandedBytes: 1024, sha256: createHash('sha256').update(bytes).digest('hex'), magic: '504b0304',
+      requiredFiles: ['run.exe'], url: 'https://example.com/runtime', hosts: ['example.com'], platforms: [process.platform] };
+    await mkdir(source, { recursive: true });
+    await writeFile(path.join(source, 'payload'), bytes);
+    await mkdir(path.join(source, 'content'));
+    await writeFile(path.join(source, 'content', 'run.exe'), 'synthetic executable');
+    let extractions = 0;
+    const storage = createManagedAssetStorage({ root, fetchImpl: async () => { throw new Error('network forbidden'); },
+      extractZipInventory: async (_archive, destination) => {
+        extractions++;
+        await writeFile(path.join(destination, 'run.exe'), 'synthetic executable');
+      } });
+    await writeFile(path.join(source, 'content', 'run.exe'), 'tampered');
+    await assert.rejects(storage.reconcile(asset), { code: 'ASSET_INTEGRITY_FAILED' });
+    assert.equal(await storage.inspect(asset), null);
+    await writeFile(path.join(source, 'content', 'run.exe'), 'synthetic executable');
+    const result = await storage.reconcile(asset);
+    assert.equal(extractions, 2);
+    assert.deepEqual(await storage.inspect(asset), result);
+    assert.deepEqual(await readFile(path.join(source, 'payload')), bytes);
+    await writeFile(path.join(result.directory, 'run.exe'), 'changed');
+    assert.equal(await storage.inspect(asset), null);
+  } finally { isolated.cleanup(); }
+});
+
 test('口唇同期の合成顔は決定的なPNGを生成し不正寸法を拒否する', () => {
   const bytes = syntheticFace(384);
   assert.deepEqual(validateGeneratedPng(bytes), { format: 'png', width: 384, height: 384 });

@@ -108,6 +108,35 @@ test('起動引数の内容は確認表示に露出させない', () => {
   assert.equal(formatSettingsReviewValue(review.next, { sensitive: true }), '•••');
 });
 
+test('複数の設定提案は適用時点と秘匿値をまとめて確認し、取消で破棄する', async () => {
+  class Control extends EventTarget {
+    textContent = ''; hidden = false; children = [];
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+  }
+  class Dialog extends EventTarget {
+    controls = Object.fromEntries(['label', 'current', 'next', 'default', 'scope', 'reset', 'cancel', 'save', 'edit-field', 'batch']
+      .map(key => [key, new Control()]));
+    values = new Control();
+    ownerDocument = { createElement: () => new Control() };
+    querySelector(selector) { return selector === '.settings-review-values' ? this.values : this.controls[selector.match(/"([^"]+)"/u)[1]]; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event('close')); }
+  }
+  const dialog = new Dialog();
+  const review = connectSettingsChangeReview({ dialog, getDefault: async () => undefined, translateKey: String });
+  const changes = [{ path: 'koboldcpp.startup_parameters', current: [], value: [{ name: 'token', value: 'secret' }] },
+    { path: 'json_indent', current: 2, value: 3, appliesAt: 'next_request' }];
+  const pending = review.batch(changes);
+  for (let i = 0; i < 10 && !dialog.open; i++) await Promise.resolve();
+  assert.equal(dialog.controls.batch.children.length, 2);
+  assert.match(dialog.controls.batch.children[0].children[1].textContent, /•••.*gui_review_restart/u);
+  assert.doesNotMatch(dialog.controls.batch.children[0].children[1].textContent, /secret/u);
+  assert.match(dialog.controls.batch.children[1].children[1].textContent, /gui_review_next_request/u);
+  dialog.controls.cancel.dispatchEvent(new Event('click'));
+  assert.deepEqual(await pending, { accepted: false, changes: [] });
+});
+
 test('確認の取消は保存せず、初期値選択は保存したときだけ返す', async () => {
   class Control extends EventTarget { textContent = ''; disabled = false; }
   class Dialog extends EventTarget {

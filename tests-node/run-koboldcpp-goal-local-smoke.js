@@ -47,7 +47,7 @@ const portAdapter = createKoboldCppProcessPort({ fetchImpl: guardedFetch,
     resolveWindowsLauncher: () => buildWindowsHiddenConsoleLauncher({ outputPath: path.join(root, 'runtime', 'windows', 'hidden-console-launcher.exe') }) }) });
 const backend = createKoboldCppProcessApplication({ pathApi: path,
   getInstallation: async () => ({ executablePath: executable }),
-  getSettings: async () => ({ server: { host: '127.0.0.1', port }, paths: { model_file: path.basename(model) },
+  getSettings: async () => ({ server: { host: '127.0.0.1', port }, paths: { model_file: model, model_directories: [path.dirname(model)] },
     request_parameters: { context_size: 2048 }, startup_parameters: [
       { name: 'threads', value: 4 }, { name: 'gpulayers', value: 0 }, { name: 'batchsize', value: 128 }] }),
   getModelDirectory: async () => path.dirname(model), startProcess: portAdapter.startProcess,

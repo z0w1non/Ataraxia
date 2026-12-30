@@ -48,5 +48,19 @@ export function projectConversationActions({ entry, index, entries, latestReques
   }
   add('edit-last', translate('メッセージを編集'), { conversationEntryAction: 'edit', conversationEntryIndex: String(index) });
   add('trash', translate('メッセージを削除'), { conversationEntryAction: 'delete', conversationEntryIndex: String(index) });
-  return actions;
+  // 利用できる操作だけを、状態変化に左右されない順序で表示する。
+  const priority = action => {
+    const data = action.data ?? {};
+    if (data.copyCodeBlocks) return 0;
+    if (data.conversationEntryAction === 'edit') return 10;
+    if (data.narrateEntryIndex != null || data.branchEntryIndex != null) return 20;
+    if (data.translateEntryIndex != null) return 30;
+    if (action.kind === 'group') return 40;
+    if (data.compareModelsEntryIndex != null) return 50;
+    if (data.regenerateAnswer) return 60;
+    if (data.setContextVisibilityIndex != null) return 70;
+    if (data.conversationEntryAction === 'delete') return 80;
+    return 65;
+  };
+  return actions.sort((a, b) => priority(a) - priority(b));
 }

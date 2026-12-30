@@ -65,12 +65,13 @@ export async function inspectMixedMediaGoal() {
       const selected = JSON.parse(proposal.value).settings.loras?.[0];
       if (strength.disabled || selected?.id !== lora.value || selected?.strength !== 0.6) return failed('agent-lora-selection');
       find('#agent-media-lora-add').click();
-      const extra = find('#agent-media-lora-list select'), extraStrength = find('#agent-media-lora-list input');
+      const extraRow = document.querySelectorAll('#agent-media-lora-list .lora-list-row')[1];
+      const extra = extraRow?.querySelector('select'), extraStrength = extraRow?.querySelector('input');
       if (!extra || !extraStrength) return failed('agent-lora-add');
       extra.selectedIndex = 1; extra.dispatchEvent(new Event('change', { bubbles: true }));
       extraStrength.value = '0.3'; extraStrength.dispatchEvent(new Event('input', { bubbles: true }));
       if (JSON.parse(proposal.value).settings.loras?.length !== 2) return failed('agent-lora-multiple');
-      find('#agent-media-lora-list button').click();
+      extraRow.querySelector('button[data-icon="trash"]').click();
       lora.selectedIndex = 0; lora.dispatchEvent(new Event('change', { bubbles: true }));
       if (JSON.parse(proposal.value).settings.lora !== undefined || JSON.parse(proposal.value).settings.loras !== undefined
           || !strength.disabled) return failed('agent-lora-reset');

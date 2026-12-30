@@ -17,15 +17,34 @@ const projectUiSource = await readFile(new URL('../../src/electron/project-ui.js
 const conversationStyleSource = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
 const electronMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
-test('直接回答では架空の作業行を表示せず、作業後も最終回答を重複表示しない', () => {
+test('Coreと回答のみの完了後も実行したCoreの詳細を表示し、最終回答を重複表示しない', () => {
   const history = [
     { role: 'core', phase: 'Core', status: 'complete', result: { role_text: '工程を選択' } },
     { role: 'answer', phase: 'Report', status: 'complete', result: { role_text: '回答', response_text: 'こんにちは' } },
   ];
-  assert.deepEqual(projectConversationRoleHistory({ state: { history } }), []);
+  assert.deepEqual(projectConversationRoleHistory({ state: { history } }).map(row => row.body), ['工程を選択']);
+  const rows = projectConversationRows({ conversation: { entries: [{ kind: 'assistant_report', body: 'こんにちは',
+    workflow_result: { state: { history } } }] }, translate: String, formatUi: String.raw });
+  assert.equal(rows[0].workflow.generating, false);
+  assert.deepEqual(rows[0].workflow.roleResults.map(row => row.body), ['工程を選択']);
+  const view = createView({ entries: [{ kind: 'assistant_report', body: 'こんにちは', workflow_result: { state: { history } } }] });
+  const details = panelChildren(view.children[0]).find(child => child.tagName === 'DETAILS');
+  assert.equal(details?.children[0].textContent, 'ワークフローの詳細');
+  assert.ok(details.children.some(child => child.dataset.workflowRole === 'true'));
   history.splice(1, 0, { role: 'researcher', phase: 'Research', status: 'complete', result: { role_text: '調査結果' } });
   assert.ok(projectConversationRoleHistory({ state: { history } }).some(row => row.body === '調査結果'));
   assert.ok(projectConversationRoleHistory({ state: { history } }).every(row => row.body !== '回答'));
+});
+
+test('Coreの詳細は自由記述の誤った目標説明を使わず確定した工程選択を示す', () => {
+  const workflow_result = { state: { history: [
+    { role: 'core', status: 'complete', result: { role_text: '別の依頼の目標はありません。',
+      workflow: { roles: [] }, clarification_questions: [] } },
+    { role: 'answer', status: 'complete', result: { response_text: '回答' } }
+  ] } };
+  const rows = projectConversationRows({ conversation: { entries: [{ kind: 'assistant_report', body: '回答', workflow_result }] },
+    translate: String, formatUi: String.raw });
+  assert.equal(rows[0].workflow.roleResults[0].body, '専門作業を選択せず、回答へ進みます。');
 });
 
 test('保存された対応メディアだけを明示プレビューの対象にする', () => {

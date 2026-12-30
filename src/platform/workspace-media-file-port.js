@@ -48,64 +48,6 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
     return { ...media, kind, sha256: createHash('sha256').update(bytes).digest('hex') };
   }
   return Object.freeze({
-    async discoverLegacy({ workspaceRoot, maxFileBytes, maxTotalBytes, mediaExtensions = Object.keys(mimeByExtension).map((extension) => `.${extension}`), ignoredDirectories = ['.git', '.svn'],
-      maximumEntries = 100_000, filterReadablePaths } = {}) {
-      if (typeof fileSystem.listEntries !== 'function' || typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
-          || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1 || maxFileBytes > 10_485_760
-          || !Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < 1
-          || !Number.isSafeInteger(maximumEntries) || maximumEntries < 1 || maximumEntries > 100_000
-          || !Array.isArray(mediaExtensions) || mediaExtensions.some((extension) => typeof extension !== 'string'
-            || !Object.hasOwn(mimeByExtension, extension.toLowerCase().replace(/^\./u, '')))
-          || !Array.isArray(ignoredDirectories) || ignoredDirectories.some((item) => typeof item !== 'string')) {
-        throw new TypeError('Legacy workspace media discovery settings are invalid.');
-      }
-      const root = pathApi.resolve(workspaceRoot);
-      const rootInfo = await fileSystem.lstat(root);
-      if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new TypeError('Workspace root must be a real directory.');
-      const ignored = new Set(ignoredDirectories.map((name) => name.toLowerCase()));
-      const allowedExtensions = new Set(mediaExtensions.map((extension) => extension.toLowerCase().replace(/^\./u, '')));
-      const directories = [root];
-      const candidates = [];
-      let visited = 0;
-      while (directories.length) {
-        const directory = directories.pop();
-        for (const entry of await fileSystem.listEntries(directory)) {
-          if (++visited > maximumEntries) throw new RangeError('Workspace media discovery exceeds its entry limit.');
-          if (entry.isSymbolicLink || typeof entry.name !== 'string' || !entry.name || /[\\/]/u.test(entry.name)
-              || entry.name === '.' || entry.name === '..') continue;
-          const target = pathApi.join(directory, entry.name);
-          if (entry.isDirectory) {
-            if (!ignored.has(entry.name.toLowerCase())) directories.push(target);
-          } else if (entry.isFile && Number.isSafeInteger(entry.size) && entry.size > 0 && entry.size <= maxFileBytes) {
-            const extension = pathApi.extname(entry.name).slice(1).toLowerCase();
-            if (!allowedExtensions.has(extension)) continue;
-            const kind = definitions.image.extensions.includes(extension) ? 'image'
-              : definitions.audio.extensions.includes(extension) ? 'audio' : null;
-            if (kind) candidates.push({ target, kind, size: entry.size });
-          }
-        }
-      }
-      candidates.sort((a, b) => a.target.localeCompare(b.target, 'en'));
-      let readable;
-      if (filterReadablePaths !== undefined) {
-        if (typeof filterReadablePaths !== 'function') throw new TypeError('Media permission filter must be a function.');
-        const relative = candidates.map(({ target }) => pathApi.relative(root, target).split(pathApi.sep).join('/'));
-        readable = new Set(await filterReadablePaths(relative));
-      }
-      const result = [];
-      const counts = { image: 0, audio: 0 };
-      let total = 0;
-      for (const candidate of candidates) {
-        if (readable && !readable.has(pathApi.relative(root, candidate.target).split(pathApi.sep).join('/'))) continue;
-        if (counts[candidate.kind] >= 64 || total + candidate.size > maxTotalBytes) continue;
-        const item = await readWorkspacePath(root, candidate.target, { maxFileBytes });
-        if (total + item.byte_length > maxTotalBytes) continue;
-        result.push(item);
-        total += item.byte_length;
-        counts[candidate.kind]++;
-      }
-      return result;
-    },
     async pick({ parentWindow, workspaceRoot, kind } = {}) {
       const definition = definitions[kind];
       if (!definition || typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)) {

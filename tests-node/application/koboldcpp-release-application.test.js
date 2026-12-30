@@ -5,6 +5,16 @@ import { createKoboldCppReleaseApplication } from '../../src/application/koboldc
 const digest = 'a'.repeat(64);
 const release = { tag_name: 'v1.2.3', assets: [{ name: 'koboldcpp.exe', browser_download_url: 'https://github.com/LostRuins/koboldcpp/releases/download/v1/koboldcpp.exe', digest: `sha256:${digest}` }] };
 
+test('配置済み実行物が公式ハッシュと一致すると取得せず台帳を保存する', async () => {
+  let saved;
+  const app = createKoboldCppReleaseApplication({ getLatestRelease: async () => release,
+    inspectLocalAsset: async () => digest, downloadAndVerify: async () => { throw new Error('unexpected download'); },
+    saveInstallation: async record => { saved = record; } });
+  const result = await app.installLatest({ platform: 'win32', arch: 'x64', build: 'cuda', destinationDirectory: 'runtime' });
+  assert.deepEqual(saved, result);
+  assert.equal(result.sha256, digest);
+});
+
 test('fetches official release, verifies staged bytes and atomically installs the selected executable', async () => {
   const events = [];
   const app = createKoboldCppReleaseApplication({

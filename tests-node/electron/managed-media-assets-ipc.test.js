@@ -2,6 +2,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from '../../src/electron/managed-media-assets-ipc.js';
 
+test('取得状態の進捗と取消は対象資産と信頼済み画面に限定する', async () => {
+  const handlers = new Map();
+  const window = { isDestroyed: () => false, webContents: { id: 1, getURL: () => 'file:///app', send() {} } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const install = Object.assign(async (_id, { signal, onProgress }) => {
+    onProgress({ phase: 'acquisition', bytes: 42, total: 100 });
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  }, { inspect: async () => null });
+  const dispose = registerManagedMediaAssetsIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window, confirm: async () => true, createInstaller: () => install,
+  });
+  try {
+    const handle = name => handlers.get('ataraxia:media-assets:' + name);
+    const pending = handle('install')(event, undefined, 'sdxl-base-1');
+    const status = await handle('status')(event, 'sdxl-base-1');
+    assert.equal(status.busy, true);
+    assert.equal(status.progress.bytes, 42);
+    await assert.rejects(handle('cancel-asset')({ ...event, sender: { id: 2 } }, 'sdxl-base-1'));
+    assert.equal(await handle('cancel-asset')(event, 'ffmpeg-windows'), false);
+    assert.equal(await handle('cancel-asset')(event, 'sdxl-base-1'), true);
+    assert.equal((await pending).code, 'CANCELLED');
+  } finally { dispose(); }
+});
+
+test('導入状態は検証・登録・再開・修復の結果を資産別に返す', async () => {
+  const handlers = new Map();
+  const window = { webContents: { id: 1, getURL: () => 'file:///app' } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const install = Object.assign(async () => {}, {
+    inspect: async (id, options) => {
+      assert.equal(options.reportIntegrity, true);
+      if (id === 'sdxl-base-1') throw Object.assign(new Error(), { code: 'ASSET_INTEGRITY_FAILED' });
+      if (id === 'ffmpeg-windows') throw new Error('unavailable');
+      return id === 'kobold-whisper-small-q5' ? { directory: '/models', version: '1' } : null;
+    },
+    partial: async () => '12345678-1234-4234-8234-123456789abc',
+  });
+  const dispose = registerManagedMediaAssetsIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window, confirm: async () => false, createInstaller: () => install,
+    isRegistered: (kind, directory) => { assert.equal(kind, 'transcription'); return directory === '/models'; },
+  });
+  try {
+    const status = id => handlers.get('ataraxia:media-assets:status')(event, id);
+    assert.equal((await status('kobold-whisper-small-q5')).registered, true);
+    assert.equal((await status('nomic-embed-text-v15-q8')).resumeId, '12345678-1234-4234-8234-123456789abc');
+    assert.equal((await status('sdxl-base-1')).needsRepair, true);
+    assert.equal((await status('ffmpeg-windows')).unavailable, true);
+  } finally { dispose(); }
+});
+
 test('進捗通知先が閉じても取得処理の結果を失わない', async () => {
   const handlers = new Map();
   const window = { isDestroyed: () => false, webContents: { id: 4, getURL: () => 'file:///app',
@@ -76,7 +128,7 @@ test('固定資産の IPC は信頼済み画面、許可、取消と再開 ID �
   assert.equal(calls, 0);
   const pending = handle('install')(event);
   assert.equal((await handle('install')(event)).code, 'ASSET_BUSY');
-  assert.equal((await handle('status')(event)).busy, true);
+  assert.equal((await handle('status')(event, 'comfyui-nvidia')).busy, true);
   await handle('cancel')(event);
   assert.deepEqual(await pending, { ok: false, code: 'CANCELLED', resumeId: '12345678-1234-4234-8234-123456789abc' });
   const token = '12345678-1234-4234-8234-123456789abc';
@@ -84,10 +136,11 @@ test('固定資産の IPC は信頼済み画面、許可、取消と再開 ID �
   const scoped = handle('install')(event, undefined, 'sdxl-base-1', token);
   await handle('cancel')(event);
   await handle('cancel')(event, '87654321-1234-4234-8234-123456789abc');
-  assert.equal((await handle('status')(event)).busy, true);
+  assert.equal((await handle('status')(event, 'sdxl-base-1')).busy, true);
+  assert.equal((await handle('status')(event, 'comfyui-nvidia')).busy, false);
   await handle('cancel')(event, token);
   assert.equal((await scoped).code, 'CANCELLED');
-  assert.equal(messages.length, 2);
+  assert.deepEqual(messages.map(message => message.phase), ['acquisition', 'failed', 'acquisition', 'failed']);
   dispose();
   assert.equal(handlers.size, 0);
 });

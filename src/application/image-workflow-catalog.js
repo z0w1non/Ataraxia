@@ -64,13 +64,13 @@ export function createImageWorkflowCatalog({ store, createId, now, hasModel, ins
       await store.save(entries, state.revision);
       return clone({ id: key, ...record });
     }),
-    async resolve({ id, version, modelId, edit, lora, loras, control }) {
+    async resolve({ id, version, modelId, edit, loras, control }) {
       if (version !== undefined && (!id || !Number.isSafeInteger(version) || version < 1)) throw new TypeError('Invalid workflow version.');
       const entries = await serial(list);
       const mode = edit?.mode ?? 'text';
-      const requested = imageLoras({ lora, loras });
+      const requested = imageLoras({ loras });
       const matchesAssets = assets => {
-        const selected = assets.loras ?? (assets.lora ? [assets.lora] : []);
+        const selected = assets.loras ?? [];
         return selected.length === requested.length && selected.every((item, index) => item.strength === requested[index].strength)
         && Boolean(assets.control) === Boolean(control)
         && (!control || ['strength', 'start', 'end'].every(key => assets.control[key] === control[key]));

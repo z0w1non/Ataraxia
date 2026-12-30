@@ -13,7 +13,7 @@ test('llama.cpp receives its repeat penalty name without internal context budget
     return new Response('{}', { headers: { 'content-type': 'application/json' } });
   } });
   const request = { messages: [], context_size: 8192, repetition_penalty: 1.15, top_k: 40 };
-  await send(config({ protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp' }), request);
+  await send(config({ local_backend: 'llama-cpp', protocol: 'openai-chat-completions', token_count_request_format: 'llama-cpp' }), request);
   assert.deepEqual(bodies[0], { messages: [], repeat_penalty: 1.15, top_k: 40 });
   await send(config({ protocol: 'koboldcpp' }), request);
   assert.deepEqual(bodies[1], { messages: [], repetition_penalty: 1.15, top_k: 40 });

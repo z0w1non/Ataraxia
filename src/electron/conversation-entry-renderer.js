@@ -3,7 +3,6 @@ import { proposePermissionFromDraft } from './agent-permission-ui.js';
 import { formatConversationTimestamp } from '../presentation/conversation-timestamp.js';
 import { projectWorkspaceChangeReview } from '../domain/workspace-change-review.js';
 import { conversationPreviewKind } from '../domain/media-attachments.js';
-import { isWorkflowWorkRoleId } from '../domain/workflow-model.js';
 
 const builtInRoleIcons = new Set(['core', 'planner', 'executor', 'reviewer', 'improver', 'router', 'researcher',
   'verifier', 'security_reviewer', 'impact_reviewer', 'context_compressor', 'reporter', 'charactor', 'session_namer']);
@@ -50,17 +49,24 @@ export function projectWorkflowTimeline(workflowResult) {
     replanCount: workflowResult?.task?.workflow?.stages?.[0]?.id === 'DirectReport' ? null : count(state?.core_replans_this_query) };
 }
 
-export function projectConversationRoleHistory(workflowResult) {
+export function projectConversationRoleHistory(workflowResult, translate = String) {
   const history = currentWorkflowHistory(workflowResult);
   const roles = Array.isArray(workflowResult?.task?.roles) ? workflowResult.task.roles : [];
   const stages = Array.isArray(workflowResult?.task?.workflow?.stages) ? workflowResult.task.workflow.stages : [];
   const nonempty = (value) => typeof value === 'string' && value.trim() ? value : undefined;
-  const hasWork = history.some(entry => entry?.status === 'complete' && isWorkflowWorkRoleId(entry.role));
-  const directAnswer = !hasWork && history.some(entry => entry?.role === 'answer' && entry.status === 'complete');
   const projected = [];
   for (const entry of history) {
-    if (entry?.status !== 'complete' || entry.role === 'answer' || (entry.role === 'core' && directAnswer)) continue;
-    const roleText = typeof entry.result?.role_text === 'string' ? entry.result.role_text : entry.report?.body;
+    if (entry?.status !== 'complete' || entry.role === 'answer') continue;
+    let roleText = typeof entry.result?.role_text === 'string' ? entry.result.role_text : entry.report?.body;
+    // Core の自由記述には別の依頼への言及が混ざり得るため、確定した工程選択を表示する。
+    if (entry.role === 'core' && Array.isArray(entry.result?.workflow?.roles)) {
+      const selected = entry.result.workflow.roles;
+      const names = selected.map(item => roles.find(role => role?.id === item?.role)?.display_name ?? item?.display_name ?? item?.role)
+        .filter(name => typeof name === 'string' && name.trim());
+      roleText = entry.result.clarification_questions?.length ? translate('回答に必要な情報を確認します。')
+        : names.length ? translate('選択した作業ロール') + ' · ' + names.join(' → ')
+          : translate('専門作業を選択せず、回答へ進みます。');
+    }
     if (typeof roleText !== 'string' || !roleText.trim()) continue;
     const stage = stages.find((item) => item?.id === entry.phase && item.role === entry.role);
     const role = roles.find((item) => item?.id === entry.role);
@@ -124,7 +130,7 @@ export function projectConversationRows(options) {
     const nextQuoteId = () => index + '-' + quoteIndex++;
     let workflow = null;
     if (kind === 'assistant_report' && displayOptions.showWorkflow !== false) {
-      const roleResults = projectConversationRoleHistory(entry.workflow_result).map((role) => ({ ...role, sourceId: nextQuoteId() }));
+      const roleResults = projectConversationRoleHistory(entry.workflow_result, translate).map((role) => ({ ...role, sourceId: nextQuoteId() }));
       const timeline = projectWorkflowTimeline(entry.workflow_result);
       const generating = entry.workflow_generating === true;
       if (roleResults.length || (generating && (timeline.steps.length || timeline.waiting))) {

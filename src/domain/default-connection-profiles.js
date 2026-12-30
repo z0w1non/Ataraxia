@@ -2,7 +2,7 @@ export function includeMissingBackendProfiles(settings, defaultConnectionProfile
   if (!Array.isArray(settings.connection_profiles)) return settings;
   const profiles = structuredClone(settings.connection_profiles);
   for (const defaults of defaultConnectionProfiles) {
-    if (profiles.some(profile => resolveLocalBackend(profile) === resolveLocalBackend(defaults))) continue;
+    if (profiles.some(profile => profile.id === defaults.id)) continue;
     if (profiles.length >= 64) break;
     let id = defaults.id;
     for (let suffix = 2; profiles.some(profile => profile.id === id); suffix++) id = defaults.id + '-' + suffix;
@@ -11,15 +11,20 @@ export function includeMissingBackendProfiles(settings, defaultConnectionProfile
   return { ...settings, connection_profiles: profiles };
 }
 
-// 種別を持たない旧プロファイルだけ従来の契約から移行する。
 export function resolveProfileBackend(profile) {
-  if (profile?.local_backend !== undefined) return profile.local_backend;
-  if (profile?.protocol === 'koboldcpp') return 'koboldcpp';
-  if (profile?.protocol === 'openai-chat-completions' && profile.token_count_request_format === 'llama-cpp') return 'llama-cpp';
-  return 'external';
+  if (!['unconfigured', 'llama-cpp', 'koboldcpp', 'external'].includes(profile?.local_backend)) {
+    throw new TypeError('Model profile backend is required.');
+  }
+  return profile.local_backend;
 }
 
 export function resolveLocalBackend(profile) {
   const backend = resolveProfileBackend(profile);
   return ['koboldcpp', 'llama-cpp'].includes(backend) ? backend : null;
+}
+
+export function resolveEmbeddingProfile(profiles, activeId) {
+  const active = profiles.find(profile => profile.id === activeId);
+  if (active?.local_backend !== 'unconfigured' && active?.embedding_model_id) return active;
+  return null;
 }

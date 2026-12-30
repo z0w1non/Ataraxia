@@ -10,20 +10,20 @@ function store(name, installed = {}, partial = {}) {
   return install;
 }
 
-test('新規モデルはモデル保存先を使い既存資産と再開先を維持する', async () => {
+test('モデルは現在の保存先だけを使い、実行資産は専用保存先を使う', async () => {
   const old = store('old', { birefnet: { directory: 'old' } }, { 'sdxl-base-1': 'old-partial' });
   const next = store('models', { 'ltxv-2b-098-fp8': { directory: 'new' } });
   let root = '/models';
-  const router = createMediaModelStorageRouting({ legacy: old, createModels: () => next, resolveDirectory: () => root });
+  const router = createMediaModelStorageRouting({ assets: old, createModels: () => next, resolveDirectory: () => root });
   assert.equal((await router('sdxl-base-1')).name, 'models');
-  assert.equal((await router('sdxl-base-1', { resumeId: 'old-partial' })).name, 'old');
-  assert.equal((await router('birefnet')).name, 'old');
+  assert.equal((await router('sdxl-base-1', { resumeId: 'old-partial' })).name, 'models');
+  assert.equal(await router.inspect('birefnet'), null);
   assert.deepEqual(await router.inspect('ltxv-2b-098-fp8'), { directory: 'new' });
   assert.equal((await router('comfyui-nvidia')).name, 'old');
-  assert.equal(await router.partial('sdxl-base-1'), 'old-partial');
+  assert.equal(await router.partial('sdxl-base-1'), null);
   root = null;
   await assert.rejects(router('sdxl-base-1'), { code: 'MODEL_STORAGE_DIRECTORY_UNSET' });
-  assert.equal((await router('birefnet')).name, 'old');
+  await assert.rejects(router('birefnet'), { code: 'MODEL_STORAGE_DIRECTORY_UNSET' });
 });
 
 test('取得済み埋め込みモデルと音声認識モデルを用途別に分ける', () => {

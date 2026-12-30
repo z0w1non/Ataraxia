@@ -2,7 +2,7 @@ import { createSessionWorkflowApplication } from '../application/session-workflo
 
 const noopLogger = Object.freeze({ write() {} });
 
-export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskRoleDefinitions, sessionStore, projectStore, conversationApplication,
+export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionStore, projectStore, conversationApplication,
   sessionModelParameterPresetApplication, agentProfileApplication, roleplayApplication, structuredStateApplication,
   configurationSettingReferenceApplication, executeRole, maxWorkflowRoles, getMaxWorkflowRoles,
   createRequestId, createWorkflowRunId, now = () => new Date(), monotonicNow, countTokens, validateModelParameters,
@@ -30,7 +30,6 @@ export function createAgentWorkflowRuntime({ sessionExecutionStore, sessionTaskR
 
   return createSessionWorkflowApplication({
     sessionExecutionStore,
-    sessionTaskRoleDefinitions,
     ...(conversationApplication?.getConversation ? {
       getConversation: (...args) => conversationApplication.getConversation(...args),
     } : {}),

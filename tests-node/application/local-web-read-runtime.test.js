@@ -21,9 +21,9 @@ test('閲覧専用の実ストアは合成会話を読み取り元を変更し�
     const config = path.join(repositoryRoot, 'config.json');
     const created = await runAtaraxiaCli({ ...common, args: ['new', 'Synthetic session', '--project', 'Synthetic', '--config', config] });
     const source = path.join(workspace.path, 'import.json');
-    await writeFile(source, JSON.stringify({ artifact_type: 'conversation', entries: [
-      { kind: 'user_query', body: 'Synthetic question', timestamp: '2026-12-10T00:00:00.000Z' },
-      { kind: 'assistant_report', body: 'Synthetic answer', timestamp: '2026-12-10T00:00:01.000Z' },
+    await writeFile(source, JSON.stringify({ schema_version: 1, artifact_type: 'conversation', entries: [
+      { entry_id: '660705dd-01fd-42a3-821d-09ba5045168c', kind: 'user_query', body: 'Synthetic question', timestamp: '2026-12-10T00:00:00.000Z' },
+      { entry_id: '5bd1d4c1-e951-483c-8ea4-8d9e76739363', kind: 'assistant_report', body: 'Synthetic answer', timestamp: '2026-12-10T00:00:01.000Z' },
     ] }));
     const imported = await runAtaraxiaCli({ ...common, args: ['import', source, '--project', created.project, '--config', config] });
     const userDataRoot = path.join(workspace.path, 'Ataraxia');

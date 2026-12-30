@@ -1,5 +1,5 @@
 export function createJsonRepairSeed(kind, { identity = '', templateSeed, now } = {}) {
-  if (kind === 'config' || kind === 'kobold_settings' || kind === 'harness') {
+  if (kind === 'config' || kind === 'harness') {
     if (!templateSeed || typeof templateSeed !== 'object' || Array.isArray(templateSeed)) {
       throw new TypeError('JSON repair template seed is required.');
     }

@@ -6,7 +6,7 @@ const names = { koboldcpp: 'KoboldCpp', 'llama-cpp': 'llama.cpp' };
 // 表示対象は利用者が選ぶ。接続プロファイルの変更は起動可否だけに反映する。
 export function connectLocalRuntimeSettings(document, { translate = value => value } = {}) {
   const getSelector = () => document.querySelector('#local-runtime-backend');
-  let selected = 'koboldcpp', active = null, initialized = false;
+  let selected = '', active = null, initialized = false;
   function updateActions() {
     for (const [backend, id] of [['koboldcpp', 'koboldcpp-toggle'], ['llama-cpp', 'llama-cpp-toggle']]) {
       const button = document.querySelector('#' + id);
@@ -31,11 +31,11 @@ export function connectLocalRuntimeSettings(document, { translate = value => val
     const status = document.querySelector('#local-runtime-active');
     if (status) status.textContent = translate('接続プロファイルの起動管理') + ' · '
       + (names[active] ?? translate('起動管理なし'))
-      + (active !== selected ? ' / ' + translate('表示中の環境を起動するには対応する接続を使用してください。') : '');
+      + (selected && active !== selected ? ' / ' + translate('表示中の環境を起動するには対応する接続を使用してください。') : '');
     updateActions();
   }
   function select(backend) {
-    if (!backends.includes(backend)) return false;
+    if (backend !== '' && !backends.includes(backend)) return false;
     selected = backend;
     initialized = true;
     render();
@@ -50,7 +50,7 @@ export function connectLocalRuntimeSettings(document, { translate = value => val
     synchronize(profile) {
       active = resolveLocalBackend(profile);
       if (!initialized) {
-        if (active) selected = active;
+        selected = active ?? 'llama-cpp';
         initialized = true;
       }
       render();

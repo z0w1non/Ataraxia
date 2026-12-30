@@ -11,7 +11,7 @@ function fixture({ ready = async () => {}, authorize = () => true, installed = t
     pathApi: path.win32,
     getInstallation: async () => installed ? { executablePath: 'C:/runtime/koboldcpp.exe' } : null,
     ensureInstallation: async () => { events.push('existing preparation'); return { executablePath: 'C:/runtime/koboldcpp.exe' }; },
-    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'model.gguf' },
+    getSettings: async () => ({ server: { port: 5001 }, paths: { model_file: 'C:/models/model.gguf', model_directories: ['C:/models'] },
       request_parameters: { context_size: 8192 }, startup_parameters: [] }),
     getModelDirectory: async () => 'C:/models',
     startProcess: async () => { events.push('start'); return { pid: 42, onExit: (handler) => { exit = handler; } }; },

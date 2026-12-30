@@ -30,7 +30,7 @@ function fixture(loadConversation) {
 }
 
 test('狭い表示ではプレビューを画面内に収める', () => {
-  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
+  const { root, tooltip, controller } = fixture(async () => ({ schema_version: 1, artifact_type: 'conversation', entries: [] }));
   tooltip.offsetWidth = 320;
   tooltip.offsetHeight = 120;
   const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' },
@@ -42,7 +42,7 @@ test('狭い表示ではプレビューを画面内に収める', () => {
 });
 
 test('ホバーとフォーカスのプレビューに省略前のセッション名を表示する', async () => {
-  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
+  const { root, tooltip, controller } = fixture(async () => ({ schema_version: 1, artifact_type: 'conversation', entries: [] }));
   const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project',
     sessionTitle: '長い名前'.repeat(30) } });
   root.dispatch('focusin', { target: button });
@@ -53,8 +53,8 @@ test('ホバーとフォーカスのプレビューに省略前のセッショ�
 
 test('tooltipを表示してから会話を遅延読込し、応答本文を安全なtextとして描画する', async () => {
   let calls = 0;
-  const { root, tooltip, controller } = fixture(async () => { calls += 1; return { artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: 'question', response_candidates: [{ id: 'answer-id', response_text: 'answer' }], active_candidate_id: 'answer-id' },
+  const { root, tooltip, controller } = fixture(async () => { calls += 1; return { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: 'da8967eb-d924-4bd3-8d2e-ef9822f5177e', kind: 'user_query', body: 'question', response_candidates: [{ id: 'answer-id', response_text: 'answer' }], active_candidate_id: 'answer-id' },
   ] }; });
   assert.equal(calls, 0);
   const button = node({ dataset: { sessionPreview: 'true', sessionId: 'session-a', projectName: 'Project' } });
@@ -76,7 +76,7 @@ test('遅れて返った別行の応答は表示せず、離脱でtooltipを閉�
   const button = node({ dataset: { sessionPreview: 'true', sessionId: 'session-a', projectName: 'Project' } });
   root.dispatch('pointerover', { target: button });
   root.dispatch('pointerout', { target: button });
-  resolve({ artifact_type: 'conversation', entries: [] });
+  resolve({ schema_version: 1, artifact_type: 'conversation', entries: [] });
   await new Promise((done) => setImmediate(done));
   assert.equal(calls, 1);
   assert.equal(tooltip.hidden, true);
@@ -95,8 +95,8 @@ test('読込失敗はローカライズ案内として表示し会話本文を�
 });
 
 test('読込後に高さが増えたプレビューは画面内へ再配置する', async () => {
-  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: '長い質問', response_candidates: [{ id: 'a', response_text: '回答' }], active_candidate_id: 'a' },
+  const { root, tooltip, controller } = fixture(async () => ({ schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: 'daa8a8af-b2cb-43e0-8992-c31819892ac9', kind: 'user_query', body: '長い質問', response_candidates: [{ id: 'a', response_text: '回答' }], active_candidate_id: 'a' },
   ] }));
   Object.defineProperty(tooltip, 'offsetHeight', { get: () => tooltip.dataset.state === 'ready' ? 220 : 30 });
   const button = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' },
@@ -121,7 +121,7 @@ test('共有所有権は新しい表示の前に古いツールチップを閉�
   let helpClosed = false;
   ownership.claim('help', () => { helpClosed = true; });
   assert.equal(tooltip.hidden, true);
-  complete({ artifact_type: 'conversation', entries: [] });
+  complete({ schema_version: 1, artifact_type: 'conversation', entries: [] });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(tooltip.textContent, '');
   controller.dispose();
@@ -129,7 +129,7 @@ test('共有所有権は新しい表示の前に古いツールチップを閉�
 });
 
 test('キーボード等によるクリックでもセッションプレビューを閉じる', () => {
-  const { root, tooltip, controller } = fixture(async () => ({ artifact_type: 'conversation', entries: [] }));
+  const { root, tooltip, controller } = fixture(async () => ({ schema_version: 1, artifact_type: 'conversation', entries: [] }));
   const target = node({ dataset: { sessionPreview: 'true', sessionId: 'a', projectName: 'Project' } });
   root.dispatch('pointerover', { target });
   assert.equal(tooltip.hidden, false);

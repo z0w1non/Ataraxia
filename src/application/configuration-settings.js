@@ -41,25 +41,6 @@ function isValidKoboldCppStartupParameters(value) {
 export function mergeApplicationConfig(defaults, saved) {
   if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) throw new TypeError('Configuration defaults must be an object.');
   const source = saved && typeof saved === 'object' && !Array.isArray(saved) ? clone(saved) : {};
-  const moveLegacy = (oldPath, newPath) => {
-    const oldParts = oldPath.split('.');
-    const newParts = newPath.split('.');
-    let oldParent = source;
-    for (const key of oldParts.slice(0, -1)) oldParent = oldParent?.[key];
-    const oldKey = oldParts.at(-1);
-    if (!oldParent || !Object.hasOwn(oldParent, oldKey)) return;
-    const value = oldParent[oldKey];
-    let newParent = source;
-    for (const key of newParts.slice(0, -1)) newParent = newParent[key] ??= {};
-    const newKey = newParts.at(-1);
-    if (!Object.hasOwn(newParent, newKey)) newParent[newKey] = value;
-    if (oldParts.length === 1) delete source[oldKey];
-    else { oldParent = source; for (const key of oldParts.slice(0, -1)) oldParent = oldParent[key]; delete oldParent[oldKey]; }
-  };
-  for (const [oldKey, newKey] of [['gui_theme', 'gui.theme'], ['gui_font_scale', 'gui.font_scale'],
-    ['gui_conversation_width','gui.conversation_width'], ['gui_reduce_motion','gui.reduce_motion'],
-    ['gui_auto_scroll','gui.auto_scroll'], ['web_search','integrations.web_search'],
-    ['mcp_servers','integrations.mcp_servers'], ['openapi_servers','integrations.openapi_servers']]) moveLegacy(oldKey, newKey);
   const merge = (base, override) => {
     const result = clone(base);
     for (const [key, value] of Object.entries(override)) {
@@ -130,7 +111,6 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
           || (['gui.sidebar_width', 'gui.details_width'].includes(path) && (value < 240 || value > 480))
           || (path === 'gui.stream_interval_ms' && (value < 10 || value > 100 || value % 5 !== 0))
           || (path === 'gui.stream_fade_ms' && (value < 50 || value > 500 || value % 10 !== 0))
-          || (path === 'koboldcpp.server.host' && value !== '127.0.0.1')
           || (path === 'llm_input_format' && !['json', 'markdown'].includes(value))
           || (path === 'interface_language' && !['Japanese', 'English'].includes(value))
           || (path === 'project_name' && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value))

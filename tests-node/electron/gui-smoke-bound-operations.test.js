@@ -133,7 +133,7 @@ test('ショートカットの閉じるボタンを操作して閉じること�
 });
 
 test('設定タブと開閉操作は全ページの表示・選択・復元を要求する', () => {
-  const valid = { searchGroupTransparent: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true, textModelCatalogOperated: true, runtimeSelectionIndependent: true }, pages: ['application', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search']
+  const valid = { searchGroupTransparent: true, generationDisclosureOperated: true, resetCancelledWithoutChanges: true, modelConnectionFields: { editedAndRestored: true, saveFormAssociated: true, savedUnchanged: true, textModelCatalogOperated: true, runtimeSelectionIndependent: true }, pages: ['application', 'features', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search']
     .map((page) => ({ page, selected: true, exclusive: true, visible: true, disclosure: true })),
   restored: true, closed: true };
   assert.equal(assessGuiSettingsNavigation(valid), true);

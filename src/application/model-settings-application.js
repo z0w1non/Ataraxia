@@ -1,8 +1,8 @@
-import { resolveKoboldCppModelFile } from '../domain/koboldcpp-model-file.js';
+
 import { modelDirectoryKinds, getModelDirectoryKind, validateModelDirectories, isModelInsideDirectory,
   resolveConfiguredModelPath } from '../domain/koboldcpp-model-directories.js';
 import { validateModelRequestParameters } from '../domain/model-request-parameters.js';
-import { includeMissingBackendProfiles, resolveLocalBackend, resolveProfileBackend } from '../domain/default-connection-profiles.js';
+import { includeMissingBackendProfiles, resolveLocalBackend, resolveProfileBackend, resolveEmbeddingProfile } from '../domain/default-connection-profiles.js';
 
 export { validateModelRequestParameters };
 
@@ -20,11 +20,6 @@ function isLoopback(host) {
 }
 
 function normalizeProfiles(settings) {
-  if (settings.connection_profiles === undefined) {
-    const server = settings.server;
-    if (!server || typeof server !== 'object') throw new TypeError('A local model profile is required.');
-    return [normalizeProfile({ ...structuredClone(server), id: 'legacy-default', name: '既定のローカル接続' })];
-  }
   if (!Array.isArray(settings.connection_profiles) || settings.connection_profiles.length < 1
       || settings.connection_profiles.length > 64) {
     throw new TypeError('Model connection profiles must contain between 1 and 64 entries.');
@@ -52,7 +47,7 @@ function normalizeProfile(profile) {
   }
   const normalized = {
     ...structuredClone(profile),
-    local_backend: resolveProfileBackend({ ...profile, protocol: profile.protocol ?? 'koboldcpp' }),
+    local_backend: resolveProfileBackend(profile),
     protocol: profile.protocol ?? 'koboldcpp',
     generate_path: profile.generate_path ?? '/v1/chat/completions',
     model_id: profile.model_id ?? '',
@@ -78,7 +73,7 @@ function normalizeProfile(profile) {
   safeEndpointPath(normalized.generate_path, 'completion path');
   safeEndpointPath(normalized.token_count_path, 'tokenizer path');
   safeEndpointPath(normalized.embedding_path, 'embedding path');
-  if (!['koboldcpp', 'llama-cpp', 'external'].includes(normalized.local_backend)
+  if (!['koboldcpp', 'llama-cpp', 'external', 'unconfigured'].includes(normalized.local_backend)
       || (normalized.local_backend === 'koboldcpp' && normalized.protocol !== 'koboldcpp')
       || (normalized.local_backend === 'llama-cpp' && normalized.protocol !== 'openai-chat-completions')) {
     throw new TypeError('Model profile local backend is invalid for its protocol.');
@@ -106,7 +101,7 @@ function normalizeProfile(profile) {
 }
 
 export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, probeAvailability, chooseModelFile,
-  inspectModelFile, resolveModelDirectory, listModelFiles, chooseModelDirectory, inspectModelDirectory,
+  inspectModelFile, listModelFiles, chooseModelDirectory, inspectModelDirectory,
   pathApi, pathsEqual, onEmbeddingProfileChanged, beforeBackendChange, defaultConnectionProfiles = [], includeBackendDefaults = false } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
@@ -162,8 +157,6 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       default_connection_profiles: defaultConnectionProfiles,
       thinking_enabled: current.thinking_enabled,
       request_parameters: state.requestParameters,
-      model_directory: (typeof resolveModelDirectory === 'function'
-        ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory) ?? '',
       model_file: current.paths?.model_file ?? '',
       transcription_model_file: current.paths?.transcription_model_file ?? '',
       embedding_model_file: current.paths?.embedding_model_file ?? '',
@@ -172,18 +165,11 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     });
   }
 
-  function syncLegacyServerFallback(candidate, state) {
-    if (!candidate.server || typeof candidate.server !== 'object' || Array.isArray(candidate.server)) return;
-    const active = state.profiles.find((profile) => profile.id === state.activeId);
-    if (!active) return;
-    const fields = ['host', 'port', 'generate_path', 'protocol', 'local_backend', 'model_id', 'token_count_path',
-      'token_count_request_format', 'token_count_response_field', 'embedding_model_id', 'embedding_path', 'input_media_types'];
-    candidate.server = { ...candidate.server,
-      ...Object.fromEntries(fields.map((field) => [field, structuredClone(active[field])])) };
-  }
-
   function getCompletionConfig() {
     resolveState(current);
+    if (getActiveProfile()?.local_backend === 'unconfigured') {
+      throw Object.assign(new Error('Select a model connection before generating.'), { code: 'MODEL_CONNECTION_UNCONFIGURED' });
+    }
     return resolveCompletionConfig(current);
   }
 
@@ -217,15 +203,14 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   function commit(update) {
     const operation = queue.then(async () => {
       const embeddingIdentity = (state) => {
-        const profile = state.profiles.find((entry) => entry.id === state.activeId);
-        return profile.embedding_model_id ? { host: profile.host, port: profile.port,
+        const profile = resolveEmbeddingProfile(state.profiles, state.activeId);
+        return profile?.embedding_model_id ? { host: profile.host, port: profile.port,
           embedding_path: profile.embedding_path, embedding_model_id: profile.embedding_model_id } : null;
       };
       const previous = embeddingIdentity(resolveState(current));
       const candidate = update(structuredClone(current));
       const state = resolveState(candidate);
       const next = embeddingIdentity(state);
-      syncLegacyServerFallback(candidate, state);
       const previousState = resolveState(current);
       const previousProfile = previousState.profiles.find(profile => profile.id === previousState.activeId);
       const nextProfile = state.profiles.find(profile => profile.id === state.activeId);
@@ -270,58 +255,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       });
       return { status: 'selected', kind, modelFile: absolutePath };
     }
-    const configuredDirectory = current.paths?.model_directory;
-    const sharedDirectory = typeof resolveModelDirectory === 'function'
-      ? resolveModelDirectory(structuredClone(current)) : configuredDirectory;
-    if (typeof resolveModelDirectory === 'function' && (!sharedDirectory || !pathApi.isAbsolute(sharedDirectory))) {
-      throw new TypeError('Model storage directory must be an absolute path.');
-    }
-    if (kind !== 'main' && (typeof sharedDirectory !== 'string' || !pathApi.isAbsolute(sharedDirectory))) {
-      throw new TypeError('KoboldCpp companion model shared directory cannot be resolved.');
-    }
-    const selection = resolveKoboldCppModelFile(selectedPath, {
-      kind, modelDirectory: typeof sharedDirectory === 'string' && pathApi.isAbsolute(sharedDirectory) ? sharedDirectory : undefined,
-      pathApi,
-    });
-    if (typeof resolveModelDirectory === 'function' && !arePathsEqual(selection.modelDirectory, sharedDirectory)) {
-      throw new TypeError('Selected model must stay inside the model storage directory.');
-    }
-    if (kind === 'main') {
-      const oldDirectory = sharedDirectory;
-      const comparableOld = typeof oldDirectory === 'string' && pathApi.isAbsolute(oldDirectory)
-        ? pathApi.resolve(oldDirectory) : null;
-      const sameDirectory = comparableOld && arePathsEqual(comparableOld, selection.modelDirectory);
-      if (comparableOld && !sameDirectory) {
-        for (const field of ['transcription_model_file', 'embedding_model_file']) {
-          const companion = current.paths?.[field];
-          if (typeof companion !== 'string' || !companion) continue;
-          const companionPath = pathApi.resolve(selection.modelDirectory, companion);
-          let companionInfo;
-          try { companionInfo = await inspectModelFile(companionPath); }
-          catch { throw new TypeError(`Configured KoboldCpp companion model ${field} is unavailable in the selected model directory.`); }
-          if (!companionInfo || companionInfo.regularFile !== true
-              || companionInfo.symbolicLink === true || companionInfo.reparsePoint === true) {
-            throw new TypeError(`Configured KoboldCpp companion model ${field} is unavailable in the selected model directory.`);
-          }
-        }
-      }
-    }
-    const info = await inspectModelFile(selection.absolutePath);
-    if (!info || info.regularFile !== true) throw new TypeError('Selected KoboldCpp model must be a regular file.');
-    if (info.symbolicLink === true || info.reparsePoint === true) throw new TypeError('Selected KoboldCpp model cannot be a symbolic link or reparse point.');
-    await commit((candidate) => {
-      if (!candidate.paths || typeof candidate.paths !== 'object' || Array.isArray(candidate.paths)) {
-        throw new TypeError('KoboldCpp paths settings are missing.');
-      }
-      if (kind === 'main') {
-        if (typeof resolveModelDirectory !== 'function') candidate.paths.model_directory = selection.modelDirectory;
-        candidate.paths.model_file = selection.modelFile;
-      } else {
-        candidate.paths[selection.settingsField] = selection.modelFile;
-      }
-      return candidate;
-    });
-    return { status: 'selected', kind, modelDirectory: selection.modelDirectory, modelFile: selection.modelFile };
+    throw new TypeError('Model directories settings are missing.');
   }
 
   async function selectInstalledModelFile(kind, selectedPath) {
@@ -369,26 +303,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       }
       return results;
     }
-    const directory = typeof resolveModelDirectory === 'function'
-      ? resolveModelDirectory(structuredClone(current)) : current.paths?.model_directory;
-    if (typeof directory !== 'string' || !pathApi.isAbsolute(directory)) throw new TypeError('Model storage directory must be an absolute path.');
-    const entries = await listModelFiles(directory, extensions, kind);
-    if (!Array.isArray(entries) || entries.length > 4096) throw new TypeError('KoboldCpp model inventory is invalid or exceeds 4096 files.');
-    const root = pathApi.resolve(directory);
-    return entries.map((entry) => {
-      if (!entry || typeof entry.name !== 'string' || typeof entry.path !== 'string'
-          || pathApi.isAbsolute(entry.name)
-          || entry.name.split('/').some((part) => !part || part === '.' || part === '..' || pathApi.basename(part) !== part)) {
-        throw new TypeError('KoboldCpp model inventory entry is invalid.');
-      }
-      const absolutePath = pathApi.resolve(entry.path);
-      const relativePath = pathApi.relative(root, absolutePath);
-      if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(relativePath)
-          || relativePath.split(pathApi.sep).join('/') !== entry.name || !extensions.includes(pathApi.extname(entry.name).toLowerCase())) {
-        throw new TypeError('KoboldCpp model inventory entry escapes its configured directory.');
-      }
-      return { name: entry.name, path: absolutePath, ...(entry.analysis ? { analysis: entry.analysis } : {}) };
-    });
+    throw new TypeError('Model directories settings are missing.');
   }
 
   async function addModelDirectory(kind) {
@@ -410,10 +325,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
         if (allowExisting) return candidate;
         throw new TypeError('Duplicate model directory.');
       }
-      if (candidate.paths[file] && !pathApi.isAbsolute(candidate.paths[file])) {
-        candidate.paths[file] = existing.length === 1
-          ? resolveConfiguredModelPath(candidate.paths[file], existing, pathApi) : '';
-      }
+      if (candidate.paths[file] && !pathApi.isAbsolute(candidate.paths[file])) throw new TypeError('Model file must be an absolute path.');
       candidate.paths[directories] = validateModelDirectories([...existing, directory], pathApi);
       return candidate;
     });
@@ -460,6 +372,26 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
         throw new RangeError('Model profile does not exist.');
       }
       candidate.active_connection_profile_id = profileId;
+      return candidate;
+    });
+  }
+
+  function configureLocalBackend(backend, profileId) {
+    const presetId = { 'llama-cpp': 'llama-default', koboldcpp: 'local-default' }[backend];
+    if (!presetId) throw new TypeError('Unknown local backend.');
+    return commit(candidate => {
+      const profiles = normalizeProfiles(candidate);
+      const active = profiles.find(profile => profile.id === candidate.active_connection_profile_id);
+      const profile = profileId !== undefined ? profiles.find(item => item.id === profileId)
+        : resolveLocalBackend(active) === backend ? active
+          : profiles.find(item => item.id === presetId && (resolveLocalBackend(item) === backend || item.local_backend === 'unconfigured'))
+            ?? profiles.find(item => resolveLocalBackend(item) === backend);
+      if (profile && resolveLocalBackend(profile) !== backend
+          && !(profile.id === presetId && profile.local_backend === 'unconfigured')) throw new TypeError('Connection preset does not match backend.');
+      if (!profile) throw new Error('Local connection preset is unavailable.');
+      profile.local_backend = backend;
+      candidate.connection_profiles = profiles;
+      candidate.active_connection_profile_id = profile.id;
       return candidate;
     });
   }
@@ -522,6 +454,6 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   }
 
   resolveState(current);
-  return Object.freeze({ getActiveProfile, getSettings, getCompletionConfig, isModelAvailable, updateSettings, selectConnectionProfile, createProfile, updateProfile, deleteProfile, testConnection,
+  return Object.freeze({ getActiveProfile, getSettings, getCompletionConfig, isModelAvailable, updateSettings, selectConnectionProfile, configureLocalBackend, createProfile, updateProfile, deleteProfile, testConnection,
     resetProfiles, selectModelFile, selectInstalledModelFile, listInstalledModelFiles, addModelDirectory, registerModelDirectory, removeModelDirectory });
 }

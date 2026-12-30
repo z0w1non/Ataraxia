@@ -2,7 +2,7 @@ import { createJsonRepairProposal } from '../domain/json-repair.js';
 
 const defaultMaximumBytes = 4_194_304;
 const safeKinds = new Set(['object', 'conversation', 'session', 'project', 'config',
-  'kobold_settings', 'model_parameter_presets', 'task', 'state', 'agent_profiles',
+  'model_parameter_presets', 'task', 'state', 'agent_profiles',
   'personal_memories', 'harness']);
 
 function digest(hashBytes, bytes) {

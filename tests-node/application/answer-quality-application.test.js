@@ -99,6 +99,19 @@ test('局所修復が成立しない場合は原文を保持する追記を再�
   assert.notEqual(repairs[0].config.generation_seed_offset, repairs[1].config.generation_seed_offset);
 });
 
+test('修復による別言語の作業説明の混入を拒否する', async () => {
+  const executeRole = async ({ role, input, validateResult }) => {
+    if (role.id === 'answer_quality_requirements') return requirements();
+    if (role.id === 'answer_quality_review') return review(input.checks, false);
+    const value = { result: '修復', patches: { 'check-2':
+      'The original segment is preserved as a protected segment and the response has been adjusted to explain the requested change.' } };
+    validateResult(value);
+    return value;
+  };
+  await assert.rejects(reviewAndRepairAnswer({ executeRole, answer: '根拠。誤り。', request: '依頼', plan,
+    config: { user_output_language: 'Japanese' } }), { code: 'ROLE_OUTPUT_LANGUAGE_MISMATCH' });
+});
+
 test('描画区間が本文と一致する場合だけ検査に使用する', async () => {
   const initialSegments = [{ id: 'S1', kind: 'dialogue', text: '「一文。二文。」' }];
   for (const valid of [true, false]) {
@@ -112,6 +125,45 @@ test('描画区間が本文と一致する場合だけ検査に使用する', as
     };
     assert.equal(await reviewAndRepairAnswer({ executeRole, answer, initialSegments, request: '依頼', plan, config: {} }), answer);
   }
+});
+
+test('役柄の不足分を指定書式で描画して再検査する', async () => {
+  const format = { dialogue_template: '「{text}」', narration_template: '*{text}*', separator: '\n',
+    dialogue_policy: 'required', narration_policy: 'optional', order: { mode: 'free', kinds: [] } };
+  const segments = [{ id: 'S1', kind: 'dialogue', text: '「案内します」' }];
+  let repaired = false;
+  const executeRole = async ({ role, input, validateResult }) => {
+    assert.deepEqual(JSON.parse(input.presentation), format);
+    if (role.id === 'answer_quality_review') {
+      if (repaired) assert.deepEqual(input.segments, [...segments, { id: 'S2', kind: 'narration', text: '\n*指を向ける*' }]);
+      const id = input.checks[0].id;
+      return { result: '確認', checks: { [id]: { status: id === 'check-2' && !repaired ? 'fail' : 'pass',
+        segment_ids: id === 'check-2' ? [] : ['S1'], feedback: '描写を追加' } } };
+    }
+    const value = { result: '修復', patches: { 'check-2': '指を向ける' }, patch_kinds: { 'check-2': 'narration' } };
+    validateResult(value);
+    repaired = true;
+    return value;
+  };
+  assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '「案内します」', initialSegments: segments, roleplayFormat: format,
+    request: '依頼', plan: { ...plan, prepared: true }, config: {} }), '「案内します」\n*指を向ける*');
+});
+
+test('部分修復後も未変更の描画区間の種別を保持する', async () => {
+  const initialSegments = [{ id: 'S1', kind: 'narration', text: '*示す*\n' },
+    { id: 'S2', kind: 'dialogue', text: '「誤り」' }];
+  let repaired = false;
+  const executeRole = async ({ role, input }) => {
+    if (role.id === 'answer_quality_requirements') return requirements();
+    if (role.id === 'answer_quality_review') {
+      if (repaired) assert.deepEqual(input.segments, [initialSegments[0], { id: 'S2', kind: 'dialogue', text: '「訂正」' }]);
+      return review(input.checks, repaired);
+    }
+    repaired = true;
+    return { result: '修復', patches: { 'check-2': '「訂正」' } };
+  };
+  assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '*示す*\n「誤り」', initialSegments,
+    request: '依頼', plan, config: {} }), '*示す*\n「訂正」');
 });
 
 test('回答ロールの実行経路で検査と修復を行う', async () => {

@@ -427,20 +427,16 @@ export function createWorkflowExecutionApplication(dependencies) {
           } });
       }
       const conversationContextReduced = conversationMessages !== originalConversationMessages;
-      const legacyMedia = !continueReporter && mediaAttachments === undefined && currentTask.request_media_paths === undefined;
       const selectedMedia = mediaAttachments === undefined
         ? (continueReporter || currentTask.request_media_paths === undefined || currentTask.goal !== request ? [] : currentTask.request_media_paths) : mediaAttachments;
       if (!Array.isArray(selectedMedia) || selectedMedia.length > 16
           || selectedMedia.some((path) => typeof path !== 'string' || !path.trim())) {
         throw Object.assign(new TypeError('Saved workspace media paths are invalid.'), { code: 'WORKSPACE_MEDIA_PATHS_INVALID' });
       }
-      if ((selectedMedia.length && typeof dependencies.prepareRoleMedia !== 'function')
-          || (legacyMedia && typeof dependencies.prepareLegacyRoleMedia !== 'function')) {
+      if (selectedMedia.length && typeof dependencies.prepareRoleMedia !== 'function') {
         throw Object.assign(new Error('Workspace media preparation is unavailable.'), { code: 'WORKSPACE_MEDIA_READER_UNAVAILABLE' });
       }
-      const preparedMediaForRequest = legacyMedia
-        ? await dependencies.prepareLegacyRoleMedia({ projectName, sessionId, workflowRunId, permissionRequestId, task: structuredClone(currentTask) })
-        : selectedMedia.length && typeof dependencies.prepareRoleMedia === 'function'
+      const preparedMediaForRequest = selectedMedia.length && typeof dependencies.prepareRoleMedia === 'function'
         ? await dependencies.prepareRoleMedia({ projectName, sessionId, workflowRunId, permissionRequestId, task: structuredClone(currentTask),
           paths: structuredClone(selectedMedia) }) : [];
       if (!Array.isArray(preparedMediaForRequest)) {
@@ -454,7 +450,7 @@ export function createWorkflowExecutionApplication(dependencies) {
           expectedSourceHashes: structuredClone(currentTask.request_reference_hashes ?? {}) };
       }
       if (!continueReporter) {
-        if (mediaAttachments !== undefined || (!legacyMedia && currentTask.request_media_paths !== undefined)) {
+        if (mediaAttachments !== undefined || currentTask.request_media_paths !== undefined) {
           currentTask.request_media_paths = structuredClone(selectedMedia);
         }
         if (!resume && currentTask.goal !== request && referenceAttachments === undefined) {
@@ -718,7 +714,7 @@ export function createWorkflowExecutionApplication(dependencies) {
               getRequiredArtifactContract(currentTask), input.workspace_files ?? [], getRequestedEvaluationItems(currentTask)) } : {}),
             ...(stage.role === 'verifier' ? { outputSchema: createVerifierOutputSchema(role.output_schema,
               getVerificationCriteria(currentState.history, currentTask)) } : {}),
-            ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles, conversationMessages.length > 0) } : {}),
+          ...(stage.role === 'core' ? { outputSchema: coreOutputSchema(role.output_schema, effectiveMaxWorkflowRoles, conversationMessages.length > 0) } : {}),
             ...(isFinalAnswerRole(stage.role) && (config.structured_state?.definitions?.length || config.configuration_setting_references?.length)
               ? { outputSchema: createConfigurationChangeReportSchema(
               createStructuredStateReportSchema(role.output_schema, config.structured_state),

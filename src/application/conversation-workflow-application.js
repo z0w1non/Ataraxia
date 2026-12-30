@@ -253,7 +253,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
         mediaAttachments = structuredClone(prior.attachments);
         referenceAttachments = structuredClone(prior.reference_attachments);
         referenceAttachmentHashes = structuredClone(prior.reference_attachment_hashes);
-        const replacementOptions = { replaceLatest: true, preserveLegacyAnswer: true,
+        const replacementOptions = { replaceLatest: true,
           ...(previousCandidateId ? { replaceCandidateId: previousCandidateId } : {}),
           ...(Array.isArray(prior.attachments) ? { attachments: structuredClone(prior.attachments) } : {}),
           ...(Array.isArray(prior.reference_attachments) ? { referenceAttachments: structuredClone(prior.reference_attachments) } : {}),

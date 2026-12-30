@@ -38,7 +38,7 @@ test('JSONとJSONLで全生成メタデータを同一の値として保持す�
       protocol: 'openai-chat-completions', model_id: 'compare-model', elapsed_ms: 34,
       prompt_sha256: 'c'.repeat(64), source_candidate_id: source },
   ];
-  const document = { artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'request',
+  const document = { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '235af32e-d1c8-444c-80f6-d6b14eb8bb6a', kind: 'user_query', body: 'request',
     timestamp: '2026-12-06T00:00:00Z', response_candidates: [
       { id: source, response_text: 'source answer' },
       { id: 'b'.repeat(32), response_text: 'refined answer', generation_metadata: metadata[0] },

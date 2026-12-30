@@ -30,10 +30,32 @@ export function refreshStructuredJsonForm(input) { controllers.get(input)?.(); }
 export function connectStructuredJsonForm({ input, schema, translate = value => value }) {
   if (!input || controllers.has(input)) return;
   const doc = input.ownerDocument, field = input.parentElement;
+  const host = doc.createElement('div'); host.className = 'structured-json-editor';
   const editor = doc.createElement('div'); editor.className = 'structured-json-form';
-  const advanced = doc.createElement('details'); advanced.className = 'structured-json-advanced';
-  const summary = doc.createElement('summary'); summary.textContent = translate('詳細編集（JSON）');
-  field.append(editor, advanced); advanced.append(summary, input);
+  const mode = doc.createElement('button'); mode.type = 'button'; mode.className = 'ui-button structured-json-mode';
+  const status = doc.createElement('p'); status.className = 'structured-json-status'; status.hidden = true;
+  status.setAttribute('role', 'status');
+  field.append(host); host.append(mode, editor, input, status);
+  let rawMode = false;
+  function showMode() {
+    editor.hidden = rawMode; input.hidden = !rawMode;
+    mode.textContent = translate(rawMode ? '項目で編集' : 'JSONで編集');
+    mode.setAttribute('aria-pressed', String(rawMode));
+    status.hidden = true; status.textContent = '';
+  }
+  mode.addEventListener('click', () => {
+    if (rawMode) {
+      try { JSON.parse(input.value); }
+      catch {
+        status.textContent = translate('JSONの形式を確認してください。'); status.hidden = false;
+        input.focus(); return;
+      }
+      refresh();
+    }
+    rawMode = !rawMode; showMode();
+    if (rawMode) input.focus();
+  });
+  showMode();
   let value, lastRaw, invalid = false;
   const selections = new WeakMap();
   const orderLists = new WeakMap();
@@ -194,15 +216,17 @@ export function connectStructuredJsonForm({ input, schema, translate = value => 
   function refresh() {
     if (input.value === lastRaw) return;
     lastRaw = input.value;
-    try { value = JSON.parse(input.value); invalid = false; } catch { invalid = true; }
+    try { value = JSON.parse(input.value); invalid = false; status.hidden = true; }
+    catch { invalid = true; }
     draw();
   }
   controllers.set(input, refresh);
   input.addEventListener('input', refresh);
   editor.addEventListener('focusin', refresh);
   const observer = new MutationObserver(() => {
-    editor.inert = input.disabled; advanced.inert = input.disabled;
+    host.inert = input.disabled;
   });
+  host.inert = input.disabled;
   observer.observe(input, { attributes: true, attributeFilter: ['disabled'] });
   refresh();
 }

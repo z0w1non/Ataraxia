@@ -52,15 +52,20 @@ export function inspectTooltipExclusivity() {
   try {
     over(session);
     const previewShown = !preview.hidden && tooltip.hidden;
+    const previewStyle = getComputedStyle(preview);
     over(help);
     const helpReplacesPreview = preview.hidden && !tooltip.hidden;
+    const contentStyle = getComputedStyle(tooltip.querySelector('.help-tooltip-content'));
+    const properties = ['backgroundColor', 'color', 'fontSize', 'lineHeight', 'paddingTop', 'paddingRight',
+      'paddingBottom', 'paddingLeft', 'borderTopColor', 'borderTopWidth', 'borderTopLeftRadius'];
+    const appearanceMatches = properties.every(property => previewStyle[property] === contentStyle[property]);
     over(session);
     const previewReplacesHelp = !preview.hidden && tooltip.hidden;
     out(help);
     const staleLeaveIgnored = !preview.hidden;
     out(session);
     const closed = preview.hidden && tooltip.hidden;
-    return { previewShown, helpReplacesPreview, previewReplacesHelp, staleLeaveIgnored, closed,
-      passed: previewShown && helpReplacesPreview && previewReplacesHelp && staleLeaveIgnored && closed };
+    return { previewShown, helpReplacesPreview, previewReplacesHelp, staleLeaveIgnored, closed, appearanceMatches,
+      passed: previewShown && helpReplacesPreview && previewReplacesHelp && staleLeaveIgnored && closed && appearanceMatches };
   } finally { out(session); out(help); }
 }

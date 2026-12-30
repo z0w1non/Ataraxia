@@ -2,7 +2,7 @@ import path from 'node:path';
 
 // 評価対象だけを許可するモデルディレクトリに設定する。
 export function withLiveModelPaths(settings, model, executable) {
-  return { ...settings, paths: { ...settings.paths, model_directories: [path.dirname(model.path)], model_file: path.basename(model.path),
+  return { ...settings, paths: { ...settings.paths, model_directories: [path.dirname(model.path)], model_file: model.path,
     transcription_model_directories: [], transcription_model_file: '', embedding_model_directories: [], embedding_model_file: '',
     executable: executable.path, install_directory: path.dirname(executable.path) } };
 }

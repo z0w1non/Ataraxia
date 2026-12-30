@@ -4,11 +4,10 @@ import { createPromptMacroContext } from '../domain/prompt-macros.js';
 import { applySessionModelParameterPreset } from '../domain/session-model-parameter-preset.js';
 import { enterReporterContinuation, isReporterContinuationCurrent } from '../domain/reporter-continuation.js';
 import { getConversationContextMessages } from '../domain/conversation-context.js';
-import { migrateSessionTaskForCore } from './session-core-migration.js';
 import { createWorkflowRequestBudget } from '../domain/workflow-request-budget.js';
 import { summarizeWorkflowRecoveryEvidence } from '../domain/workflow-recovery-evidence.js';
 
-export function createSessionWorkflowApplication({ sessionExecutionStore, sessionTaskRoleDefinitions, activeSessionRegistry = new Set(), ...workflowDependencies } = {}) {
+export function createSessionWorkflowApplication({ sessionExecutionStore, activeSessionRegistry = new Set(), ...workflowDependencies } = {}) {
   if (typeof sessionExecutionStore?.getExecutionData !== 'function'
       || typeof sessionExecutionStore?.saveExecutionData !== 'function') {
     throw new TypeError('Session workflow application requires a session execution store.');
@@ -97,6 +96,11 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         }
       }
       const current = await sessionExecutionStore.getExecutionData(projectName, sessionId);
+      if (!Array.isArray(current.task?.workflow?.stages)
+          || !current.task.workflow.stages.some(stage => stage.id === 'Core' && stage.role === 'core')
+          || !current.task.roles?.some(role => role.id === 'core')) {
+        throw Object.assign(new TypeError('Session task requires the current Core workflow contract.'), { code: 'SESSION_TASK_INVALID' });
+      }
       if (continueReporter && workflowDependencies.getConversation
           && !isReporterContinuationCurrent(await workflowDependencies.getConversation(projectName, sessionId), current.state, { pendingRequest: request })) {
         throw Object.assign(new Error('The latest answer no longer matches the workflow.'), { code: 'REPORTER_CONTINUATION_UNAVAILABLE' });
@@ -126,8 +130,7 @@ export function createSessionWorkflowApplication({ sessionExecutionStore, sessio
         // Validate persisted usage against the same limits before any model call.
         createWorkflowRequestBudget(executionConfig.workflow_budget, workflowDependencies.monotonicNow, goalBudget.initialBudgetUsage);
       }
-      let task = sessionTaskRoleDefinitions === undefined ? structuredClone(current.task)
-        : migrateSessionTaskForCore(current.task, sessionTaskRoleDefinitions).task;
+      let task = structuredClone(current.task);
       let state = structuredClone(current.state);
       let namingBudget;
       if (config.core_workflow_enabled !== false && !resume && !continueReporter && clarification === undefined

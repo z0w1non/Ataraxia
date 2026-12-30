@@ -41,8 +41,8 @@ test('一時セッションは実行前と直接回答時にワークフロー�
 test('一時セッションと分岐は終了後の新しい実行環境に復元されない', async () => {
   let sequence = 0;
   const source = { project: 'Sample', session: 'session-source' };
-  const conversation = { artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: 'visible', turn_status: 'completed', active_candidate_id: 'a',
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: 'e870ab30-dc3b-441f-894e-cad6d46fcbb9', kind: 'user_query', body: 'visible', turn_status: 'completed', active_candidate_id: 'a',
       response_candidates: [{ id: 'a', response_text: 'selected' }, { id: 'b', response_text: 'hidden' }] }
   ] };
   const original = structuredClone(conversation);
@@ -75,10 +75,10 @@ test('一時セッションと分岐は終了後の新しい実行環境に復�
 });
 
 test('一時セッションは選択済み文脈だけを引き継ぎ、失敗・再生成・破棄をメモリ内で扱う', async () => {
-  const conversation = { artifact_type: 'conversation', entries: [
-    { kind: 'user_query', body: 'visible', turn_status: 'completed', active_candidate_id: 'a',
+  const conversation = { schema_version: 1, artifact_type: 'conversation', entries: [
+    { entry_id: '86ba2d9a-6339-4cef-8d62-a196492abbcd', kind: 'user_query', body: 'visible', turn_status: 'completed', active_candidate_id: 'a',
       response_candidates: [{ id: 'a', response_text: 'selected' }, { id: 'b', response_text: 'hidden' }] },
-    { kind: 'user_query', body: 'unfinished', turn_status: 'running' }
+    { entry_id: 'a7658d6f-51b3-421a-80f9-f0bd6a6c0498', kind: 'user_query', body: 'unfinished', turn_status: 'running' }
   ] };
   const original = structuredClone(conversation), calls = [];
   const app = createTemporarySessionApplication({ createId: () => 'abc',

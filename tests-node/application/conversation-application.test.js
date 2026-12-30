@@ -36,7 +36,7 @@ test('conversation application delegates reads and writes without exposing stora
     },
     async addRequest(project, session, body, options) {
       calls.push(['add', project, session, body, options]);
-      return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body }] };
+      return { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '440f7c72-3c66-4d88-8b0a-1fe96e68d190', kind: 'user_query', body }] };
     },
     async updateRequestStatus(project, session, request, status, options) {
       calls.push(['status', project, session, request, status, options]);
@@ -52,15 +52,15 @@ test('conversation application delegates reads and writes without exposing stora
     },
     async setEntryVisibility(project, session, index, kind, body, included) {
       calls.push(['visibility', project, session, index, kind, body, included]);
-      return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind, body, included_in_context: included }] };
+      return { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: 'e4d84ac6-25a4-42ea-8fe5-c6490c292315', kind, body, included_in_context: included }] };
     },
     async setUserQuery(project, session, index, expectedBody, body) {
       calls.push(['edit-query', project, session, index, expectedBody, body]);
-      return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body }] };
+      return { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '516cb313-fde5-4980-8c43-51c4fc8a6075', kind: 'user_query', body }] };
     },
     async addAssistantReport(project, session, request, body, result) {
       calls.push(['report', project, session, request, body, result]);
-      return { schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'assistant_report', body }] };
+      return { schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: 'da59e80b-fd8e-432c-8bc3-146eb44b2b57', kind: 'assistant_report', body }] };
     },
   };
   const application = createConversationApplication(store);
@@ -69,7 +69,7 @@ test('conversation application delegates reads and writes without exposing stora
     import_metadata: { source_format: 'claude_export_json', source_conversation_id: 'external-id' },
   });
   assert.deepEqual(await application.addRequest('Demo', 'session-a', 'Please help'), {
-    schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'Please help' }],
+    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '440f7c72-3c66-4d88-8b0a-1fe96e68d190', kind: 'user_query', body: 'Please help' }],
   });
   assert.deepEqual(calls, [['get', 'Demo', 'session-a'], ['add', 'Demo', 'session-a', 'Please help', undefined]]);
   await application.setCandidateFavorite('Demo', 'session-a', 'request-id', 'candidate-id', true);
@@ -77,11 +77,11 @@ test('conversation application delegates reads and writes without exposing stora
   await application.setCandidateSnapshot('Demo', 'session-a', 'request-id', 'candidate-id', 'snapshot-completed-00000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', 1);
   assert.deepEqual(calls.at(-1), ['snapshot', 'Demo', 'session-a', 'request-id', 'candidate-id', 'snapshot-completed-00000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', 1]);
   assert.deepEqual(await application.setEntryVisibility('Demo', 'session-a', 0, 'user_query', 'Please help', false), {
-    schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'Please help', included_in_context: false }],
+    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '8b9ef33d-e4f1-449c-8b3f-4a7867cee486', kind: 'user_query', body: 'Please help', included_in_context: false }],
   });
   assert.deepEqual(calls.at(-1), ['visibility', 'Demo', 'session-a', 0, 'user_query', 'Please help', false]);
   assert.deepEqual(await application.setUserQuery('Demo', 'session-a', 0, 'Please help', 'Corrected'), {
-    schema_version: 1, artifact_type: 'conversation', entries: [{ kind: 'user_query', body: 'Corrected' }],
+    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '026806a0-b07e-4d44-8dea-fe97684b1dd9', kind: 'user_query', body: 'Corrected' }],
   });
   assert.deepEqual(calls.at(-1), ['edit-query', 'Demo', 'session-a', 0, 'Please help', 'Corrected']);
   const previous = { schema_version: 1, artifact_type: 'conversation', entries: [] };
@@ -93,14 +93,14 @@ test('conversation visibility changes hold the shared session lock and release i
   const calls = [];
   const registry = new Set();
   const store = {
-    async getConversation() { return { artifact_type: 'conversation', entries: [] }; },
-    async addRequest() { return { artifact_type: 'conversation', entries: [] }; },
-    async updateRequestStatus() { return { artifact_type: 'conversation', entries: [] }; },
-    async setCandidateFavorite() { return { artifact_type: 'conversation', entries: [] }; },
-    async setCandidateSnapshot() { return { artifact_type: 'conversation', entries: [] }; },
-    async addAssistantReport() { return { artifact_type: 'conversation', entries: [] }; },
-    async setEntryVisibility(...args) { calls.push(['write', ...args]); return { artifact_type: 'conversation', entries: [] }; },
-    async setUserQuery(...args) { calls.push(['edit-query', ...args]); return { artifact_type: 'conversation', entries: [] }; },
+    async getConversation() { return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async addRequest() { return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async updateRequestStatus() { return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async setCandidateFavorite() { return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async setCandidateSnapshot() { return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async addAssistantReport() { return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async setEntryVisibility(...args) { calls.push(['write', ...args]); return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
+    async setUserQuery(...args) { calls.push(['edit-query', ...args]); return { schema_version: 1, artifact_type: 'conversation', entries: [] }; },
   };
   const application = createConversationApplication(store, {
     activeSessionRegistry: registry,

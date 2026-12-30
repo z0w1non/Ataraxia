@@ -5,7 +5,7 @@ import { validateGeneratedImageRequest } from '../../src/electron/generated-imag
 
 const image = { type: 'image', settings: { modelId: 'sdxl-base-1', prompt: 'Landscape', negative: '',
   width: 512, height: 512, steps: 20, cfg: 7, seed: 12, count: 2, seriesDenoise: 0.4,
-  lora: { id: 'pixel-art-xl', strength: 0.8 }, detailer: { id: 'anime-face-detector', confidence: 0.5, denoise: 0.3 } } };
+  loras: [{ id: 'pixel-art-xl', strength: 0.8 }], detailer: { id: 'anime-face-detector', confidence: 0.5, denoise: 0.3 } } };
 
 test('生成エージェントは各媒体の条件を検証し、画像の詳細設定を保持する', () => {
   const validate = request => validateAgentMediaRequest(request, { validateImage: validateGeneratedImageRequest });

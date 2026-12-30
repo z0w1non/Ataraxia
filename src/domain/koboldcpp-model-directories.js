@@ -33,8 +33,7 @@ export function validateModelDirectories(directories, pathApi) {
 export function resolveConfiguredModelPath(file, directories, pathApi) {
   const roots = validateModelDirectories(directories, pathApi);
   if (typeof file !== 'string' || !file.trim()) throw new TypeError('Model file is required.');
-  const absolute = pathApi.isAbsolute(file) ? pathApi.resolve(file)
-    : roots.length === 1 ? pathApi.resolve(roots[0], file) : null;
+  const absolute = pathApi.isAbsolute(file) ? pathApi.resolve(file) : null;
   if (!absolute || !roots.some((root) => isModelInsideDirectory(absolute, root, pathApi))) {
     throw new TypeError('Model file must be inside a configured model directory.');
   }

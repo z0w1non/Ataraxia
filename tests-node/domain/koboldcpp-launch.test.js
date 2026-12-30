@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createKoboldCppLaunchPlan as createLaunchPlan } from '../../src/domain/koboldcpp-launch.js';
 const createKoboldCppLaunchPlan = (options) => createLaunchPlan({ ...options, pathApi: options.pathApi ?? path.win32 });
 
-const base = () => ({ server: { host: '127.0.0.1', port: 5001 }, paths: { model_file: 'main model.gguf', transcription_model_file: 'speech.bin', embedding_model_file: '' }, request_parameters: { context_size: 8192 }, startup_parameters: [{ name: 'threads', value: 8 }, { name: 'usemlock' }] });
+const base = () => ({ server: { host: '127.0.0.1', port: 5001 }, paths: { model_file: 'C:/models/main model.gguf', model_directories: ['C:/models'], transcription_model_file: 'C:/models/speech.bin', transcription_model_directories: ['C:/models'], embedding_model_file: '', embedding_model_directories: [] }, request_parameters: { context_size: 8192 }, startup_parameters: [{ name: 'threads', value: 8 }, { name: 'usemlock' }] });
 
 test('KoboldCpp binds explicitly to loopback and rejects host overrides', () => {
   const options = { executablePath: 'C:\\runtime\\koboldcpp.exe', modelDirectory: 'C:\\models' };
@@ -24,8 +24,8 @@ test('KoboldCpp binds explicitly to loopback and rejects host overrides', () => 
 test('KoboldCpp launch plan keeps model paths as single arguments and maps settings', () => {
   const plan = createKoboldCppLaunchPlan({ settings: base(), executablePath: 'C:\\runtime\\koboldcpp.exe', modelDirectory: 'C:\\models' });
   assert.equal(plan.args[0], '--model');
-  assert.equal(plan.args[1], path.resolve('C:\\models', 'main model.gguf'));
-  assert.deepEqual(plan.args.slice(2, 8), ['--port', '5001', '--contextsize', '8192', '--transcribemodel', path.resolve('C:\\models', 'speech.bin')]);
+  assert.equal(plan.args[1], path.win32.resolve('C:/models', 'main model.gguf'));
+  assert.deepEqual(plan.args.slice(2, 8), ['--port', '5001', '--contextsize', '8192', '--transcribemodel', path.win32.resolve('C:/models', 'speech.bin')]);
   assert.ok(plan.args.includes('--jinja'));
   assert.equal(plan.host, '127.0.0.1');
 });
@@ -43,7 +43,7 @@ test('KoboldCpp launch plan uses the injected platform path grammar', async () =
   const source = await (await import('node:fs/promises')).readFile(new URL('../../src/domain/koboldcpp-launch.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /from\s+['"]node:path/u);
   const settings = base();
-  settings.paths.model_file = 'nested/main model.gguf';
+  settings.paths.model_file = '/models/nested/main model.gguf'; settings.paths.model_directories = ['/models']; settings.paths.transcription_model_file = '';
   const plan = createKoboldCppLaunchPlan({ settings, executablePath: '/opt/koboldcpp', modelDirectory: '/models', pathApi: path.posix });
   assert.equal(plan.args[1], '/models/nested/main model.gguf');
   assert.equal(plan.cwd, '/opt');
@@ -51,7 +51,7 @@ test('KoboldCpp launch plan uses the injected platform path grammar', async () =
 
 test('KoboldCpp launch treats backslashes as ordinary POSIX filename characters', () => {
   const settings = base();
-  settings.paths.model_file = 'model\\..\\literal.gguf';
+  settings.paths.model_file = '/models/model\\..\\literal.gguf'; settings.paths.model_directories = ['/models']; settings.paths.transcription_model_file = '';
   const plan = createKoboldCppLaunchPlan({ settings, executablePath: '/opt/koboldcpp',
     modelDirectory: '/models', pathApi: path.posix });
   assert.equal(plan.args[1], '/models/model\\..\\literal.gguf');

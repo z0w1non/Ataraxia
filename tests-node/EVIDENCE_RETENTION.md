@@ -91,6 +91,14 @@ CIでは同じ記録と集計を既存のArtifactへ14日間保存する。CIの
 - 確認済み基準と比較する場合は、別々に保存した記録ディレクトリを `npm run test:performance:report -- --baseline <基準ディレクトリ> --current <比較ディレクトリ>` で指定する。基準は自動更新しない。`--check` は増加候補で1、保留・破損で2、それ以外で0を返す。通常のテスト合否は時間判定に依存しない。
 - 候補は遅いファイル・GUI段階の順で調べる。失敗や操作経路の欠落を先に解決し、共有負荷・キャッシュ・変更内容を確認する。必要なら同条件の通常実行を交互に比較し、対象の検査範囲を維持して改善する。再測定結果を確認してから基準を更新する。
 
+### 開発作業の実行と報告
+
+- Windowsでは `npm.cmd run verify:development -- --scope local --file scripts/example.js` で指定変更の差分検証を行う。`--file` は複数指定できる。`--scope gui` はGUI全体、`--scope all` は通常とリンクの両方を実行する。
+- GUIまたは全体検証に `--package` を追加すると、成功後に `package:desktop` を実行する。失敗・証拠不足時は配布しない。配布結果と検証要約はJSONで出力する。
+- `npm.cmd run review:development -- --documents --ui` は資料とUIを読み取り専用で監査する。`--workflow` は統合ログの診断、`--checkpoint <記録ID>` は保存済み引き継ぎの照合を明示的に追加する。未確認は終了コード2で返す。
+- JSON報告を `npm.cmd run report:development` の標準入力に渡すと、結果を短い日本語に整形する。テスト一時領域は既存の所有領域実行器が清掃する。
+- `node scripts/update-development-plan.js` は標準入力のJSONから更新案の確認トークンを返す。`id`、`state`、`evidence`、`date` を指定する。現行項目の選択条件を変える場合は `rule` も指定する。同じ入力と `--apply <確認トークン>` で明示適用する。完了・対象外では詳細、進捗行、選択条件を履歴へ移す。承認や証拠の意味は呼出側が判断する。
+
 ### 追加の差分検証と時間比較
 
 - `npm test` はGitの変更を選択する。明示する場合は `node tests-node/run-test-and-prune.js --changed-path <相対パス>` を使う。

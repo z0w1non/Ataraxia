@@ -119,6 +119,7 @@ try {
   modelSettings.paths.transcription_model_file = 'missing-whisper.bin';
   modelSettings.paths.embedding_model_file = 'missing-embedding.gguf';
   const defaultProfile = modelSettings.connection_profiles[0];
+  defaultProfile.local_backend = 'llama-cpp';
   defaultProfile.input_media_types = ['image', 'audio'];
   modelSettings.connection_profiles.push({
     ...defaultProfile,

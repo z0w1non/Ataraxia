@@ -649,6 +649,16 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
     && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
   const gallery = rendererSources.find(({ name }) => name === 'media-gallery-ui.js')?.source ?? '';
   const unconnected = controls.filter((control) => {
+    const setupUi = rendererSources.find(({ name }) => name === 'initial-setup-ui.js')?.source ?? '';
+    if (control.id === 'initial-setup-refresh' && setupUi.includes("find('refresh')")
+        && setupUi.includes("refresh.addEventListener('click', manualRefresh)")
+        && projectUi.includes('connectInitialSetup({')) return false;
+    const setupRoutes = { launch: "launch.addEventListener('change', invalidate)",
+      preview: "preview.addEventListener('click', showPreview)", start: "start.addEventListener('click', startSetup)",
+      cancel: "cancel.addEventListener('click', stop)" };
+    const setupRoute = setupRoutes[control.id?.replace('initial-setup-', '')];
+    if (control.id?.startsWith('initial-setup-') && setupRoute && setupUi.includes(setupRoute)
+        && projectUi.includes('connectInitialSetup({')) return false;
     const displayPreview = rendererSources.find(({ name }) => name === 'display-settings-preview.js')?.source ?? '';
     if (control.id === 'display-preview-replay' && projectUi.includes('connectDisplaySettingsPreview({')
         && displayPreview.includes("local('button').addEventListener('click', replay)")) return false;

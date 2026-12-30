@@ -27,6 +27,10 @@
         { "path": "src/domain/openpose-pose.js", "tests": ["domain/openpose-pose.test.js"] },
         { "path": "src/domain/direct-answer-instructions.js", "tests": ["domain/workflow-model.test.js"] },
         { "path": "scripts/compare-core-answer-quality.js", "tests": ["domain/core-general-cases.test.js"] },
+        { "path": "scripts/compare-core-roleplay.js", "tests": ["domain/core-roleplay-operation-cases.test.js"] },
+        { "path": "scripts/core-outcome-map-experiment.js", "tests": ["domain/core-multiseed-cases.test.js"] },
+        { "path": "scripts/compare-core-primary.js", "tests": ["domain/core-primary-cases.test.js"] },
+        { "path": "scripts/prepare-core-primary-review.js", "tests": ["domain/core-primary-cases.test.js"] },
         { "path": "scripts/compare-core-work-design.js", "tests": ["domain/core-work-design-comparison.test.js"] },
         { "path": "scripts/compare-adaptive-workflow.js", "tests": ["domain/core-multiseed-cases.test.js"] },
         { "path": "src/domain/generation-profiles.js", "tests": ["domain/core-workflow-intent.test.js"] },
@@ -36,6 +40,8 @@
         { "path": "src/domain/curated-text-model-variants.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/curated-text-model-quantizations.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/model-structure-classification.js", "tests": ["domain/media-model-catalog.test.js"] },
+        { "path": "src/domain/required-setup-items.js", "tests": ["domain/setup-display-catalog.test.js"] },
+        { "path": "src/domain/setup-display-catalog.js", "tests": ["domain/setup-display-catalog.test.js"] },
         { "path": "src/domain/initial-setup-plan.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/text-model-acquisition.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/common-prompt-conditions.js", "tests": ["domain/common-prompt-conditions.test.js"] },
@@ -303,7 +309,6 @@
             "domain/external-model-parameter-presets.test.js",
             "domain/json-repair.test.js",
             "domain/knowledge-note-import.test.js",
-            "domain/legacy-project-migration.test.js",
             "domain/model-comparison.test.js",
             "domain/msty-prompt-library.test.js",
             "domain/quick-request.test.js",
@@ -864,12 +869,6 @@
           ]
         },
         {
-          "path": "src/application/koboldcpp-config-migration.js",
-          "tests": [
-            "application/koboldcpp-config-migration.test.js"
-          ]
-        },
-        {
           "path": "src/application/configuration-settings.js",
           "tests": [
             "application/configuration-settings.test.js",
@@ -898,12 +897,6 @@
           ]
         },
         {
-          "path": "scripts/plan-legacy-project-migration.js",
-          "tests": [
-            "application/legacy-project-migration.test.js"
-          ]
-        },
-        {
           "path": "src/cli/commands.js",
           "tests": [
             "application/cli-commands.test.js",
@@ -919,7 +912,6 @@
             "application/json-repair-application.test.js",
             "application/json-repair-document-validator.test.js",
             "application/knowledge-note-import-application.test.js",
-            "application/legacy-project-migration.test.js",
             "application/model-comparison-application.test.js",
             "application/model-parameter-preset-application.test.js",
             "application/msty-prompt-import-application.test.js",
@@ -1478,24 +1470,6 @@
           ]
         },
         {
-          "path": "tests-node/run-legacy-project-migration-smoke.js",
-          "tests": [
-            "platform/legacy-project-migration-timeout-contract.test.js"
-          ]
-        },
-        {
-          "path": "src/platform/legacy-project-copy.js",
-          "tests": [
-            "platform/legacy-project-scanner.test.js"
-          ]
-        },
-        {
-          "path": "src/platform/node-sha256.js",
-          "tests": [
-            "platform/legacy-project-scanner.test.js"
-          ]
-        },
-        {
           "path": "scripts/package-electron.js",
           "tests": [
             "platform/electron-packaging.test.js"
@@ -1595,6 +1569,9 @@
         "test-infrastructure/backend-comparison-evidence.test.js",
         "test-infrastructure/backend-artifact-fingerprint.test.js",
         "test-infrastructure/development-checkpoint.test.js",
+        "test-infrastructure/development-validation.test.js",
+        "test-infrastructure/development-review.test.js",
+        "test-infrastructure/update-development-plan.test.js",
         "test-infrastructure/development-progress.test.js",
         "test-infrastructure/development-work-selection.test.js",
         "test-infrastructure/core-live-comparison.test.js",
@@ -1708,6 +1685,10 @@
         "tests-node/run-ffmpeg-video-edit-smoke.js"
       ],
       "source_tests": [
+        { "path": "scripts/development-validation.js", "tests": ["test-infrastructure/development-validation.test.js"] },
+        { "path": "scripts/development-review.js", "tests": ["test-infrastructure/development-review.test.js"] },
+        { "path": "scripts/format-development-report.js", "tests": ["test-infrastructure/development-review.test.js"] },
+        { "path": "scripts/update-development-plan.js", "tests": ["test-infrastructure/update-development-plan.test.js"] },
         {
           "path": "scripts/run-visual-test.js",
           "tests": ["test-infrastructure/gui-sandbox.test.js"]
@@ -2523,6 +2504,10 @@
           "tests": [
             "electron/settings-change-review.test.js"
           ]
+        },
+        {
+          "path": "src/electron/settings-draft-groups.js",
+          "tests": ["electron/settings-change-review.test.js", "electron/gui-smoke-settings-readback.test.js"]
         },
         {
           "path": "src/electron/command-policy-editor.js",

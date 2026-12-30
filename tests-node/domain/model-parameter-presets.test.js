@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeModelParameterPresetCatalog, applyModelParameterPresetOperation,
-  migrateLegacyModelParameterPresets } from '../../src/domain/model-parameter-presets.js';
+import { initializeModelParameterPresetCatalog, applyModelParameterPresetOperation } from '../../src/domain/model-parameter-presets.js';
 import { validateModelRequestParameters } from '../../src/domain/model-request-parameters.js';
 
 const builtIns = [
@@ -31,7 +30,7 @@ test('initializes built-ins and preserves valid user overrides without changing 
 
 test('loads a saved user preset with a one-token generation limit', () => {
   const userData = { schema_version: 1, active_preset_id: 'builtin:default',
-    presets: [{ id: 'legacy-current', name: '以前の共有設定', request_parameters: { max_tokens: 1 } }], overrides: [] };
+    presets: [{ id: 'legacy-current', name: '現在の設定', request_parameters: { max_tokens: 1 } }], overrides: [] };
   const initialized = initializeModelParameterPresetCatalog({
     settings: { request_parameters: { context_size: 4096, max_tokens: 1 } },
     builtIns: [{ id: 'builtin:default', name: 'Default', request_parameters: { max_tokens: 2048 } }],
@@ -41,37 +40,12 @@ test('loads a saved user preset with a one-token generation limit', () => {
   assert.equal(initialized.activePresetId, 'builtin:default');
 });
 
-test('migrates legacy shared parameters into a personal preset instead of replacing them with a built-in', () => {
+test('preserves unmatched current parameters in a personal preset', () => {
   const settings = { request_parameters: { context_size: 8192, temperature: 0.42, stop: ['END'] } };
   const state = initializeModelParameterPresetCatalog({ settings, builtIns, validateParameters: validate });
   assert.equal(state.presets.at(-1).name, '以前の共有設定');
   assert.equal(state.activePresetId, state.presets.at(-1).id);
   assert.deepEqual(state.settings.request_parameters, settings.request_parameters);
-});
-
-test('旧KoboldCpp presetをユーザー保存catalogへ移し、有効IDと既存内容を保つ', () => {
-  const currentUserData = { schema_version: 1, active_preset_id: 'existing-user', presets: [
-    { id: 'existing-user', name: 'Existing', request_parameters: { temperature: 0.8 } },
-  ], overrides: [] };
-  const migrated = migrateLegacyModelParameterPresets({
-    legacyPresetData: { active_preset_id: 'old-creative', presets: [
-      { id: 'old-creative', name: 'Old Creative', origin: 'user', request_parameters: { context_size: 8192, temperature: 0.3 } },
-      { id: 'builtin:default', name: 'Old Built-in', origin: 'builtin', request_parameters: { context_size: 4096, temperature: 0.6 } },
-    ] },
-    userData: currentUserData,
-    builtIns,
-    validateParameters: validateModelRequestParameters,
-  });
-  assert.equal(migrated.changed, true);
-  assert.equal(migrated.userData.active_preset_id, 'existing-user', '既存の明示的なactive presetを優先する');
-  assert.deepEqual(migrated.userData.presets, [
-    { id: 'existing-user', name: 'Existing', request_parameters: { temperature: 0.8 } },
-    { id: 'old-creative', name: 'Old Creative', request_parameters: { context_size: 8192, temperature: 0.3 } },
-  ]);
-  assert.deepEqual(migrated.userData.overrides, []);
-  assert.deepEqual(currentUserData.presets, [
-    { id: 'existing-user', name: 'Existing', request_parameters: { temperature: 0.8 } },
-  ], 'migration does not mutate existing user data');
 });
 
 test('creates, renames, selects, saves, and deletes user presets while protecting built-ins', () => {

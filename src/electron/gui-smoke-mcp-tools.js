@@ -50,10 +50,12 @@ export async function inspectMcpToolApproval(waitForDom, messages) {
   await waitUntil(() => status.textContent === messages.saved, deadline);
   const saved = status.textContent === messages.saved && select.value === 'smoke_mcp';
   if (!saved) return { loaded: true, saved, discovered: false, status: status.textContent };
+  const emptyResultHidden = !result.textContent && getComputedStyle(result).display === 'none';
   discover.click();
   await waitUntil(() => Boolean(result.textContent), deadline);
   const discovered = result.textContent.includes('smoke_echo') && status.textContent === messages.loaded.replace('{count}', '1');
   const toolRendered = result.textContent.includes('合成ツール');
+  const resultVisibilityValid = emptyResultHidden && getComputedStyle(result).display !== 'none';
   const callForm = document.querySelector('#mcp-tool-call-form');
   const args = document.querySelector('#mcp-tool-arguments');
   const review = document.querySelector('#mcp-tool-review');
@@ -110,10 +112,10 @@ export async function inspectMcpToolApproval(waitForDom, messages) {
   discover.click();
   await waitUntil(() => status.textContent === messages.loaded.replace('{count}', '1'), deadline);
   const httpToolListed = httpOptionEnabled && result.textContent.includes('smoke_echo');
-  return { passed: saved && discovered && toolRendered && approvalShown && toolDialogLayoutValid
+  return { passed: saved && discovered && toolRendered && resultVisibilityValid && approvalShown && toolDialogLayoutValid
     && cancellationPreventedCall && callSucceeded && httpOptionEnabled && mcpToolRetryClearedOldResult
     && mcpServerSwitchClearedCallResult && httpToolListed,
-    loaded: true, saved, discovered, toolRendered, approvalShown, toolDialogLayoutValid, toolDialogGeometry,
+    loaded: true, saved, discovered, toolRendered, resultVisibilityValid, approvalShown, toolDialogLayoutValid, toolDialogGeometry,
     cancellationPreventedCall, callSucceeded, httpOptionEnabled, mcpToolRetryClearedOldResult,
     mcpServerSwitchClearedCallResult, httpToolListed };
 }

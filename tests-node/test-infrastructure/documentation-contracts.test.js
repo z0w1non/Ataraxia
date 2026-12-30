@@ -276,9 +276,10 @@ test('移植性要求は共通基盤の優先とプラットフォーム依存�
   const requirements = await read('docs/REQUIREMENTS.md');
   const row = requirements.split(/\r?\n/u).find((line) => line.startsWith('| REQ-019 |'));
   assert.ok(row);
-  for (const term of ['Electron', 'JavaScript', 'Python', 'PowerShell', '局所化']) assert.ok(row.includes(term), term);
+  for (const term of ['対応OS', 'OS固有', '依存']) assert.ok(row.includes(term), term);
   const specification = await read('docs/SPECIFICATION.md');
   assert.match(specification, /^\| REQ-019 \|/mu);
+  for (const term of ['Electron', 'JavaScript', 'Python', 'PowerShell', '局所化']) assert.ok(specification.includes(term), term);
 });
 
 test('資料の相対リンクと見出し参照は実在する対象へ到達する', async () => {
