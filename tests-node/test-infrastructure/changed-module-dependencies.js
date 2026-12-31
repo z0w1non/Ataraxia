@@ -16,15 +16,15 @@ export function createModuleSpecifierReader(parse = collectRelativeModuleSpecifi
 // 内容が変われば監査をやり直すまで全件へ戻す。
 const auditedRuntimeBoundaries = new Map([
   // bridgeは固定のelectron応答を返すVM内の偽require、評価テストの動的importは文字列fixture。
-  ['tests-node/electron/project-bridge.test.js', 'c8a990d76660e2a516aaeafe46b883a2d7254ee0a3c5bd1e144ba8bf3de45094'],
+  ['tests-node/electron/project-bridge.test.js', '46256afbb15a455581f4d4776a6abcaa5bc089ff7c099bd8b46ffcb2b17201de'],
   ['tests-node/test-infrastructure/test-detection-evaluation.test.js', '6c88d084454a46413fc51a2f260d98f362b98d02aa4e5561ba4d1e3e07fca5ec'],
   // 表示・非表示スモークのcreateRequireは固定のelectronだけを読み込む。
   ['tests-node/run-electron-gui-smoke.js', '0a6f516ad7fc202b0023794ea496f1b18532b61e7c05469bd5ae6c6561a1d6c5'],
-  ['tests-node/run-electron-hidden-ui-smoke.js', 'ef87b5b0d578478f664cb0a4399bf0bd3df2a1e00a8746c16150c081828e9eda'],
+  ['tests-node/run-electron-hidden-ui-smoke.js', 'cefe61e33e300e5f5c54b8179b6a074700097fdeb632fbb02dd8bc93194a61a2'],
   ['scripts/ensure-electron-windows-sandbox-access.js', 'b7651115b799261397abf6b3eee311fbbb91f602101814021920587952914390'],
   ['src/platform/lmstudio-sdk-tokenizer-adapter.js', '8bffd68f0526296bb6d1f67077c1bb61a9c0526e769497a168e807e09e868195'],
   ['src/platform/node-command-regex-matcher.js', '9a74e27c045113f13ed92898f160157b7d4193a823cc36a7851da12874974af0'],
-  ['tests-node/test-infrastructure/legacy-source-classification.test.js', '4c6e69aa8562cda0b69997f7db1f01854a06b690e07e03b3649db07597e3696d'],
+  ['tests-node/test-infrastructure/legacy-source-classification.test.js', '1ab274ca3b014410286cd9ba119b7d6487a157ff75af1d3b47efda7a209899e0'],
   // 固定のelectronパッケージと固定引数のGitだけを読み込む。変更時は再監査する。
   ['tests-node/run-electron-node-suite.js', 'cb678e523d206fb4f87e192403a5d0f8afe6c374390e2dbd163f9bf8b5295826'],
   ['tests-node/run-electron-runtime-smoke.js', 'e7abeff9eb07db88c9f17212360e2485c34dda44d129b5038446d31dd7bb0f33'],

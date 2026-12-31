@@ -2,6 +2,19 @@ import { validateMediaCheckpoint } from './media-checkpoint.js';
 import { videoLoras, applyVideoLoras } from './comfy-video-loras.js';
 import { validateWanA14BAssets } from './wan-a14b-assets.js';
 
+// Wan 5B は実生成で確認した条件を初期値に使う。利用者の指定値は変更しない。
+export function videoGenerationPreset(modelId) {
+  return modelId === 'wan22-ti2v-5b'
+    ? { width: 768, height: 512, frames: 33, steps: 20, cfg: 5 }
+    : { width: 512, height: 320, frames: 17, steps: 8, cfg: 3 };
+}
+
+export function videoGenerationNegative(modelId) {
+  return modelId === 'wan22-ti2v-5b'
+    ? 'overexposed, oversaturated, blurry, low quality, compression artifacts, banding, flicker, distorted motion, text, watermark'
+    : '';
+}
+
 // LTX Video 0.9.8 の固定構造だけを生成する。
 export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefix, referenceName, endReferenceName, videoReferenceNames, guideStrength, loras } = {}) {
   const filename = value => typeof value === 'string' && /^[a-f0-9]{64}\.safetensors$/u.test(value);

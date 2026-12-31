@@ -24,7 +24,7 @@ test('入力トークン使用量は既定値を省き、実測ゼロと失敗�
   assert.equal(format({}), '未計測');
   assert.equal(format({ draft: 'こんにちは' }), '下書き概算トークン 5');
   assert.equal(format({ usage: { status: 'measured', role: 'reporter', prompt_tokens: 0, context_size: 4096,
-    response_tokens: 0, compressed: false } }), '直近のロール入力 reporter · 0 / 4096');
+    response_tokens: 0, compressed: false } }), '直近のロール入力（reporter）：0 / 4096');
   assert.equal(format({ usage: { status: 'unavailable', response_tokens: null }, referenceCount: 2, mediaCount: 1 }),
     '計測失敗 / 参考文書 2 / メディア 1');
 });

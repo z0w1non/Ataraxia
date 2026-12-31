@@ -29,7 +29,7 @@ export function RagSettingsFields({ translate }) {
 export function RagSearchResults({ items, emptyText }) {
   if (!items.length) return element('li', null, emptyText);
   return items.map((item, index) => element('li', { key: index },
-    `${item.path}:${item.line_start}–${item.line_end} · ${item.source_sha256}\n${item.content}`));
+    `${item.path}:${item.line_start}–${item.line_end}\nSHA-256: ${item.source_sha256}\n${item.content}`));
 }
 
 export function RagDialogControls({ kind, translate }) {

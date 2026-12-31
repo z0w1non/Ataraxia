@@ -25,7 +25,7 @@ export function createDraftInputSourceRows(sources, { labels, removeLabel }) {
   return sources.map(({ id, kind, preview }) => {
     const label = labels[kind];
     const accessible = removeLabel(label);
-    return createElement('li', { key: id }, createElement('span', null, label + ' · ' + preview),
+    return createElement('li', { key: id }, createElement('span', null, label + '：' + preview),
       createElement(UiButton, { className: 'ui-button icon-button', icon: 'trash', label: accessible,
         tooltip: accessible, 'data-remove-draft-source': id }));
   });

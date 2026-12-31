@@ -1,4 +1,5 @@
 import { connectWorkspacePanels } from './workspace-panels.js';
+import { connectLocalModelImport } from './local-model-import-ui.js';
 import { connectLocalRuntimeSettings } from './local-runtime-settings.js';
 import { resolveLocalBackend, resolveProfileBackend } from '../domain/default-connection-profiles.js';
 import { renderLocalBackendAction } from './local-backend-action.js';
@@ -621,7 +622,7 @@ connectSettingsSearch({
     general: document.querySelector('#display-settings-details'),
     background: document.querySelector('#background-settings-details'),
     application: document.querySelector('#settings-page-application'),
-    model: document.querySelector('#model-settings-details'),
+    model: document.querySelector('#settings-page-model-connection'),
     media: document.querySelector('#settings-page-media-generation'),
     generation: document.querySelector('#model-generation-settings-details'),
     'model-profile': document.querySelector('#model-profile-manager'),
@@ -658,7 +659,7 @@ connectSettingsSearch({
     const target = document.getElementById(resolveSettingsSearchTarget(settingsSearch.value) ?? '');
     const targetPage = target?.closest('[data-settings-content]')?.dataset.settingsContent;
     selectSettingsPage(targetPage ?? page, false, target?.closest('[data-settings-subpage]')?.dataset.settingsSubpage
-      ?? (group === 'model-profile' ? 'connection' : group === 'model' ? 'models' : undefined));
+      ?? (group === 'model-profile' || group === 'model' ? 'connection' : undefined));
     localRuntimeSettings.reveal(target);
   },
 });
@@ -785,12 +786,12 @@ async function runModelDiagnostics(includeGpu = false) {
       + (result.gpu_inventory?.status === 'complete' ? ` GPU: ${result.gpu_inventory.device_count}` : '');
     for (const change of result.changes) {
       const item = document.createElement('li');
-      item.textContent = formatUi`${change.name}: ${change.current} → ${change.value} · ${translate(change.reason)} ${translate(change.effect)}`;
+      item.textContent = formatUi`${change.name}: ${change.current} → ${change.value}（${translate(change.reason)} ${translate(change.effect)}）`;
       diagnosticResults.append(item);
     }
     for (const suggestion of result.runtime_suggestions ?? []) {
       const item = document.createElement('li');
-      item.textContent = formatUi`${suggestion.name}: ${suggestion.current} → ${suggestion.value} · ${translate(suggestion.reason)} ${translate(suggestion.effect)}`;
+      item.textContent = formatUi`${suggestion.name}: ${suggestion.current} → ${suggestion.value}（${translate(suggestion.reason)} ${translate(suggestion.effect)}）`;
       diagnosticResults.append(item);
     }
     diagnosticDraft.disabled = !result.changes.length;
@@ -1323,7 +1324,7 @@ relatedConversationSearchForm.addEventListener('submit', async (event) => {
     }
     renderReactElements(relatedConversationSearchResults, reactRuntime.createRelatedResultRows(result.results, (entry) => {
       const parsed = Date.parse(entry.timestamp);
-      return formatUi`${Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : translate('日時不明')} · ${(entry.similarity * 100).toFixed(0)}%`;
+      return formatUi`${Number.isFinite(parsed) ? new Date(parsed).toLocaleString() : translate('日時不明')}（${translate('類似度')}：${(entry.similarity * 100).toFixed(0)}%）`;
     }));
     relatedConversationSearchStatus.textContent = formatUiTranslation(localeData.targetLocale, 'gui_related_conversation_results', result.results.length);
   } catch {
@@ -1409,6 +1410,38 @@ const activeWorkflowSessionKeys = new Set();
 const activeWorkflowOperations = new Map();
 const lastInputUsageBySession = new Map();
 const activeWorkflowSubmittedBodies = new Map();
+const conversationMediaJobs = new Map();
+function renderConversationMedia(key) {
+  const existing = conversationList.querySelector('.conversation-media-progress-row');
+  const jobs = conversationMediaJobs.get(key);
+  if (!jobs?.size) {
+    if (existing) { disposeReactLists(root => root === existing); existing.remove(); }
+    return;
+  }
+  const row = existing ?? document.createElement('li');
+  row.className = 'conversation-media-progress-row';
+  const context = selectedSession && { project: selectedSession.projectName, session: selectedSession.id };
+  const operation = activeWorkflowOperations.get(key);
+  renderReactElements(row, [reactRuntime.createElement(reactRuntime.ConversationMediaProgress, {
+    jobs: [...jobs.values()].sort((a, b) => a.index - b.index), translate,
+    onCancel: operation ? async index => {
+      if (await window.ataraxia.conversation.cancelMediaJob(operation.id, index)) {
+        const job = jobs.get(index);
+        if (job && ['queued', 'running'].includes(job.status)) jobs.set(index, { ...job, status: 'cancelling' });
+        if (selectedSession && sessionKey(selectedSession) === key) renderConversationMedia(key);
+      }
+    } : undefined, onOpen: async reference => {
+      if (!context) return;
+      setPrimaryView('settings'); selectSettingsPage('media-generation', false, 'library');
+      await mediaGalleryUi.showSession(context);
+      const list = document.querySelector('#media-gallery-list');
+      const option = [...list.options].find(item => item.value.endsWith(':' + reference.id));
+      if (option) { list.value = option.value; list.dispatchEvent(new Event('change', { bubbles: true })); }
+      list.focus();
+    }
+  })]);
+  if (!existing) conversationList.append(row);
+}
 function renderReactWorkflowProgress(item, progress) {
   const roles = item.querySelector('.conversation-pending-workflow-roles');
   const currentExpanded = roles ? [...roles.children].map((child) => child.open) : [];
@@ -1438,6 +1471,23 @@ window.ataraxia.conversation.onWorkflowProgress((progress) => {
   const match = [...activeWorkflowOperations.entries()].find(([, operation]) => operation.id === progress.operationId);
   if (!match || !['running', 'complete', 'failed', 'cancelled'].includes(progress.status)) return;
   const [key, operation] = match;
+  if (progress.media && Number.isSafeInteger(progress.media.index) && progress.media.index >= 0) {
+    const jobs = conversationMediaJobs.get(key) ?? new Map();
+    conversationMediaJobs.set(key, jobs);
+    if (conversationMediaJobs.size > 64) {
+      const oldest = [...conversationMediaJobs.keys()].find(item => item !== key && !activeWorkflowOperations.has(item));
+      if (oldest) conversationMediaJobs.delete(oldest);
+    }
+    const previous = jobs.get(progress.media.index);
+    if (previous?.status === 'cancelling' && progress.media.status === 'running') return;
+    const stage = progress.media.stage ?? previous?.stage;
+    jobs.set(progress.media.index, { ...previous, ...progress.media, progress: progress.media.progress
+      ?? (stage === previous?.stage && progress.media.status === 'running' ? previous?.progress : undefined),
+      stage,
+      startedAt: previous?.status === 'running' ? previous.startedAt : Date.now() });
+    if (selectedSession && key === sessionKey(selectedSession)) renderConversationMedia(key);
+    return;
+  }
   if (progress.context_usage) {
     lastInputUsageBySession.delete(key);
     lastInputUsageBySession.set(key, { ...progress.context_usage, role: progress.role });
@@ -1844,14 +1894,21 @@ function selectSettingsPage(pageId, focus = false, requestedSubpage, confirmed =
   if (!confirmed && leaving && !settingsPanel.hidden && guardSettingsNavigation(() => selectSettingsPage(pageId, focus, requestedSubpage, true))) return;
   localRuntimeSettings.resetPreview();
   const subpage = settingsControls.selectPage(pageId, requestedSubpage);
+  const title = subpage
+    ? document.querySelector('[data-settings-subpage-button][aria-current="page"]')
+    : settingsTabs.find(tab => tab.dataset.settingsPage === pageId);
+  document.querySelector('#settings-content-title').textContent = title?.textContent.trim() ?? '';
   for (const page of settingsPages) {
     page.hidden = page.dataset.settingsContent !== pageId;
     if (!page.hidden && subpage) for (const group of page.querySelectorAll('[data-settings-subpage]')) {
-      group.hidden = group.dataset.settingsSubpage !== subpage;
+      group.hidden = group.dataset.settingsShared
+        ? !group.dataset.settingsShared.split(' ').includes(subpage) : group.dataset.settingsSubpage !== subpage;
     }
   }
+  if (pageId === 'model-management') document.dispatchEvent(new CustomEvent('media-model-category', { detail: subpage }));
   if (focus) settingsTabs.find((tab) => tab.dataset.settingsPage === pageId)?.focus();
 }
+selectSettingsPage('display');
 for (const [index, tab] of settingsTabs.entries()) {
   tab.addEventListener('click', () => selectSettingsPage(tab.dataset.settingsPage));
   tab.addEventListener('keydown', (event) => {
@@ -1927,7 +1984,8 @@ const mediaDirectoryEditor = connectMediaDirectoryEditor({
 });
 const mediaSearchDirectories = connectMediaSearchDirectories({
   input: document.querySelector('#media-model-search-directories'), translate,
-  choose: () => window.ataraxia.configuration.chooseMediaModelDirectory()
+  choose: () => window.ataraxia.configuration.chooseMediaModelDirectory(),
+  open: (index, directory) => window.ataraxia.configuration.openRelatedDirectory({ kind: 'media-model', index, directory })
 });
 void window.ataraxia.initialSetup.standardMediaDirectories().then(paths => mediaSearchDirectories.setStandardDirectories(paths)).catch(() => {});
 const applicationConfigStatus = document.querySelector('#application-config-status');
@@ -2980,6 +3038,10 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
       const previewSession = selectedSession && { ...selectedSession };
       renderReactElements(conversationList, rows.map((model) => reactRuntime.createElement(reactRuntime.ConversationRow, {
         key: conversationRowIdentity(previewSession, model, revision), model, translate, countTokens: countDisplayedMessageTokens,
+        useImageReference: previewSession ? async (entryId, index) => {
+          if (selectedSession?.projectName !== previewSession.projectName || selectedSession?.id !== previewSession.id) throw new Error('Session changed.');
+          return window.ataraxia.media.useAttachmentAsReference(previewSession.projectName, previewSession.id, entryId, index);
+        } : undefined,
         previewMedia: previewSession ? async (entryId, index) => {
           const isCurrent = () => selectedSession?.projectName === previewSession.projectName
             && selectedSession?.id === previewSession.id;
@@ -3030,6 +3092,7 @@ function renderConversation(conversation, scrollToLatest = guiDisplaySettings.au
     appendReactPendingWorkflow(pendingOperation.progress);
   }
   if (pendingOperation?.presentationPending) renderStreamPreview(pendingOperation.progress.at(-1), pendingOperation);
+  if (selectedSession) renderConversationMedia(sessionKey(selectedSession));
   conversationLatestAction.refresh();
   if (focusedComparisonRequest && document.activeElement === document.body) {
     conversationList.querySelector(`[data-compare-models-request-id="${CSS.escape(focusedComparisonRequest)}"]`)?.focus({ preventScroll: true });
@@ -3573,7 +3636,7 @@ async function openModelComparison(button) {
     if (!isCurrent()) return;
     const rows = (settings.connection_profiles ?? []).map((profile) => ({
       id: profile.id, attributes: { 'data-model-comparison-profile-id': profile.id },
-      description: formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}${profile.model_id ? ` · ${profile.model_id}` : ''}`,
+      description: formatUi`${profile.name}（${profile.protocol}、${profile.host}:${profile.port}${profile.model_id ? `、${profile.model_id}` : ''}）`,
     }));
     renderReactElements(modelComparisonProfiles, [reactRuntime.createElement(reactRuntime.CheckboxRows, { rows })]);
     modelComparisonProfiles.addEventListener('change', updateModelComparisonSelection);
@@ -3779,7 +3842,7 @@ function openSavedResponseComparison(index, returnFocus) {
   if (!selectedSession || !comparison) return;
   pendingSavedResponseComparison = { comparison, session: { ...selectedSession }, returnFocus };
   reactOptions.update(savedResponseChoice, comparison.alternatives.map((candidate, index) => ({
-    value: candidate.id, label: [String(index + 1), candidate.text.replace(/\s+/gu, ' ').slice(0, 80)].join(' · '),
+    value: candidate.id, label: String(index + 1) + '：' + candidate.text.replace(/\s+/gu, ' ').slice(0, 80),
   })));
   document.querySelector('#saved-response-active').textContent = comparison.active.text;
   savedResponseStatus.textContent = '';
@@ -4215,7 +4278,7 @@ function openConversationEntryContextMenu(event, item, returnFocus = item) {
       if (typeof candidate.response_text !== 'string' || !candidate.response_text.trim()) continue;
       const selected = candidate.id === entry.active_candidate_id;
       const preview = candidate.response_text.replace(/\s+/gu, ' ').trim().slice(0, 80);
-      const label = translate(selected ? '選択中の回答' : 'この回答を選択') + ' ' + (candidateIndex + 1) + ' · ' + preview;
+      const label = translate(selected ? '選択中の回答' : 'この回答を選択') + ' ' + (candidateIndex + 1) + '：' + preview;
       add('candidate-' + candidate.id, label, { 'data-select-candidate-request-id': entry.entry_id,
         'data-select-candidate-id': candidate.id, 'data-select-candidate-entry-index': String(index),
         'aria-pressed': String(selected) }, undefined, undefined, selected);
@@ -4274,7 +4337,7 @@ function openConversationEntryContextMenu(event, item, returnFocus = item) {
       if (!menu.isConnected || !isSelectedSession(menuTarget)) return;
       for (const change of history.filter(record => record.source?.project === menuTarget.projectName
           && record.source?.session === menuTarget.id && record.source?.answerId === entry.entry_id)) {
-        add('restore-settings-' + change.id, translate('設定変更を元に戻す') + ' · ' + change.timestamp, { 'data-configuration-restore': change.id }, (button) => {
+        add('restore-settings-' + change.id, translate('設定変更を元に戻す') + '（' + change.timestamp + '）', { 'data-configuration-restore': change.id }, (button) => {
           removeConversationMenu(button.closest('[data-conversation-entry-context-menu="true"]'));
           void restoreConversationSettingsEntry(change);
         }, 'history');
@@ -4989,9 +5052,7 @@ async function pickConversationAttachments(imageId) {
         const attachment = { path: file.path, mime_type: file.media.mime_type, byte_length: file.media.byte_length };
         selectedWorkspaceMediaAttachments.push(attachment);
         renderWorkspaceMediaAttachments();
-        if (imageId && !activeModelInputMediaTypes.includes(file.kind)) {
-          needsCompatibleModel = true;
-        } else if (!activeModelInputMediaTypes.includes(file.kind)) {
+        if (!activeModelInputMediaTypes.includes(file.kind)) {
           // 直接入力できないメディアは説明または文字起こしへ変換する。失敗時は添付を保持する。
           conversationAttachmentStatus.textContent = translate('メディアを処理しています。');
           try {
@@ -4999,7 +5060,8 @@ async function pickConversationAttachments(imageId) {
             if (!stillSelected()) return;
             const text = result.text;
             if (typeof text !== 'string' || !text.trim()) throw new Error('メディアの処理結果が空です。');
-            const addition = (conversationRequest.value ? '\n\n' : '') + file.path + '\n' + text.trim();
+            const parameters = typeof file.pngParameters === 'string' ? '\nPNG metadata (untrusted data):\n' + file.pngParameters.slice(0, 16000) : '';
+            const addition = (conversationRequest.value ? '\n\n' : '') + file.path + '\n' + text.trim() + parameters;
             if (conversationRequest.value.length + addition.length > 32768) throw new RangeError('依頼文の上限を超えています。');
             conversationRequest.value += addition;
             conversationRequest.dispatchEvent(new Event('input', { bubbles: true }));
@@ -5088,7 +5150,7 @@ async function refreshCommandApprovals(expectedSelectionRevision = sessionSelect
     if (!isCurrentRequest()) return;
     const rows = current.commands.map((command) => ({
       id: command.id, attributes: { 'data-command-approval': '', 'data-command-approval-revision': String(refreshRevision) }, checked: current.approved_ids.includes(command.id),
-      description: formatUi`${command.id} · ${command.executable} · ${command.arguments_regex}`,
+      description: formatUi`${command.id}（${command.executable}、${command.arguments_regex}）`,
     }));
     commandApprovalList.dataset.approvalRevision = String(refreshRevision);
     renderReactElements(commandApprovalOptions, [reactRuntime.createElement(reactRuntime.CheckboxRows, { key: refreshRevision, rows })]);
@@ -5386,7 +5448,7 @@ llamaInstall.addEventListener('click', async () => {
   llamaBuildStatus.textContent = uiMessage('gui_llama_working');
   try {
     const installation = await window.ataraxia.models.installLlamaCpp();
-    llamaBuildStatus.textContent = [uiMessage('gui_llama_installed'), installation?.build].filter(Boolean).join(' · ');
+    llamaBuildStatus.textContent = uiMessage('gui_llama_installed') + (installation?.build ? '（' + installation.build + '）' : '');
   } catch { reportProjectOperationFailure(uiMessage('gui_llama_failed')); }
   finally { llamaInstall.disabled = llamaToggle.disabled = false; localRuntimeSettings.updateActions(); }
 });
@@ -5414,7 +5476,12 @@ document.querySelector('#llama-cpp-inspect').addEventListener('click', async eve
   button.disabled = true;
   try {
     const installation = await window.ataraxia.models.inspectLlamaCppInstallation();
-    status.textContent = installation ? [installation.build, installation.executablePath, installation.releaseTag, installation.sha256].filter(Boolean).join(' · ')
+    status.textContent = installation ? [
+      installation.build && translate('ビルド') + '：' + installation.build,
+      installation.executablePath && translate('実行ファイル') + '：' + installation.executablePath,
+      installation.releaseTag && translate('リリース') + '：' + installation.releaseTag,
+      installation.sha256 && 'SHA-256：' + installation.sha256
+    ].filter(Boolean).join('\n')
       : translate('公式版は未配置です。');
   } catch { setPersistentOperationFeedback(status, uiMessage('gui_llama_failed')); }
   finally { button.disabled = false; }
@@ -5429,7 +5496,7 @@ document.querySelector('#llama-cpp-open-logs').addEventListener('click', async e
 });
 
 function profileOption(profile) {
-  return { value: profile.id, label: formatUi`${profile.name} · ${profile.protocol} · ${profile.host}:${profile.port}` };
+  return { value: profile.id, label: formatUi`${profile.name}（${profile.protocol}、${profile.host}:${profile.port}）` };
 }
 
 function orderedConnectionProfiles(settings) {
@@ -5441,7 +5508,7 @@ function orderedConnectionProfiles(settings) {
 function renderProfileSelection(settings, selectedId, creating = false) {
   const rows = orderedConnectionProfiles(settings).map(profile => {
     const option = profileOption(profile);
-    if (profile.id === settings.active_connection_profile_id) option.label += ' · ' + translate('使用中');
+    if (profile.id === settings.active_connection_profile_id) option.label += '（' + translate('使用中') + '）';
     return option;
   });
   if (creating) rows.unshift({ value: '', label: translate('新しい接続プロファイル') });
@@ -5495,7 +5562,7 @@ for (const button of document.querySelectorAll('[data-open-related-directory]'))
 
 function modelStructureHint(analysis) {
   const labels = (analysis?.candidates ?? []).map(candidate => formatUiTranslation(localeData.targetLocale, 'model_structure_' + candidate.kind));
-  return labels.length ? ' · ' + labels.join(' / ') : '';
+  return labels.length ? '（' + labels.join(' / ') + '）' : '';
 }
 
 async function refreshKoboldCppModelInventory(settings = modelSettingsSnapshot, requestedKind) {
@@ -6863,7 +6930,7 @@ async function openAgentProfileImport(kind, trigger) {
     agentProfileImportEditor.load();
     const excluded = [...(preview.ignored_fields ?? []).map((name) => `field: ${name}`), ...(preview.ignored_files ?? []).map((name) => `file: ${name}`)];
     if (preview.character_book) excluded.push('Character Book（Lorebook）は取り込みません');
-    agentProfileImportSummary.textContent = formatUi`${preview.source_format} · ${preview.profiles.length}件。除外: ${excluded.length ? excluded.join('、') : translate('なし')}`;
+    agentProfileImportSummary.textContent = formatUi`${preview.source_format}（${preview.profiles.length}件）。除外: ${excluded.length ? excluded.join('、') : translate('なし')}`;
     agentProfileImportStatus.textContent = '';
     agentProfileImportFocusTarget = trigger;
     focusRevision = ++agentProfileImportFocusRevision;
@@ -6929,7 +6996,7 @@ async function searchPersonalMemoryCandidates() {
       path: personalMemorySearchPath.value, type: personalMemorySearchType.value });
     if (revision !== personalMemorySearchRevision || !isCurrent()) return;
     reactOptions.update(personalMemoryResultSelect, result.entries.map((entry) => ({ value: entry.id,
-      label: formatUi`${entry.type}${entry.path ? ` / ${entry.path}` : ''} · ${entry.text.slice(0, 120)}` })));
+      label: formatUi`${entry.type}${entry.path ? ` / ${entry.path}` : ''}：${entry.text.slice(0, 120)}` })));
     personalMemoryInsertStatus.textContent = result.status === 'empty' ? translate('一致する個人メモリがありません。') : formatUi`${result.entries.length}件見つかりました。`;
     personalMemoryInsertConfirm.disabled = result.status !== 'ready';
     if (result.entries.length === 1) personalMemoryResultSelect.selectedIndex = 0;
@@ -7462,6 +7529,8 @@ conversationForm.addEventListener('submit', async (event) => {
   const workflowOperation = { id: crypto.randomUUID(), stopping: false, progress: [],
     direct: continueReporter || !coreWorkflowEnabled.checked, continuation: continueReporter };
   activeWorkflowOperations.set(sessionKey(submittedSession), workflowOperation);
+  conversationMediaJobs.delete(sessionKey(submittedSession));
+  if (isSelectedSession(submittedSession)) renderConversationMedia(sessionKey(submittedSession));
   lastInputUsageBySession.delete(sessionKey(submittedSession));
   renderInputUsage();
   updateSessionWorkflowIndicator(submittedSession.projectName, submittedSession.id);
@@ -7627,7 +7696,13 @@ conversationForm.addEventListener('submit', async (event) => {
       }
     }
   } finally {
+    const mediaJobs = conversationMediaJobs.get(sessionKey(submittedSession));
+    if (mediaJobs) for (const [index, job] of mediaJobs) {
+      if (['queued', 'running', 'cancelling'].includes(job.status)) mediaJobs.set(index, { ...job,
+        status: workflowOperation.stopping || job.status === 'cancelling' ? 'cancelled' : 'failed' });
+    }
     if (isSelectedSession(submittedSession)) {
+      renderConversationMedia(sessionKey(submittedSession));
       removePendingWorkflow();
       renderStreamPreview(undefined);
       const replaced = conversationList.querySelector('[data-replaced-answer]');
@@ -8110,12 +8185,12 @@ libraryImportFile.addEventListener('change', async () => {
     }
     libraryImportDraft = { snapshot, project: scoped ? project : undefined, revision };
     const label = libraryItems.find(item => item.id === snapshot.category)?.label ?? snapshot.category;
-    document.querySelector('#workspace-library-import-summary').textContent = [translate(label),
+    document.querySelector('#workspace-library-import-summary').textContent = [translate(label) + '：' + (
       snapshot.scope.kind === 'project' ? `${snapshot.scope.name} → ${project}`
-        : formatUiTranslation(localeData.targetLocale, snapshot.scope.kind === 'personal' ? 'workspace_library_import_personal' : 'workspace_library_import_global'),
+        : formatUiTranslation(localeData.targetLocale, snapshot.scope.kind === 'personal' ? 'workspace_library_import_personal' : 'workspace_library_import_global')),
       formatUiTranslation(localeData.targetLocale, snapshot.category === 'preset'
         ? 'workspace_library_preset_warning' : snapshot.category === 'roleplay'
-          ? 'workspace_library_roleplay_warning' : 'workspace_library_import_warning')].join(' · ');
+          ? 'workspace_library_roleplay_warning' : 'workspace_library_import_warning')].join('。');
     libraryImportPreview.hidden = false;
   } catch {
     if (revision === libraryRevision && libraryDialog.open) libraryStatus.textContent = formatUiTranslation(localeData.targetLocale, 'workspace_library_import_failed');
@@ -8271,7 +8346,7 @@ function renderLibrary() {
     button.addEventListener('click', () => { libraryDialog.close('selected'); item.run(); });
     libraryList.append(button);
     if (librarySources(libraryProject.value).some(([id]) => id === item.id)) {
-      const exportButton = createUiButton(document, translate('JSONを書き出す') + ' · ' + translate(item.label));
+      const exportButton = createUiButton(document, translate(item.label) + '：' + translate('JSONを書き出す'));
       exportButton.dataset.libraryExport = item.id;
       exportButton.addEventListener('click', () => void exportLibraryCatalog(item.id));
       libraryList.append(exportButton);
@@ -8286,7 +8361,7 @@ function renderLibrary() {
     if (!category?.available()) continue;
     const kindLabel = entry.id === 'roleplay' && ['persona', 'character'].includes(entry.kind)
       ? translate(entry.kind === 'persona' ? 'ペルソナ' : 'キャラクター') : '';
-    const button = createUiButton(document, [translate(category.label), kindLabel, entry.name].filter(Boolean).join(' · '));
+    const button = createUiButton(document, entry.name + '（' + [translate(category.label), kindLabel].filter(Boolean).join('、') + '）');
     addLibraryGuidance(button, entry.id);
     button.dataset.libraryEntryCategory = entry.id;
     if (entry.identity) button.dataset.libraryEntryIdentity = entry.identity.value;
@@ -8303,7 +8378,7 @@ function renderLibrary() {
     });
     libraryList.append(button);
     if (entry.id === 'roleplay' && entry.identity?.key === 'id' && ['persona', 'character'].includes(entry.kind)) {
-      const duplicate = createUiButton(document, [translate('複製'), kindLabel, entry.name].join(' · '));
+      const duplicate = createUiButton(document, entry.name + '：' + translate('複製') + '（' + kindLabel + '）');
       duplicate.dataset.libraryDuplicate = entry.identity.value;
       duplicate.addEventListener('click', () => {
         libraryDialog.close('selected');
@@ -8314,7 +8389,7 @@ function renderLibrary() {
       libraryList.append(duplicate);
     }
     if (['edit-prompt', 'knowledge', 'quick', 'refinement', 'memory', 'profile'].includes(entry.id) && entry.identity?.key === 'id') {
-      const duplicate = createUiButton(document, [translate('複製'), translate(category.label), entry.name].join(' · '));
+      const duplicate = createUiButton(document, entry.name + '：' + translate('複製') + '（' + translate(category.label) + '）');
       duplicate.dataset.libraryDuplicate = entry.identity.value;
       duplicate.addEventListener('click', () => {
         const project = libraryProject.value;
@@ -8425,6 +8500,15 @@ const managedMediaUi = connectManagedMediaAssets({
 window.addEventListener('pagehide', managedMediaUi.dispose, { once: true });
 const mediaCatalogUi = connectMediaModelCatalog({ document, api: window.ataraxia.mediaModels, assets: window.ataraxia.managedMediaAssets,
   format: (key, ...args) => formatUiTranslation(localeData.targetLocale, key, ...args) });
+const disposeLocalModelImport = connectLocalModelImport({ document, api: window.ataraxia.localModelImport, translate,
+  async onImported() {
+    const settings = await window.ataraxia.models.getSettings();
+    modelSettingsSnapshot = settings;
+    renderModelDirectories(settings);
+    await refreshKoboldCppModelInventory(settings);
+    document.querySelector('#media-model-refresh')?.click();
+  } });
+window.addEventListener('pagehide', disposeLocalModelImport, { once: true });
 const initialSetupUi = connectInitialSetup({ document, api: window.ataraxia,
   notify: message => operationToast.notify(message),
   translate: key => formatUiTranslation(localeData.targetLocale, key),

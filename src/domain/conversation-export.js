@@ -127,7 +127,7 @@ function toReadableText({ session, conversation, state, markdown }) {
       const value = result.result && typeof result.result === 'object' ? result.result : {};
       const roleText = typeof value.role_text === 'string' ? value.role_text : '';
       const responseText = typeof value.response_text === 'string' ? value.response_text : '';
-      lines.push(markdown ? `### ${escapeMarkdownMetadata(role)} · ${escapeMarkdownMetadata(phase)}` : `[${role}] ${phase}`);
+      lines.push(markdown ? `### ${escapeMarkdownMetadata(role)}（${escapeMarkdownMetadata(phase)}）` : `[${role}] ${phase}`);
       if (roleText) lines.push(roleText);
       if (responseText) lines.push(markdown ? '#### 最終回答' : `Final answer: ${responseText}`, ...(markdown ? ['', responseText] : []));
       if (!roleText && !responseText && result.result !== undefined) lines.push(JSON.stringify(result.result));

@@ -41,7 +41,7 @@ export function connectConversationGeneratedMedia({ document, getContext, change
     const card = document.createElement('article');
     card.className = 'conversation-generated-media-card';
     const title = document.createElement('p');
-    title.textContent = [format('gui_media_gallery_' + item.type), item.label || item.id].join(' · ');
+    title.textContent = format('gui_media_gallery_' + item.type) + '「' + (item.label || item.id) + '」';
     card.append(title);
     const media = document.createElement(item.type === 'image' ? 'img' : item.type === 'video' ? 'video' : 'audio');
     if (item.type === 'image') media.alt = item.label || format('gui_media_gallery_image');

@@ -61,7 +61,7 @@ export function createSettingsDraftGroups({ document, controls, read, current, s
     try {
       await save(changes);
       group.status.textContent = translate(group.id === 'kobold-runtime' || group.id === 'kobold-release' || group.id === 'interface_language'
-        ? '保存済み・再起動後に反映' : '保存しました。');
+        ? '保存済み（再起動後に反映）' : '保存しました。');
       return true;
     } catch {
       group.status.textContent = translate('設定を保存できませんでした。入力内容を確認してください。');

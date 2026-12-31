@@ -47,7 +47,7 @@ export async function connectGuiBackground({ document, api, translate, reactRunt
     if ((scope.value === 'project' && !context().project) || (scope.value === 'session' && !context().session)) scope.value = 'global';
     const edited = editValue();
     const names = { global: '全体', project: 'プロジェクト', session: 'セッション' };
-    source.textContent = translate('現在の背景の設定元') + ' · ' + translate(names[state.effective.scope]);
+    source.textContent = translate('現在の背景の設定元') + '：' + translate(names[state.effective.scope]);
     none.disabled = !edited.image;
     inherit.disabled = scope.value === 'global' || state.scopes[scope.value] === null;
     const media = state.images.find(item => item.id === state.selected);
@@ -81,7 +81,7 @@ export async function connectGuiBackground({ document, api, translate, reactRunt
       },
     })]);
     if (automatic) {
-      source.textContent += ' · ' + translate('自動選択中');
+      source.textContent += '（' + translate('自動選択中') + '）';
       viewport.update(automatic.url, state.effective.value);
     } else viewport.update(state.dataUrl, state.effective.value);
     if (state.unavailable) status.textContent = translate('背景メディアを読み込めませんでした。形式またはコーデックを確認してください。');

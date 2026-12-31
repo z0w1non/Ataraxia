@@ -1,4 +1,5 @@
 import { mediaModelAssets, resolveMediaModelAsset } from '../domain/media-backend-assets.js';
+import { modelStorageSegments } from '../domain/model-storage-layout.js';
 
 // 共通の探索先にある取得済みモデルを、用途の異なる一覧へ混入させない。
 export function filterManagedModelInventory(entries, kind, modelsDirectory, pathApi) {
@@ -9,7 +10,13 @@ export function filterManagedModelInventory(entries, kind, modelsDirectory, path
     const relative = pathApi.relative(root, entry.path);
     if (!relative || relative === '..' || relative.startsWith('..' + pathApi.sep) || pathApi.isAbsolute(relative)) return true;
     const managed = relative.split(pathApi.sep).includes('.ataraxia-managed');
-    if (!managed) return true;
+    if (!managed) {
+      // 標準配置の用途が明確なファイルを別用途の候補へ混ぜない。
+      const parts = relative.split(pathApi.sep).map(part => part.toLowerCase());
+      const storageKind = Object.entries(modelStorageSegments).find(([, segments]) =>
+        segments.every((segment, index) => parts[index] === segment.toLowerCase()))?.[0];
+      return !storageKind || storageKind === kind;
+    }
     const modelKind = kinds.get(pathApi.basename(entry.path).toLowerCase());
     return modelKind === undefined || modelKind === kind;
   });

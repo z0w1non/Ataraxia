@@ -1,11 +1,11 @@
 import { validateMediaModel } from '../domain/media-model-catalog.js';
 
-const channels = ['list', 'files', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation'];
+const channels = ['list', 'files', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation', 'benchmark'];
 const text = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 160
   && !/[\x00-\x1f\x7f]/u.test(value);
 
 export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, chooseFile, inspectFile, confirmRemove, createId,
-  confirmFileAction, createDestination, searchFiles }) {
+  confirmFileAction, createDestination, searchFiles, getBenchmarkContext = async () => null, benchmark, confirmBenchmark }) {
   if (![getMainWindow, chooseFile, inspectFile, confirmRemove, createId, catalog?.list, catalog?.register,
     catalog?.unregister, catalog?.select, catalog?.copyLocation, catalog?.moveLocation, catalog?.removeLocation, confirmFileAction,
     createDestination].every(port => typeof port === 'function')) throw new TypeError('Media catalog IPC ports are required.');
@@ -18,7 +18,7 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
   }
   const summary = model => ({ id: model.id, label: model.label ?? model.id, version: model.version,
     sha256: model.sha256, bytes: model.bytes, license: model.license, capabilities: model.capabilities, ram_bytes: model.ram_bytes,
-    vram_bytes: model.vram_bytes, quality: model.quality, speed: model.speed, last_used: model.last_used ?? null,
+    vram_bytes: model.vram_bytes, measurements: model.measurements ?? [], last_used: model.last_used ?? null,
     curated: Boolean(model.source_asset_id), sourceAssetId: model.source_asset_id ?? null,
     locations: model.locations?.map((location, index) => ({ index, owned: location.owned })) ?? [] });
   ipcMain.handle('ataraxia:media-models:list', async event => {
@@ -37,11 +37,25 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
         || (input.mode === 'custom' && (typeof input.modelId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(input.modelId)))) {
       throw new TypeError('Invalid model selection.');
     }
+    const context = input.mode === 'custom' ? null : await getBenchmarkContext().catch(() => null);
     const result = await catalog.select({ mode: input.mode, ram_bytes: input.ram_bytes, vram_bytes: input.vram_bytes,
+      ...(context ? { measurement_context: context } : {}),
       ...(input.mode === 'custom' ? { modelId: input.modelId } : {}),
       capability: 'image', platform: 'win32', backends: ['comfyui-nvidia'] });
     return { reason: result.reason, requiresAcquisition: result.requiresAcquisition ?? false,
       model: result.model ? summary(result.model) : null };
+  });
+  ipcMain.handle('ataraxia:media-models:benchmark', async (event, id) => {
+    const window = trusted(event);
+    if (busy || !benchmark || !confirmBenchmark || typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) {
+      throw new TypeError('Invalid media benchmark.');
+    }
+    busy = true;
+    try {
+      const model = (await catalog.list()).find(item => item.id === id && item.capabilities.includes('image'));
+      if (!model || !await confirmBenchmark(window, model)) return { cancelled: true };
+      return { cancelled: false, ...await benchmark(id, { signal: AbortSignal.timeout(1200000) }) };
+    } finally { busy = false; }
   });
   for (const action of ['copy', 'move', 'removeLocation']) ipcMain.handle('ataraxia:media-models:' + action, async (event, input) => {
     const window = trusted(event);
@@ -68,14 +82,14 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
     const window = trusted(event);
     if (busy) throw new Error('Media catalog is busy.');
     const kind = input?.kind ?? 'image';
-    if (!input || !['image', 'lora', 'video-lora', 'controlnet', 'upscale', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae'].includes(kind) || ![input.label, input.version, input.license].every(text)
-        || !['ram_bytes', 'vram_bytes'].every(key => Number.isSafeInteger(input[key]) && input[key] >= 0)
-        || !['quality', 'speed'].every(key => Number.isFinite(input[key]) && input[key] >= 0 && input[key] <= 100)) {
+    if (!input || !['image', 'lora', 'video-lora', 'controlnet', 'upscale', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae'].includes(kind) || !text(input.label)
+        || !['version', 'license'].every(key => input[key] == null || text(input[key]))
+        || !['ram_bytes', 'vram_bytes'].every(key => input[key] == null || Number.isSafeInteger(input[key]) && input[key] >= 0)) {
       throw new TypeError('Invalid media model metadata.');
     }
-    const metadata = validateMediaModel({ id: 'model-' + createId(), label: input.label.trim(), version: input.version.trim(),
-      license: input.license.trim(), ram_bytes: input.ram_bytes, vram_bytes: input.vram_bytes,
-      quality: input.quality, speed: input.speed, backend: 'comfyui-nvidia', capabilities: [kind === 'image' || kind === 'video-lora' || kind.startsWith('wan-') ? kind : 'image-' + kind],
+    const metadata = validateMediaModel({ id: 'model-' + createId(), label: input.label.trim(), version: input.version?.trim() || null,
+      license: input.license?.trim() || null, ram_bytes: input.ram_bytes ?? null, vram_bytes: input.vram_bytes ?? null,
+      backend: 'comfyui-nvidia', capabilities: [kind === 'image' || kind === 'video-lora' || kind.startsWith('wan-') ? kind : 'image-' + kind],
       platforms: ['win32'], sha256: '0'.repeat(64), bytes: 1, locations: [] });
     busy = true;
     try {

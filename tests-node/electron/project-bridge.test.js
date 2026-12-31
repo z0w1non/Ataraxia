@@ -425,7 +425,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'conversationMedia,lanWeb,agentMedia,videoGeneration,mixedMediaGoal,remoteMedia,mediaComposition,audioGallery,videoEdit,music,audioMix,speech,generatedImages,initialSetup,textModels,mediaModels,managedMediaAssets,acquisitionRecovery,agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporarySession,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.equal(Object.keys(bridge).join(','), 'conversationMedia,lanWeb,agentMedia,videoGeneration,mixedMediaGoal,remoteMedia,mediaComposition,audioGallery,videoEdit,music,audioMix,speech,generatedImages,initialSetup,textModels,localModelImport,mediaModels,managedMediaAssets,acquisitionRecovery,agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporarySession,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
   assert.deepEqual(Object.keys(bridge.initialSetup), ['stageQueue', 'finishQueueJob', 'releaseQueue', 'revisions', 'installBackend', 'cancelBackend', 'standardMediaDirectories', 'listStoredModels', 'selectTextModel', 'inspect', 'quote', 'select']);
   await bridge.initialSetup.standardMediaDirectories();
   assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:standard-media-directories']);
@@ -532,7 +532,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:upscale', { imageId: 'sample', modelId: 'upscaler', scale: 2 }]);
   await bridge.generatedImages.importReference();
   assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:import-reference']);
-  assert.deepEqual(Object.keys(bridge.mediaModels), ['list', 'files', 'select', 'copy', 'move', 'removeLocation', 'register', 'unregister']);
+  assert.deepEqual(Object.keys(bridge.mediaModels), ['list', 'files', 'select', 'benchmark', 'copy', 'move', 'removeLocation', 'register', 'unregister']);
   await bridge.mediaModels.files();
   assert.deepEqual(calls.at(-1), ['ataraxia:media-models:files']);
   assert.deepEqual(Object.keys(bridge.managedMediaAssets), ['backendStatus', 'backendAction', 'status', 'registerModel', 'repair', 'install', 'cancel', 'cancelAsset', 'onProgress']);
@@ -607,7 +607,7 @@ assert.deepEqual(Object.keys(bridge.models), ['diagnoseSettings', 'runSettingsTr
     'readResource', 'discoverPrompts', 'getPrompt', 'callTool', 'cancelToolCall']);
   assert.deepEqual(Object.keys(bridge.openApi), ['listServers', 'updateServers', 'discover', 'run', 'setCredential', 'getCredentialStatus', 'deleteCredential']);
   assert.deepEqual(Object.keys(bridge.webResearch), ['getSettings', 'updateSettings', 'search', 'readPage']);
-  assert.deepEqual(Object.keys(bridge.media), ['previewAttachment', 'pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
+  assert.deepEqual(Object.keys(bridge.media), ['useAttachmentAsReference', 'previewAttachment', 'pickAttachments', 'processAttachment', 'pickWorkspaceFile', 'captionImage', 'transcribeAudio']);
   assert.deepEqual(Object.keys(bridge.sessions), ['goal', 'list', 'getSummary', 'saveSummary', 'generateSummary', 'cancelSummary', 'restorePreviousSummary', 'getBranchNavigation', 'search', 'recent', 'create', 'rename', 'delete', 'branch', 'setTags', 'setStatus', 'setPriority', 'setPinned', 'setArchived', 'setUnread', 'restoreClassification', 'listCheckpoints', 'createCheckpoint', 'restoreCheckpoint', 'deleteCheckpoint', 'getSnapshotStorage', 'cleanupSnapshotOrphans', 'getCommandApprovals', 'updateCommandApprovals']);
   assert.deepEqual(Object.keys(bridge.sessions.goal), ['onResult', 'bindings', 'instructions', 'control', 'get', 'set', 'edit', 'clear', 'mode', 'request']);
   await bridge.sessions.goal.instructions.save('Research', 'session-a', { revision: 1, version: 'v', instructions: ['確認'] });
@@ -627,7 +627,7 @@ assert.deepEqual(Object.keys(bridge.models), ['diagnoseSettings', 'runSettingsTr
   await bridge.sessions.goal.request('Research', 'session-a', { action: 'enable', revision: 1, original: '目標達成モードを有効にして' });
   assert.deepEqual(calls.at(-1), ['ataraxia:session-goal:request', 'Research', 'session-a',
     { action: 'enable', revision: 1, original: '目標達成モードを有効にして' }]);
-  assert.deepEqual(Object.keys(bridge.conversation), ['onWorkflowProgress', 'get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'getRecoveryAvailability', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'changeEntry', 'selectCandidate', 'listWorkspaceArtifacts', 'accessWorkspaceArtifact', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'respondToClarification', 'stopWorkflow', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
+  assert.deepEqual(Object.keys(bridge.conversation), ['onWorkflowProgress', 'get', 'countBodyTokens', 'searchRelated', 'cancelRelatedSearch', 'canContinueReporter', 'getRecoveryAvailability', 'exportToClipboard', 'copyCodeBlocks', 'saveToFile', 'importIntoProject', 'completeImport', 'cancelImport', 'addRequest', 'setCandidateFavorite', 'setEntryVisibility', 'setUserQuery', 'changeEntry', 'selectCandidate', 'listWorkspaceArtifacts', 'accessWorkspaceArtifact', 'readWorkspaceArtifact', 'compareModels', 'cancelModelComparison', 'translateMessage', 'cancelTranslation', 'runWorkflow', 'respondToClarification', 'stopWorkflow', 'cancelMediaJob', 'previewRefinement', 'acceptRefinement', 'cancelRefinement']);
   await bridge.conversation.getRecoveryAvailability('Research', 'session-a', 'request', 2);
   assert.deepEqual(calls.at(-1), ['ataraxia:conversation:recovery-availability', 'Research', 'session-a', 'request', 2]);
   await bridge.conversation.respondToClarification('Research', 'session-a', '依頼', { request_id: 'q-1', cancelled: true });

@@ -8,10 +8,16 @@ export async function inspectVideoEditing() {
   const wasOpen = !find('#settings-panel').hidden;
   const page = find('[data-settings-page][aria-selected="true"]')?.dataset.settingsPage;
   const subpage = find('[data-settings-subpage-button][aria-current="page"]')?.dataset.settingsSubpageButton;
+  const videoModel = find('#video-generation-model');
+  const originalModel = videoModel.value;
+  const videoFields = ['prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg']
+    .map(key => [find('#video-generation-' + key), find('#video-generation-' + key).value]);
   if (!wasOpen) find('#settings-view-toggle').click();
   try {
     find('#settings-tab-media-generation').click(); find('[data-settings-subpage-button="video"]')?.click();
     if (!await wait(() => find('#video-edit-form').checkVisibility())) return { failed: 'form-visibility' };
+    // 変換と口唇同期は LTX の操作なので、初期モデルに依存せず検査する。
+    videoModel.value = ''; videoModel.dispatchEvent(new Event('change', { bubbles: true }));
     const loraList = find('#video-generation-lora-list');
     const loraAdd = find('#video-generation-lora-add');
     const beforeLoras = loraList.children.length;
@@ -105,6 +111,8 @@ export async function inspectVideoEditing() {
       favorited, favoriteFiltered, cropVisible, saved, quality, drafted, imagePostprocess, imageComparisonControl };
     return Object.values(checks).every(Boolean) ? true : checks;
   } finally {
+    videoModel.value = originalModel; videoModel.dispatchEvent(new Event('change', { bubbles: true }));
+    for (const [field, value] of videoFields) field.value = value;
     find('#video-edit-crop').checked = false;
     find('#video-edit-crop').dispatchEvent(new Event('change'));
     if (!wasOpen) find('#settings-close').click();

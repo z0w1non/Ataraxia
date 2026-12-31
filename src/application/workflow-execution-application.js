@@ -442,8 +442,9 @@ export function createWorkflowExecutionApplication(dependencies) {
       if (!Array.isArray(preparedMediaForRequest)) {
         throw new TypeError('Workspace media preparation returned an invalid value.');
       }
-      const workspaceMediaMetadata = preparedMediaForRequest.map(({ path, mime_type, sha256, byte_length }) =>
-        ({ path, mime_type, sha256, byte_length }));
+      const workspaceMediaMetadata = preparedMediaForRequest.map(({ path, mime_type, sha256, byte_length, untrusted_png_parameters }) =>
+        ({ path, mime_type, sha256, byte_length, ...(typeof untrusted_png_parameters === 'string'
+          ? { untrusted_png_parameters: untrusted_png_parameters.slice(0, 16000) } : {}) }));
       if (!continueReporter && referenceAttachments === undefined && (resume || currentTask.goal === request)
           && Array.isArray(currentTask.request_reference_paths) && currentTask.request_reference_paths.length) {
         referenceAttachments = { paths: structuredClone(currentTask.request_reference_paths),

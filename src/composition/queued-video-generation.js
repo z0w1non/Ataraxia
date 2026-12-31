@@ -15,8 +15,17 @@ export function createQueuedVideoGeneration({ directory, execute, authorize, ver
         await verify(ref, { signal: context.signal });
         return ref;
       }
-      await context.reportStage('preparing');
-      const result = await execute(request, { ...context, authorized: true });
+      let progress = 0;
+      const reportStage = async (stage, percent) => {
+        await context.reportStage(stage);
+        // ComfyUI のノードごとの進捗はリセットされるため、ジョブ進捗は後退させない。
+        if (stage === 'generating' && Number.isFinite(percent)) {
+          const next = Math.max(0, Math.min(94, Math.floor(percent * 0.94)));
+          if (next > progress) { progress = next; await context.reportProgress(progress); }
+        }
+      };
+      await reportStage('preparing');
+      const result = await execute(request, { ...context, reportStage, authorized: true });
       await context.checkpoint('video', { kind: 'video', id: result.id, sha256: result.sha256 });
       await context.reportProgress(95);
       return result;

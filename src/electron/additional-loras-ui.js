@@ -49,7 +49,7 @@ export function connectAdditionalLoras({ document, primary, strength, add, conta
       select.className = 'ui-select';
       if (index !== 0) {
         option(select, '', format('gui_generated_image_no_lora'));
-        for (const model of models) option(select, model.id, (model.label ?? model.id) + ' / ' + model.version);
+        for (const model of models) option(select, model.id, [model.label ?? model.id, model.version].filter(Boolean).join(' / '));
       }
       if (value.id && ![...select.options].some(item => item.value === value.id)) option(select, value.id, value.id);
       select.value = value.id ?? '';

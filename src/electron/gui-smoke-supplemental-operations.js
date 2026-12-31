@@ -352,7 +352,8 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       const page = tab.dataset.settingsPage;
       await navigate(tab);
       const content = document.querySelector('#settings-page-' + page);
-      let disclosure = Boolean(content?.querySelector('[data-static-group] > h3'));
+      const title = document.querySelector('#settings-content-title');
+      let disclosure = Boolean(content && title?.checkVisibility() && title.textContent.trim());
       if (page === 'features') {
         await waitFor(() => content?.querySelectorAll('#initial-setup-features tbody tr').length >= 3
           && content.querySelector('#initial-setup-start')?.disabled === false, 'required setup rows and acquisition readiness');
@@ -377,6 +378,21 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
           group.querySelector('summary')?.click();
           return changed && group.open === wasOpen;
         });
+      }
+      if (page === 'model-management') {
+        const opener = content.querySelector('[data-open-local-model-import]');
+        const dialog = document.querySelector('#local-model-import-dialog');
+        const kind = document.querySelector('#local-model-import-kind');
+        try {
+          opener?.click();
+          disclosure &&= Boolean(dialog?.open && kind?.value === 'main'
+            && document.querySelector('#local-model-import-copy')?.disabled);
+          if (kind) { kind.value = 'image-checkpoint'; kind.dispatchEvent(new Event('change', { bubbles: true })); }
+          disclosure &&= Boolean(document.querySelector('#local-model-import-metadata')?.checkVisibility());
+        } finally {
+          if (dialog?.open) document.querySelector('#local-model-import-cancel')?.click();
+        }
+        disclosure &&= !dialog?.open;
       }
       pages.push({ page, selected: tab.getAttribute('aria-selected') === 'true',
         exclusive: document.querySelectorAll('#settings-tab-list [aria-selected="true"]').length === 1,
@@ -406,9 +422,11 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       }
       if (page === 'generation') {
         const details = content.querySelector('#model-generation-settings-details');
-        generationDisclosureOperated = Boolean(details?.querySelector(':scope > h3') && details.checkVisibility());
+        generationDisclosureOperated = Boolean(details?.checkVisibility() && title?.checkVisibility()
+          && title.textContent.trim() === document.querySelector('[data-settings-subpage-button][aria-current="page"]')?.textContent.trim());
       }
       if (page === 'model-connection') {
+        document.querySelector('#settings-tab-model-management')?.click();
         document.querySelector('[data-settings-subpage-button="models"]')?.click();
         const candidates = document.querySelector('#text-model-catalog');
         const preview = document.querySelector('#text-model-catalog-preview');
@@ -429,6 +447,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
           repository.dispatchEvent(new Event('input', { bubbles: true }));
           textModelCatalogOperated &&= install.disabled && !details.textContent;
         }
+        document.querySelector('#settings-tab-model-connection')?.click();
         document.querySelector('[data-settings-subpage-button="runtime"]')?.click();
         const runtimeSelector = document.querySelector('#local-runtime-backend');
         const runtimeBackend = runtimeSelector.value;
@@ -516,7 +535,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
 }
 
 export function assessGuiSettingsNavigation(result) {
-  const expected = ['application', 'features', 'display', 'background', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
+  const expected = ['application', 'features', 'display', 'background', 'roleplay', 'structured-state', 'model-management', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search'];
   return result?.restored === true && result.closed === true && result.searchGroupTransparent === true && result.resetCancelledWithoutChanges === true
     && result.generationDisclosureOperated === true
     && result.modelConnectionFields?.editedAndRestored === true && result.modelConnectionFields.saveFormAssociated === true

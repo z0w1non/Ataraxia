@@ -163,10 +163,21 @@ contextBridge.exposeInMainWorld(
         return () => ipcRenderer.removeListener('ataraxia:text-models:progress', receive);
       },
     }),
+    localModelImport: Object.freeze({
+      choose: (kind, selectionId) => ipcRenderer.invoke('ataraxia:local-model-import:choose', kind, selectionId),
+      execute: input => ipcRenderer.invoke('ataraxia:local-model-import:execute', input),
+      cancel: () => ipcRenderer.invoke('ataraxia:local-model-import:cancel'),
+      onProgress: listener => {
+        const receive = (_event, value) => listener(value);
+        ipcRenderer.on('ataraxia:local-model-import:progress', receive);
+        return () => ipcRenderer.removeListener('ataraxia:local-model-import:progress', receive);
+      },
+    }),
     mediaModels: Object.freeze({
       list: () => ipcRenderer.invoke('ataraxia:media-models:list'),
       files: () => ipcRenderer.invoke('ataraxia:media-models:files'),
       select: input => ipcRenderer.invoke('ataraxia:media-models:select', input),
+      benchmark: id => ipcRenderer.invoke('ataraxia:media-models:benchmark', id),
       copy: input => ipcRenderer.invoke('ataraxia:media-models:copy', input),
         move: input => ipcRenderer.invoke('ataraxia:media-models:move', input),
       removeLocation: input => ipcRenderer.invoke('ataraxia:media-models:removeLocation', input),
@@ -421,6 +432,7 @@ contextBridge.exposeInMainWorld(
         undefined, undefined, false, false, undefined, undefined, operationId, undefined, response,
       ),
       stopWorkflow: (operationId) => ipcRenderer.invoke('ataraxia:conversation:stop-workflow', operationId),
+      cancelMediaJob: (operationId, index) => ipcRenderer.invoke('ataraxia:conversation:cancel-media-job', operationId, index),
       previewRefinement: (input) => ipcRenderer.invoke('ataraxia:conversation:refinement-preview', input),
       acceptRefinement: (preview, revisedText) => ipcRenderer.invoke(
         'ataraxia:conversation:refinement-accept', preview, revisedText,
@@ -549,6 +561,8 @@ contextBridge.exposeInMainWorld(
       readPage: (url) => ipcRenderer.invoke('ataraxia:web:read-page', url),
     }),
     media: Object.freeze({
+      useAttachmentAsReference: (projectName, sessionId, entryId, index) => invokeMedia(
+        'ataraxia:conversation:image-reference', projectName, sessionId, entryId, index),
       previewAttachment: (projectName, sessionId, entryId, index) => ipcRenderer.invoke(
         'ataraxia:conversation:media-preview', projectName, sessionId, entryId, index,
       ),

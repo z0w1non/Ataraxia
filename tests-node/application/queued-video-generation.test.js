@@ -13,6 +13,26 @@ function memoryStore(jobs = []) {
   } };
 }
 
+test('動画の段階と生成進捗を保存し、ノードの進捗リセットで後退させない', async () => {
+  let entered, release;
+  const observed = new Promise(resolve => { entered = resolve; });
+  const hold = new Promise(resolve => { release = resolve; });
+  const queue = createQueuedVideoGeneration({ store: memoryStore(), authorize: async () => {}, verify: async () => {},
+    async execute(_request, { reportStage }) {
+      await reportStage('offloading'); await reportStage('preparing'); await reportStage('starting');
+      await reportStage('generating', 70); await reportStage('generating', 20);
+      entered(); await hold; await reportStage('saving'); await reportStage('restoring'); return ref;
+    } });
+  try {
+    const result = queue.generate({ prompt: 'synthetic' });
+    await observed;
+    const [job] = await queue.jobs();
+    assert.equal(job.stage, 'generating'); assert.equal(job.progress, 65);
+    release(); assert.deepEqual(await result, ref);
+    assert.equal((await queue.jobs())[0].progress, 100);
+  } finally { release(); await queue.close(); }
+});
+
 test('動画ジョブは保存済み成果を再照合し、許可取消時は再生成しない', async () => {
   const job = { id: 'job', request: { prompt: 'synthetic' }, priority: 0, sequence: 0, attempt: 1,
     status: 'interrupted', checkpoints: { video: ref } };

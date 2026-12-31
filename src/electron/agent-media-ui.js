@@ -49,7 +49,7 @@ export function connectAgentMedia({ document, api, format, listModels, getOrigin
       loraList?.setModels(loras);
       for (const model of loras) {
         const option = document.createElement('option');
-        option.value = model.id; option.textContent = (model.label ?? model.id) + ' / ' + model.version;
+        option.value = model.id; option.textContent = [model.label ?? model.id, model.version].filter(Boolean).join(' / ');
         lora.append(option);
       }
     }).catch(() => { if (!disposed) status.textContent = format('gui_agent_media_lora_failed'); });

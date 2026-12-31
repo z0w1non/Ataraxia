@@ -64,7 +64,7 @@ export function projectConversationRoleHistory(workflowResult, translate = Strin
       const names = selected.map(item => roles.find(role => role?.id === item?.role)?.display_name ?? item?.display_name ?? item?.role)
         .filter(name => typeof name === 'string' && name.trim());
       roleText = entry.result.clarification_questions?.length ? translate('回答に必要な情報を確認します。')
-        : names.length ? translate('選択した作業ロール') + ' · ' + names.join(' → ')
+        : names.length ? translate('選択した作業ロール') + '：' + names.join(' → ')
           : translate('専門作業を選択せず、回答へ進みます。');
     }
     if (typeof roleText !== 'string' || !roleText.trim()) continue;

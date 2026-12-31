@@ -134,7 +134,7 @@ test('メディアモデルは確認後に取得し音声認識と埋め込み�
   }]));
   const element = id => controls.get(id), click = id => element(id).listeners.get('click')();
   let installs = 0, registrations = 0, refreshed = 0, unsubscribed = false;
-  const ui = connectMediaModelAcquisition({ document: { querySelector: key => element(key.replace('#media-model-acquisition-', '')),
+  const ui = connectMediaModelAcquisition({ document: { addEventListener() {}, removeEventListener() {}, querySelector: key => element(key.replace('#media-model-acquisition-', '')),
     createElement: () => ({}) }, format: key => key, createToken: () => 'token', onInstalled: () => { refreshed++; }, api: {
     status: async () => ({ installed: false }), cancel: async () => {}, onProgress: () => () => { unsubscribed = true; },
     install: async (_resume, id, token) => { assert.equal(id, 'kobold-whisper-small-q5'); assert.equal(token, 'token'); installs++; return { ok: true, version: 'fixed' }; },

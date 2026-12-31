@@ -97,7 +97,8 @@ test('Settings remember the last selected subpage for each parent', () => {
     const section = html.match(new RegExp('<section id="settings-page-' + page + '"[\\s\\S]*?</section>', 'u'))?.[0];
     assert.ok(section);
     assert.equal(new Set(entries.map(([id]) => id)).size, entries.length);
-    for (const [id] of entries) assert.ok(section.includes('data-settings-subpage="' + id + '"'), page + '/' + id);
+    for (const [id] of entries) assert.ok(section.includes('data-settings-subpage="' + id + '"')
+      || [...section.matchAll(/data-settings-shared="([^"]+)"/gu)].some(([, values]) => values.split(' ').includes(id)), page + '/' + id);
   }
 });
 
@@ -108,11 +109,28 @@ function subpageFixtures(pages, getActive) {
     entries.map(([id]) => ({ dataset: { settingsSubpage: id }, getClientRects: () => rect(getActive() === page && selected === id) }))]));
   for (const page of pages) page.querySelectorAll = () => groups[page.id.replace(/^settings-page-|^page-/u, '')] ?? [];
   return () => (groups[getActive()] ?? []).map(group => ({
+    textContent: group.dataset.settingsSubpage,
     dataset: { settingsSubpageButton: group.dataset.settingsSubpage },
     getBoundingClientRect: () => ({ left: 0 }),
     click: () => { selected = group.dataset.settingsSubpage; },
     getAttribute: () => selected === group.dataset.settingsSubpage ? 'page' : null,
   }));
+}
+
+function addHeadingFixture(document, tabs, subpages, getActive) {
+  const query = document.querySelector;
+  document.querySelector = selector => {
+    const selected = subpages().find(button => button.getAttribute('aria-current') === 'page');
+    const tab = tabs.find(item => item.dataset.settingsPage === getActive());
+    const currentTab = tab && { ...tab, textContent: tab.dataset.settingsPage };
+    if (selector === '[data-settings-subpage-button][aria-current="page"]') return selected ?? null;
+    if (selector === '#settings-navigation [role="tab"][aria-selected="true"]') return currentTab;
+    if (selector === '#settings-content-title') return {
+      textContent: (selected ?? currentTab)?.textContent, getClientRects: () => ({ length: 1 }),
+    };
+    return query(selector);
+  };
+  return document;
 }
 
 function localRuntimeFixtures() {
@@ -143,9 +161,9 @@ test('狭幅の設定副項目は右列の親タブに揃う', () => {
 
 test('Settings tab audit rejects multiple panels and incorrect associations', () => {
   const states = Array.from({ length: 8 }, (_, index) => ({ pageId: String(index), selected: true, pageVisible: true,
-    searchAlwaysVisible: true, generationVisible: true, visiblePageCount: 1, selectedTabCount: 1, controlsMatch: true }));
+    searchAlwaysVisible: true, generationVisible: true, titleMatches: true, visiblePageCount: 1, selectedTabCount: 1, controlsMatch: true }));
   assert.equal(assessSettingsDrawerStates(states, 8), true);
-  for (const mutation of [{ visiblePageCount: 2 }, { selectedTabCount: 2 }, { controlsMatch: false }]) {
+  for (const mutation of [{ visiblePageCount: 2 }, { selectedTabCount: 2 }, { controlsMatch: false }, { titleMatches: false }]) {
     assert.equal(assessSettingsDrawerStates([{ ...states[0], ...mutation }, ...states.slice(1)], 8), false);
   }
 });
@@ -177,7 +195,7 @@ test('Settings tab audit waits for rendering before checking visibility', async 
     },
   };
   const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
-    document, Event, assessSettingsDrawerStates, getComputedStyle: navigationComputedStyle,
+    document: addHeadingFixture(document, tabs, subpages, () => active), Event, assessSettingsDrawerStates, getComputedStyle: navigationComputedStyle,
     waitForDom: async (predicate) => {
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (predicate()) return true;
@@ -261,7 +279,7 @@ test('Settings audit checks each tab and search field and returns to display set
       },
     };
     const result = await runInNewContext('(' + inspectSettingsDrawers.toString() + ')(assessSettingsDrawerStates, waitForDom)', {
-      document, Event, assessSettingsDrawerStates, getComputedStyle: () => ({ ...navigationComputedStyle(),
+      document: addHeadingFixture(document, tabs, subpages, () => active), Event, assessSettingsDrawerStates, getComputedStyle: () => ({ ...navigationComputedStyle(),
         paddingLeft: brokenAlignment ? '45px' : '30px' }), waitForDom: async (predicate) => predicate(),
     });
     assert.equal(result.settingsDrawerStates.length, ids.length);
@@ -309,7 +327,7 @@ test('Settings hide the project pane and show sibling navigation', () => {
     '検索欄はページ切替対象の外で上部に固定してください');
   assert.doesNotMatch(html, /<label for="settings-search">/u, '検索入力へ重複ラベルを付けないでください');
   assert.doesNotMatch(html, /id="app-title"|id="app-description"/u);
-  const tabIcons = ['application', 'application', 'display-settings', 'landscape', 'roleplay', 'structured-state', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
+  const tabIcons = ['application', 'application', 'display-settings', 'landscape', 'roleplay', 'structured-state', 'model', 'model-connection', 'media-generation', 'generation-settings', 'server-link', 'permission-rules', 'api-link', 'web-access', 'web-search'];
   const tabs = [...html.matchAll(/<button id="settings-tab-[^"]+"[^>]*>/gu)].map(([tag]) => tag);
   assert.equal(tabs.length, tabIcons.length, '設定タブの一覧を維持してください');
   for (const [index, icon] of tabIcons.entries()) assert.match(tabs[index], new RegExp(`data-icon="${icon}"`, 'u'));

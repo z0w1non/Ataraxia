@@ -224,10 +224,11 @@ export function createFocusedGuiPort(window, { verifyConfiguration, getMediaEvid
           await call(inspectMissingModelSelection, waitForGuiDomState);
           return { passed: (await call(inspectModelProfileManagement, waitForGuiDomState, profileMessages)).passed };
         case 'text-model-acquisition': {
-          await selectTab('model-connection');
+          await selectTab('model-management');
+          await execute("document.querySelector('[data-settings-subpage-button=\"models\"]').click(); true");
           const text = await call(inspectTextModelAcquisition, waitForGuiDomState);
-          await selectTab('media-generation');
-          await execute("document.querySelector('[data-settings-subpage-button=\"media-models\"]').click(); true");
+          await selectTab('model-management');
+          await execute("document.querySelector('[data-settings-subpage-button=\"image-models\"]').click(); true");
           const media = await call(inspectMediaModelAcquisition, waitForGuiDomState);
           return { passed: text.passed && media.passed, failedChecks: text.failedChecks ?? [] };
         }

@@ -13,10 +13,10 @@ import assert from 'node:assert/strict';
 import { formatShortcutTooltip, initializeTooltipLayer } from '../../src/electron/tooltip-layer.js';
 
 test('ショートカットを操作名に併記し重複を避ける', () => {
-  assert.equal(formatShortcutTooltip('設定', 'Control+,'), '設定 · Ctrl+,');
+  assert.equal(formatShortcutTooltip('設定', 'Control+,'), '設定（Ctrl+,）');
   assert.equal(formatShortcutTooltip('検索 Ctrl+F', 'Control+F'), '検索 Ctrl+F');
   assert.equal(formatShortcutTooltip('', 'Control+F'), '');
-  assert.equal(formatShortcutTooltip('入力', 'Enter Control+Enter'), '入力 · Enter / Ctrl+Enter');
+  assert.equal(formatShortcutTooltip('入力', 'Enter Control+Enter'), '入力（Enter / Ctrl+Enter）');
 });
 
 function element(tagName = 'DIV') {

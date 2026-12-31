@@ -53,7 +53,7 @@ function SettingsProposal({ proposal, review, translate }) {
       : status === 'error' ? translate('設定が変更されたか、保存できませんでした。') : ''));
 }
 
-export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia, countTokens, streamFadeMs = 0 }) {
+export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia, useImageReference, countTokens, streamFadeMs = 0 }) {
   const { index, kind, label, avatar, workflow, quote, actions, navigation, timestamp, duration, attachments } = model;
   const message = kind === 'user_query' || kind === 'assistant_report';
   const content = [
@@ -90,12 +90,12 @@ export function ConversationRow({ model, translate, mountQuote, reviewSettingsPr
       : [
         kind === 'user_query' ? element(Avatar, { key: 'avatar', source: avatar, kind: 'persona' }) : element('strong', { key: 'kind' }, kind),
         model.goalRequest ? element('small', { key: 'goal-origin', className: 'conversation-generation-duration',
-          'data-request-origin': 'goal' }, translate('目標達成モードからの自動依頼') + ' · ' + model.goalRequest.revision) : null,
+          'data-request-origin': 'goal' }, translate('目標達成モードからの自動依頼') + '（' + model.goalRequest.revision + '）') : null,
         ...content.slice(0, 1),
         ...attachments.map((group) => element('ul', { key: group.label, 'aria-label': group.label },
           group.items.map((text, index) => element('li', { key: index }, text)))),
         ...(previewMedia ? (model.mediaPreviews ?? []).map((item) => element(ConversationMediaPreview, {
-          key: JSON.stringify(['preview', item.entryId, item.index, item.kind, item.path]), item, preview: previewMedia, translate,
+          key: JSON.stringify(['preview', item.entryId, item.index, item.kind, item.path]), item, preview: previewMedia, translate, useImageReference,
         })) : []),
         ...content.slice(1),
       ]);

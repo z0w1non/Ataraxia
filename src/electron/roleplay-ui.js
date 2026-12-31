@@ -268,7 +268,7 @@ export function connectRoleplayUi({ document, api, translate, reactRuntime, onSe
     const addOption = (draft, index) => {
       const option = document.createElement('option');
       option.value = String(index);
-      option.textContent = translate(draft.kind === 'persona' ? 'ペルソナ' : 'キャラクター') + ' · ' + draft.name;
+      option.textContent = draft.name + '（' + translate(draft.kind === 'persona' ? 'ペルソナ' : 'キャラクター') + '）';
       select.append(option);
     };
     drafts.forEach(addOption);

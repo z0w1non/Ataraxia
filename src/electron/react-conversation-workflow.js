@@ -10,20 +10,20 @@ function ChangeRanges({ ranges, translate }) {
   if (!Array.isArray(ranges) || !ranges.length) return null;
   return element('ul', null, ranges.map((range, index) => element('li', { key: index },
     translate('開始行') + ' ' + range.beforeStart + ' → ' + range.afterStart
-    + ' · +' + range.added + ' / −' + range.removed)));
+    + '（+' + range.added + ' / −' + range.removed + '）')));
 }
 
 export function PendingWorkspaceChangeReview({ review, titleId, translate, close, expiresAt, locale }) {
   return [element('h2', { key: 'title', id: titleId }, translate('変更確認')),
     element('p', { key: 'reason' }, translate('コマンド承認が必要です。')),
     element('ul', { key: 'files' }, review.files.map((file) => element('li', { key: file.path },
-      translate(actionLabels[file.action]) + ' · ' + file.path + ' · '
-      + (file.addedLines === null || file.removedLines === null ? translate('未計測') : '+' + file.addedLines + ' / −' + file.removedLines),
+      translate(actionLabels[file.action]) + '：' + file.path + '（'
+      + (file.addedLines === null || file.removedLines === null ? translate('未計測') : '+' + file.addedLines + ' / −' + file.removedLines) + '）',
       Number.isSafeInteger(file.startLine) ? element('div', null, translate('開始行') + ' ' + file.startLine) : null,
       element(ChangeRanges, { ranges: file.ranges, translate }),
       element('div', null, 'SHA-256 ' + (file.beforeHash || '—') + ' → ' + (file.afterHash || '—'))))),
-    element('p', { key: 'commands' }, translate('予定コマンド') + ' · ' + review.commandIds.join(', ')),
-    Number.isSafeInteger(expiresAt) ? element('p', { key: 'expiry' }, translate('確認期限') + ' · '
+    element('p', { key: 'commands' }, translate('予定コマンド') + '：' + review.commandIds.join(', ')),
+    Number.isSafeInteger(expiresAt) ? element('p', { key: 'expiry' }, translate('確認期限') + '：'
       + new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(expiresAt)) : null,
     element(UiButton, { key: 'close', onClick: close }, translate('閉じる'))];
 }
@@ -33,13 +33,13 @@ function ChangeReview({ review, translate }) {
     element('summary', { className: 'ui-disclosure-trigger' }, translate('変更確認')),
     element('p', null, translate('検証済みの変更計画')),
     element('ul', null, review.files.map((file) => element('li', { key: file.path },
-      translate(actionLabels[file.action]) + ' · ' + file.path + ' · '
-      + (file.addedLines === null || file.removedLines === null ? translate('未計測') : '+' + file.addedLines + ' / −' + file.removedLines),
+      translate(actionLabels[file.action]) + '：' + file.path + '（'
+      + (file.addedLines === null || file.removedLines === null ? translate('未計測') : '+' + file.addedLines + ' / −' + file.removedLines) + '）',
       Number.isSafeInteger(file.startLine) ? element('div', null, translate('開始行') + ' ' + file.startLine) : null,
       element(ChangeRanges, { ranges: file.ranges, translate }),
       file.beforeHash || file.afterHash ? element('div', null, element('code', null,
         'SHA-256 ' + (file.beforeHash || '—') + ' → ' + (file.afterHash || '—'))) : null))),
-    review.commandIds.length ? element('p', null, translate('予定コマンド') + ' · ' + review.commandIds.join(', ')) : null);
+    review.commandIds.length ? element('p', null, translate('予定コマンド') + '：' + review.commandIds.join(', ')) : null);
 }
 
 function Timeline({ timeline, translate }) {
@@ -47,7 +47,7 @@ function Timeline({ timeline, translate }) {
     element('ol', null, timeline.steps.map((step, index) => {
       const reason = step.retryReason ?? step.errorCode;
       return element('li', { key: index }, element('details', { className: 'ui-disclosure', 'data-workflow-timeline-step': step.status },
-        element('summary', { className: 'ui-disclosure-trigger' }, step.heading + ' · ' + translate(statusLabels[step.status]),
+        element('summary', { className: 'ui-disclosure-trigger' }, step.heading + '（' + translate(statusLabels[step.status]) + '）',
           element('small', { className: 'conversation-generation-duration' },
             formatWorkflowMetrics(step, translate))),
         reason == null ? null : element('p', null, translate('理由') + ': ' + formatWorkflowReason(reason, translate)),

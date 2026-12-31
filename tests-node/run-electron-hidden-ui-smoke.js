@@ -126,12 +126,12 @@ try {
           else waitTraceLines.push(line);
         });
       }
-      child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-4096); });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { errors = (errors + chunk).slice(-65536); });
     },
   });
   stopped = true;
   await drainWindowsAccessibility();
-  guiStages = extractGuiPerformance(output);
+  guiStages = extractGuiPerformance(output + '\n' + errors);
   guiDetails = extractGuiDetailPerformance(output);
   guiOperations = extractGuiOperationTimings(output + '\n' + errors);
   if (completion.timedOut) observationStatus = 'timeout';

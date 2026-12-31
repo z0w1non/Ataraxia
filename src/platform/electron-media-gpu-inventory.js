@@ -88,18 +88,23 @@ export function parseNvidiaCapacityQuery(output) {
 }
 
 // The optional NVIDIA query port must be authorized by its caller. No process is started here.
-export function createElectronMediaGpuInventory({ getGPUInfo, queryNvidia } = {}) {
+export function createElectronMediaGpuInventory({ getGPUInfo, queryNvidia, gpuInfoTimeoutMs = 3000 } = {}) {
   if (typeof getGPUInfo !== 'function' || (queryNvidia !== undefined && typeof queryNvidia !== 'function')) {
     throw new TypeError('GPU inventory ports are required.');
   }
+  if (!Number.isSafeInteger(gpuInfoTimeoutMs) || gpuInfoTimeoutMs < 1) throw new TypeError('Invalid GPU information timeout.');
   return async function readGpuInventory({ signal } = {}) {
     signal?.throwIfAborted();
     let info, measured, queryFailed = false;
-    try { info = await getGPUInfo('complete'); } catch { signal?.throwIfAborted(); }
-    if (queryNvidia) {
+    // Electron の詳細照会が停止しても、独立した NVIDIA の実測を待たせない。
+    let timer;
+    const electronInfo = Promise.race([Promise.resolve().then(() => getGPUInfo('complete')).catch(() => undefined),
+      new Promise(resolve => { timer = setTimeout(() => resolve(undefined), gpuInfoTimeoutMs); })]).finally(() => clearTimeout(timer));
+    const nvidiaInfo = queryNvidia ? (async () => {
       try { measured = parseNvidiaCapacityQuery(await queryNvidia([...nvidiaCapacityQueryArguments], { signal })); }
       catch { signal?.throwIfAborted(); queryFailed = true; }
-    }
+    })() : Promise.resolve();
+    [info] = await Promise.all([electronInfo, nvidiaInfo]);
     signal?.throwIfAborted();
     if (!Array.isArray(info?.gpuDevice) || !info.gpuDevice.length) return { status: 'unknown', devices: measured ?? [] };
     const devices = [...(measured ?? [])], matched = new Set();

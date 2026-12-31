@@ -15,6 +15,53 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { createComfyImageHttpPort } from '../../src/platform/comfy-image-http-port.js';
+import { openComfyProgressSocket } from '../../src/platform/comfy-progress-socket.js';
+import { createElectronMediaGpuInventory } from '../../src/platform/electron-media-gpu-inventory.js';
+
+test('Electron の GPU 詳細照会が停止しても NVIDIA の実測を返す', async () => {
+  const read = createElectronMediaGpuInventory({ getGPUInfo: () => new Promise(() => {}), gpuInfoTimeoutMs: 5,
+    queryNvidia: async () => 'GPU-test, NVIDIA Test, 12282, 8694' });
+  const result = await read();
+  assert.equal(result.devices[0].id, 'GPU-test');
+  assert.equal(result.devices[0].free_bytes, 8694 * 1024 ** 2);
+});
+
+test('ComfyUI の専用接続は要求 ID ごとの実測進捗だけを受け取る', async () => {
+  let socket;
+  class FakeSocket extends EventTarget {
+    constructor(url) { super(); socket = this; this.url = url; queueMicrotask(() => this.dispatchEvent(new Event('open'))); }
+    close() { this.closed = true; }
+    sendMessage(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
+  }
+  const progress = await openComfyProgressSocket(1234, { WebSocketImpl: FakeSocket });
+  assert.match(socket.url, /^ws:\/\/127\.0\.0\.1:1234\/ws\?clientId=/u);
+  socket.sendMessage({ type: 'progress', data: { prompt_id: 'other', value: 1, max: 2 } });
+  socket.sendMessage({ type: 'progress', data: { prompt_id: 'mine', value: 21, max: 50 } });
+  socket.sendMessage({ type: 'progress', data: { prompt_id: 'mine', value: 90, max: 0 } });
+  assert.equal(progress.get('mine'), 42);
+  assert.equal(progress.get('unknown'), undefined);
+  progress.close();
+  assert.equal(socket.closed, true);
+  assert.equal(progress.get('mine'), undefined);
+});
+
+test('画像の待機は所有要求の進捗を通知し完了後に接続を閉じる', async () => {
+  const id = '12345678-1234-4234-8234-123456789abc', connection = { port: 1234 };
+  let polls = 0, closed = 0;
+  const progress = [];
+  const port = createComfyImageHttpPort({ ensure: async () => connection, verifyConnection: async value => value === connection,
+    openProgress: async () => ({ clientId: 'client', get: key => key === id ? 42 : undefined, close: () => closed++ }),
+    wait: async () => {}, fetchImpl: async (url, options) => {
+      if (url.endsWith('/prompt')) { assert.equal(JSON.parse(options.body).client_id, 'client'); return Response.json({ prompt_id: id }); }
+      return Response.json({ [id]: ++polls === 1 ? { status: { completed: false } } : {
+        status: { completed: true }, outputs: { '7': { images: [{ filename: 'result.png' }] } } } });
+    } });
+  const graph = Object.fromEntries(Array.from({ length: 7 }, (_, index) => [String(index + 1), { class_type: 'KSampler' }]));
+  const prompt = await port.submit(connection, graph, { trackProgress: true });
+  assert.deepEqual(await port.wait(connection, prompt, { onProgress: value => progress.push(value) }), { filename: 'result.png' });
+  assert.deepEqual(progress, [42]);
+  assert.equal(closed, 1);
+});
 import { createComfyUiWorkspace } from '../../src/platform/comfyui-workspace.js';
 import { createComfyCheckpointStaging } from '../../src/platform/comfyui-checkpoint-staging.js';
 import { createConfirmedNvidiaCapacityQuery } from '../../src/platform/confirmed-nvidia-capacity-query.js';
@@ -31,9 +78,41 @@ test('口唇同期の静的照合入口は取得済み定義だけを明示実�
 });
 import { createManagedAssetStorage } from '../../src/platform/managed-asset-storage.js';
 import { createMediaModelFileStorage } from '../../src/platform/media-model-catalog-storage.js';
+
+test('モデルの再検証は変更されたファイルの指紋を更新する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const ref = path.join(isolated.root, 'synthetic.safetensors');
+    const files = createMediaModelFileStorage({ managedDirectory: path.join(isolated.root, 'managed') });
+    await writeFile(ref, 'first');
+    const first = await files.inspect(ref);
+    assert.equal((await files.inspect(ref)).sha256, first.sha256);
+    await writeFile(ref, 'other');
+    const changed = await files.inspect(ref);
+    assert.notEqual(changed.sha256, first.sha256);
+  } finally { isolated.cleanup(); }
+});
 import { validateGeneratedPng } from '../../src/platform/validate-generated-png.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 import { syntheticFace } from '../../scripts/synthetic-lip-sync-face.js';
+
+test('所有 ComfyUI のモデル解放はワーカーの完了を確認する', async () => {
+  const connection = { port: 1234 }, calls = [];
+  let polls = 0;
+  const port = createComfyImageHttpPort({ ensure: async () => connection, verifyConnection: async value => value === connection,
+    wait: async () => {}, fetchImpl: async (url, options) => {
+      calls.push(url);
+      if (url.endsWith('/free')) {
+        assert.deepEqual(JSON.parse(options.body), { unload_models: true, free_memory: true });
+        return Response.json({});
+      }
+      return Response.json({ devices: [{ torch_vram_total: ++polls === 1 ? 1024 ** 3 : 0 }] });
+    } });
+  await assert.rejects(port.unload({ port: 1234 }));
+  assert.deepEqual(calls, []);
+  await port.unload(connection);
+  assert.equal(polls, 2);
+});
 
 test('手動配置は信頼済みハッシュを照合して登録し、元ファイルを保持する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());

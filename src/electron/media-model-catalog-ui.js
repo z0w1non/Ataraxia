@@ -1,3 +1,5 @@
+import { inferMediaModelVersion, mediaModelDisplayName, readMediaModelMetadata } from './media-model-metadata-fields.js';
+
 export function connectMediaModelCatalog({ document, api, assets, format }) {
   const byId = id => document.querySelector('#media-model-' + id);
   const form = document.querySelector('#media-model-register-form');
@@ -6,6 +8,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   const remove = document.querySelector('#media-model-remove');
   const status = byId('status'), submit = byId('register');
   const select = document.querySelector('#media-model-select'), details = byId('details');
+  const benchmark = document.querySelector('#media-model-benchmark');
   const mode = document.querySelector('#media-model-mode');
   const ram = document.querySelector('#media-model-budget-ram');
   const vram = document.querySelector('#media-model-budget-vram');
@@ -23,7 +26,30 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
       || !['install', 'cancel'].every(key => typeof assets?.[key] === 'function')) {
     throw new TypeError('Media catalog controls are required.');
   }
-  let busy = false, acquiring = false, acquisitionToken = null, disposed = false, models = [], fileRequest = 0, loadingFiles = false;
+  let busy = false, acquiring = false, acquisitionToken = null, disposed = false, models = [], fileRequest = 0, loadingFiles = false, category;
+  let automaticLabel = '', automaticVersion = '';
+  const onCategory = event => {
+    if (!['image-models', 'video-models'].includes(event.detail)) return;
+    category = event.detail;
+    byId('kind').value = category === 'video-models' ? 'video-lora' : 'image';
+    for (const option of byId('kind').options) option.hidden = category === 'video-models'
+      ? !['video-lora', 'wan-high', 'wan-low'].includes(option.value)
+      : ['video-lora', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae'].includes(option.value);
+    renderModels();
+  };
+  document.addEventListener('media-model-category', onCategory);
+  function renderModels(selected = list.value) {
+    const visible = models.filter(model => !category || (model.capabilities ?? []).some(value =>
+      category === 'video-models' ? /^(video|wan-|ltx)/u.test(value) : /^image/u.test(value)));
+    list.replaceChildren(...visible.map(model => {
+      const option = document.createElement('option');
+      option.value = model.id;
+      option.textContent = mediaModelDisplayName(model);
+      return option;
+    }));
+    if (visible.some(model => model.id === selected)) list.value = selected;
+    showDetails();
+  }
   function controls(value) {
     busy = value;
     submit.disabled = value || loadingFiles || !fileList.value;
@@ -33,6 +59,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     location.disabled = value;
     copy.disabled = removeLocation.disabled = value || location.value === '';
     acquire.disabled = value || !models.find(item => item.id === list.value)?.sourceAssetId;
+    if (benchmark) benchmark.disabled = value || !models.find(item => item.id === list.value)?.capabilities?.includes('image');
     cancelAcquire.disabled = !acquiring;
     updateMove();
   }
@@ -50,7 +77,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
       if (disposed || request !== fileRequest) return;
       const empty = document.createElement('option'); empty.value = ''; empty.textContent = '—';
       fileList.replaceChildren(empty, ...files.map(file => {
-        const option = document.createElement('option'); option.value = file.id; option.textContent = file.name + (hint(file.analysis) ? ' · ' + hint(file.analysis) : ''); option.modelAnalysis = file.analysis; return option;
+        const option = document.createElement('option'); option.value = file.id; option.textContent = file.name + (hint(file.analysis) ? '（' + hint(file.analysis) + '）' : ''); option.modelAnalysis = file.analysis; option.modelFilename = file.name; return option;
       }));
       if (files.some(file => file.id === selected)) fileList.value = selected;
     } catch { if (!disposed && request === fileRequest) { fileList.replaceChildren(); show('gui_media_catalog_failed'); } }
@@ -58,6 +85,13 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   }
   const onFileChange = () => {
     controls(busy); status.textContent = '';
+    const filename = fileList.selectedOptions?.[0]?.modelFilename;
+    if (filename) {
+      if (!byId('label').value || byId('label').value === automaticLabel) byId('label').value = automaticLabel = filename;
+      if (!byId('version').value || byId('version').value === automaticVersion) {
+        byId('version').value = automaticVersion = inferMediaModelVersion(filename);
+      }
+    }
     const candidates = fileList.selectedOptions?.[0]?.modelAnalysis?.candidates ?? [];
     const kind = candidates.length === 1 ? candidates[0].kind : null;
     if (candidates[0]?.confidence === 'high' && ['image', 'lora', 'controlnet', 'upscale'].includes(kind)
@@ -70,23 +104,20 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     const selected = list.value;
     models = await api.list();
     if (disposed) return;
-    list.replaceChildren(...models.map(model => {
-      const option = document.createElement('option');
-      option.value = model.id;
-      option.textContent = model.label + ' / ' + model.version;
-      return option;
-    }));
-    if (models.some(model => model.id === selected)) list.value = selected;
-    showDetails();
+    renderModels(selected);
   }
   function showDetails() {
     const model = models.find(item => item.id === list.value);
-    details.textContent = model ? [model.version, model.license, model.bytes + ' bytes', model.sha256,
+    const measurement = model?.measurements?.at(-1);
+    details.textContent = model ? [model.version, model.license || format('gui_media_catalog_license_unknown'), model.bytes + ' bytes', model.sha256,
+      measurement ? format('gui_media_catalog_measurement', String(Math.round(measurement.duration_ms)),
+        measurement.quality == null ? '—' : String(Math.round(measurement.quality)), measurement.measured_at) : '',
       model.last_used ?? ''].filter(Boolean).join(' / ') : '';
+    if (benchmark) benchmark.disabled = busy || !model?.capabilities?.includes('image');
     location.replaceChildren(...(model?.locations ?? []).map(item => {
       const option = document.createElement('option');
       option.value = String(item.index);
-      option.textContent = String(item.index + 1) + (item.owned ? ' · Ataraxia' : '');
+      option.textContent = String(item.index + 1) + (item.owned ? '（Ataraxia）' : '');
       return option;
     }));
     acquire.disabled = busy || !model?.sourceAssetId;
@@ -105,9 +136,8 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     event.preventDefault();
     const value = id => byId(id)?.value ?? '';
     if (!fileList.value) return;
-    const input = { fileId: fileList.value, label: value('label'), version: value('version'), license: value('license'), kind: value('kind') || 'image',
-      ram_bytes: Number(value('ram')) * 1024 ** 3, vram_bytes: Number(value('vram')) * 1024 ** 3,
-      quality: Number(value('quality')), speed: Number(value('speed')) };
+    const input = { fileId: fileList.value, label: value('label') || fileList.selectedOptions?.[0]?.modelFilename,
+      kind: value('kind') || 'image', ...readMediaModelMetadata(value) };
     return run(async () => {
       const result = await api.register(input);
       if (!result.cancelled) { await load(); list.value = result.id; showDetails(); }
@@ -132,7 +162,8 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     const result = await api.select({ mode: mode.value, ram_bytes: Number(ram.value) * 1024 ** 3,
       vram_bytes: Number(vram.value) * 1024 ** 3, ...(mode.value === 'custom' ? { modelId: list.value } : {}) });
     if (result.model) { list.value = result.model.id; showDetails(); }
-    show(result.requiresAcquisition && result.model?.curated ? 'gui_media_catalog_acquire'
+    show(result.reason === 'unmeasured_fallback' ? 'gui_media_catalog_unmeasured'
+      : result.requiresAcquisition && result.model?.curated ? 'gui_media_catalog_acquire'
       : result.model ? 'gui_media_catalog_selected' : 'gui_media_catalog_unavailable');
   });
   const onLocationAction = action => () => {
@@ -159,6 +190,14 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   const onCancelAcquire = () => {
     if (acquiring) { cancelAcquire.disabled = true; void assets.cancel(acquisitionToken).catch(() => show('gui_media_catalog_failed')); }
   };
+  const onBenchmark = () => run(async () => {
+    if (!list.value) return;
+    try {
+      const result = await api.benchmark(list.value);
+      if (!result.cancelled) await load();
+      show(result.cancelled ? 'gui_media_catalog_cancelled' : 'gui_media_catalog_updated');
+    } catch { show('gui_media_catalog_benchmark_failed'); }
+  });
   const onLocationChange = () => { onPreferencesChange(); updateMove(); };
   form.addEventListener('submit', onSubmit);
   fileList.addEventListener('change', onFileChange);
@@ -173,12 +212,14 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   vram.addEventListener('change', onPreferencesChange);
   location.addEventListener('change', onLocationChange);
   select.addEventListener('click', onSelect);
+  if (benchmark) benchmark.addEventListener('click', onBenchmark);
   acquire.addEventListener('click', onAcquire);
   cancelAcquire.addEventListener('click', onCancelAcquire);
   copy.addEventListener('click', onCopy);
   move.addEventListener('click', onMove);
   removeLocation.addEventListener('click', onRemoveLocation);
   return { dispose() {
+    document.removeEventListener('media-model-category', onCategory);
     disposed = true;
     fileList.removeEventListener('change', onFileChange);
     fileRefresh.removeEventListener('click', onFileRefresh);
@@ -192,6 +233,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     vram.removeEventListener('change', onPreferencesChange);
     location.removeEventListener('change', onLocationChange);
     select.removeEventListener('click', onSelect);
+    benchmark?.removeEventListener('click', onBenchmark);
     if (acquiring) void assets.cancel(acquisitionToken).catch(() => {});
     acquire.removeEventListener('click', onAcquire); cancelAcquire.removeEventListener('click', onCancelAcquire);
     copy.removeEventListener('click', onCopy);

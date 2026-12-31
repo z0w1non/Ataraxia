@@ -1,5 +1,6 @@
 import { validateMediaCheckpoint } from '../domain/media-checkpoint.js';
 import { validateMediaJobStage } from '../domain/media-job-stage.js';
+import { mediaCapacityFailureReason } from '../domain/media-capacity.js';
 
 // 実行と永続化は Port に委ね、再起動時に未完了ジョブを自動再開しない。
 export function createMediaJobQueue({ store, execute, createId, now, concurrency = 1, onCompleted = () => {} } = {}) {
@@ -72,7 +73,7 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
     });
   }
   async function run(job, controller) {
-    let result, failure;
+    let result, failure, failureReason;
     const update = operation => serial(async () => {
       controller.signal.throwIfAborted();
       const next = clone(state), record = next.jobs.find(item => item.id === job.id);
@@ -109,6 +110,7 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
     catch (error) {
       failure = error?.code === 'MEDIA_RESOURCE_BUSY' && error.reason === 'conversation_priority'
         ? 'MEDIA_CONVERSATION_PRIORITY' : typeof error?.code === 'string' ? error.code : 'MEDIA_JOB_FAILED';
+      if (failure === 'MEDIA_CAPACITY_UNAVAILABLE') failureReason = mediaCapacityFailureReason(error.assessment);
     }
     try {
       await serial(async () => {
@@ -118,7 +120,10 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
           : failure ? 'failed' : 'completed';
         record.updated = now();
         if (record.status === 'completed') { record.result = result; record.progress = 100; }
-        if (record.status === 'failed') record.error = failure;
+        if (record.status === 'failed') {
+          record.error = failure;
+          if (failureReason) record.failureReason = failureReason;
+        }
         await persist(next);
         settle(record);
         if (record.status === 'completed') {
@@ -179,7 +184,7 @@ export function createMediaJobQueue({ store, execute, createId, now, concurrency
       const job = await change(id, entry => {
         if (closed) throw new Error('Media queue is closed.');
         if (!['failed', 'cancelled', 'interrupted'].includes(entry.status)) throw new Error('Media job cannot be retried.');
-        entry.status = 'queued'; delete entry.error; delete entry.result; delete entry.progress; delete entry.started; delete entry.stage;
+        entry.status = 'queued'; delete entry.error; delete entry.failureReason; delete entry.result; delete entry.progress; delete entry.started; delete entry.stage;
       });
       schedule(); return job;
     },

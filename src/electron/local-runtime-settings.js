@@ -29,7 +29,7 @@ export function connectLocalRuntimeSettings(document, { translate = value => val
     const selector = getSelector();
     if (selector) selector.value = selected;
     const status = document.querySelector('#local-runtime-active');
-    if (status) status.textContent = translate('接続プロファイルの起動管理') + ' · '
+    if (status) status.textContent = translate('接続プロファイルの起動管理') + '：'
       + (names[active] ?? translate('起動管理なし'))
       + (selected && active !== selected ? ' / ' + translate('表示中の環境を起動するには対応する接続を使用してください。') : '');
     updateActions();

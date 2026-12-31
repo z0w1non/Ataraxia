@@ -57,6 +57,19 @@ test('opens the preselected log directory after creating it on the active platfo
   }
 });
 
+test('メディア探索先は現在登録された標準と追加先だけを開く', async () => {
+  const opened = [];
+  const open = createRelatedDirectoryOpener({ pathApi: path.win32,
+    getConfig: () => ({ media_model_search_directories: ['D:\\Media'] }),
+    getModelStorageDirectory: () => 'C:\\Models', inspectPath: async () => ({ isDirectory: true }),
+    openPath: async directory => { opened.push(directory); return ''; } });
+  await open({ kind: 'media-model', index: -1, directory: 'C:\\Models' });
+  await open({ kind: 'media-model', index: 0, directory: 'D:\\Media' });
+  await assert.rejects(open({ kind: 'media-model', index: 0, directory: 'E:\\Other' }));
+  await assert.rejects(open({ kind: 'media-model', index: -2, directory: 'C:\\Models' }));
+  assert.deepEqual(opened, ['C:\\Models', 'D:\\Media']);
+});
+
 test('validates the log directory through the injected Node Path Adapter', () => {
   const calls = [];
   const open = createLogDirectoryOpener({ directory: '/home/sample/logs',

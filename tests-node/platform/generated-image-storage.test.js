@@ -7,12 +7,14 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createComfyImageReferenceStage } from '../../src/platform/comfy-image-reference-stage.js';
 import { createGeneratedImageStorage, readSelectedReferencePng } from '../../src/platform/generated-image-storage.js';
+import { readPngGenerationInfo } from '../../src/platform/png-generation-info.js';
 import { createGeneratedImageThumbnail } from '../../src/platform/electron-generated-image-thumbnail.js';
 import { createElectronBackgroundRemoval, createElectronForegroundMaskApplication } from '../../src/platform/electron-background-removal.js';
 import { birefnetSha256 } from '../../src/domain/image-background-removal.js';
 import { readImageWorkflowFile } from '../../src/platform/read-image-workflow-file.js';
 import { createComfyImageWorkflow } from '../../src/domain/comfy-image-workflow.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
+
 
 test('工程ファイルの取込はサイズと構造を検査し、元ファイルを保持する', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd());
@@ -181,10 +183,14 @@ test('生成画像は検証して保存し、再読込と書出しで内容を�
     assert.notEqual((await store.read(saved.id)).metadata.favorite, true);
     await assert.rejects(store.setFavorite('../outside', true));
     await assert.rejects(store.setFavorite(saved.id, 'true'));
-    assert.deepEqual((await store.read(saved.id)).bytes, input.bytes);
+    const savedBytes = (await store.read(saved.id)).bytes;
+    const embedded = readPngGenerationInfo(savedBytes);
+    assert.ok(embedded.parameters.includes(input.prompt));
+    assert.deepEqual(savedBytes.subarray(0, input.bytes.length - 12), input.bytes.subarray(0, -12));
+    assert.deepEqual(savedBytes.subarray(-12), input.bytes.subarray(-12));
     const destination = path.join(isolated.root, 'export.png');
     await store.exportTo(saved.id, destination);
-    assert.deepEqual(await readFile(destination), input.bytes);
+    assert.deepEqual(await readFile(destination), savedBytes);
     await assert.rejects(store.exportTo(saved.id, destination));
     await assert.rejects(store.read('../outside'));
     await writeFile(path.join(root, saved.id + '.png'), Buffer.from('corrupt'));

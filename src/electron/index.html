@@ -769,7 +769,8 @@
           <button id="settings-tab-background" data-i18n="gui_settings_tab_background" role="tab" aria-selected="false" aria-controls="settings-page-background" data-settings-page="background" data-icon="landscape" tabindex="-1" class="ui-button">背景画像</button>
           <button id="settings-tab-roleplay" data-i18n="gui_settings_tab_roleplay" role="tab" aria-selected="false" aria-controls="settings-page-roleplay" data-settings-page="roleplay" data-icon="roleplay" tabindex="-1" class="ui-button">ロールプレイ</button>
           <button id="settings-tab-structured-state" data-i18n="gui_settings_tab_structured_state" role="tab" aria-selected="false" aria-controls="settings-page-structured-state" data-settings-page="structured-state" data-icon="structured-state" tabindex="-1" class="ui-button">構造化状態</button>
-          <button id="settings-tab-model-connection" data-i18n="gui_settings_tab_model_connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="model-connection" tabindex="-1" class="ui-button">LLM</button>
+          <button id="settings-tab-model-management" data-i18n="gui_settings_tab_model_management" role="tab" aria-selected="false" aria-controls="settings-page-model-management" data-settings-page="model-management" data-icon="model" tabindex="-1" class="ui-button">モデル管理</button>
+          <button id="settings-tab-model-connection" data-i18n="gui_settings_tab_model_connection" role="tab" aria-selected="false" aria-controls="settings-page-model-connection" data-settings-page="model-connection" data-icon="model-connection" tabindex="-1" class="ui-button">言語</button>
           <button id="settings-tab-media-generation" data-i18n="gui_settings_tab_media_generation" role="tab" aria-selected="false" aria-controls="settings-page-media-generation" data-settings-page="media-generation" data-icon="media-generation" tabindex="-1" class="ui-button">メディア生成</button>
           <button id="settings-tab-generation" data-i18n="gui_settings_tab_generation" role="tab" aria-selected="false" aria-controls="settings-page-generation" data-settings-page="generation" data-icon="generation-settings" tabindex="-1" class="ui-button">生成設定</button>
           <button id="settings-tab-mcp" data-i18n="gui_settings_tab_mcp" role="tab" aria-selected="false" aria-controls="settings-page-mcp" data-settings-page="mcp" data-icon="server-link" tabindex="-1" class="ui-button">MCPサーバー連携</button>
@@ -826,11 +827,11 @@
             </div>
           </dialog>
 
+      <h2 id="settings-content-title" class="settings-content-title"></h2>
       <section id="settings-page-display" role="tabpanel" aria-labelledby="settings-tab-display" data-settings-content="display" hidden>
         <div id="display-settings-details" class="ui-disclosure" data-static-group>
-          <h3>表示設定</h3>
           <section id="display-settings-preview" class="display-settings-preview" aria-labelledby="display-preview-title">
-            <h4 id="display-preview-title">表示サンプル</h4>
+            <h3 id="display-preview-title">表示サンプル</h3>
             <div id="display-preview-host" class="display-preview-stage"></div>
             <button id="display-preview-replay" type="button" class="ui-button" data-icon="play">応答の表示を再生</button>
           </section>
@@ -1015,8 +1016,7 @@
           </div>
         </div>
         <div id="application-paths-details" class="ui-disclosure" data-static-group>
-          <h3>データと保存先</h3>
-          <div class="ui-field">
+          <h3>データと保存先</h3>          <div class="ui-field">
             <label for="config-resources-root" class="ui-label">リソースのルートパス</label><input id="config-resources-root" data-config-path="resources_root" type="text" placeholder="リソースを保存するディレクトリのパス" class="ui-input"/>
             <button id="open-resources-directory" type="button" class="ui-button button-with-icon" data-icon="folder-open" data-open-related-directory="resources">保存済みディレクトリを開く</button></div>
           <div class="ui-field">
@@ -1055,7 +1055,7 @@
             <p data-i18n="setup_registration_note"></p>
             <p data-i18n="setup_size_note">サイズは配布時の容量です。取得済みの資産は再利用します。複数の機能で使う資産は重複して取得しません。</p>
             <div class="ui-stack" id="initial-setup-features"></div>
-            <label class="ui-label"><input type="checkbox" class="ui-input" id="initial-setup-launch"> <span data-i18n="setup_launch">完了後にLLMを起動する</span></label>
+            <label class="ui-label"><input type="checkbox" class="ui-input" id="initial-setup-launch"> <span data-i18n="setup_launch">完了後に言語モデルを起動する</span></label>
             <div class="ui-inline">
               <button type="button" class="ui-button" id="initial-setup-preview" data-icon="parameters-review" data-i18n="setup_preview">取得内容を確認</button>
               <button type="button" class="ui-button" id="initial-setup-start" data-icon="download" data-i18n="setup_start">取得して設定</button>
@@ -1069,9 +1069,249 @@
           </div>
         </div>
       </section>
+      <section id="settings-page-model-management" role="tabpanel" aria-labelledby="settings-tab-model-management" data-settings-content="model-management" hidden>
+        <button type="button" class="ui-button" data-open-local-model-import="main" data-i18n="gui_local_model_copy">ローカルモデルをコピー</button>
+        <div id="model-management-details" class="ui-disclosure" data-static-group>
+          <h3 data-settings-subpage="models">言語</h3>
+            <fieldset id="koboldcpp-model-file-selection" class="settings-group ui-group" data-settings-subpage="models">
+              <legend>生成モデル</legend>              <fieldset class="settings-group ui-group model-settings-group">
+                <legend>生成モデル</legend>
+                <p id="koboldcpp-model-file-current" data-persistent-status="true" role="status" aria-live="polite">生成モデル未選択</p>
+                <div class="ui-field">
+                  <label class="ui-label" for="koboldcpp-model-file-list" data-i18n="gui_model_file">モデルファイル</label>
+                  <div class="select-file-control">
+                  <select form="model-settings-form" id="koboldcpp-model-file-list" class="ui-select" aria-label="生成モデル"><option value="" class="ui-option">モデル一覧を読み込み中</option></select>
+                  <button id="koboldcpp-model-file-refresh" class="icon-button ui-button" data-icon="refresh-models" type="button" aria-label="生成モデル一覧を更新" data-tooltip="生成モデル一覧を更新"></button>
+                </div>
+                </div>
+                <button id="koboldcpp-model-file-directory-add" class="button-with-icon ui-button" data-icon="folder-add" aria-label="生成モデルの探索ディレクトリを追加" type="button">探索ディレクトリを追加</button>
+                <fieldset class="settings-group ui-group model-directory-group">
+                  <legend>探索ディレクトリ</legend>
+                  <ul class="model-directory-list" data-model-directory-list="main"></ul>
+                </fieldset>
+                <fieldset class="settings-group ui-group">
+                  <legend data-i18n="gui_text_model_acquisition">テキストモデルの推薦と取得</legend>
+                  <div class="ui-stack">
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-purpose" data-i18n="gui_text_model_purpose">用途</label>
+                      <select form="model-settings-form" class="ui-select" id="text-model-purpose">
+                        <option value="general" data-i18n="gui_text_model_general">汎用</option>
+                        <option value="work" data-i18n="gui_text_model_work">作業</option>
+                        <option value="roleplay" data-i18n="gui_text_model_roleplay">ロールプレイ</option>
+                      </select>
+                    </div>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-context" data-i18n="gui_text_model_context">コンテキスト長</label>
+                      <input form="model-settings-form" class="ui-input" id="text-model-context" type="number" min="512" max="1048576" value="4096">
+                    </div>
+                    <div class="ui-inline">
+                      <button class="ui-button" id="text-model-recommend" type="button" data-i18n="gui_text_model_recommend" data-icon="diagnose">資源を確認して推薦</button>
+                    </div>
+                    <p id="text-model-resources" role="status" aria-live="polite"></p>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-gpu" data-i18n="gui_text_model_gpu">GPU 系列</label>
+                      <select form="model-settings-form" class="ui-select" id="text-model-gpu" disabled><option value="" data-i18n="gui_text_model_auto">自動</option></select>
+                    </div>
+                    <label class="ui-label"><input form="model-settings-form" class="ui-input" type="checkbox" id="text-model-gpu-fit" disabled>
+                      <span data-i18n="gui_text_model_gpu_fit">GPU に収まる見込みの候補だけ表示</span></label>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-distribution" data-i18n="gui_text_model_distribution">配布区分</label>
+                      <select form="model-settings-form" class="ui-select" id="text-model-distribution">
+                        <option value="" data-i18n="gui_text_model_all">すべて</option>
+                        <option value="official-upstream" data-i18n="gui_text_model_official_upstream">公式モデル由来</option>
+                        <option value="official" data-i18n="gui_text_model_official">公式配布</option>
+                        <option value="third-party" data-i18n="gui_text_model_third-party">第三者量子化</option>
+                        <option value="derivative" data-i18n="gui_text_model_derivative">派生</option>
+                      </select>
+                    </div>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-family" data-i18n="gui_text_model_family">系列</label>
+                      <select form="model-settings-form" class="ui-select" id="text-model-family"></select>
+                    </div>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-capacity" data-i18n="gui_text_model_file_capacity">ファイル容量の上限</label>
+                      <select form="model-settings-form" class="ui-select" id="text-model-capacity">
+                        <option value="" data-i18n="gui_text_model_all">すべて</option>
+                        <option value="4">4 GiB</option><option value="8">8 GiB</option>
+                        <option value="16">16 GiB</option><option value="32">32 GiB</option><option value="64">64 GiB</option>
+                      </select>
+                    </div>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-catalog" data-i18n="gui_text_model_catalog">モデル候補</label>
+                      <select form="model-settings-form" class="ui-select" id="text-model-catalog"></select>
+                    </div>
+                    <p id="text-model-estimate" role="status" aria-live="polite"></p>
+                    <div class="ui-inline">
+                      <button class="ui-button" id="text-model-catalog-preview" type="button" data-icon="parameters-review" data-i18n="gui_text_model_preview">取得内容を確認</button>
+                    </div>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-repository" data-i18n="gui_text_model_repository">Hugging Face リポジトリ名または URL</label>
+                      <input form="model-settings-form" class="ui-input" id="text-model-repository" type="text" autocomplete="off">
+                    </div>
+                    <div class="ui-field">
+                      <label class="ui-label" for="text-model-file" data-i18n="gui_text_model_file">GGUF ファイル名</label>
+                      <input form="model-settings-form" class="ui-input" id="text-model-file" type="text" autocomplete="off">
+                    </div>
+                    <div class="ui-inline">
+                      <button class="ui-button" id="text-model-preview" type="button" data-icon="parameters-review" data-i18n="gui_text_model_preview">取得内容を確認</button>
+                    </div>
+                    <pre id="text-model-details" class="text-model-details" role="status" aria-live="polite"></pre>
+                    <div class="progress-display">
+                      <progress id="text-model-progress" aria-label="モデル取得の進捗" hidden></progress>
+                      <span id="text-model-percent" class="progress-percent" hidden></span>
+                    </div>
+                    <div class="ui-inline">
+                      <button class="ui-button" id="text-model-page" type="button" data-icon="external-link" data-i18n="gui_text_model_page" disabled>配布元を開く</button>
+                      <button class="ui-button" id="text-model-license" type="button" data-icon="permission-rules" data-i18n="gui_text_model_license" disabled>利用条件を開く</button>
+                      <button class="ui-button" id="text-model-base" type="button" data-icon="branch" data-i18n="gui_text_model_open_base" disabled>派生元を開く</button>
+                    </div>
+                    <label class="ui-label"><input form="model-settings-form" class="ui-input" type="checkbox" id="text-model-unverified"> <span data-i18n="gui_text_model_unverified">公開ハッシュがない場合も取得を許可</span></label>
+                    <div class="ui-inline">
+                      <button class="ui-button" id="text-model-install" type="button" data-icon="download" data-i18n="gui_text_model_install" disabled>モデルを取得</button>
+                      <button class="ui-button" id="text-model-cancel" type="button" data-icon="stop" data-i18n="gui_text_model_cancel" disabled>取得を取消</button>
+                    </div>
+                  </div>
+                </fieldset>
+              </fieldset>
+              <fieldset class="settings-group ui-group model-settings-group">
+                <legend>音声認識モデル</legend>
+                <p id="koboldcpp-transcription-model-current" data-persistent-status="true" role="status" aria-live="polite">音声認識モデル未選択</p>
+                <div class="ui-field">
+                  <label class="ui-label" for="koboldcpp-transcription-model-list" data-i18n="gui_transcription_model">音声認識モデル</label>
+                  <div class="select-file-control">
+                  <select form="model-settings-form" id="koboldcpp-transcription-model-list" class="ui-select" aria-label="音声認識モデル"><option value="" class="ui-option">モデル一覧を読み込み中</option></select>
+                  <button id="koboldcpp-transcription-model-refresh" class="icon-button ui-button" data-icon="transcription-refresh" type="button" aria-label="音声認識モデル一覧を更新" data-tooltip="音声認識モデル一覧を更新"></button>
+                </div>
+                </div>
+                <button id="koboldcpp-transcription-model-directory-add" class="button-with-icon ui-button" data-icon="transcription-folder-add" aria-label="音声認識モデルの探索ディレクトリを追加" type="button">探索ディレクトリを追加</button>
+                <fieldset class="settings-group ui-group model-directory-group">
+                  <legend>探索ディレクトリ</legend>
+                  <ul class="model-directory-list" data-model-directory-list="transcription"></ul>
+                </fieldset>
+              </fieldset>
+              <fieldset class="settings-group ui-group model-settings-group">
+                <legend>Embeddingモデル</legend>
+                <p id="koboldcpp-embedding-model-current" data-persistent-status="true" role="status" aria-live="polite">Embeddingモデル未選択</p>
+                <div class="ui-field">
+                  <label class="ui-label" for="koboldcpp-embedding-model-list" data-i18n="gui_embedding_model">埋め込みモデル</label>
+                  <div class="select-file-control">
+                  <select form="model-settings-form" id="koboldcpp-embedding-model-list" class="ui-select" aria-label="Embeddingモデル"><option value="" class="ui-option">モデル一覧を読み込み中</option></select>
+                  <button id="koboldcpp-embedding-model-refresh" class="icon-button ui-button" data-icon="embedding-refresh" type="button" aria-label="Embeddingモデル一覧を更新" data-tooltip="Embeddingモデル一覧を更新"></button>
+                </div>
+                </div>
+                <button id="koboldcpp-embedding-model-directory-add" class="button-with-icon ui-button" data-icon="embedding-folder-add" aria-label="Embeddingモデルの探索ディレクトリを追加" type="button">探索ディレクトリを追加</button>
+                <fieldset class="settings-group ui-group model-directory-group">
+                  <legend>探索ディレクトリ</legend>
+                  <ul class="model-directory-list" data-model-directory-list="embedding"></ul>
+                </fieldset>
+              </fieldset>
+            </fieldset>
+        </div>
+          <fieldset class="settings-group ui-group" data-settings-subpage="image-models" data-settings-shared="image-models video-models audio-models shared-models" id="media-model-acquisition">
+            <legend data-i18n="gui_media_model_acquisition">画像・動画・音声認識・埋め込みモデルの取得</legend>
+            <div class="ui-stack">
+              <div class="ui-field">
+                <label class="ui-label" for="media-model-acquisition-select" data-i18n="gui_text_model_catalog">モデル候補</label>
+                <select class="ui-select" id="media-model-acquisition-select"></select>
+              </div>
+              <div class="ui-inline"><button class="ui-button" id="media-model-acquisition-preview" type="button" data-icon="parameters-review" data-i18n="gui_text_model_preview">取得内容を確認</button></div>
+              <pre class="text-model-details" id="media-model-acquisition-details"></pre>
+              <div class="ui-inline">
+                <button class="ui-button" id="media-model-acquisition-install" type="button" data-icon="download" data-i18n="gui_text_model_install" disabled>モデルを取得</button>
+                <button class="ui-button" id="media-model-acquisition-cancel" type="button" data-icon="stop" data-i18n="gui_text_model_cancel" disabled>取得を取消</button>
+                <button class="ui-button" id="media-model-acquisition-register" type="button" data-icon="folder-add" data-i18n="gui_media_model_register" disabled>探索先に登録</button>
+              </div>
+              <p id="media-model-acquisition-status" role="status" aria-live="polite"></p>
+              <div class="progress-display">
+                <progress id="media-model-acquisition-progress" aria-label="モデル取得の進捗" hidden></progress>
+                <span id="media-model-acquisition-percent" class="progress-percent" hidden></span>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="settings-group ui-group" id="media-model-catalog" data-settings-subpage="image-models" data-settings-shared="image-models video-models">
+            <legend data-i18n="gui_media_catalog_title">画像モデルの台帳</legend>
+            <div class="ui-field"><label for="media-model-search-directories" class="ui-label" data-i18n="gui_media_search_directories" hidden>モデル探索先</label>
+              <textarea id="media-model-search-directories" class="ui-textarea" data-config-path="media_model_search_directories" data-config-format="json" hidden>[]</textarea></div>
+            <div class="ui-field"><label for="media-model-file-list" class="ui-label" data-i18n="gui_media_model_file_list">探索したモデルファイル</label>
+              <div class="select-file-control">
+                <select id="media-model-file-list" class="ui-select"><option value=""></option></select>
+                <button id="media-model-file-refresh" type="button" class="ui-button icon-button" data-icon="refresh-models" aria-label="モデルファイル一覧を更新" data-tooltip="モデルファイル一覧を更新"></button>
+              </div>
+              <p data-i18n="gui_media_model_file_hint">探索ディレクトリを追加してモデルファイルを選び、種類と利用条件を指定して登録します。元のファイルは移動しません。</p>            </div>
+            <div class="ui-field"><label for="media-model-directories" class="ui-label" data-i18n="gui_media_model_directories">追加の管理保存先（再起動後に適用）</label>
+              <textarea id="media-model-directories" data-config-path="media_model_directories" data-config-format="json" rows="3" spellcheck="false" class="ui-textarea"></textarea></div>
+            <form id="media-model-register-form">
+              <div class="ui-field"><label for="media-model-kind" class="ui-label" data-i18n="gui_media_catalog_kind">資産の種類</label>
+                <select id="media-model-kind" class="ui-select"><option value="image" data-i18n="gui_media_catalog_kind_image">画像モデル</option>
+                  <option value="lora" data-i18n="gui_media_catalog_kind_lora">画像LoRA</option>
+                  <option value="video-lora" data-i18n="gui_media_catalog_kind_video_lora">動画LoRA</option>
+                  <option value="wan-high" data-i18n="gui_media_catalog_kind_wan_high">Wan 高ノイズ動画生成モデル</option>
+                  <option value="wan-low" data-i18n="gui_media_catalog_kind_wan_low">Wan 低ノイズ動画生成モデル</option>
+                  <option value="wan-encoder" data-i18n="gui_media_catalog_kind_wan_encoder">Wan テキストエンコーダー</option>
+                  <option value="wan-vae" data-i18n="gui_media_catalog_kind_wan_vae">Wan VAE</option>
+                  <option value="controlnet" data-i18n="gui_media_catalog_kind_controlnet">ControlNet</option>
+                  <option value="upscale" data-i18n="gui_media_catalog_kind_upscale">超解像モデル</option></select></div>
+              <div class="ui-field"><label for="media-model-label" class="ui-label" data-i18n="gui_media_catalog_name">名前</label>
+                <input id="media-model-label" class="ui-input" required maxlength="160"></div>
+              <div class="ui-field"><label for="media-model-version" class="ui-label" data-i18n="gui_media_catalog_version_optional">版（任意）</label>
+                <input id="media-model-version" class="ui-input" maxlength="160"></div>
+              <div class="ui-field"><label for="media-model-license" class="ui-label" data-i18n="gui_media_catalog_license_optional">ライセンス情報（任意）</label>
+                <input id="media-model-license" class="ui-input" maxlength="160" aria-describedby="media-model-license-hint">
+                <small id="media-model-license-hint" data-i18n="gui_media_catalog_license_hint">ライセンス名や参照先を入力できます。不明な場合は空欄にしてください。</small></div>
+              <div class="ui-field"><label for="media-model-ram" class="ui-label">RAM (GiB)</label>
+                <input id="media-model-ram" class="ui-input" type="number" min="0" max="1024" step="0.25"></div>
+              <div class="ui-field"><label for="media-model-vram" class="ui-label">VRAM (GiB)</label>
+                <input id="media-model-vram" class="ui-input" type="number" min="0" max="1024" step="0.25"></div>
+              <small data-i18n="gui_media_catalog_memory_hint">空欄の場合はファイル容量から概算します。実行時にも空き容量を確認します。</small>
+              <button id="media-model-register" class="ui-button" type="submit" data-i18n="gui_media_catalog_register" data-icon="import">選択したファイルを登録</button>
+            </form>
+            <div class="ui-field"><label for="media-model-list" class="ui-label" data-i18n="gui_media_catalog_list">登録済みモデル</label>
+              <select id="media-model-list" class="ui-select"></select></div>
+            <p id="media-model-details"></p>
+            <div class="ui-field"><label for="media-model-location" class="ui-label" data-i18n="gui_media_catalog_location">保存先</label>
+              <select id="media-model-location" class="ui-select"></select></div>
+            <div class="ui-field"><label for="media-model-mode" class="ui-label" data-i18n="gui_media_catalog_mode">選択方針</label>
+              <select id="media-model-mode" class="ui-select">
+                <option value="fastest" data-i18n="gui_media_catalog_fastest">最速</option>
+                <option value="speed" data-i18n="gui_media_catalog_speed_mode">速度優先</option>
+                <option value="balanced" data-i18n="gui_media_catalog_balanced">バランス</option>
+                <option value="quality" data-i18n="gui_media_catalog_quality_mode">品質優先</option>
+                <option value="highest" data-i18n="gui_media_catalog_highest">最高品質</option>
+                <option value="custom" data-i18n="gui_media_catalog_custom">一覧から指定</option>
+              </select></div>
+            <div class="ui-field"><label for="media-model-budget-ram" class="ui-label">RAM 上限 (GiB)</label>
+              <input id="media-model-budget-ram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="16"></div>
+            <div class="ui-field"><label for="media-model-budget-vram" class="ui-label">VRAM 上限 (GiB)</label>
+              <input id="media-model-budget-vram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="8"></div>
+            <div class="ui-action-group">
+              <button id="media-model-select" class="ui-button" type="button" data-i18n="gui_media_catalog_select" data-icon="checkbox-checked">適合モデルを選択</button>
+              <button id="media-model-benchmark" class="ui-button" type="button" data-i18n="gui_media_catalog_benchmark" disabled>選択した画像モデルを測定</button>
+              <button id="media-model-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_acquire" data-icon="download">固定モデルを取得・修復</button>
+              <button id="media-model-cancel-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_cancel_acquire" disabled data-icon="stop">取得を停止</button>
+              <button id="media-model-copy" class="ui-button" type="button" data-i18n="gui_media_catalog_copy" data-icon="copy">管理領域にコピー</button>
+              <button id="media-model-move" class="ui-button" type="button" data-i18n="gui_media_catalog_move" disabled data-icon="folder-open">管理領域内で移動</button>
+              <button id="media-model-remove-location" class="ui-button" type="button" data-i18n="gui_media_catalog_remove_location" data-icon="remove-directory-reference">保存先を解除</button>
+              <button id="media-model-refresh" class="ui-button" type="button" data-i18n="gui_media_catalog_refresh" data-icon="refresh">一覧を更新</button>
+              <button id="media-model-remove" class="ui-button" type="button" data-i18n="gui_media_catalog_remove" disabled data-icon="link-disconnect">登録を解除</button>
+            </div>
+            <small data-i18n="gui_media_catalog_benchmark_hint">固定条件で画像を1枚生成して保存します。速度は保存までの時間です。品質はローカル画像対応モデルで評価できた場合のみ記録します。</small>
+            <p id="media-model-status" role="status" aria-live="polite"></p>
+          </fieldset>
+      </section>
       <section id="settings-page-media-generation" role="tabpanel" aria-labelledby="settings-tab-media-generation" data-settings-content="media-generation" hidden>
         <div class="ui-disclosure" data-static-group>
-          <h3 data-i18n="gui_settings_tab_media_generation">メディア生成</h3>
+          <fieldset class="settings-group ui-group" data-settings-subpage="environment">
+            <div class="ui-field"><label for="media-resource-policy" class="ui-label" data-i18n="gui_media_resource_policy">メディア生成の資源方針</label>
+              <select id="media-resource-policy" class="ui-select" data-config-path="media_resource_policy">
+                <option value="automatic" data-i18n="gui_media_policy_automatic">自動</option>
+                <option value="concurrent" data-i18n="gui_media_policy_concurrent">同時常駐</option>
+                <option value="generation_first" data-i18n="gui_media_policy_generation_first">生成優先</option>
+                <option value="conversation_first" data-i18n="gui_media_policy_conversation_first">会話優先</option>
+                <option value="low_memory" data-i18n="gui_media_policy_low_memory">省メモリ</option>
+                <option value="manual" data-i18n="gui_media_policy_manual">手動確認</option>
+              </select>
+              <p data-i18n="gui_media_policy_hint">「自動」では生成前にアプリが管理する待機中の言語モデルを解放し、生成終了後に設定が変わっていなければ復帰します。実行中の会話は停止しません。</p></div>
+          </fieldset>
           <fieldset class="settings-group ui-group" data-settings-subpage="environment">
             <legend data-i18n="gui_capacity_title">ハードウェアと容量</legend>
             <button id="media-capacity-check" type="button" class="ui-button" data-i18n="gui_capacity_check" data-icon="diagnose">容量を確認する</button>
@@ -1109,103 +1349,10 @@
               <button id="managed-media-cancel" type="button" class="ui-button" data-i18n="gui_managed_media_cancel" disabled data-icon="stop">停止</button>
             </div>
             <p id="managed-media-status" role="status" aria-live="polite"></p>
-          </fieldset>
-          <fieldset class="settings-group ui-group" data-settings-subpage="media-models" id="media-model-acquisition">
-            <legend data-i18n="gui_media_model_acquisition">画像・動画・音声認識・埋め込みモデルの取得</legend>
-            <div class="ui-stack">
-              <div class="ui-field">
-                <label class="ui-label" for="media-model-acquisition-select" data-i18n="gui_text_model_catalog">モデル候補</label>
-                <select class="ui-select" id="media-model-acquisition-select"></select>
-              </div>
-              <div class="ui-inline"><button class="ui-button" id="media-model-acquisition-preview" type="button" data-icon="parameters-review" data-i18n="gui_text_model_preview">取得内容を確認</button></div>
-              <pre class="text-model-details" id="media-model-acquisition-details"></pre>
-              <div class="ui-inline">
-                <button class="ui-button" id="media-model-acquisition-install" type="button" data-icon="download" data-i18n="gui_text_model_install" disabled>モデルを取得</button>
-                <button class="ui-button" id="media-model-acquisition-cancel" type="button" data-icon="stop" data-i18n="gui_text_model_cancel" disabled>取得を取消</button>
-                <button class="ui-button" id="media-model-acquisition-register" type="button" data-icon="folder-add" data-i18n="gui_media_model_register" disabled>探索先に登録</button>
-              </div>
-              <p id="media-model-acquisition-status" role="status" aria-live="polite"></p>
+            <div class="progress-display">
+              <progress id="managed-media-progress" aria-label="モデル取得の進捗" hidden></progress>
+              <span id="managed-media-percent" class="progress-percent" hidden></span>
             </div>
-          </fieldset>
-          <fieldset class="settings-group ui-group" id="media-model-catalog" data-settings-subpage="media-models">
-            <legend data-i18n="gui_media_catalog_title">画像モデルの台帳</legend>
-            <div class="ui-field"><label for="media-resource-policy" class="ui-label" data-i18n="gui_media_resource_policy">メディア生成の資源方針</label>
-              <select id="media-resource-policy" class="ui-select" data-config-path="media_resource_policy">
-                <option value="automatic" data-i18n="gui_media_policy_automatic">自動</option>
-                <option value="concurrent" data-i18n="gui_media_policy_concurrent">同時常駐</option>
-                <option value="generation_first" data-i18n="gui_media_policy_generation_first">生成優先</option>
-                <option value="conversation_first" data-i18n="gui_media_policy_conversation_first">会話優先</option>
-                <option value="low_memory" data-i18n="gui_media_policy_low_memory">省メモリ</option>
-                <option value="manual" data-i18n="gui_media_policy_manual">手動確認</option>
-              </select>
-              <p data-i18n="gui_media_policy_hint">「生成優先」「省メモリ」では、アプリが管理する待機中の会話モデルを一時停止する場合があります。生成後、設定が変わっていなければ再開します。</p></div>
-            <div class="ui-field"><label for="media-model-search-directories" class="ui-label" data-i18n="gui_media_search_directories" hidden>モデル探索先</label>
-              <textarea id="media-model-search-directories" class="ui-textarea" data-config-path="media_model_search_directories" data-config-format="json" hidden>[]</textarea></div>
-            <div class="ui-field"><label for="media-model-file-list" class="ui-label" data-i18n="gui_media_model_file_list">探索したモデルファイル</label>
-              <div class="select-file-control">
-                <select id="media-model-file-list" class="ui-select"><option value=""></option></select>
-                <button id="media-model-file-refresh" type="button" class="ui-button icon-button" data-icon="refresh-models" aria-label="モデルファイル一覧を更新" data-tooltip="モデルファイル一覧を更新"></button>
-              </div>
-              <p data-i18n="gui_media_model_file_hint">探索ディレクトリを追加してモデルファイルを選び、種類と利用条件を指定して登録します。元のファイルは移動しません。</p>
-            </div>
-            <div class="ui-field"><label for="media-model-directories" class="ui-label" data-i18n="gui_media_model_directories">追加の管理保存先（再起動後に適用）</label>
-              <textarea id="media-model-directories" data-config-path="media_model_directories" data-config-format="json" rows="3" spellcheck="false" class="ui-textarea"></textarea></div>
-            <form id="media-model-register-form">
-              <div class="ui-field"><label for="media-model-kind" class="ui-label" data-i18n="gui_media_catalog_kind">資産の種類</label>
-                <select id="media-model-kind" class="ui-select"><option value="image" data-i18n="gui_media_catalog_kind_image">画像モデル</option>
-                  <option value="lora" data-i18n="gui_media_catalog_kind_lora">画像LoRA</option>
-                  <option value="video-lora" data-i18n="gui_media_catalog_kind_video_lora">動画LoRA</option>
-                  <option value="wan-high" data-i18n="gui_media_catalog_kind_wan_high">Wan 高ノイズ動画生成モデル</option>
-                  <option value="wan-low" data-i18n="gui_media_catalog_kind_wan_low">Wan 低ノイズ動画生成モデル</option>
-                  <option value="wan-encoder" data-i18n="gui_media_catalog_kind_wan_encoder">Wan テキストエンコーダー</option>
-                  <option value="wan-vae" data-i18n="gui_media_catalog_kind_wan_vae">Wan VAE</option>
-                  <option value="controlnet" data-i18n="gui_media_catalog_kind_controlnet">ControlNet</option>
-                  <option value="upscale" data-i18n="gui_media_catalog_kind_upscale">超解像モデル</option></select></div>
-              <div class="ui-field"><label for="media-model-label" class="ui-label" data-i18n="gui_media_catalog_name">名前</label>
-                <input id="media-model-label" class="ui-input" required maxlength="160"></div>
-              <div class="ui-field"><label for="media-model-version" class="ui-label" data-i18n="gui_media_catalog_version">版</label>
-                <input id="media-model-version" class="ui-input" required maxlength="160"></div>
-              <div class="ui-field"><label for="media-model-license" class="ui-label" data-i18n="gui_media_catalog_license">利用条件</label>
-                <input id="media-model-license" class="ui-input" required maxlength="160"></div>
-              <div class="ui-field"><label for="media-model-ram" class="ui-label">RAM (GiB)</label>
-                <input id="media-model-ram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="16" required></div>
-              <div class="ui-field"><label for="media-model-vram" class="ui-label">VRAM (GiB)</label>
-                <input id="media-model-vram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="8" required></div>
-              <div class="ui-field"><label for="media-model-quality" class="ui-label" data-i18n="gui_media_catalog_quality">品質評価（0〜100）</label>
-                <input id="media-model-quality" class="ui-input" type="number" min="0" max="100" value="50" required></div>
-              <div class="ui-field"><label for="media-model-speed" class="ui-label" data-i18n="gui_media_catalog_speed">速度評価（0〜100）</label>
-                <input id="media-model-speed" class="ui-input" type="number" min="0" max="100" value="50" required></div>
-              <button id="media-model-register" class="ui-button" type="submit" data-i18n="gui_media_catalog_register" data-icon="import">選択したファイルを登録</button>
-            </form>
-            <div class="ui-field"><label for="media-model-list" class="ui-label" data-i18n="gui_media_catalog_list">登録済みモデル</label>
-              <select id="media-model-list" class="ui-select"></select></div>
-            <p id="media-model-details"></p>
-            <div class="ui-field"><label for="media-model-location" class="ui-label" data-i18n="gui_media_catalog_location">保存先</label>
-              <select id="media-model-location" class="ui-select"></select></div>
-            <div class="ui-field"><label for="media-model-mode" class="ui-label" data-i18n="gui_media_catalog_mode">選択方針</label>
-              <select id="media-model-mode" class="ui-select">
-                <option value="fastest" data-i18n="gui_media_catalog_fastest">最速</option>
-                <option value="speed" data-i18n="gui_media_catalog_speed_mode">速度優先</option>
-                <option value="balanced" data-i18n="gui_media_catalog_balanced">バランス</option>
-                <option value="quality" data-i18n="gui_media_catalog_quality_mode">品質優先</option>
-                <option value="highest" data-i18n="gui_media_catalog_highest">最高品質</option>
-                <option value="custom" data-i18n="gui_media_catalog_custom">一覧から指定</option>
-              </select></div>
-            <div class="ui-field"><label for="media-model-budget-ram" class="ui-label">RAM 上限 (GiB)</label>
-              <input id="media-model-budget-ram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="16"></div>
-            <div class="ui-field"><label for="media-model-budget-vram" class="ui-label">VRAM 上限 (GiB)</label>
-              <input id="media-model-budget-vram" class="ui-input" type="number" min="0" max="1024" step="0.25" value="8"></div>
-            <div class="ui-action-group">
-              <button id="media-model-select" class="ui-button" type="button" data-i18n="gui_media_catalog_select" data-icon="checkbox-checked">適合モデルを選択</button>
-              <button id="media-model-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_acquire" data-icon="download">固定モデルを取得・修復</button>
-              <button id="media-model-cancel-acquire" class="ui-button" type="button" data-i18n="gui_media_catalog_cancel_acquire" disabled data-icon="stop">取得を停止</button>
-              <button id="media-model-copy" class="ui-button" type="button" data-i18n="gui_media_catalog_copy" data-icon="copy">管理領域にコピー</button>
-              <button id="media-model-move" class="ui-button" type="button" data-i18n="gui_media_catalog_move" disabled data-icon="folder-open">管理領域内で移動</button>
-              <button id="media-model-remove-location" class="ui-button" type="button" data-i18n="gui_media_catalog_remove_location" data-icon="remove-directory-reference">保存先を解除</button>
-              <button id="media-model-refresh" class="ui-button" type="button" data-i18n="gui_media_catalog_refresh" data-icon="refresh">一覧を更新</button>
-              <button id="media-model-remove" class="ui-button" type="button" data-i18n="gui_media_catalog_remove" disabled data-icon="link-disconnect">登録を解除</button>
-            </div>
-            <p id="media-model-status" role="status" aria-live="polite"></p>
           </fieldset>
           <fieldset class="settings-group ui-group" id="generated-images" data-settings-subpage="image">
             <legend data-i18n="gui_generated_image_title">ローカル画像生成</legend>
@@ -1295,6 +1442,10 @@
               <select id="generated-image-list" class="ui-select"></select></div>
             <div id="generated-image-thumbnails" class="generated-image-thumbnails" aria-live="off"></div>
             <img id="generated-image-preview" class="generated-image-preview" alt="" hidden>
+            <details id="generated-image-info" hidden>
+              <summary data-i18n="gui_generated_image_info">PNG生成情報</summary>
+              <pre id="generated-image-info-text"></pre>
+            </details>
             <div class="ui-action-group">
               <button id="generated-image-refresh" class="ui-button" type="button" data-i18n="gui_generated_image_refresh" data-icon="refresh">一覧を更新</button>
               <button id="generated-image-import" class="ui-button" type="button" data-i18n="gui_generated_image_import" data-icon="import">参照PNGを追加</button>
@@ -1369,7 +1520,7 @@
               <div class="ui-field"><label for="video-generation-model" class="ui-label" data-i18n="gui_video_generate_model">動画モデル</label>
                 <select id="video-generation-model" class="ui-select">
                   <option value="">LTX Video 0.9.8</option>
-                  <option value="wan22-ti2v-5b">Wan 2.2 TI2V 5B</option>
+                  <option value="wan22-ti2v-5b" selected>Wan 2.2 TI2V 5B</option>
                   <option value="wan22-a14b">Wan 2.2 A14B</option>
                 </select></div>
               <fieldset id="video-generation-a14b" class="ui-group" hidden>
@@ -1391,19 +1542,19 @@
               <div class="ui-field"><label for="video-generation-prompt" class="ui-label" data-i18n="gui_video_generate_prompt">映像の説明</label>
                 <textarea id="video-generation-prompt" class="ui-textarea" maxlength="4000" rows="4" required></textarea></div>
               <div class="ui-field"><label for="video-generation-negative" class="ui-label" data-i18n="gui_video_generate_negative">避けたい内容</label>
-                <textarea id="video-generation-negative" class="ui-textarea" maxlength="4000" rows="2"></textarea></div>
+                <textarea id="video-generation-negative" class="ui-textarea" maxlength="4000" rows="2">overexposed, oversaturated, blurry, low quality, compression artifacts, banding, flicker, distorted motion, text, watermark</textarea></div>
               <div class="ui-field"><label for="video-generation-width" class="ui-label" data-i18n="gui_generated_image_width">幅</label>
-                <input id="video-generation-width" class="ui-input" type="number" min="256" max="768" step="32" value="512" required></div>
+                <input id="video-generation-width" class="ui-input" type="number" min="256" max="768" step="32" value="768" required></div>
               <div class="ui-field"><label for="video-generation-height" class="ui-label" data-i18n="gui_generated_image_height">高さ</label>
-                <input id="video-generation-height" class="ui-input" type="number" min="256" max="768" step="32" value="320" required></div>
+                <input id="video-generation-height" class="ui-input" type="number" min="256" max="768" step="32" value="512" required></div>
               <div class="ui-field"><label for="video-generation-frames" class="ui-label" data-i18n="gui_video_generate_frames">フレーム数（8n+1）</label>
-                <input id="video-generation-frames" class="ui-input" type="number" min="9" max="97" step="8" value="17" required></div>
+                <input id="video-generation-frames" class="ui-input" type="number" min="9" max="97" step="8" value="33" required></div>
               <div class="ui-field"><label for="video-generation-steps" class="ui-label" data-i18n="gui_video_generate_steps">生成ステップ</label>
-                <input id="video-generation-steps" class="ui-input" type="number" min="4" max="40" value="8" required></div>
+                <input id="video-generation-steps" class="ui-input" type="number" min="4" max="40" value="20" required></div>
               <div class="ui-field"><label for="video-generation-seed" class="ui-label">Seed</label>
                 <input id="video-generation-seed" class="ui-input" type="number" min="0" max="4294967295" value="123" required></div>
               <div class="ui-field"><label for="video-generation-cfg" class="ui-label">CFG</label>
-                <input id="video-generation-cfg" class="ui-input" type="number" min="1" max="10" step="0.1" value="3" required></div>
+                <input id="video-generation-cfg" class="ui-input" type="number" min="1" max="10" step="0.1" value="5" required></div>
               <button id="video-generation-load" class="ui-button" type="button" data-i18n="gui_video_generate_load" data-icon="dialog-file">参照画像一覧を読み込む</button>
               <label class="ui-label"><input id="video-generation-lip-sync" class="ui-input" type="checkbox"> <span data-i18n="gui_video_lip_sync">音声に合わせて口唇同期動画を生成</span></label>
               <div class="ui-field"><label for="video-generation-audio" class="ui-label" data-i18n="gui_video_lip_audio">読み上げ音声</label>
@@ -1826,7 +1977,7 @@
           </fieldset>
         </div>
       </section>
-      <section id="settings-page-model-connection" role="tabpanel" aria-labelledby="settings-tab-model-connection" data-settings-content="model-connection" hidden>
+      <section id="settings-page-model-connection" role="tabpanel" aria-labelledby="settings-tab-model-connection" data-settings-content="model-connection" data-static-group hidden>
         <div class="ui-disclosure" data-static-group data-settings-subpage="connection"><h3>接続方式</h3>
           <div class="ui-field" hidden>
             <label for="config-api-type" class="ui-label">モデルAPI方式</label>
@@ -1916,137 +2067,6 @@
           </div>
         </div>
         <div id="model-settings-details" class="ui-disclosure" data-static-group>
-          <h3 data-settings-subpage="models">LLMモデル管理</h3>
-            <fieldset id="koboldcpp-model-file-selection" class="settings-group ui-group" data-settings-subpage="models">
-              <legend>生成モデル</legend>
-              <fieldset class="settings-group ui-group model-settings-group">
-                <legend>生成モデル</legend>
-                <p id="koboldcpp-model-file-current" data-persistent-status="true" role="status" aria-live="polite">生成モデル未選択</p>
-                <div class="ui-field">
-                  <label class="ui-label" for="koboldcpp-model-file-list" data-i18n="gui_model_file">モデルファイル</label>
-                  <div class="select-file-control">
-                  <select form="model-settings-form" id="koboldcpp-model-file-list" class="ui-select" aria-label="生成モデル"><option value="" class="ui-option">モデル一覧を読み込み中</option></select>
-                  <button id="koboldcpp-model-file-refresh" class="icon-button ui-button" data-icon="refresh-models" type="button" aria-label="生成モデル一覧を更新" data-tooltip="生成モデル一覧を更新"></button>
-                </div>
-                </div>
-                <button id="koboldcpp-model-file-directory-add" class="button-with-icon ui-button" data-icon="folder-add" aria-label="生成モデルの探索ディレクトリを追加" type="button">探索ディレクトリを追加</button>
-                <fieldset class="settings-group ui-group model-directory-group">
-                  <legend>探索ディレクトリ</legend>
-                  <ul class="model-directory-list" data-model-directory-list="main"></ul>
-                </fieldset>
-                <fieldset class="settings-group ui-group">
-                  <legend data-i18n="gui_text_model_acquisition">テキストモデルの推薦と取得</legend>
-                  <div class="ui-stack">
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-purpose" data-i18n="gui_text_model_purpose">用途</label>
-                      <select form="model-settings-form" class="ui-select" id="text-model-purpose">
-                        <option value="general" data-i18n="gui_text_model_general">汎用</option>
-                        <option value="work" data-i18n="gui_text_model_work">作業</option>
-                        <option value="roleplay" data-i18n="gui_text_model_roleplay">ロールプレイ</option>
-                      </select>
-                    </div>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-context" data-i18n="gui_text_model_context">コンテキスト長</label>
-                      <input form="model-settings-form" class="ui-input" id="text-model-context" type="number" min="512" max="1048576" value="4096">
-                    </div>
-                    <div class="ui-inline">
-                      <button class="ui-button" id="text-model-recommend" type="button" data-i18n="gui_text_model_recommend" data-icon="diagnose">資源を確認して推薦</button>
-                    </div>
-                    <p id="text-model-resources" role="status" aria-live="polite"></p>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-gpu" data-i18n="gui_text_model_gpu">GPU 系列</label>
-                      <select form="model-settings-form" class="ui-select" id="text-model-gpu" disabled><option value="" data-i18n="gui_text_model_auto">自動</option></select>
-                    </div>
-                    <label class="ui-label"><input form="model-settings-form" class="ui-input" type="checkbox" id="text-model-gpu-fit" disabled>
-                      <span data-i18n="gui_text_model_gpu_fit">GPU に収まる見込みの候補だけ表示</span></label>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-distribution" data-i18n="gui_text_model_distribution">配布区分</label>
-                      <select form="model-settings-form" class="ui-select" id="text-model-distribution">
-                        <option value="" data-i18n="gui_text_model_all">すべて</option>
-                        <option value="official-upstream" data-i18n="gui_text_model_official_upstream">公式モデル由来</option>
-                        <option value="official" data-i18n="gui_text_model_official">公式配布</option>
-                        <option value="third-party" data-i18n="gui_text_model_third-party">第三者量子化</option>
-                        <option value="derivative" data-i18n="gui_text_model_derivative">派生</option>
-                      </select>
-                    </div>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-family" data-i18n="gui_text_model_family">系列</label>
-                      <select form="model-settings-form" class="ui-select" id="text-model-family"></select>
-                    </div>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-capacity" data-i18n="gui_text_model_file_capacity">ファイル容量の上限</label>
-                      <select form="model-settings-form" class="ui-select" id="text-model-capacity">
-                        <option value="" data-i18n="gui_text_model_all">すべて</option>
-                        <option value="4">4 GiB</option><option value="8">8 GiB</option>
-                        <option value="16">16 GiB</option><option value="32">32 GiB</option><option value="64">64 GiB</option>
-                      </select>
-                    </div>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-catalog" data-i18n="gui_text_model_catalog">モデル候補</label>
-                      <select form="model-settings-form" class="ui-select" id="text-model-catalog"></select>
-                    </div>
-                    <p id="text-model-estimate" role="status" aria-live="polite"></p>
-                    <div class="ui-inline">
-                      <button class="ui-button" id="text-model-catalog-preview" type="button" data-icon="parameters-review" data-i18n="gui_text_model_preview">取得内容を確認</button>
-                    </div>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-repository" data-i18n="gui_text_model_repository">Hugging Face リポジトリ名または URL</label>
-                      <input form="model-settings-form" class="ui-input" id="text-model-repository" type="text" autocomplete="off">
-                    </div>
-                    <div class="ui-field">
-                      <label class="ui-label" for="text-model-file" data-i18n="gui_text_model_file">GGUF ファイル名</label>
-                      <input form="model-settings-form" class="ui-input" id="text-model-file" type="text" autocomplete="off">
-                    </div>
-                    <div class="ui-inline">
-                      <button class="ui-button" id="text-model-preview" type="button" data-icon="parameters-review" data-i18n="gui_text_model_preview">取得内容を確認</button>
-                    </div>
-                    <pre id="text-model-details" class="text-model-details" role="status" aria-live="polite"></pre>
-                    <div class="ui-inline">
-                      <button class="ui-button" id="text-model-page" type="button" data-icon="external-link" data-i18n="gui_text_model_page" disabled>配布元を開く</button>
-                      <button class="ui-button" id="text-model-license" type="button" data-icon="permission-rules" data-i18n="gui_text_model_license" disabled>利用条件を開く</button>
-                      <button class="ui-button" id="text-model-base" type="button" data-icon="branch" data-i18n="gui_text_model_open_base" disabled>派生元を開く</button>
-                    </div>
-                    <label class="ui-label"><input form="model-settings-form" class="ui-input" type="checkbox" id="text-model-unverified"> <span data-i18n="gui_text_model_unverified">公開ハッシュがない場合も取得を許可</span></label>
-                    <div class="ui-inline">
-                      <button class="ui-button" id="text-model-install" type="button" data-icon="download" data-i18n="gui_text_model_install" disabled>モデルを取得</button>
-                      <button class="ui-button" id="text-model-cancel" type="button" data-icon="stop" data-i18n="gui_text_model_cancel" disabled>取得を取消</button>
-                    </div>
-                  </div>
-                </fieldset>
-              </fieldset>
-              <fieldset class="settings-group ui-group model-settings-group">
-                <legend>音声認識モデル</legend>
-                <p id="koboldcpp-transcription-model-current" data-persistent-status="true" role="status" aria-live="polite">音声認識モデル未選択</p>
-                <div class="ui-field">
-                  <label class="ui-label" for="koboldcpp-transcription-model-list" data-i18n="gui_transcription_model">音声認識モデル</label>
-                  <div class="select-file-control">
-                  <select form="model-settings-form" id="koboldcpp-transcription-model-list" class="ui-select" aria-label="音声認識モデル"><option value="" class="ui-option">モデル一覧を読み込み中</option></select>
-                  <button id="koboldcpp-transcription-model-refresh" class="icon-button ui-button" data-icon="transcription-refresh" type="button" aria-label="音声認識モデル一覧を更新" data-tooltip="音声認識モデル一覧を更新"></button>
-                </div>
-                </div>
-                <button id="koboldcpp-transcription-model-directory-add" class="button-with-icon ui-button" data-icon="transcription-folder-add" aria-label="音声認識モデルの探索ディレクトリを追加" type="button">探索ディレクトリを追加</button>
-                <fieldset class="settings-group ui-group model-directory-group">
-                  <legend>探索ディレクトリ</legend>
-                  <ul class="model-directory-list" data-model-directory-list="transcription"></ul>
-                </fieldset>
-              </fieldset>
-              <fieldset class="settings-group ui-group model-settings-group">
-                <legend>Embeddingモデル</legend>
-                <p id="koboldcpp-embedding-model-current" data-persistent-status="true" role="status" aria-live="polite">Embeddingモデル未選択</p>
-                <div class="ui-field">
-                  <label class="ui-label" for="koboldcpp-embedding-model-list" data-i18n="gui_embedding_model">埋め込みモデル</label>
-                  <div class="select-file-control">
-                  <select form="model-settings-form" id="koboldcpp-embedding-model-list" class="ui-select" aria-label="Embeddingモデル"><option value="" class="ui-option">モデル一覧を読み込み中</option></select>
-                  <button id="koboldcpp-embedding-model-refresh" class="icon-button ui-button" data-icon="embedding-refresh" type="button" aria-label="Embeddingモデル一覧を更新" data-tooltip="Embeddingモデル一覧を更新"></button>
-                </div>
-                </div>
-                <button id="koboldcpp-embedding-model-directory-add" class="button-with-icon ui-button" data-icon="embedding-folder-add" aria-label="Embeddingモデルの探索ディレクトリを追加" type="button">探索ディレクトリを追加</button>
-                <fieldset class="settings-group ui-group model-directory-group">
-                  <legend>探索ディレクトリ</legend>
-                  <ul class="model-directory-list" data-model-directory-list="embedding"></ul>
-                </fieldset>
-              </fieldset>
-            </fieldset>
             <fieldset class="settings-group ui-group" data-settings-subpage="runtime">
               <legend>ローカル実行環境</legend>
               <div class="ui-field">
@@ -2217,7 +2237,6 @@
             <label for="config-workflow-max-roles" class="ui-label">ワークフローの最大ロール数</label><input id="config-workflow-max-roles" data-config-path="workflow_settings.max_workflow_roles" type="number" min="1" step="1" class="ui-input"/></div>
         </div>
         <div id="model-generation-settings-details" class="ui-disclosure" data-static-group>
-          <h3>生成設定</h3>
           <div class="ui-field" data-settings-subpage="diagnostics">
             <label for="model-diagnostic-objective" class="ui-label" data-i18n="workspace_diagnostic_objective">設定診断の目的</label>
             <select id="model-diagnostic-objective" class="ui-select">
@@ -2323,7 +2342,6 @@
       </section>
       <section id="settings-page-mcp" role="tabpanel" aria-labelledby="settings-tab-mcp" data-settings-content="mcp" hidden>
         <div id="mcp-settings-details" class="ui-disclosure" data-static-group>
-          <h3>MCPサーバー連携</h3>
           <p>保存したMCPサーバーへ一覧取得・resource読取・ツール実行を行います。外部から取得した内容は未検証データとして表示し、挿入操作まで会話へ渡しません。</p>
           <form id="mcp-settings-form">
             <div class="ui-disclosure" data-static-group><h3>詳細編集</h3><div class="ui-field">
@@ -2432,7 +2450,6 @@
       </section>
       <section id="settings-page-command-policy" role="tabpanel" aria-labelledby="settings-tab-command-policy" data-settings-content="command-policy" hidden>
         <div id="command-policy-details" class="ui-disclosure" data-static-group>
-          <h3>グローバルなコマンド許可規則</h3>
           <p>実行を許可するファイルと引数を設定します。規則を変更すると、各セッションで再承認が必要です。</p>
           <form id="command-policy-form">
             <div id="command-policy-rules" class="ui-stack"></div>
@@ -2451,7 +2468,6 @@
         </div>
       </section>
       <section id="settings-page-lan-web" role="tabpanel" aria-labelledby="settings-tab-lan-web" data-settings-content="lan-web" hidden>
-        <h3>Webアクセス</h3>
         <p>LAN公開にはHTTPS、許可IP、端末認証を使用します。登録端末は初期状態では閲覧専用です。</p>
         <div class="ui-stack">
           <label class="ui-field">待受アダプター<select id="lan-web-address" class="ui-select"></select></label>
@@ -2493,7 +2509,6 @@
       </section>
       <section id="settings-page-openapi" role="tabpanel" aria-labelledby="settings-tab-openapi" data-settings-content="openapi" hidden>
         <div id="openapi-settings-details" class="ui-disclosure" data-static-group>
-          <h3>OpenAPI連携</h3>
           <p>登録済みのOpenAPI 3.0／3.1仕様から操作を選びます。要求内容を確認して実行してください。応答は未検証データとして表示します。</p>
           <form id="openapi-settings-form">
             <div class="ui-disclosure" data-static-group><h3>詳細編集</h3><div class="ui-field">
@@ -2539,7 +2554,6 @@
       </section>
       <section id="settings-page-web-search" role="tabpanel" aria-labelledby="settings-tab-web-search" data-settings-content="web-search" hidden>
         <div id="web-search-settings-details" class="ui-disclosure" data-static-group>
-          <h3>Web検索設定</h3>
           <form id="web-search-settings-form">
             <label class="ui-label"><input id="web-search-enabled" type="checkbox" class="ui-input"> Web検索を有効にする</label>
             <div class="ui-field">
@@ -2557,6 +2571,48 @@
       </div>
       </div>
       </div>
+      <dialog id="local-model-import-dialog" class="ui-dialog" aria-labelledby="local-model-import-title">
+        <h2 id="local-model-import-title">ローカルモデルをコピー</h2>
+        <form id="local-model-import-form">
+        <p>元ファイルを保持して、用途別のモデル保存先へコピーします。分割GGUFは対象外です。</p>
+        <div class="ui-field">
+          <label for="local-model-import-kind" class="ui-label">モデルの用途</label>
+          <select id="local-model-import-kind" class="ui-select">
+            <option value="" disabled hidden data-i18n="gui_local_model_select_kind">用途を選択してください</option>
+            <option value="main">生成モデル</option><option value="projector">Projector</option>
+            <option value="llm-lora">言語LoRA</option><option value="embedding">Embedding</option>
+            <option value="transcription">音声認識</option><option value="image-checkpoint">画像モデル</option>
+            <option value="image-diffusion">画像拡散モデル</option><option value="image-lora">画像LoRA</option>
+            <option value="controlnet">ControlNet</option><option value="detector">検出モデル</option>
+            <option value="upscale">超解像モデル</option><option value="background-removal">背景除去</option>
+            <option value="video-checkpoint">動画モデル</option><option value="video-diffusion">動画拡散モデル</option>
+            <option value="video-lora">動画LoRA</option><option value="encoder">テキストエンコーダー</option>
+            <option value="vae">VAE</option>
+          </select>
+        </div>
+        <button id="local-model-import-choose" type="button" class="ui-button">モデルファイルを選択</button>
+        <pre id="local-model-import-preview" class="ui-textarea" hidden></pre>
+        <fieldset id="local-model-import-metadata" class="ui-group" hidden>
+          <legend>メディアモデルの登録情報</legend>
+          <label class="ui-field">名前<input id="local-model-import-name" class="ui-input" maxlength="160" required></label>
+          <label class="ui-field"><span data-i18n="gui_media_catalog_version_optional">版（任意）</span><input id="local-model-import-version" class="ui-input" maxlength="160"></label>
+          <label class="ui-field"><span data-i18n="gui_media_catalog_license_optional">ライセンス情報（任意）</span><input id="local-model-import-license" class="ui-input" maxlength="160" aria-describedby="local-model-import-license-hint"></label>
+          <small id="local-model-import-license-hint" data-i18n="gui_media_catalog_license_hint">ライセンス名や参照先を入力できます。不明な場合は空欄にしてください。</small>
+          <label class="ui-field">RAM (GiB)<input id="local-model-import-ram" class="ui-input" type="number" min="0" max="1024" step="0.25"></label>
+          <label class="ui-field">VRAM (GiB)<input id="local-model-import-vram" class="ui-input" type="number" min="0" max="1024" step="0.25"></label>
+          <small data-i18n="gui_media_catalog_memory_hint">空欄の場合はファイル容量から概算します。実行時にも空き容量を確認します。</small>
+        </fieldset>
+        <p id="local-model-import-status" role="status" aria-live="polite"></p>
+        <div class="progress-display">
+          <progress id="local-model-import-progress" aria-label="コピーの進捗" hidden></progress>
+          <span id="local-model-import-percent" class="progress-percent" hidden></span>
+        </div>
+        <div class="dialog-actions">
+          <button id="local-model-import-cancel" type="button" class="ui-button">閉じる</button>
+          <button id="local-model-import-copy" type="submit" class="ui-button" disabled>コピーを実行</button>
+        </div>
+        </form>
+      </dialog>
       <dialog id="command-approval-dialog" aria-labelledby="command-approval-title" class="settings-group ui-dialog">
         <section id="command-approval-section" aria-labelledby="command-approval-title">
           <div class="ui-dialog-header">

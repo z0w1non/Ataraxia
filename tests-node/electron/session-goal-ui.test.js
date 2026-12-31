@@ -53,7 +53,7 @@ test('遅れて届く close は再表示中または再表示済みの目標を�
 
 test('目標結果は完了と停止理由を表示し未知の状態を通知しない', () => {
   assert.equal(formatSessionGoalResult({ status: 'complete' }), '目標達成');
-  assert.equal(formatSessionGoalResult({ status: 'paused', reason: 'no_progress_limit' }), '一時停止 · 進捗なしの上限');
+  assert.equal(formatSessionGoalResult({ status: 'paused', reason: 'no_progress_limit' }), '一時停止（進捗なしの上限）');
   assert.equal(formatSessionGoalResult({ status: 'invalid' }), '');
 });
 

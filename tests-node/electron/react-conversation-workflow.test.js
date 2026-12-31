@@ -23,7 +23,7 @@ test('承認前の変更確認は開始行と期限を表示する', () => {
     titleId: 'review', translate: String, close() {}, expiresAt: 2000, locale: 'ja-JP',
   }));
   assert.match(html, /開始行 3/u);
-  assert.match(html, /開始行 3 → 4 · \+2 \/ −1/u);
+  assert.match(html, /開始行 3 → 4（\+2 \/ −1）/u);
   assert.match(html, /確認期限/u);
 });
 

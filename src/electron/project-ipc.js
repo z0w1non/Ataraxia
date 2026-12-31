@@ -175,6 +175,7 @@ const webSearchChannel = 'ataraxia:web:search';
 const webReadPageChannel = 'ataraxia:web:read-page';
 const pickWorkspaceMediaChannel = 'ataraxia:media:pick-workspace-file';
 const conversationMediaPreviewChannel = 'ataraxia:conversation:media-preview';
+const conversationImageReferenceChannel = 'ataraxia:conversation:image-reference';
 const captionImageChannel = 'ataraxia:media:caption-image';
 const processAttachmentMediaChannel = 'ataraxia:media:process-attachment';
 const transcribeAudioChannel = 'ataraxia:media:transcribe-audio';
@@ -189,7 +190,7 @@ const koboldCppProcessStopChannel = 'ataraxia:models:stop-koboldcpp';
 const koboldCppProcessStatusChannel = 'ataraxia:models:koboldcpp-status';
 const openLogDirectoryChannel = 'ataraxia:diagnostics:open-log-directory';
 
-export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, configurationChangeApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, llamaCppApplication, openLogDirectory, openDataDirectory, openRelatedDirectory, getMainWindow, onWorkflowFailure = () => {} }) {
+export function registerProjectIpc({ importConversationImage = null, ipcMain, ragSettingsApplication, conversationReferenceBackground, workspaceIndexManagement, application, restartApplication = () => {}, sessionApplication, sessionSearchApplication, relatedConversationSearchApplication, sessionSummaryApplication, sessionSnapshotManagementApplication, modelSettingsApplication, modelParameterPresetApplication, sessionModelParameterPresetApplication, externalModelParameterPresetImportFileAdapter, guiThemeApplication, configurationSettings, configurationSettingReferenceApplication, configurationChangeApplication, getInterfaceLocale, coreWorkflowPreference = { get: async () => true, set: async (value) => value }, conversationApplication, messageTokenCountApplication, responseCandidateSelectionApplication, workspaceArtifactPreviewApplication, modelComparisonSaveApplication, conversationExportApplication, conversationImportApplication, conversationImportFileAdapter, promptComponentImportApplication, promptVersionApplication, promptPresetImportFileAdapter, mstyPromptImportApplication, mstyPromptLibraryFileAdapter, knowledgeNoteImportApplication, personalMemoryApplication, structuredStateApplication, agentProfileApplication, agentProfileImportApplication, agentProfileImportFileAdapter, clipboard, conversationWorkflowApplication, responseRefinementApplication, messageTranslationApplication, promptAutocompleteApplication, followUpSuggestionsApplication, temporaryChatApplication, commandPolicyApplication, mcpServerApplication, mcpCredentialVault, mcpOAuthTransactionApplication, mcpOAuthCredentialApplication, openApiApplication, openApiCredentialVault, webResearchApplication, mediaToolsApplication, workspaceMediaFilePort, workspaceReferenceFilePort, conversationAttachmentFilePort, getAttachmentMediaLimits, resolveWorkspace, sessionExecutionStore, koboldcppBuildSelectionApplication, koboldcppReleaseApplication, koboldcppProcessApplication, llamaCppApplication, openLogDirectory, openDataDirectory, openRelatedDirectory, getMainWindow, onWorkflowFailure = () => {} }) {
   if (typeof ipcMain?.handle !== 'function' || typeof ipcMain?.removeHandler !== 'function'
       || typeof coreWorkflowPreference?.get !== 'function' || typeof coreWorkflowPreference?.set !== 'function'
       || typeof application?.listProjects !== 'function'
@@ -327,6 +328,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
   const activeSessionSummaryGenerations = new Map();
   const activeRelatedConversationSearches = new Map();
   const activeConversationWorkflows = new Map();
+  const activeMediaJobs = new Map();
   function removeExpiredConversationImports() {
     const cutoff = Date.now() - 5 * 60_000;
     for (const [token, pending] of pendingConversationImports) {
@@ -458,6 +460,18 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
           resolveWorkspace, readSelected: (options) => workspaceMediaFilePort.readSelected(options),
         });
       });
+      if (typeof importConversationImage === 'function') {
+        ipcMain.handle(conversationImageReferenceChannel, async (event, projectName, sessionId, entryId, index) => {
+          assertTrustedSender(event);
+          const result = await readConversationMediaPreview({ projectName, sessionId, entryId, index }, {
+            getConversation: (project, session) => conversationApplication.getConversation(project, session),
+            getExecutionData: (project, session) => sessionExecutionStore.getExecutionData(project, session),
+            resolveWorkspace, readSelected: options => workspaceMediaFilePort.readSelected(options),
+          });
+          if (result.kind !== 'image') throw new TypeError('An image attachment is required.');
+          return importConversationImage(Buffer.from(result.base64, 'base64'));
+        });
+      }
     }
   }
   if (koboldcppBuildSelectionApplication) {
@@ -1070,10 +1084,17 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       throw Object.assign(new TypeError('Invalid or duplicate workflow operation ID.'), { code: 'WORKFLOW_OPERATION_INVALID' });
     }
     const controller = operationId === undefined ? undefined : new AbortController();
+    const mediaJobs = new Map();
+    if (controller) activeMediaJobs.set(operationId, { sender: event.sender.id, jobs: mediaJobs });
     if (controller) activeConversationWorkflows.set(operationId, controller);
     try {
       const result = await conversationWorkflowApplication({ projectName, sessionId, request,
       ...(controller ? { signal: controller.signal } : {}),
+      ...(controller ? { mediaSignalFor: index => {
+        if (!Number.isSafeInteger(index) || index < 0 || index >= 64) throw new TypeError('Invalid media job index.');
+        if (!mediaJobs.has(index)) mediaJobs.set(index, new AbortController());
+        return AbortSignal.any([controller.signal, mediaJobs.get(index).signal]);
+      } } : {}),
         ...(retryRequest === undefined ? {} : { retryRequest }),
       ...(clarificationResponse === undefined ? {} : { resume: true, clarificationResponse }),
       ...(requestParameters === undefined ? {} : { requestParameters }),
@@ -1097,7 +1118,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       return reportFailure(error);
     }
     finally {
-      if (controller) activeConversationWorkflows.delete(operationId);
+      if (controller) { activeConversationWorkflows.delete(operationId); activeMediaJobs.delete(operationId); }
     }
   });
   ipcMain.handle(stopConversationWorkflowChannel, async (event, operationId) => {
@@ -1105,6 +1126,14 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     const controller = activeConversationWorkflows.get(operationId);
     if (!controller || controller.signal.aborted) return false;
     controller.abort(new DOMException('Workflow stopped by user.', 'AbortError'));
+    return true;
+  });
+  ipcMain.handle('ataraxia:conversation:cancel-media-job', (event, operationId, index) => {
+    assertTrustedSender(event);
+    const operation = activeMediaJobs.get(operationId);
+    const job = operation?.sender === event.sender.id ? operation.jobs.get(index) : undefined;
+    if (!job || job.signal.aborted) return false;
+    job.abort();
     return true;
   });
   if (conversationAttachmentFilePort) {
@@ -1551,6 +1580,7 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
     if (mediaToolsApplication) for (const channel of [pickWorkspaceMediaChannel, captionImageChannel, transcribeAudioChannel]) ipcMain.removeHandler(channel);
     if (mediaToolsApplication?.processAttachment) ipcMain.removeHandler(processAttachmentMediaChannel);
     if (typeof workspaceMediaFilePort?.readSelected === 'function') ipcMain.removeHandler(conversationMediaPreviewChannel);
+    if (typeof workspaceMediaFilePort?.readSelected === 'function' && typeof importConversationImage === 'function') ipcMain.removeHandler(conversationImageReferenceChannel);
     if (koboldcppBuildSelectionApplication) ipcMain.removeHandler(selectKoboldCppBuildChannel);
     if (koboldcppReleaseApplication) ipcMain.removeHandler(installKoboldCppChannel);
     if (koboldcppProcessApplication) {
@@ -1663,6 +1693,8 @@ export function registerProjectIpc({ ipcMain, ragSettingsApplication, conversati
       controller.abort(new DOMException('Application window closed.', 'AbortError'));
     }
     activeConversationWorkflows.clear();
+    activeMediaJobs.clear();
+    ipcMain.removeHandler('ataraxia:conversation:cancel-media-job');
     ipcMain.removeHandler(stopConversationWorkflowChannel);
   if (workspaceReferenceFilePort) ipcMain.removeHandler(pickWorkspaceReferenceChannel);
   if (conversationAttachmentFilePort) ipcMain.removeHandler(pickConversationAttachmentsChannel);

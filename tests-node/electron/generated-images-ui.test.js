@@ -82,7 +82,7 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   const sceneRequest = ui.sceneRequest('scene');
   assert.equal(sceneRequest.prompt, 'scene'); assert.equal(sceneRequest.parentId, null); assert.equal(sceneRequest.count, 1);
   await e('form').listeners.get('submit')({ preventDefault() {} });
-  assert.equal(submitted.parentId, record.id); assert.equal(submitted.width, 64); assert.equal(submitted.count, 1);
+  assert.equal(submitted.parentId, null); assert.equal(submitted.width, 64); assert.equal(submitted.count, 1);
   e('priority').value = '12';
   assert.equal(e('preview').hidden, false);
   e('lora').value = 'sample-lora'; e('lora-strength').value = '0.7';
@@ -128,6 +128,16 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   assert.equal(e('list').value, imported.id); assert.equal(e('reuse').disabled, true);
   await e('favorite').listeners.get('click')();
   assert.equal(saved.find(item => item.id === imported.id).favorite, true);
+  saved = saved.map(item => item.id === imported.id ? { ...item, embeddedGenerationInfo: {
+    basic: { prompt: '外部の風景', negative: 'ぼけ', width: 64, height: 64, steps: 12, cfg: 5, seed: 42,
+      sampling: { sampler: 'euler', scheduler: 'karras' } },
+  } } : item);
+  await e('refresh').listeners.get('click')();
+  e('list').value = imported.id; await e('list').listeners.get('change')();
+  e('reuse').listeners.get('click')();
+  assert.equal(e('prompt').value, '外部の風景');
+  await e('form').listeners.get('submit')({ preventDefault() {} });
+  assert.deepEqual(submitted.sampling, { sampler: 'euler', scheduler: 'karras' });
   e('favorites').checked = true; await e('favorites').listeners.get('change')();
   assert.equal(e('list').value, imported.id);
   e('search').value = 'no match'; await e('search').listeners.get('input')();

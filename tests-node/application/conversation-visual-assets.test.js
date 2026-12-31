@@ -28,6 +28,29 @@ const context = { request: '背景とキャラクターの立ち絵を生成し�
 const items = [{ kind: 'background', name: '港', prompt: 'A harbor at dawn' },
   { kind: 'character', name: 'アオ', prompt: 'Full body character', description: '船員' }];
 
+test('画像生成の容量不足は観測した原因を進捗へ通知する', async () => {
+  const { apply } = fixture([{ kind: 'image', name: '空', prompt: 'sky' }], { generate: async () => {
+    throw Object.assign(Error('capacity'), { code: 'MEDIA_CAPACITY_UNAVAILABLE',
+      assessment: { checks: [{ kind: 'shared_storage', status: 'insufficient' }] } });
+  } });
+  const events = [];
+  await apply({ ...context, onProgress: event => events.push(event) });
+  assert.equal(events.at(-1).reason, 'storage');
+});
+
+test('個別取消は他の画像生成を継続し各結果を通知する', async () => {
+  const { calls, apply } = fixture([{ kind: 'image', name: '空', prompt: 'sky' }, { kind: 'image', name: '海', prompt: 'sea' }]);
+  const cancelled = new AbortController();
+  cancelled.abort();
+  const events = [];
+  const result = await apply({ ...context, mediaSignalFor: index => index === 0 ? cancelled.signal : undefined,
+    onProgress: event => events.push(event) });
+  assert.deepEqual(result.map(item => item.status), ['cancelled', 'generated']);
+  assert.equal(calls.filter(([kind]) => kind === 'generate').length, 1);
+  assert.ok(events.some(event => event.current === 1 && event.status === 'cancelled'));
+  assert.ok(events.some(event => event.current === 2 && event.status === 'complete' && event.reference));
+});
+
 test('自然文の姿勢依頼を骨格画像と ControlNet の生成条件へ渡す', async () => {
   const people = [{ neck: [0.5, 0.25], rightShoulder: [0.4, 0.3], rightElbow: [0.3, 0.2] }];
   const control = { modelId: 'controlnet-openpose-sdxl', people, strength: 0.7, start: 0.1, end: 0.8 };
@@ -61,6 +84,41 @@ test('意図判定は依頼文をそのまま使用し不正な応答を拒否�
     return { choices: [{ message: { content: '{"generate":true,"requiresControl":true,"backgroundScopes":["session"]}' } }] };
   } });
   assert.equal((await classify('椅子に座り腕を組む人を描いて')).requiresControl, true);
+});
+
+test('構造化応答は思考を無効にし、打ち切りを有限回だけ再試行する', async () => {
+  const calls = [];
+  const classify = createVisualIntentClassifier({ getConfig: () => ({}), complete: async (_, request) => {
+    calls.push(request);
+    return calls.length === 1 ? { choices: [{ finish_reason: 'length', message: { content: '' } }] }
+      : { choices: [{ finish_reason: 'stop', message: { content: '{"generate":true,"requiresControl":false,"backgroundScopes":[]}' } }] };
+  } });
+  assert.equal((await classify('画像を生成')).generate, true);
+  assert.deepEqual(calls.map(call => call.max_tokens), [1024, 4096]);
+  assert.ok(calls.every(call => call.chat_template_kwargs.enable_thinking === false && call.reasoning_effort === 'none'));
+  let attempts = 0;
+  const failed = createVisualIntentClassifier({ getConfig: () => ({}), complete: async () => {
+    attempts++; return { choices: [{ finish_reason: 'length', message: { content: '{}' } }] };
+  } });
+  await assert.rejects(failed('画像を生成'), { code: 'VISUAL_RESPONSE_INCOMPLETE' });
+  assert.equal(attempts, 2);
+});
+
+test('通常画像の表示名が省略された場合は既定名を補う', async () => {
+  const plan = createVisualAssetPlanner({ getConfig: () => ({}), complete: async () => ({
+    choices: [{ message: { content: '{"onlyVisual":true,"items":[{"kind":"image","prompt":"blue sky"}]}' } }]
+  }) });
+  const result = await plan('空を描いて', []);
+  assert.equal(result.items[0].name, '生成画像');
+  assert.equal(result.items[0].prompt, 'blue sky');
+});
+
+test('背景設定を依頼していない場合は背景を変更しない', async () => {
+  const { apply, calls } = fixture([{ kind: 'background', name: '港', prompt: 'harbor' }], {
+    classify: async () => ({ generate: true, requiresControl: false, backgroundScopes: [] })
+  });
+  await assert.rejects(apply({ ...context, request: '港の画像を描いて' }));
+  assert.deepEqual(calls, []);
 });
 
 test('背景と立ち絵を順に生成し、検証後に設定とプロフィールへ反映する', async () => {

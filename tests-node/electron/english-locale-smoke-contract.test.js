@@ -145,9 +145,10 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.match(main, /sessionActionsAccessibleName\s*=\s*refreshedSessionActionsTrigger\?\.getAttribute\('aria-label'\)/u);
   assert.match(main, /accessibleNames\.sessionActions\s*===\s*localizedSmokeText\.moreActions\.replace\('\{0\}', currentSessionTitle\)/u);
   assert.match(main, /accessibleNames\.archivedSessions\s*===\s*localizedSmokeText\.archivedSessions\.replace\('\{0\}', projectName\)/u);
-  assert.ok(main.includes("!/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)"));
+  assert.ok(main.includes("accessibleNames.session?.startsWith(currentSessionTitle)"),
+    '利用者のセッション名は言語にかかわらず保持してください');
   assert.match(main, /classificationChoices\.status/u);
-  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(statusControl, 'in_progress'\)/u,
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(statusControl, statusControl\.value === 'in_progress' \? 'waiting' : 'in_progress'\)/u,
     '英語locale画面で状態selectを操作してください');
   assert.match(main, /classificationSaveStatus\s*===\s*expectedUiText\['gui_session_state_saved'\]/u,
     '英語locale画面の状態変更結果を確認してください');
@@ -161,7 +162,7 @@ test('GUI smoke boots a synthetic English user profile and exercises rendered lo
   assert.ok(main.includes("let currentSessionSelect = await waitFor(() => [...document.querySelectorAll('#project-list [data-session-select]')]")
     && main.includes('element.dataset.sessionId === localeSessionId'),
     'タグ保存によるSession行の再描画後は同じSession IDの現行DOMを取り直してください');
-  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(priorityControl, 'high'\)/u,
+  assert.match(main, /window\.__ataraxiaGuiSmokeSetValue\(priorityControl, priorityControl\.value === 'high' \? 'low' : 'high'\)/u,
     '英語locale画面で優先度selectを操作してください');
   assert.match(main, /prioritySaveStatus\s*===\s*expectedUiText\['gui_session_priority_saved_text'\]/u,
     '英語locale画面の優先度変更結果を確認してください');

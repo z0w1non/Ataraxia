@@ -14,7 +14,7 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
     const trusted = curated.map(model => {
       const entry = stored.find(item => item.id === model.id);
       if (entry && entry.sha256 !== model.sha256) throw new Error('Conflicting curated model ID.');
-      return { ...structuredClone(model), locations: entry?.locations ?? [],
+      return { ...structuredClone(model), locations: entry?.locations ?? [], ...(entry?.measurements ? { measurements: entry.measurements } : {}),
         ...(entry?.last_used ? { last_used: entry.last_used } : {}) };
     });
     return [...stored.filter(model => !isCurated(model.id)), ...trusted];
@@ -38,7 +38,10 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
       const available = [];
       for (const raw of models) {
         const model = validateMediaModel(raw), locations = [];
-        for (const location of model.locations) {
+        const relevant = model.capabilities.includes(request.capability) && model.platforms.includes(request.platform)
+          && request.backends.includes(model.backend) && (request.modelId === undefined || model.id === request.modelId);
+        // 選択に参加しないモデルの大容量ファイルは読み込まない。
+        for (const location of relevant ? model.locations : []) {
           const observed = await files.inspect(location.ref);
           if (observed?.sha256 === model.sha256 && observed.bytes === model.bytes) locations.push({ ...location, owned: observed.owned === true });
         }
@@ -70,6 +73,17 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
       });
       return change(models => registerMediaModel(models, { ...metadata, sha256: observed.sha256, bytes: observed.bytes,
         locations: [{ ref: observed.ref, owned: observed.owned === true }] }));
+    },
+    async recordMeasurement(id, measurement) {
+      await allowed('measure', { id });
+      return change(models => {
+        let model = models.find(item => item.id === id);
+        if (!model && isCurated(id)) { model = structuredClone(curated.find(item => item.id === id)); models.push(model); }
+        if (!model) throw new Error('Model is unknown.');
+        const next = { ...model, measurements: [...(model.measurements ?? []), measurement].slice(-100) };
+        Object.assign(model, validateMediaModel(next));
+        return { models };
+      });
     },
     async removeLocation(id, ref, { deleteFile = false } = {}) {
       await allowed(deleteFile ? 'delete' : 'unregister', { id, ref });

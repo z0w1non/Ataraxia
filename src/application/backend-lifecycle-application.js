@@ -6,9 +6,10 @@ const failure = (code) => Object.assign(new Error(code), { code });
 // Port: inspect, reserveEndpoint, releaseEndpoint, launch, waitReady, stop, onExit, probe.
 // launch は失敗時にプロセスを残さず、stop は渡された所有ハンドルだけを操作する。
 // reserveEndpoint は競合しない予約を返し、launch はその予約を引き継ぐ。
-export function createBackendLifecycleApplication({ entries, authorize, timeoutMs = 30_000 } = {}) {
+export function createBackendLifecycleApplication({ entries, authorize, timeoutMs = 30_000, inspectionTimeoutMs = timeoutMs } = {}) {
   if (!Array.isArray(entries) || typeof authorize !== 'function'
-      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new TypeError('Invalid backend lifecycle ports.');
+      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1
+      || !Number.isSafeInteger(inspectionTimeoutMs) || inspectionTimeoutMs < 1) throw new TypeError('Invalid backend lifecycle ports.');
   const backends = new Map();
   for (const { descriptor: raw, port, service } of entries) {
     const descriptor = validateBackendDescriptor(raw);
@@ -53,14 +54,14 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
   };
   const resetGenerations = (entry) => { entry.generations = 0; entry.generationEpoch++; };
   // 中断を無視するポートがあっても呼び出し元を無期限に待たせない。
-  const bounded = async (operation, controller, externalSignal) => {
+  const bounded = async (operation, controller, externalSignal, limit = timeoutMs) => {
     const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal;
     if (signal.aborted) throw failure('BACKEND_CANCELLED');
     let timer, abort;
     const interrupted = new Promise((_, reject) => {
       abort = () => reject(failure('BACKEND_CANCELLED'));
       signal.addEventListener('abort', abort, { once: true });
-      timer = setTimeout(() => { reject(failure('BACKEND_TIMEOUT')); controller.abort(); }, timeoutMs);
+      timer = setTimeout(() => { reject(failure('BACKEND_TIMEOUT')); controller.abort(); }, limit);
     });
     try { return await Promise.race([Promise.resolve().then(() => operation(signal)), interrupted]); }
     finally { clearTimeout(timer); signal.removeEventListener('abort', abort); }
@@ -75,7 +76,8 @@ export function createBackendLifecycleApplication({ entries, authorize, timeoutM
     if (typeof unsubscribe === 'function') unsubscribe();
   };
   const inspect = async (entry, externalSignal) => {
-    const result = await bounded((signal) => (entry.service ?? entry.port).inspect(entry.descriptor, { signal }), new AbortController(), externalSignal);
+    const result = await bounded((signal) => (entry.service ?? entry.port).inspect(entry.descriptor, { signal }),
+      new AbortController(), externalSignal, inspectionTimeoutMs);
     const inspected = validateBackendInspection(result);
     entry.condition = inspected.condition;
     entry.metadata = { ...(inspected.version !== undefined ? { version: inspected.version } : {}),

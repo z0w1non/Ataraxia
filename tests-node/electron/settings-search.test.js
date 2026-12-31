@@ -510,7 +510,7 @@ test('設定関連のElectron smokeは設定画面を開いてから操作する
 test('8つの実設定見出しはそれぞれ対応する検索グループへ解決される', () => {
   const expected = {
     'display-settings-details': 'general',
-    'model-settings-details': 'model',
+    'model-management-details': 'model',
     'model-generation-settings-details': 'generation',
     'model-profile-manager': 'model-profile',
     'mcp-settings-details': 'tools',
@@ -520,6 +520,14 @@ test('8つの実設定見出しはそれぞれ対応する検索グループへ�
   };
   const summaries = Object.fromEntries([...settingsHtml.matchAll(/<div id="([^"]+)"[^>]*>\s*<h3\b[^>]*>([\s\S]*?)<\/h3>/gu)]
     .map(([, id, label]) => [id, label.replace(/<[^>]+>/gu, '').trim()]));
+  // 内容見出しへ移した名称はタブの表示名を使用する。
+  const tabTitles = { 'display-settings-details': 'display', 'model-generation-settings-details': 'generation',
+    'mcp-settings-details': 'mcp', 'command-policy-details': 'command-policy',
+    'openapi-settings-details': 'openapi', 'web-search-settings-details': 'web-search' };
+  for (const [id, tab] of Object.entries(tabTitles)) {
+    const match = settingsHtml.match(new RegExp('<button id="settings-tab-' + tab + '"[^>]*>([^<]+)</button>', 'u'));
+    if (match) summaries[id] = match[1].trim();
+  }
   for (const [id, group] of Object.entries(expected)) {
     assert.ok(summaries[id], `${id}の検索対象見出しが存在してください`);
     assert.equal(resolveSettingsSearchGroup(summaries[id]), group, summaries[id]);

@@ -1,4 +1,4 @@
-import { validateLtxVideoRequest } from '../domain/comfy-video-workflow.js';
+import { validateLtxVideoRequest, videoGenerationPreset, videoGenerationNegative } from '../domain/comfy-video-workflow.js';
 import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
 import { connectAdditionalLoras } from './additional-loras-ui.js';
 import { connectWanA14b } from './wan-a14b-ui.js';
@@ -50,9 +50,9 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
   const reuse = document.querySelector('#video-generation-reuse');
   const jobList = document.querySelector('#video-generation-jobs');
   const retry = document.querySelector('#video-generation-retry');
-  let jobs = new Map(), jobRevision = 0, jobPoll = null, pollingJobs = false;
+  let jobs = new Map(), jobRevision = 0, jobPoll = null, pollingJobs = false, preferredJob = null;
   const images = new Map(), videos = new Map(), audios = new Map(), recipes = new Map(), transforms = new Map(), sources = new Map(), lipSyncRecipes = new Set();
-  let busy = false, disposed = false;
+  let busy = false, disposed = false, previousModel = model?.value ?? '';
   const a14b = connectWanA14b({ document, format, onChange: () => update() });
   const loraSelect = document.querySelector('#video-generation-lora');
   const loras = connectAdditionalLoras({ document, primary: loraSelect,
@@ -107,7 +107,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
     const revision = ++jobRevision;
     const records = await api.jobs();
     if (disposed || revision !== jobRevision) return;
-    const selected = jobList.value;
+    const selected = preferredJob ?? jobList.value;
     jobs = new Map(records.map(job => [job.id, job]));
     jobList.replaceChildren(...records.map(job => {
       const option = document.createElement('option'); option.value = job.id;
@@ -119,7 +119,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
         timing && format('gui_generated_job_elapsed') + ' ' + timing.elapsed + ' s',
         timing?.remaining != null && format('gui_generated_job_remaining') + ' ' + timing.remaining + ' s'].filter(Boolean).join(' / '); return option;
     }));
-    if (jobs.has(selected)) jobList.value = selected;
+    if (jobs.has(selected)) { jobList.value = selected; preferredJob = null; }
     const pending = records.some(job => ['queued', 'running', 'cancelling'].includes(job.status));
     if (pending && jobPoll === null) jobPoll = scheduleInterval(async () => {
       if (pollingJobs || disposed) return;
@@ -201,6 +201,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
       originSession: getOriginSession() };
     const queued = typeof api.enqueue === 'function';
     const result = await (queued ? api.enqueue(payload) : api.run(payload));
+    if (queued && result?.id) preferredJob = result.id;
     elements.status.textContent = format(result ? (queued ? 'gui_generated_job_queued' : 'gui_video_generate_saved') : 'gui_generated_image_cancelled');
   });
   const submit = event => { event.preventDefault(); return run(); };
@@ -212,6 +213,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
   const retryJob = perform(async () => {
     const queued = typeof api.retryQueued === 'function';
     const result = await (queued ? api.retryQueued(jobList.value) : api.retry(jobList.value));
+    if (queued && result?.id) preferredJob = result.id;
     elements.status.textContent = format(result ? (queued ? 'gui_generated_job_queued' : 'gui_video_generate_saved') : 'gui_generated_image_cancelled');
   });
   const restore = () => {
@@ -219,6 +221,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
     if (busy || !settings) return;
     for (const key of ['prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg']) elements[key].value = String(settings[key]);
     if (model) model.value = settings.modelId ?? '';
+    previousModel = model?.value ?? '';
     a14b?.set(settings.wanA14b);
     loras?.set(settings.loras ?? []);
     const transform = transforms.get(id), original = sources.get(id) ?? {};
@@ -248,6 +251,14 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
     update();
   };
   const onModel = () => {
+    const previous = videoGenerationPreset(previousModel), next = videoGenerationPreset(model?.value);
+    if (Object.keys(previous).every(key => elements[key].value === String(previous[key]))) {
+      for (const [key, value] of Object.entries(next)) elements[key].value = String(value);
+    }
+    if (elements.negative.value === videoGenerationNegative(previousModel)) {
+      elements.negative.value = videoGenerationNegative(model?.value);
+    }
+    previousModel = model?.value ?? '';
     if (['wan22-ti2v-5b', 'wan22-a14b'].includes(model?.value)) {
       elements.transform.checked = false; elements['lip-sync'].checked = false; elements['end-image'].value = '';
     }

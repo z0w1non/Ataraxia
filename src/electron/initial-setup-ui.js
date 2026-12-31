@@ -4,6 +4,7 @@ import { runSetupSelection } from '../application/initial-setup.js';
 import { requiredSetupLibraries, setupLibraries, requiredSetupModelFile, requiredSetupModelIndex } from '../domain/required-setup-items.js';
 import { curatedTextModels } from '../domain/curated-text-models.js';
 import { createSetupInspectionCache } from './setup-inspection-cache.js';
+import { progressPercent, updateProgressDisplay } from './progress-display.js';
 
 // 応答しない確認処理が後続の表示更新を止めないようにする。
 export function withSetupInspectionTimeout(operation, timeoutMs = 20000, signal) {
@@ -130,7 +131,7 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
     const unit = p.total >= 1e9 ? 'GB' : 'MB', divisor = unit === 'GB' ? 1e9 : 1e6;
     const total = (p.total / divisor).toFixed(2);
     const received = (Math.min(p.total, Math.max(0, p.bytes)) / divisor).toFixed(2).padStart(total.length, ' ');
-    const percent = String(Math.min(100, Math.max(0, Math.floor(p.bytes * 100 / p.total)))).padStart(3, ' ');
+    const percent = String(progressPercent(p.bytes, p.total)).padStart(3, ' ');
     return percent + '%  ' + received + ' / ' + total + ' ' + unit;
   };
   const renderView = (view, state, observation) => {
@@ -138,14 +139,11 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
     const label = stateText(state, observation, false);
     if (view.state.textContent !== label) view.state.textContent = label;
     const p = observation?.progress;
-    view.meter.hidden = state !== 'busy';
     const rawAmount = state === 'busy' ? progressText(p) : '';
     const amount = rawAmount && view.item.kind === 'feature' ? translate('setup_progress_total') + ' ' + rawAmount : rawAmount;
     view.amount.hidden = !amount;
     if (view.amount.textContent !== amount) view.amount.textContent = amount;
-    if (amount) {
-      view.meter.max = p.total; view.meter.value = Math.min(p.total, Math.max(0, p.bytes));
-    } else view.meter.removeAttribute('value');
+    updateProgressDisplay(view.meter, null, state === 'busy' ? p?.bytes : null, p?.total);
     if (view.stop) view.stop.hidden = !busyAsset(view.item);
   };
   const renderStates = () => {
@@ -204,7 +202,7 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
       if (assetIds(item).length) {
         stopButton = element('button'); stopButton.type = 'button'; stopButton.className = 'ui-button';
         stopButton.textContent = translate('setup_cancel'); stopButton.hidden = true;
-        stopButton.setAttribute('aria-label', translate('setup_cancel') + ' · ' + item.name);
+        stopButton.setAttribute('aria-label', item.name + '：' + translate('setup_cancel'));
         stopButton.addEventListener('click', async () => {
           const id = busyAsset(item);
           if (!id) return;
@@ -370,8 +368,8 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
         state: describeSetupAsset(a.id, observations[a.id]), license: a.license, bytes: a.bytes
       }))
     ];
-    appendText(details, 'p', translate('setup_target_count') + ' · ' + entries.length);
-    appendText(details, 'p', translate('setup_additional_size') + ' · ' + formatSize(additions.bytes
+    appendText(details, 'p', translate('setup_target_count') + '：' + entries.length);
+    appendText(details, 'p', translate('setup_additional_size') + '：' + formatSize(additions.bytes
       + [...libraries, ...models].filter(m => m.state !== 'installed').reduce((sum, m) => sum + (m.bytes || 0), 0)));
     if (!entries.length) appendText(details, 'p', translate('setup_already_installed'));
     else {
@@ -394,10 +392,10 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
     }
     for (const p of modelPreviews) {
       const info = element('details'); appendText(info, 'summary', p.directory);
-      appendText(info, 'p', [p.pageUrl, 'SHA-256: ' + p.sha256].join(' · ')); details.append(info);
+      appendText(info, 'p', p.pageUrl); appendText(info, 'p', 'SHA-256: ' + p.sha256); details.append(info);
     }
-    if (configureLibrary && libraries.length) appendText(details, 'p', translate('setup_initial_selection') + ' · ' + libraries[0].name);
-    if (configureModel && models.length) appendText(details, 'p', translate('setup_initial_selection') + ' · ' + models[0].name);
+    if (configureLibrary && libraries.length) appendText(details, 'p', translate('setup_initial_selection') + '：' + libraries[0].name);
+    if (configureModel && models.length) appendText(details, 'p', translate('setup_initial_selection') + '：' + models[0].name);
     if (libraries.some(l => l.state === 'missing')) appendText(details, 'p', translate('setup_backend_size_notice'));
     if (ids.includes('kobold-whisper-small-q5')) appendText(details, 'p', translate('setup_transcription_backend_notice'));
     if (additions.register.length) appendText(details, 'p', translate('setup_will_register'));
@@ -481,12 +479,9 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
   const updateJob = (key, state, p) => {
     const view = jobViews.get(key); if (!view) return;
     const phase = p?.phase === 'verification' || p?.phase === 'extraction' ? translate('setup_phase_' + p.phase) : null;
-    view.status.textContent = phase ?? (p ? stateText('busy', { progress: p }) + (progressText(p) ? ' · ' + progressText(p) : '')
+    view.status.textContent = phase ?? (p ? stateText('busy', { progress: p }) + (progressText(p) ? '（' + progressText(p) + '）' : '')
       : translate('setup_state_' + state));
-    view.meter.hidden = state !== 'running' || Boolean(phase);
-    if (Number.isFinite(p?.total) && p.total > 0 && Number.isFinite(p.bytes)) {
-      view.meter.max = p.total; view.meter.value = Math.min(p.total, Math.max(0, p.bytes));
-    } else view.meter.removeAttribute('value');
+    updateProgressDisplay(view.meter, null, state === 'running' && !phase ? p?.bytes : null, p?.total);
   };
   const startSetup = async () => {
     if (controller) { progress.hidden = false; return; }
@@ -531,7 +526,7 @@ export function connectInitialSetup({ document, api, translate, notify, onConfig
         const view = jobViews.get('asset:' + failure.id);
         if (!view) continue;
         const code = typeof failure.code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(failure.code) ? failure.code : null;
-        if (code) view.status.textContent = translate('setup_state_failed') + ' · ' + code;
+        if (code) view.status.textContent = translate('setup_state_failed') + '（' + code + '）';
       }
       show(completed ? 'setup_complete' : 'setup_failed');
     } catch { show(controller.signal.aborted ? 'setup_cancelled' : 'setup_failed'); }

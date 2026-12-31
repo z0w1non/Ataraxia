@@ -5,7 +5,7 @@ export function formatInputTokenUsage({ draft, referenceCount, mediaCount, usage
   if (draft) parts.push(translate('下書き概算トークン') + ' ' + estimateDraftTokens(draft));
   if (usage) {
     if (usage.status === 'measured') {
-      parts.push(translate('直近のロール入力') + ' ' + usage.role + ' · '
+      parts.push(translate('直近のロール入力') + '（' + usage.role + '）：'
         + usage.prompt_tokens + ' / ' + usage.context_size);
     } else if (usage.status === 'unavailable') {
       parts.push(translate('計測失敗'));

@@ -176,8 +176,8 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
         rows.append(line);
       }
     };
-    const describe = row => translate('実効権限') + ' ' + translate(decisions[row.decision]) + ' · ' + translate(sources[row.source] ?? row.source)
-      + (row.locked ? ' · ' + translate('ロック') : '');
+    const describe = row => translate('実効権限') + '：' + translate(decisions[row.decision]) + '（' + translate(sources[row.source] ?? row.source)
+      + (row.locked ? '、' + translate('ロック') : '') + '）';
     let previewSequence = 0;
     async function refreshPreview() {
       const sequence = ++previewSequence;
@@ -276,8 +276,9 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
       panel.setAttribute('aria-labelledby', title.id);
       for (const item of result.pending) {
         const entry = el('section');
-        entry.append(el('p', [translate(labels[item.operation]), item.project, item.session, translate('設定による確認'),
-          translate(sources[item.source] ?? item.source)].join(' · ')));
+        entry.append(el('p', translate(labels[item.operation]) + '（' + translate('設定による確認') + '）'),
+          el('p', translate('プロジェクト') + '：' + item.project), el('p', translate('セッション') + '：' + item.session),
+          el('p', translate('設定元') + '：' + translate(sources[item.source] ?? item.source)));
         const target = el('pre'); target.textContent = JSON.stringify(item.target, null, 2); entry.append(target);
         const grantScope = select([['once', '今回'], ['request', '依頼'], ['session', 'セッション'],
           ['project', 'プロジェクト'], ['application', '全体']]);
@@ -293,7 +294,8 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
       }
       for (const item of result.grants) {
         const entry = el('section');
-        entry.append(el('p', [translate(labels[item.operation]), translate(sources[item.scope] ?? item.scope), new Date(item.expiresAt).toLocaleString()].join(' · ')),
+        entry.append(el('p', translate(labels[item.operation]) + '（' + translate(sources[item.scope] ?? item.scope) + '）'),
+          el('p', translate('確認期限') + '：' + new Date(item.expiresAt).toLocaleString()),
           button('承認を取り消す', () => confirmAction('承認を取り消す', JSON.stringify(item.target), async () => {
             await api.revoke(item.id); panel.close(); await showApprovals();
           })));
@@ -302,8 +304,8 @@ export function createAgentPermissionUi({ document, api, translate = String, lay
       const history = el('details');
       history.append(el('summary', '監査履歴'));
       for (const item of [...result.history].reverse()) {
-        history.append(el('p', [new Date(item.at).toLocaleString(), labels[item.operation] ?? item.operation,
-          item.phase, sources[item.source] ?? item.source, item.scope ?? ''].filter(Boolean).join(' · ')));
+        history.append(el('p', new Date(item.at).toLocaleString() + '：' + (labels[item.operation] ?? item.operation)
+          + '（' + [item.phase, sources[item.source] ?? item.source, item.scope].filter(Boolean).join('、') + '）'));
       }
       list.append(history);
       panel.append(title, list, button('閉じる', () => panel.close()));

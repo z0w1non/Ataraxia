@@ -28,7 +28,7 @@ test('MCP/OAuth/OpenAPI確認dialogの説明文がdialogのアクセシブルな
 test('すべての静的dialogは同じdialog内の見出しで名前付けされ、説明参照先が解決する', async () => {
   const html = await readStaticHtml();
   const dialogs = [...html.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/gu)];
-  assert.equal(dialogs.length, 58, '静的dialog全件を対象にしてください');
+  assert.equal(dialogs.length, 59, '静的dialog全件を対象にしてください');
   for (const [, openingTag, content] of dialogs) {
     const id = openingTag.match(/\bid="([^"]+)"/u)?.[1] ?? '(IDなし)';
     const labelledBy = openingTag.match(/\baria-labelledby="([^"]+)"/u)?.[1]?.trim().split(/\s+/u) ?? [];

@@ -13,7 +13,8 @@ export function createComfyImageUpscaling({ backend, validateImage, artifacts, c
       throw new TypeError('Invalid upscale dimensions or assets.');
     }
     const prefix = 'ataraxia-' + createId();
-    const graph = createComfyUpscaleWorkflow({ filename, referenceName, outputPrefix: prefix });
+    // モデル固有の倍率にかかわらず、要求された寸法で保存する。
+    const graph = createComfyUpscaleWorkflow({ filename, referenceName, outputPrefix: prefix, width, height });
     let promptId, finished = false;
     try {
       signal?.throwIfAborted();

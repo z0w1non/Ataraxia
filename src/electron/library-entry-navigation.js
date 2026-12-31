@@ -1,15 +1,15 @@
 // JSON編集画面の既存項目へ移動する。曖昧な一致では選択範囲を変更しない。
 export const LIBRARY_OPERATION_GUIDANCE = Object.freeze({
-  common: 'プロジェクト · 編集',
-  'edit-prompt': 'プロジェクト · 作成・編集・複製・削除・取込',
-  versions: 'プロジェクト · 履歴保存・復元・取込',
-  quick: 'プロジェクト · 作成・編集・複製・削除・取込',
-  refinement: 'プロジェクト · 作成・編集・複製・削除',
-  knowledge: 'プロジェクト · 作成・編集・複製・削除・取込',
-  memory: '個人 · 作成・編集・複製・削除',
-  profile: '全体 · 作成・編集・複製・削除・取込',
-  roleplay: '全体 · 作成・編集・複製・削除・取込',
-  preset: '全体 · 作成・編集・削除・取込',
+  common: 'プロジェクト：編集',
+  'edit-prompt': 'プロジェクト：作成・編集・複製・削除・取込',
+  versions: 'プロジェクト：履歴保存・復元・取込',
+  quick: 'プロジェクト：作成・編集・複製・削除・取込',
+  refinement: 'プロジェクト：作成・編集・複製・削除',
+  knowledge: 'プロジェクト：作成・編集・複製・削除・取込',
+  memory: '個人：作成・編集・複製・削除',
+  profile: '全体：作成・編集・複製・削除・取込',
+  roleplay: '全体：作成・編集・複製・削除・取込',
+  preset: '全体：作成・編集・削除・取込',
 });
 
 export function libraryEntryRange(json, identity) {

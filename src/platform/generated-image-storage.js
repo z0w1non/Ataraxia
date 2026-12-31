@@ -5,6 +5,8 @@ import { validateImageEdit, imageLoras, validateImageControl, validateImageDetai
 import { validateGeneratedPng } from './validate-generated-png.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateMediaOriginSession } from '../domain/media-checkpoint.js';
+import { validateSampling } from '../domain/image-workflow-catalog.js';
+import { writePngGenerationInfo, readPngGenerationInfo } from './png-generation-info.js';
 
 const owner = 'ataraxia-generated-images-v1';
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -87,7 +89,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
     if (await revokedMarker(id)) throw new Error('Image reference is revoked.');
     const metadataFile = location(id, '.json'), imageFile = location(id, '.png');
     const metadataInfo = await regular(metadataFile), imageInfo = await regular(imageFile);
-    if (metadataInfo.size > 128 * 1024 || imageInfo.size > 64 * 1024 ** 2) throw new Error('Generated image exceeds limit.');
+    if (metadataInfo.size > 1024 * 1024 || imageInfo.size > 64 * 1024 ** 2) throw new Error('Generated image exceeds limit.');
     const metadata = JSON.parse(await readFile(metadataFile, 'utf8')), bytes = await readFile(imageFile);
     const image = validateGeneratedPng(bytes);
     if (metadata.owner !== owner || metadata.id !== id || metadata.sha256 !== sha(bytes)
@@ -151,7 +153,9 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       signal?.throwIfAborted();
       const { width, height } = validateGeneratedPng(bytes);
       if (width < 64 || height < 64 || width % 8 || height % 8) throw new TypeError('Invalid reference dimensions.');
-      return writeRecord(bytes, { source: 'imported', width, height, parentId: null }, signal);
+      const embedded = readPngGenerationInfo(bytes);
+      return writeRecord(bytes, { source: 'imported', width, height, parentId: null,
+        ...(embedded ? { embeddedGenerationInfo: embedded } : {}) }, signal);
     },
     async saveUpscale({ bytes, width, height, parentId, upscale }, { signal } = {}) {
       signal?.throwIfAborted();
@@ -204,7 +208,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
         if (idPattern.test(id)) {
           try {
             const file = location(id, '.json'), info = await regular(file);
-            if (info.size > 128 * 1024) continue;
+            if (info.size > 1024 * 1024) continue;
             const metadata = JSON.parse(await readFile(file, 'utf8'));
             if (metadata.owner === owner && metadata.id === id && typeof metadata.created === 'string'
                 && Number.isFinite(Date.parse(metadata.created))) candidates.push({ id, created: metadata.created });
@@ -223,7 +227,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       if (withNextOffset) return { records, nextOffset: offset + limit < candidates.length ? offset + limit : null };
       return records.sort((a, b) => b.created.localeCompare(a.created));
     },
-    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', steps, cfg, parentId = null, edit = null, workflow = null, loras = [], control = null, detailer = null, originSession = null }, { signal } = {}) {
+    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', steps, cfg, sampling = { sampler: 'euler', scheduler: 'normal' }, parentId = null, edit = null, workflow = null, loras = [], control = null, detailer = null, originSession = null }, { signal } = {}) {
       signal?.throwIfAborted();
       const image = validateGeneratedPng(bytes);
       if (image.width !== width || image.height !== height || typeof modelId !== 'string'
@@ -252,10 +256,19 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
         throw new TypeError('Invalid control fingerprint.');
       }
       if (validatedEdit && !parentId) throw new TypeError('A reference image is required.');
-      if (parentId) await read(parentId);
+      const parent = parentId ? (await read(parentId)).metadata : null;
       if (validatedControl) await read(control.imageId);
       signal?.throwIfAborted();
-      return writeRecord(bytes, { width, height, modelId, modelSha256, ...(modelVersion ? { modelVersion } : {}), ...(origin ? { originSession: origin } : {}),
+      const checkedSampling = validateSampling(sampling);
+      const embedded = { version: 1, application: 'Ataraxia', width, height, modelId, modelSha256,
+        ...(modelVersion ? { modelVersion } : {}), seed, prompt, negative, steps, cfg, sampling: checkedSampling,
+        loras: validatedLoras, ...(workflow ? { workflow } : {}), ...(validatedEdit ? { edit: validatedEdit } : {}),
+        ...(parent ? { referenceSha256: parent.sha256 } : {}),
+        ...(validatedControl ? { control: { ...validatedControl, sha256: control.sha256, imageSha256: control.imageSha256 } } : {}),
+        ...(validatedDetailer ? { detailer: { ...validatedDetailer, sha256: detailer.sha256 } } : {}) };
+      if (embedded.control) delete embedded.control.imageId;
+      const output = writePngGenerationInfo(bytes, embedded);
+      return writeRecord(output, { width, height, modelId, modelSha256, sampling: checkedSampling, ...(modelVersion ? { modelVersion } : {}), ...(origin ? { originSession: origin } : {}),
         seed, prompt, negative, steps, cfg, parentId, ...(validatedEdit ? { edit: validatedEdit } : {}), ...(workflow ? { workflow } : {}),
         loras: validatedLoras,
         ...(validatedDetailer ? { detailer: { ...validatedDetailer, sha256: detailer.sha256 } } : {}),

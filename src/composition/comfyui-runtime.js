@@ -1,17 +1,22 @@
 import { createBackendLifecycleApplication } from '../application/backend-lifecycle-application.js';
 import { createComfyUiProcessPort } from '../platform/comfyui-process-port.js';
 import { createComfyUiWorkspace } from '../platform/comfyui-workspace.js';
+import { createComfyImageHttpPort } from '../platform/comfy-image-http-port.js';
 
 export function createComfyUiRuntime({ installer, workspace, authorize, processPorts = {} } = {}) {
   if (typeof installer?.inspect !== 'function' || typeof authorize !== 'function') throw new TypeError('ComfyUI runtime ports are required.');
   const port = createComfyUiProcessPort({ ...processPorts,
     inspectInstallation: options => installer.inspect('comfyui-nvidia', options),
     prepareWorkspace: createComfyUiWorkspace(workspace) });
-  const lifecycle = createBackendLifecycleApplication({ authorize, timeoutMs: 180000, entries: [{
+  // 展開済み Python 環境の全ファイル照合は起動待機と別の期限で行う。
+  const lifecycle = createBackendLifecycleApplication({ authorize, timeoutMs: 180000, inspectionTimeoutMs: 600000, entries: [{
     descriptor: { id: 'comfyui-nvidia', mode: 'managed', capabilities: ['image'], version: null, storageRef: 'comfyui-nvidia' }, port
   }] });
+  const http = createComfyImageHttpPort({ ensure: async () => port.getConnection(),
+    verifyConnection: connection => port.verifyConnection(connection) });
   return Object.freeze({
     lifecycle,
+    unload: connection => http.unload(connection),
     async ensure({ signal } = {}) {
       signal?.throwIfAborted();
       await lifecycle.start('comfyui-nvidia', { signal });
@@ -27,7 +32,7 @@ export function createComfyUiRuntime({ installer, workspace, authorize, processP
 // 手動起動と生成は同じ所有バックエンドを共有する。生成中の停止は拒否する。
 export function createManagedComfyService({ createRuntime, selectGpu, getMemoryMode = () => 'automatic' } = {}) {
   if (![createRuntime, selectGpu, getMemoryMode].every(port => typeof port === 'function')) throw new TypeError('Backend management ports are required.');
-  let runtime = null, gpu = null, mode = null, manual = false, leases = 0, queue = Promise.resolve(), closing;
+  let runtime = null, gpu = null, mode = null, manual = false, leases = 0, unloadPending = false, queue = Promise.resolve(), closing;
   let shutdown = new AbortController();
   const enqueue = operation => {
     const result = queue.then(operation);
@@ -69,9 +74,10 @@ export function createManagedComfyService({ createRuntime, selectGpu, getMemoryM
     start: () => enqueue(start),
     stop: () => enqueue(stop),
     restart: () => enqueue(async () => { await stop(); return start(); }),
-    acquire: (id, { signal } = {}) => enqueue(async () => {
+    acquire: (id, { signal, unloadAfter = false } = {}) => enqueue(async () => {
       const connection = await ensure(id, signal);
       leases++;
+      unloadPending ||= unloadAfter;
       const owner = runtime;
       let released = false;
       return Object.freeze({ connection, verifyConnection: value => owner.verifyConnection(value),
@@ -80,7 +86,11 @@ export function createManagedComfyService({ createRuntime, selectGpu, getMemoryM
           released = true;
           if (shutdown.signal.aborted || runtime !== owner) return;
           leases--;
-          if (!leases && !manual) await stop();
+          if (!leases) {
+            const unload = unloadPending; unloadPending = false;
+            if (!manual) await stop();
+            else if (unload) await owner.unload(connection);
+          }
         }) });
     }),
     close: () => {

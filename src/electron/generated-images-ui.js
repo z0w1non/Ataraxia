@@ -31,6 +31,8 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   const list = document.querySelector('#generated-image-list');
   const exportButton = document.querySelector('#generated-image-export');
   const reuse = document.querySelector('#generated-image-reuse');
+  const info = document.querySelector('#generated-image-info');
+  const infoText = document.querySelector('#generated-image-info-text');
   const attach = document.querySelector('#generated-image-attach');
   const jobs = document.querySelector('#generated-image-jobs');
   const retryJob = document.querySelector('#generated-image-retry-job');
@@ -50,7 +52,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   const compare = document.querySelector('#generated-image-compare');
   if (!attach || !workflow || !search || !favorites || !favoriteButton || !thumbnails || !queueButton || !jobTiming || !postBackgroundMethod || !compare || !Object.values(e).every(Boolean) || !['generate', 'enqueue', 'cancel', 'list', 'preview', 'export', 'jobs', 'retry', 'cancelJob', 'importReference', 'setFavorite', 'thumbnail'].every(key => typeof api?.[key] === 'function')
       || typeof models?.list !== 'function') throw new TypeError('Generated image controls are required.');
-  let busy = false, parentId = null, pinnedWorkflow = null, records = [], jobRecords = [], visibleRecords = [], thumbnailVersion = 0, disposed = false, upscaleModels = [];
+  let busy = false, parentId = null, pinnedWorkflow = null, restoredSampling = null, availableModels = [], records = [], jobRecords = [], visibleRecords = [], thumbnailVersion = 0, disposed = false, upscaleModels = [];
   const listeners = [];
   listeners.push(connectMediaGoalEditor({ document, api, format }));
   const watchedJobs = new Set();
@@ -96,7 +98,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     if (!job) { jobTiming.textContent = ''; return; }
     const timing = getImageJobTiming(job);
     jobTiming.textContent = [format('gui_generated_job_' + job.status),
-      ...(['running', 'cancelling', 'failed'].includes(job.status) && ['preparing', 'checking', 'starting', 'generating', 'saving', 'postprocessing'].includes(job.stage)
+      ...(['running', 'cancelling', 'failed'].includes(job.status) && ['preparing', 'checking', 'offloading', 'starting', 'generating', 'saving', 'postprocessing', 'restoring'].includes(job.stage)
         ? [format('gui_generated_stage_' + job.stage)] : []),
       ...(job.status === 'failed' ? [format(getImageJobFailureKey(job.error))] : []),
       ...(Number.isSafeInteger(job.progress) ? [job.progress + '%'] : []),
@@ -143,7 +145,8 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     if (revokeButton) revokeButton.disabled = busy || !selectedImage || typeof api.revoke !== 'function';
     favoriteButton.setAttribute('aria-pressed', String(Boolean(selectedImage?.favorite)));
     search.disabled = favorites.disabled = busy;
-    if (selectedImage?.sourceReferenceRevoked || ['imported', 'upscaled', 'background_removed'].includes(selectedImage?.source)) e.reuse.disabled = true;
+    if (selectedImage?.sourceReferenceRevoked || ['upscaled', 'background_removed'].includes(selectedImage?.source)
+        || (selectedImage?.source === 'imported' && !selectedImage.embeddedGenerationInfo?.structured && !selectedImage.embeddedGenerationInfo?.basic)) e.reuse.disabled = true;
     const selected = jobRecords.find(item => item.id === jobs.value);
     retryJob.disabled = busy || !['failed', 'cancelled', 'interrupted'].includes(selected?.status);
     cancelJob.disabled = busy || !['queued', 'running'].includes(selected?.status);
@@ -185,6 +188,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     if (disposed) return;
     const selected = e.model.value, previous = e.list.value, previousJob = jobs.value;
     records = saved; jobRecords = pending;
+    availableModels = available;
     const baseModels = available.filter(item => !item.capabilities || item.capabilities.includes('image'));
     const loras = available.filter(item => item.capabilities?.includes('image-lora'));
     upscaleModels = available.filter(item => item.capabilities?.includes('image-upscale'));
@@ -216,10 +220,18 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
   }
   async function preview() {
     void renderThumbnails();
+    if (info) { info.hidden = true; if (infoText) infoText.textContent = ''; }
     if (!e.list.value) { e.preview.removeAttribute('src'); e.preview.hidden = true; return; }
     const result = await api.preview(e.list.value);
     if (disposed) return;
     e.preview.src = result.data; e.preview.alt = result.metadata.prompt ?? format('gui_generated_image_imported'); e.preview.hidden = false;
+    const record = result.metadata;
+    const details = record.embeddedGenerationInfo?.parameters ?? (record.prompt !== undefined ? JSON.stringify({
+      prompt: record.prompt, negative: record.negative, modelId: record.modelId, modelSha256: record.modelSha256,
+      width: record.width, height: record.height, seed: record.seed, steps: record.steps, cfg: record.cfg,
+      sampling: record.sampling, loras: record.loras, control: record.control, detailer: record.detailer,
+      edit: record.edit, workflow: record.workflow }, null, 2) : null);
+    if (info && infoText && details) { infoText.textContent = details; info.hidden = false; }
   }
   async function run(operation) {
     if (busy) return;
@@ -278,6 +290,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
       }
       const originSession = getOriginSession();
       return { modelId: e.model.value, prompt: e.prompt.value, negative: e.negative.value,
+        ...(restoredSampling && (!workflow.value || workflow.value === 'standard') ? { sampling: restoredSampling } : {}),
         ...(originSession ? { originSession } : {}),
         width: Number(e.width.value), height: Number(e.height.value), steps: Number(e.steps.value),
         cfg: Number(e.cfg.value), seed: Number(e.seed.value), count: Number(e.count.value), priority: Number(e.priority.value), parentId: edit ? e.list.value : parentId,
@@ -369,10 +382,30 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     status('gui_generated_image_attached');
   });
   const onReuse = () => {
-    const item = records.find(record => record.id === e.list.value);
-    if (!item || item.sourceReferenceRevoked || ['imported', 'upscaled', 'background_removed'].includes(item.source)) return;
+    let item = records.find(record => record.id === e.list.value);
+    if (!item || item.sourceReferenceRevoked || ['upscaled', 'background_removed'].includes(item.source)) return;
+    if (item.source === 'imported') {
+      const data = item.embeddedGenerationInfo?.structured ?? item.embeddedGenerationInfo?.basic;
+      if (!data) return;
+      const matches = data.modelSha256 ? availableModels.filter(model => model.capabilities?.includes('image')
+        && model.sha256?.startsWith(data.modelSha256)) : [];
+      if (data.modelSha256 && matches.length !== 1) { status('gui_generated_image_metadata_model_missing'); return; }
+      const modelId = matches[0]?.id ?? e.model.value;
+      if (!modelId) { status('gui_generated_image_failed'); return; }
+      const parent = data.referenceSha256 ? records.find(record => record.sha256 === data.referenceSha256) : null;
+      const controlImage = data.control?.imageSha256 ? records.find(record => record.sha256 === data.control.imageSha256) : null;
+      if ((data.edit && !parent) || (data.control && !controlImage)) { status('gui_generated_image_metadata_reference_missing'); return; }
+      const assets = [...(Array.isArray(data.loras) ? data.loras : []), ...(data.control ? [data.control] : []), ...(data.detailer ? [data.detailer] : [])];
+      if (assets.some(asset => !availableModels.some(model => model.id === asset.id && model.sha256 === asset.sha256))
+          || (data.workflow && ![...workflow.options].some(option => option.value === data.workflow.id))) {
+        status('gui_generated_image_metadata_asset_missing'); return;
+      }
+      item = { ...data, id: item.id, modelId, parentId: parent?.id ?? null,
+        ...(data.control ? { control: { ...data.control, imageId: controlImage.id } } : {}) };
+    }
     if (item.edit && !records.some(record => record.id === item.parentId)) { status('gui_generated_image_failed'); return; }
-    parentId = item.id; e.model.value = item.modelId; e.prompt.value = item.prompt; e.negative.value = item.negative;
+    parentId = item.edit ? item.parentId : null; restoredSampling = item.sampling ?? null;
+    e.model.value = item.modelId; e.prompt.value = item.prompt; e.negative.value = item.negative;
     pinnedWorkflow = item.workflow ?? null;
     const workflowId = pinnedWorkflow?.id ?? 'standard';
     if (![...(workflow.options ?? [])].some(option => option.value === workflowId)) {
@@ -404,13 +437,15 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
       if (item.edit.padding) e.padding.value = ['left', 'top', 'right', 'bottom'].map(key => item.edit.padding[key]).join(',');
       if (item.edit.region) e.region.value = ['x', 'y', 'width', 'height'].map(key => item.edit.region[key]).join(',');
     }
-    status('gui_generated_image_reused');
+    if (records.find(record => record.id === item.id)?.embeddedGenerationInfo?.basic) {
+      e.status.textContent = format('gui_generated_image_basic_reused');
+    } else status('gui_generated_image_reused');
     if (pinnedWorkflow && !disposed) e.status.textContent += ' / v' + pinnedWorkflow.version;
     controls();
   };
   form.addEventListener('submit', onSubmit);
   const onLora = () => controls();
-  const onWorkflow = () => { pinnedWorkflow = null; controls(); };
+  const onWorkflow = () => { pinnedWorkflow = null; restoredSampling = null; controls(); };
   workflow.addEventListener('change', onWorkflow);
   e.detailer.addEventListener('change', onLora);
   e.series.addEventListener('change', onLora);

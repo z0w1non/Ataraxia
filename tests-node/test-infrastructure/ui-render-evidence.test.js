@@ -21,7 +21,7 @@ test('GUIスモークのobserved配下の測定を再検査する', () => {
     settingsInteractionEvidence: ['ja', 'en'].map((locale) => ({ locale, cancelled: true, failureVerified: true,
       settingsSaveFailureVerified: true, defaultsPersisted: true, defaultsDisplayed: true, coreRestored: true, localizedVerified: true })),
     observed: { settingsTabLayout: { restored: true,
-      pages: ['features', 'display', 'background', 'roleplay', 'structured-state', 'application', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search']
+      pages: ['features', 'display', 'background', 'roleplay', 'structured-state', 'application', 'model-management', 'model-connection', 'media-generation', 'generation', 'mcp', 'command-policy', 'openapi', 'lan-web', 'web-search']
         .map((id) => ({ id, selected: true, textOverlaps: [], controls: [{ id: id + '-control', reachable: true, overlaps: [] }] })) },
     layoutSamples: [], dialogLayoutSamples: [] } };
   report.observed.settingsTabLayoutEnglish = report.observed.settingsTabLayout;

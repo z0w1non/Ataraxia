@@ -42,6 +42,24 @@ test('登録の契約を検査し、すべての資産状態を区別する', as
   }
 });
 
+test('資産照合の期限とプロセス起動の期限を独立して適用する', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const entered = deferred(), inspection = deferred(), ready = deferred();
+  const { port } = fixture();
+  const app = createBackendLifecycleApplication({ entries: [{ descriptor: descriptor(), port: {
+    ...port, inspect: async () => { entered.resolve(); return inspection.promise; },
+    waitReady: async () => { ready.resolve(); return new Promise(() => {}); }
+  } }], authorize: () => true, timeoutMs: 20, inspectionTimeoutMs: 1000 });
+  const starting = app.start('example');
+  await entered.promise;
+  t.mock.timers.tick(40);
+  inspection.resolve({ condition: 'available' });
+  await ready.promise;
+  const rejected = assert.rejects(starting, { code: 'BACKEND_TIMEOUT' });
+  t.mock.timers.tick(20);
+  await rejected;
+});
+
 test('管理下の起動は予約を引き継ぎ、重複起動せず、所有ハンドルだけを停止する', async () => {
   const { app, calls } = fixture();
   const [first, second] = await Promise.all([app.start('example'), app.start('example')]);

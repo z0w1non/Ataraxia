@@ -55,6 +55,29 @@ function setup(overrides = {}) {
   };
 }
 
+test('実行ロックを取得できた新規依頼は残存する running を中断として記録し生成へ進む', async () => {
+  const { store, records } = setup();
+  const sessionId = sessionEntries[0].name;
+  const root = `/projects/Demo/sessions/${sessionId}`;
+  records.set(`${root}/session.json`, { artifact_type: 'session', id: sessionId, task_file: `${sessionId}.task.json` });
+  records.set(`${root}/${sessionId}.task.json`, { name: sessionId, goal: 'old' });
+  const previous = await store.submitRequest('Demo', sessionId, 'old');
+  let locked = false;
+  const execute = createConversationWorkflowApplication({ now: () => 0, conversationApplication: createConversationApplication(store),
+    acquireSessionExecutionLock: async () => { locked = true; return async () => { locked = false; }; },
+    prepareVisualAssets: async () => ({ onlyVisual: true, items: [{}] }),
+    applyVisualAssets: async () => { assert.equal(locked, true); return [{ kind: 'image', name: '画像', status: 'generated' }]; },
+    executeWorkflow: async () => { assert.fail('text workflow must not run'); },
+  });
+  const result = await execute({ projectName: 'Demo', sessionId, request: '空の画像を作成' });
+  const saved = await store.getConversation('Demo', sessionId);
+  assert.equal(saved.entries[0].entry_id, previous.entries[0].entry_id);
+  assert.equal(saved.entries[0].turn_status, 'interrupted');
+  assert.equal(saved.entries[1].turn_status, 'completed');
+  assert.match(result.response_text, /画像を生成済み/u);
+  assert.equal(locked, false);
+});
+
 test('returns an empty contract when a valid session has no conversation file', async () => {
   const { store } = setup();
   assert.deepEqual(await store.getConversation('Demo', sessionEntries[0].name), {

@@ -7,8 +7,8 @@ export async function inspectMediaModelSearch() {
     while (Date.now() < deadline) { if (await predicate()) return true; await new Promise(resolve => setTimeout(resolve, 25)); }
     return false;
   };
-    find('#settings-tab-media-generation').click();
-    find('[data-settings-subpage-button="media-models"]')?.click();
+    find('#settings-tab-model-management').click();
+    find('[data-settings-subpage-button="image-models"]')?.click();
     const searchField = find('#media-model-search-directories')?.closest('.ui-field');
     const addDirectory = searchField?.querySelector('fieldset button');
     if (!addDirectory) return failed('search-directory-control');

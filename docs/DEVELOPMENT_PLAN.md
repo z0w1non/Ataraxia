@@ -1,28 +1,8 @@
 # 開発計画
 
-### DEV-425 全モデルの保存・実行経路の棚卸し
+### DEV-432 PNG生成情報と依頼画像の再利用
 
-現行台帳を照合した。GGUF LLM候補171件はllama.cpp・KoboldCpp、Whisperは音声認識、Nomic Embedは関連会話検索に使用する。画像はSDXL、Pixel Art XL、ControlNet、顔検出2種、RealESRGAN、BiRefNetを使用する。動画はWan 5B・LTX 2系統、共有資産はUMT5・T5・GemmaエンコーダーとWan VAEを使用する。VOICEVOXの音声資産は実行環境に付属する。LLM補助資産とWan A14Bの個別適用は未対応として区別した。取得ID全件の保存分類はモデル保存構造テストで照合する。先行作業なし、優先度4。
-
-### DEV-426 モデル保存構造の共通化
-
-承認済み。標準ユーザーデータ配下の用途別パスを共通定義し、設定された外部保存先を尊重する。必要時にディレクトリを作成する。所有区分とパス境界を保ち、旧保存先への互換分岐を追加しない。DEV-425完了後、優先度4。
-
-### DEV-427 探索・台帳・取得の統合
-
-承認済み。手動配置の検査、重複識別、関連資産の登録、固定版取得と中断再開を共通構造へ接続する。既存ファイルを無断上書きしない。DEV-426完了後、優先度4。
-
-### DEV-428 モデル実行経路の統合
-
-承認済み。LLM、音声認識、埋め込み、画像、動画、共有資産を共通の解決結果から実行する。対応するバックエンドの projector・LLM LoRA と Wan A14B の高低ノイズ別 LoRA の適合・適用を整備する。未対応の組合せは実行前に理由を示す。DEV-427完了後、優先度4。
-
-### DEV-429 モデル管理画面と統合検証
-
-承認済み。配置・取得・適合・選択・修復の状態を表示し、実行設定へ反映する。Windowsで合成試験、GUI、許可範囲の実モデル読込・生成を確認する。DEV-428完了後、優先度4。
-
-### DEV-430 既存資産の再配備と受け入れ
-
-承認済み。現行ユーザーデータの資産を照合し、元ファイルを保持して新保存構造へ再配備する。指紋、容量、所有区分を確認し、利用可能な資産の実行を検証する。外部取得・上書き・削除は行わない。Windows全体・リンク・GUI・配布を検証する。DEV-429完了後、優先度4。
+保留。生成PNGへの情報埋め込み、画像一覧での確認と設定反映、依頼添付画像の入力と参照画像への追加を実装した。Windows通常5,453件成功・7件スキップ、リンク7件、GUI単体1,636件と非表示GUI、Windows x64配布ビルドが成功。可視のソース版・配布版スモークは既存のWindows Sandbox稼働により開始できなかった。既存セッションが終了しSandboxを利用できるときに両スモークを再開する。先行作業なし、優先度4。ユーザー承認に基づく。
 
 ### DEV-414 手動配置した管理資産の照合と台帳再構築
 
@@ -178,12 +158,7 @@ Windows x64で同一モデル・生成設定・合成課題・採点票・資源
 <!-- development-work-selection -->
 ```json
 {
-  "DEV-425": {"priority":4,"requires":[],"parallel":false,"resources":["開発検証"],"remaining":"全モデルの保存と実行経路を照合する","environment":"Windows","resume":"承認済み","scope":"全モデルの棚卸し"},
-  "DEV-426": {"priority":4,"requires":[{"id":"DEV-425","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"用途別の保存先と境界を共通化する","environment":"Windows","resume":"DEV-425完了","scope":"モデル保存構造"},
-  "DEV-427": {"priority":4,"requires":[{"id":"DEV-426","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"探索・台帳・取得を統合する","environment":"Windows","resume":"DEV-426完了","scope":"モデル探索と取得"},
-  "DEV-428": {"priority":4,"requires":[{"id":"DEV-427","complete":true}],"parallel":false,"resources":["開発検証"],"remaining":"各実行経路と補助資産の適合を確認する","environment":"Windows","resume":"DEV-427完了","scope":"モデル実行経路"},
-  "DEV-429": {"priority":4,"requires":[{"id":"DEV-428","complete":true}],"parallel":false,"resources":["Windows GUI","開発検証","モデル評価"],"remaining":"画面と実モデルの受け入れを検証する","environment":"Windows","resume":"DEV-428完了","scope":"モデル管理画面と統合検証"},
-  "DEV-430": {"priority":4,"requires":[{"id":"DEV-429","complete":true}],"parallel":false,"resources":["Windows GUI","開発検証","モデル評価"],"remaining":"既存資産を保護して再配備し配布を確認する","environment":"Windows","resume":"DEV-429完了","scope":"既存資産の再配備"},
+  "DEV-432": {"priority":4,"requires":[],"parallel":false,"resources":["Windows GUI","開発検証"],"remaining":"可視のソース版・配布版スモークを確認する","environment":"Windows","resume":"既存Windows Sandboxが終了し利用可能になること","scope":"PNG生成情報と依頼画像の再利用"},
   "DEV-414": {"priority":4,"requires":[],"parallel":false,"resources":["Windows GUI","開発検証"],"remaining":"手動配置と失敗時の保持を検証する","environment":"Windows","resume":"Windows検証環境","scope":"手動配置した管理資産の照合と台帳再構築"},
   "DEV-415": {"priority":4,"requires":[],"parallel":false,"resources":["Windows GUI","開発検証"],"remaining":"全体検査の失敗と設定画面の開示判定を再確認する","environment":"Windows","resume":"他機能の設定移行・旧形式試験とGUI開示判定の変更が確定し再検証可能なこと","scope":"llama.cpp標準化とKoboldCppの任意化"},
   "DEV-407": {"priority":4,"requires":[],"parallel":false,"resources":["Windows GUI","開発検証"],"remaining":"可視GUIのプロジェクト削除フォーカス復帰を再検証する","environment":"Windows","resume":"可視GUIのダイアログ操作を確認できること","scope":"生成モデル設定の追加機能への統合"},
@@ -928,12 +903,7 @@ DEV-302 にステレオ PCM の持続音・打音の推定分離を追加した�
 
 | 優先項目 | 状態 | 根拠 |
 |---|---|---|
-| DEV-425 全モデルの保存・実行経路の棚卸し | 実施中 | 現行台帳と実行経路の照合を進める。 |
-| DEV-426 モデル保存構造の共通化 | 承認済み | DEV-425完了後に着手する。 |
-| DEV-427 探索・台帳・取得の統合 | 承認済み | DEV-426完了後に着手する。 |
-| DEV-428 モデル実行経路の統合 | 承認済み | DEV-427完了後に着手する。 |
-| DEV-429 モデル管理画面と統合検証 | 承認済み | DEV-428完了後に着手する。 |
-| DEV-430 既存資産の再配備と受け入れ | 承認済み | DEV-429完了後に着手する。 |
+| DEV-432 PNG生成情報と依頼画像の再利用 | 保留 | 通常・リンク・非表示GUI・配布ビルドは成功。既存Sandbox稼働で可視スモーク未実施。 |
 
 
 

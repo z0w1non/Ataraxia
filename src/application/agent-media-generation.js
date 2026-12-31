@@ -45,6 +45,10 @@ export function createAgentMediaGeneration({ validateImage, getConfig, complete,
         { role: 'system', content: 'Interpret the ordinary user request and plan all requested local media generation or processing tasks. '
           + 'Return JSON only: {"items":[{"name":"display name","request":{"type":"image","settings":{}},"bindings":[]}]}. '
           + 'Use the required and optional fields in the catalog. Include only requested operations. Honor all specified parameters. '
+          + 'For image generation, use the catalog image sampling values when the user does not specify them. '
+          + 'Write detailed image model prompts in English. Describe the requested composition and visible attributes explicitly. '
+          + 'For scenery without people, describe the environment as the entire frame and include people, portraits and characters in the negative prompt. '
+          + 'Preserve the requested subjects and exclusions. Do not add unrequested people or subjects. '
           + 'Use available model IDs and references only. Do not invent IDs or hashes. Never silently omit requested editing, control, or source material. '
           + 'For a dependency on a previous output omit its target field and add a binding {"field":"video.image","from":0} '
           + 'or {"field":"video.image","visual":0} for a visual output. Indices are zero based and must refer to earlier items. '
@@ -69,16 +73,16 @@ export function createAgentMediaGeneration({ validateImage, getConfig, complete,
       const json = content.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/u, '$1');
       return validateConversationMediaPlan(JSON.parse(json), { validate, assets, visual });
     },
-    async run(request, { signal, originSession } = {}) {
+    async run(request, { signal, originSession, onStage } = {}) {
       const checked = validate(request);
       signal?.throwIfAborted();
-      return execute(checked, { signal, originSession: validateMediaOriginSession(originSession) });
+      return execute(checked, { signal, originSession: validateMediaOriginSession(originSession), ...(onStage ? { onStage } : {}) });
     },
-    async runQuality(request, quality, { signal, originSession } = {}) {
+    async runQuality(request, quality, { signal, originSession, onStage } = {}) {
       if (typeof executeQuality !== 'function') throw new Error('Quality generation unavailable.');
       const checked = validate(request);
       signal?.throwIfAborted();
-      return executeQuality(checked, quality, { signal, originSession: validateMediaOriginSession(originSession) });
+      return executeQuality(checked, quality, { signal, originSession: validateMediaOriginSession(originSession), ...(onStage ? { onStage } : {}) });
     },
     validate
   });

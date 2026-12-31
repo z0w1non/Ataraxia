@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectMediaModelCatalog } from '../../src/electron/media-model-catalog-ui.js';
+import { inferMediaModelVersion, mediaModelDisplayName, readMediaModelMetadata } from '../../src/electron/media-model-metadata-fields.js';
+
+test('未入力は未設定として渡し、明示された版だけを候補にする', () => {
+  assert.deepEqual(readMediaModelMetadata(() => ''), { version: null, license: null, ram_bytes: null, vram_bytes: null });
+  assert.equal(inferMediaModelVersion('C:\\Models\\sample_v1.2.safetensors'), 'v1.2');
+  assert.equal(inferMediaModelVersion('sample_fp16.safetensors'), '');
+  assert.equal(mediaModelDisplayName({ label: 'sample', version: null }), 'sample');
+});
 
 test('モデル台帳画面は登録と解除を明示操作に限定する', async () => {
   const elements = new Map();

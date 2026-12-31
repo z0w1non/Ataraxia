@@ -1,13 +1,14 @@
 import { isValidMediaModelDirectories } from '../domain/media-model-directories.js';
 import { createSettingsListReordering, moveSettingsListItem } from './settings-list-reordering.js';
 
-export function connectMediaSearchDirectories({ input, choose, translate, standardDirectories = [] }) {
+export function connectMediaSearchDirectories({ input, choose, translate, open, standardDirectories = [] }) {
   const doc = input.ownerDocument, host = doc.createElement('fieldset');
   host.className = 'settings-group ui-group model-directory-group';
   const legend = doc.createElement('legend'); legend.textContent = translate('探索ディレクトリ');
   const list = doc.createElement('ul'); list.className = 'model-directory-list';
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
-  const order = createSettingsListReordering({ rows: list, document: doc, translate, move(from, to) {
+  const order = createSettingsListReordering({ rows: list, document: doc, translate,
+    getRows: () => ({ children: Array.from(list.children).slice(standardDirectories.length) }), move(from, to) {
     if (input.disabled) return;
     const paths = read();
     if (moveSettingsListItem(paths, from, to)) save(paths);
@@ -29,15 +30,37 @@ export function connectMediaSearchDirectories({ input, choose, translate, standa
   });
   function sync() {
     const paths = read(); list.replaceChildren();
-    for (const path of standardDirectories) {
-      const item = doc.createElement('li'); item.textContent = translate('標準') + ' · ' + path; list.append(item);
+    function directoryRow(path, index, standard) {
+      const item = doc.createElement('li'), label = doc.createElement('span');
+      item.className = 'model-directory-row media-search-directory-row';
+      label.className = 'model-directory-path'; label.textContent = path;
+      if (!standard) item.append(order.decorate(item));
+      item.append(label);
+      if (standard) {
+        const mark = doc.createElement('span'); mark.className = 'model-directory-standard';
+        mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', translate('標準'));
+        mark.setAttribute('data-tooltip', translate('標準')); item.append(mark);
+      }
+      if (open) {
+        const button = iconButton('保存済みディレクトリを開く', 'folder-open', () => {
+          if (!input.disabled) void Promise.resolve(open(index, path)).catch(() => {
+            status.textContent = translate('ディレクトリを開けませんでした。');
+          });
+        }, path);
+        item.append(button);
+      }
+      if (!standard) item.append(iconButton('探索ディレクトリを除外', 'remove-directory-reference', () => {
+        if (!input.disabled) save(paths.filter(p => p !== path));
+      }, path));
+      list.append(item);
     }
-    for (const path of paths) {
-      const item = doc.createElement('li'), label = doc.createElement('span'); label.textContent = path;
-      const remove = button('探索ディレクトリを除外', 'remove-directory-reference', () => { if (!input.disabled) save(paths.filter(p => p !== path)); });
-      remove.setAttribute('aria-label', translate('探索ディレクトリを除外') + ': ' + path);
-      item.append(order.decorate(item), label, remove); list.append(item);
+    function iconButton(label, icon, action, path) {
+      const node = doc.createElement('button'); node.type = 'button'; node.className = 'icon-button ui-button';
+      node.setAttribute('data-icon', icon); node.setAttribute('aria-label', translate(label) + ': ' + path);
+      node.setAttribute('data-tooltip', translate(label)); node.addEventListener('click', action); return node;
     }
+    for (const path of standardDirectories) directoryRow(path, -1, true);
+    paths.forEach((path, index) => directoryRow(path, index, false));
     add.disabled = paths.length >= 7; status.textContent = '';
   }
   input.before(host); input.hidden = true; host.append(legend, add, list, status);

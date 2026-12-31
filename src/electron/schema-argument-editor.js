@@ -107,7 +107,7 @@ function createSchemaArgumentEditor({ input, translate, onChange = () => {} }) {
           let target = itemRow;
           if (complexItem) {
             const details = document.createElement('details'), summary = document.createElement('summary');
-            summary.textContent = [String(index + 1), item?.name ?? item?.id].filter(Boolean).join(' · ');
+            summary.textContent = String(index + 1) + ((item?.name ?? item?.id) ? '：' + (item.name ?? item.id) : '');
             details.append(summary); itemRow.append(details); target = details;
           }
           draw(target, definition.items, item, next => { current[index] = next; }, String(index + 1), true);

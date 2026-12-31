@@ -17,9 +17,11 @@ export async function inspectConversationPreviewPersistence({ document, runtime,
   let binary = '';
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
   const preview = async () => ({ kind: 'audio', mimeType: 'audio/wav', base64: btoa(binary) });
+  let referenceRequest;
   const render = (selected, revision, row = model) => view.updateElements([
     runtime.createElement(runtime.ConversationRow, { key: rowIdentity(selected, row, revision), model: row,
-      translate: String, mountQuote() {}, previewMedia: preview })
+      translate: String, mountQuote() {}, previewMedia: preview,
+      useImageReference: async (entryId, index) => { referenceRequest = { entryId, index }; } })
   ]);
   try {
     render(session, 1);
@@ -41,6 +43,12 @@ export async function inspectConversationPreviewPersistence({ document, runtime,
     if (list.querySelector('.conversation-media-preview audio') !== audio || audio.paused || audio.currentTime < position) return false;
     render({ ...session, id: 'session-two' }, 3);
     if (list.querySelector('.conversation-media-preview audio')) return false;
+    render(session, 4, { ...model, mediaPreviews: [{ entryId: 'entry-one', index: 0, kind: 'image', path: 'sample.png' }] });
+    const referenceButton = list.querySelectorAll('.conversation-media-preview button')[1];
+    if (!referenceButton) return false;
+    referenceButton.click();
+    while (!referenceRequest && Date.now() < deadline + 3000) await new Promise(resolve => setTimeout(resolve, 10));
+    if (referenceRequest?.entryId !== 'entry-one' || referenceRequest.index !== 0) return false;
     const { connectConversationGeneratedMedia } = await import('./conversation-generated-media.js');
     const host = document.createElement('section');
     const panel = document.createElement('section'), items = document.createElement('div');

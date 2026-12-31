@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { validateWorkspaceMedia } from '../domain/media-attachments.js';
+import { readPngGenerationInfo } from './png-generation-info.js';
 
 const documents = new Set(['md', 'markdown', 'txt', 'rst', 'csv', 'json', 'jsonl', 'xml', 'html', 'htm', 'yml', 'yaml', 'toml', 'epub', 'pdf']);
 const mediaFormats = Object.freeze({
@@ -45,7 +46,9 @@ export function createConversationAttachmentFilePort({ paths, fileSystem, showOp
         await fileSystem.removeDirectory(directory);
         throw error;
       }
-      return { kind: 'image', path: relative, sha256: createHash('sha256').update(bytes).digest('hex'), media };
+      const parameters = readPngGenerationInfo(bytes)?.parameters;
+      return { kind: 'image', path: relative, sha256: createHash('sha256').update(bytes).digest('hex'), media,
+        ...(parameters ? { pngParameters: parameters.slice(0, 16000) } : {}) };
     },
     async pick({ parentWindow, workspaceRoot, maxMediaBytes = 10_485_760, maxTotalMediaBytes = 20_971_520 } = {}) {
       if (typeof workspaceRoot !== 'string' || !pathApi.isAbsolute(workspaceRoot)
@@ -93,7 +96,8 @@ export function createConversationAttachmentFilePort({ paths, fileSystem, showOp
         const relative = inside(root, selected) ? pathApi.relative(root, selected).split(pathApi.sep).join('/') : null;
         const media = format ? validateWorkspaceMedia({ path: relative ?? ('file-' + safeName), mime_type: format[1],
           data_base64: bytes.toString('base64'), byte_length: bytes.length }, kind) : null;
-        prepared.push({ selected, relative, safeName, kind, bytes, media,
+        const parameters = extension === 'png' ? readPngGenerationInfo(bytes)?.parameters : null;
+        prepared.push({ selected, relative, safeName, kind, bytes, media, parameters,
           sha256: createHash('sha256').update(bytes).digest('hex') });
       }
       let directory;
@@ -117,6 +121,7 @@ export function createConversationAttachmentFilePort({ paths, fileSystem, showOp
             relative = pathApi.relative(root, destination).split(pathApi.sep).join('/');
           }
           results.push({ kind: item.kind, path: relative, sha256: item.sha256,
+            ...(item.parameters ? { pngParameters: item.parameters.slice(0, 16000) } : {}),
             ...(item.media ? { media: { ...item.media, path: relative } } : {}) });
         }
         return results;

@@ -1,4 +1,4 @@
-import { validateLtxVideoRequest } from './comfy-video-workflow.js';
+import { validateLtxVideoRequest, videoGenerationPreset, videoGenerationNegative } from './comfy-video-workflow.js';
 import { createMusicPlan } from './music-plan.js';
 import { validateSoundEffectSettings } from './sound-effect.js';
 import { splitSpeechPlan, validateSpeechProcessing } from './speech-plan.js';
@@ -23,7 +23,7 @@ export const agentMediaCatalog = Object.freeze({
   'background-removal': { required: { imageId: 'managed image UUID' },
     optional: { method: 'birefnet', color: '#rrggbb', tolerance: '0..100 when method omitted' } },
   image: {
-    required: { modelId: 'sdxl-base-1', prompt: 'description', negative: '', width: 512, height: 512, steps: 20, cfg: 7, seed: 123 },
+    required: { modelId: 'sdxl-base-1', prompt: 'description', negative: '', width: 768, height: 768, steps: 20, cfg: 6, seed: 1 },
     optional: { count: '1..4', priority: '-100..100', seriesDenoise: '0..1 for count > 1',
       parentId: 'existing image UUID', edit: { mode: 'reference | region | outpaint', denoise: '0..1',
         region: { x: 'integer', y: 'integer', width: 'integer', height: 'integer' },
@@ -37,12 +37,13 @@ export const agentMediaCatalog = Object.freeze({
     limits: 'width/height 64..2048 multiples of 8; steps 1..100; cfg 0..30. Postprocess count must be 1.'
   },
   video: {
-    required: { prompt: 'description', negative: '', width: 512, height: 320, frames: 17, steps: 8, seed: 123, cfg: 3 },
-    optional: { modelId: 'wan22-ti2v-5b (omit for LTX)', image: 'image checkpoint {kind,id,sha256}',
+    required: { modelId: 'wan22-ti2v-5b', prompt: 'description', negative: videoGenerationNegative('wan22-ti2v-5b'),
+      ...videoGenerationPreset('wan22-ti2v-5b'), seed: 123 },
+    optional: { image: 'image checkpoint {kind,id,sha256}',
       endImage: 'image checkpoint (LTX only)', continueVideo: 'video checkpoint', loras: 'ordered video LoRAs [{id,strength}]',
       transform: { source: 'video checkpoint', start: 'seconds', strength: '0.1..0.95' },
       lipSync: { audio: 'audio checkpoint; requires image, steps 8 and cfg 1' } },
-    limits: 'width/height 256..768 multiples of 32; frames 9..97, 8n+1; steps 4..40; cfg 1..10. Wan cannot use endImage, transform or lipSync.'
+    limits: 'width/height 256..768 multiples of 32; frames 9..97, 8n+1; steps 4..40; cfg 1..10. modelId may be wan22-ti2v-5b or wan22-a14b; omit for LTX. Wan cannot use endImage, transform or lipSync.'
   },
   music: {
     required: { music: { prompt: 'description', duration: 12, bpm: 100, key: 60, mode: 'major', style: 'ambient', seed: 123, volume: 0.4, loop: false } },

@@ -11,8 +11,8 @@ export function formatSessionGoalResult({ status, reason } = {}, translate = Str
     permission_required: '権限の承認が必要', execution_failed: '実行失敗', completed: '目標達成',
     requests_limit: '依頼回数の上限', elapsed_minutes_limit: '実行時間の上限', no_progress_limit: '進捗なしの上限',
     same_failure_limit: '同一失敗の上限', manual_stop: '利用者による停止', not_ready: '未開始' };
-  return [translate(status === 'complete' ? '目標達成' : '一時停止'),
-    status === 'paused' && reasons[reason] && translate(reasons[reason])].filter(Boolean).join(' · ');
+  return translate(status === 'complete' ? '目標達成' : '一時停止')
+    + (status === 'paused' && reasons[reason] ? '（' + translate(reasons[reason]) + '）' : '');
 }
 
 export function createSessionGoalUi({ document, api, layer, translate = String, notify = () => {}, onPermissionRequired = () => {} }) {
@@ -105,9 +105,9 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       evidence_required: '根拠の確認が必要', user_input: '利用者の判断が必要', permission_required: '権限の承認が必要',
       completed: '目標達成', execution_failed: '実行失敗' };
     controlStatus.textContent = [translate(labels[control.status] ?? control.status),
-      control.reason && translate(reasons[control.reason] ?? control.reason),
-      ...limits.map(([key, label]) => translate(label) + ' ' + (key === 'elapsed_minutes' ? Math.floor(control.usage.elapsed_ms / 60000) : control.usage[key])
-        + ' / ' + (control.limits[key].enabled ? control.limits[key].value : '—'))].filter(Boolean).join(' · ');
+    control.reason && translate(reasons[control.reason] ?? control.reason),
+      ...limits.map(([key, label]) => translate(label) + '：' + (key === 'elapsed_minutes' ? Math.floor(control.usage.elapsed_ms / 60000) : control.usage[key])
+        + ' / ' + (control.limits[key].enabled ? control.limits[key].value : '—'))].filter(Boolean).join('、');
     stop.disabled = control.status === 'stopped';
     resume.disabled = !state.mode_enabled || control.status === 'running' || control.status === 'ready';
     progress.replaceChildren();
@@ -121,18 +121,18 @@ export function createSessionGoalUi({ document, api, layer, translate = String, 
       const detail = el('details', null, 'ui-disclosure');
       const summary = el('summary'); summary.textContent = translate('判定') + ' ' + (history.length - index); detail.append(summary);
       const line = text => { const node = el('p'); node.textContent = text; detail.append(node); };
-      line(translate('状態') + ' · ' + translate(({ complete: '完了', continue: '継続', paused: '一時停止' })[assessment.status] ?? assessment.status));
+      line(translate('状態') + '：' + translate(({ complete: '完了', continue: '継続', paused: '一時停止' })[assessment.status] ?? assessment.status));
       for (const item of assessment.criteria ?? []) {
-        line(item.text + ' · ' + translate(item.status === 'satisfied' ? '達成' : '未達')
-          + (item.evidence_ids?.length ? ' · ' + translate('根拠') + ' ' + item.evidence_ids.map(id => {
+        line(item.text + '（' + translate(item.status === 'satisfied' ? '達成' : '未達') + '）'
+          + (item.evidence_ids?.length ? '　' + translate('根拠') + '：' + item.evidence_ids.map(id => {
             const bundle = state.progress?.goal_evidence;
             const evidence = bundle && bundle.version === entry.evidence_version ? bundle.evidence?.find(item => item.id === id) : null;
             return evidence ? [id, evidence.kind, evidence.outcome].join(' / ') : id;
           }).join(', ') : ''));
       }
-      if (assessment.remaining?.length) line(translate('残作業') + ' · ' + assessment.remaining.join(', '));
-      if (assessment.work_ids?.length) line(translate('実行可能な作業') + ' · ' + assessment.work_ids.join(', '));
-      for (const blocker of assessment.blockers ?? []) line([blocker.criterion_id, blocker.reason, blocker.resume_condition].join(' · '));
+      if (assessment.remaining?.length) line(translate('残作業') + '：' + assessment.remaining.join(', '));
+      if (assessment.work_ids?.length) line(translate('実行可能な作業') + '：' + assessment.work_ids.join(', '));
+      for (const blocker of assessment.blockers ?? []) line(blocker.criterion_id + '（' + blocker.reason + '）：' + blocker.resume_condition);
       progress.append(detail);
     }
   }

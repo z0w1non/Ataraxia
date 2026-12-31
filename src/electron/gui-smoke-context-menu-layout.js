@@ -68,7 +68,7 @@ export async function inspectContextMenuLayout(inspectText) {
         const open = () => target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
         open();
         let replacements = 0;
-        await waitFor(() => {
+        try { await waitFor(() => {
           // 一覧が再描画された場合だけ、新しい実要素に同じ操作を再送する。
           if (!target.isConnected || !menu.isConnected) {
             if (++replacements > 2) throw new Error('Menu fixture repeatedly replaced: ' + kind);
@@ -80,7 +80,12 @@ export async function inspectContextMenuLayout(inspectText) {
           }
           return menu.matches(':popover-open') && menu.getBoundingClientRect().width > 0
             && (kind !== 'session' || (trigger.getAttribute('aria-expanded') === 'true' && Boolean(menu.style.left)));
-        }, kind + '-' + edge);
+        }, kind + '-' + edge); } catch (error) {
+          throw new Error(error.message + ' ' + JSON.stringify({ targetConnected: target.isConnected,
+            menuConnected: menu.isConnected, open: menu.matches(':popover-open'),
+            width: menu.getBoundingClientRect().width, expanded: trigger.getAttribute('aria-expanded'),
+            positioned: Boolean(menu.style.left) }));
+        }
         const opened = menu.matches(':popover-open');
         const rect = opened ? menu.getBoundingClientRect() : null;
         const horizontalGap = rect && (edge.endsWith('left') ? rect.left : innerWidth - rect.right);

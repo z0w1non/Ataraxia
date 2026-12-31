@@ -12,8 +12,16 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
   if (['generate', 'list', 'read', 'exportTo'].some(key => typeof images?.[key] !== 'function')) {
     throw new TypeError('Image ports are required.');
   }
+  const stageListeners = new Map();
   const queue = createMediaJobQueue({ store: createMediaJobStorage({ directory }), createId: randomUUID, concurrency, onCompleted,
-    now: () => new Date().toISOString(), execute: async (request, { signal, checkpoints, checkpoint, reportProgress, reportStage }) => {
+    now: () => new Date().toISOString(), execute: async (request, { signal, jobId, checkpoints, checkpoint, reportProgress: persistProgress, reportStage: persistStage }) => {
+      const reportProgress = async percent => {
+        await persistProgress(percent);
+      };
+      const reportStage = async (stage, progress) => {
+        await persistStage(stage);
+        stageListeners.get(jobId)?.(stage, progress);
+      };
       await reportStage('preparing');
       if (request.operation === 'remove-background') {
         await reportStage('postprocessing');
@@ -125,7 +133,7 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
     try {
       const result = await queue.wait(job.id);
       if (result.status !== 'completed') throw Object.assign(new Error('Image job did not complete.'), {
-        code: result.error ?? 'MEDIA_JOB_' + result.status.toUpperCase() });
+        code: result.error ?? 'MEDIA_JOB_' + result.status.toUpperCase(), ...(result.failureReason ? { reason: result.failureReason } : {}) });
       return result.result;
     } finally { signal?.removeEventListener('abort', cancel); }
   }
@@ -188,10 +196,14 @@ export function createQueuedImageGeneration({ directory, images, concurrency = 1
     enqueue(request) { return queue.enqueue(request, { priority: request.priority ?? 0 }); },
     enqueueUpscale(request) { return queue.enqueue(validateImageUpscale(request)); },
     enqueueBackgroundRemoval(request) { return queue.enqueue(validateBackgroundRemoval(request)); },
-    async generate(request, { signal } = {}) {
+    async generate(request, { signal, onStage } = {}) {
       signal?.throwIfAborted();
-      const job = await queue.enqueue(request, { priority: request.priority ?? 0 });
-      return waitFor(job, signal);
+      const id = randomUUID();
+      if (onStage) stageListeners.set(id, onStage);
+      try {
+        const job = await queue.enqueue(request, { id, priority: request.priority ?? 0 });
+        return await waitFor(job, signal);
+      } finally { stageListeners.delete(id); }
     },
     async upscale(request, { signal } = {}) {
       signal?.throwIfAborted();

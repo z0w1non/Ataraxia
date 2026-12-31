@@ -1,7 +1,11 @@
 import test from 'node:test';
 import { classifyModelStructure } from '../../src/domain/model-structure-classification.js';
 import assert from 'node:assert/strict';
-import { registerMediaModel, selectMediaModel } from '../../src/domain/media-model-catalog.js';
+import { registerMediaModel, selectMediaModel, validateMediaModel, mediaModelMemoryRequirements } from '../../src/domain/media-model-catalog.js';
+
+const context = { benchmark_id: 'image-test-v1', capability: 'image', environment_sha256: 'a'.repeat(64),
+  settings_sha256: 'b'.repeat(64), evaluator_id: 'local-vision-v1' };
+const measurement = (quality, duration_ms) => ({ ...context, quality, duration_ms, measured_at: '2026-12-31T00:00:00Z' });
 
 const model = (id, quality, speed) => ({ id, backend: 'generator', capabilities: ['image'], platforms: ['win32'],
   version: '1', sha256: (id === 'fast' ? 'a' : 'b').repeat(64), bytes: 100, ram_bytes: 10, vram_bytes: 20,
@@ -9,12 +13,26 @@ const model = (id, quality, speed) => ({ id, backend: 'generator', capabilities:
 const request = { capability: 'image', platform: 'win32', backends: ['generator'], ram_bytes: 10, vram_bytes: 20 };
 
 test('選択方式、明示指定、互換性と容量を区別する', () => {
-  const models = [model('fast', 20, 95), model('best', 95, 20)];
-  assert.equal(selectMediaModel(models, { ...request, mode: 'fastest' }).model.id, 'fast');
-  assert.equal(selectMediaModel(models, { ...request, mode: 'highest' }).model.id, 'best');
+  const models = [{ ...model('fast', 20, 95), measurements: [measurement(20, 10)] },
+    { ...model('best', 95, 20), measurements: [measurement(95, 50)] }];
+  const measured = { ...request, measurement_context: context };
+  assert.equal(selectMediaModel(models, { ...measured, mode: 'fastest' }).model.id, 'fast');
+  assert.equal(selectMediaModel(models, { ...measured, mode: 'highest' }).model.id, 'best');
   assert.equal(selectMediaModel(models, { ...request, mode: 'custom', modelId: 'best', vram_bytes: 19 }).reason, 'explicit_unavailable');
   assert.equal(selectMediaModel(models, { ...request, mode: 'balanced', platform: 'linux' }).reason, 'no_compatible_model');
   assert.throws(() => selectMediaModel(models, { ...request, mode: 'custom' }));
+});
+
+test('未測定値や異なる環境の測定を品質順位に使用しない', () => {
+  const models = [{ ...model('fast', 100, 100), measurements: [measurement(100, 1)] }, model('best', 1, 1)];
+  const result = selectMediaModel(models, { ...request, mode: 'highest',
+    measurement_context: { ...context, environment_sha256: 'c'.repeat(64) } });
+  assert.equal(result.reason, 'unmeasured_fallback');
+  const unknown = { ...model('fast'), version: null, license: null, ram_bytes: null, vram_bytes: null };
+  assert.doesNotThrow(() => validateMediaModel(unknown));
+  assert.equal(mediaModelMemoryRequirements(unknown).memory_estimated, true);
+  assert.ok(mediaModelMemoryRequirements(unknown).ram_bytes > 0);
+  assert.throws(() => validateMediaModel({ ...unknown, measurements: [{ ...measurement(20, 10), duration_ms: -1 }] }));
 });
 
 test('同一ハッシュの保存先を統合し、競合する識別子を拒否する', () => {

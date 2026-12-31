@@ -103,27 +103,27 @@ export function initializeLanWebUi(document, invoke, translate = value => value,
   function render(next) {
     state = next; dirty = false;
     options(get('address'), [{ value: '', label: translate('未選択') }, ...state.interfaces.map(item => ({
-      value: item.address, label: item.name + ' · ' + item.address }))], state.address);
+      value: item.address, label: item.name + '（' + item.address + '）' }))], state.address);
     get('port').value = String(state.port); get('auto').checked = state.autoStart;
     get('addresses').replaceChildren(); state.addresses.forEach(addressRow);
     options(get('device-address'), [{ value: '', label: translate('未選択') }, ...state.addresses.filter(item => item.enabled)
       .map(item => ({ value: item.address, label: item.address }))], '');
     get('devices').replaceChildren(...state.devices.map(device => {
       const row = make('div'); row.className = 'ui-inline';
-      row.append(make('span', device.name + ' · ' + device.address + ' · ' + new Date(device.expiresAt).toLocaleString()
-        + ' · ' + translate(device.requests ? '依頼実行を許可' : '閲覧専用')),
+      row.append(make('span', device.name + '（' + device.address + '）' + '：' + new Date(device.expiresAt).toLocaleString()
+        + '（' + translate(device.requests ? '依頼実行を許可' : '閲覧専用') + '）'),
         button(device.requests ? '依頼実行を無効にする' : '依頼実行を許可', () => void run('set-requests', {
           id: device.id, requests: !device.requests })),
         button('失効', () => void run('revoke', device.id)));
       return row;
     }));
     status.textContent = (state.running ? translate('公開中') + ' ' + state.origin : translate('停止中'))
-      + ' · ' + translate('証明書') + ' ' + (state.certificateSelected ? '✓' : '—')
-      + ' · ' + translate('秘密鍵') + ' ' + (state.keySelected ? '✓' : '—')
-      + (state.credentialsReset ? ' · ' + translate('前回の公開が正常に終了しなかったため、端末認証を失効しました。') : '');
+      + '（' + translate('証明書') + '：' + (state.certificateSelected ? '✓' : '—')
+      + '、' + translate('秘密鍵') + '：' + (state.keySelected ? '✓' : '—') + '）'
+      + (state.credentialsReset ? ' ' + translate('前回の公開が正常に終了しなかったため、端末認証を失効しました。') : '');
     if (get('fingerprint')) get('fingerprint').textContent = state.generatedCertificate
-      ? translate('証明書の指紋 SHA-256') + ': ' + state.generatedCertificate.fingerprint + ' · '
-        + translate('有効期限') + ': ' + new Date(state.generatedCertificate.expiresAt).toLocaleString() : '';
+      ? translate('証明書の指紋 SHA-256') + '：' + state.generatedCertificate.fingerprint + '（'
+        + translate('有効期限') + '：' + new Date(state.generatedCertificate.expiresAt).toLocaleString() + '）' : '';
     controls();
   }
   async function run(operation, input) {

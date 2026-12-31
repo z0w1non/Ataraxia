@@ -6,6 +6,8 @@ export function matchesImageGenerationRequest(metadata, request) {
   return metadata.modelId === request.modelId
     && ['prompt', 'width', 'height', 'steps', 'cfg', 'seed'].every(key => metadata[key] === request[key])
     && (metadata.negative ?? '') === (request.negative ?? '')
+    && (!request.sampling || (metadata.sampling?.sampler === request.sampling.sampler
+      && metadata.sampling?.scheduler === request.sampling.scheduler))
     && (metadata.parentId ?? null) === (request.parentId ?? null)
     && JSON.stringify(metadata.edit ?? null) === JSON.stringify(request.edit ?? null)
     && JSON.stringify(imageLoras(metadata)) === JSON.stringify(imageLoras(request))

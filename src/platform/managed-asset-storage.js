@@ -43,6 +43,8 @@ function trustedUrl(value, hosts) {
 }
 
 export function createManagedAssetStorage({ root, createParent = false, fetchImpl = globalThis.fetch, extract7z = createWindows7zExtractor(), extractZipInventory = createWindowsZipInventoryExtractor() } = {}) {
+  const verifiedFiles = new Map();
+  const fileStamp = info => [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':');
   if (typeof root !== 'string' || !path.isAbsolute(root) || typeof fetchImpl !== 'function'
       || typeof extract7z !== 'function' || typeof extractZipInventory !== 'function') throw new TypeError('Invalid asset storage.');
   root = path.resolve(root);
@@ -151,12 +153,19 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
         if (entry.isDirectory()) { await visit(target, relative + '/'); continue; }
         const file = expected.get(relative);
         if (!file) throw integrity();
-        await regularFile(target);
+        const before = await regularFile(target);
         if (statusOnly) {
-          if ((await regularFile(target)).size !== file.bytes) throw integrity();
+          if (before.size !== file.bytes) throw integrity();
         } else {
-          const actual = await hashFile(target, signal);
-          if (actual.bytes !== file.bytes || actual.sha256 !== file.sha256) throw integrity();
+          const stamp = fileStamp(before) + ':' + file.sha256;
+          if (asset.format !== 'file' || verifiedFiles.get(target) !== stamp) {
+            const actual = await hashFile(target, signal);
+            if (actual.bytes !== file.bytes || actual.sha256 !== file.sha256 || fileStamp(await regularFile(target)) !== fileStamp(before)) throw integrity();
+            if (asset.format === 'file') {
+              if (verifiedFiles.size >= 64) verifiedFiles.delete(verifiedFiles.keys().next().value);
+              verifiedFiles.set(target, stamp);
+            }
+          }
         }
         expected.delete(relative);
       }

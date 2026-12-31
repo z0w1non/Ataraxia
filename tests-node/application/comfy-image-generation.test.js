@@ -35,6 +35,7 @@ import { createComfyImageWorkflow } from '../../src/domain/comfy-image-workflow.
 import { createSdxlEditEvaluationWorkflows } from '../../scripts/sdxl-edit-evaluation-workflows.js';
 import { decodeEvaluationPng, measureSdxlEditPixels } from '../../scripts/measure-sdxl-edit-pixels.js';
 
+
 test('画像評価の合成ケースは編集方式と二つの工程版を選択できる', async () => {
   const resolve = createSdxlEditEvaluationWorkflows('sd_xl_base_1.0.safetensors');
   const cases = createSdxlEditEvaluationCases(12);
@@ -198,7 +199,7 @@ test('退避後の容量再確認に失敗した場合も資源を返却する',
     const runtime = createManagedImageGeneration({ directory: isolated.root,
       catalog: { select: async () => ({ model, requiresAcquisition: false }), markUsed: async () => assert.fail() },
       installer: { inspect: async () => ({}) }, authorizeBackend: async () => true,
-      checkCapacity: async () => { checks++; return { status: 'insufficient', checks: [
+      checkCapacity: async () => { checks++; return { status: 'insufficient', gpu_state: 'contended', checks: [
         { kind: 'vram', status: 'insufficient' }, { kind: 'ram', status: 'available' }
       ] }; },
       resourceCoordinator: { acquireMedia: async () => ({ offloaded: true, release: async () => { released++; } }) }
@@ -217,7 +218,7 @@ test('RAM不足は会話退避を試すが保存先不足では退避しない',
       const runtime = createManagedImageGeneration({ directory: isolated.root,
         catalog: { select: async () => ({ model, requiresAcquisition: false }), markUsed: async () => assert.fail() },
         installer: { inspect: async () => ({}) }, authorizeBackend: async () => true,
-        checkCapacity: async () => { checks++; return { status: 'insufficient', checks: [
+        checkCapacity: async () => { checks++; return { status: 'insufficient', gpu_state: 'available', checks: [
           { kind, status: 'insufficient' }, { kind: kind === 'ram' ? 'destination' : 'ram', status: 'available' },
           { kind: 'vram', status: 'available' }] }; },
         resourceCoordinator: { acquireMedia: async () => { acquired++; return { offloaded: true, release: async () => { released++; } }; } }
@@ -286,6 +287,10 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
           if (graph['2'].class_type === 'UpscaleModelLoader') {
             assert.equal(graph['2'].inputs.model_name, model.sha256 + '.safetensors');
             assert.equal(graph['3'].class_type, 'ImageUpscaleWithModel');
+            assert.equal(graph['4'].class_type, 'ImageScale');
+            assert.ok([128, 256].includes(graph['4'].inputs.width));
+            assert.equal(graph['4'].inputs.height, graph['4'].inputs.width);
+            assert.deepEqual(graph['7'].inputs.images, ['4', 0]);
             outputWidth = outputHeight = 128;
           }
           if (graph['20']) {
@@ -305,7 +310,7 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
           }
           if (graph['8']) {
             const staged = path.join(root, 'comfyui-image-workspace', 'input', graph['8'].inputs.image);
-            assert.deepEqual(await readFile(staged), png(64, 64));
+            assert.deepEqual(await readFile(staged), (await runtime.read(result.id)).bytes);
             assert.equal(graph['4'].class_type, 'VAEEncodeForInpaint');
             outputWidth = graph['9'].class_type === 'ImagePadForOutpaint' ? 80 : 64;
           }

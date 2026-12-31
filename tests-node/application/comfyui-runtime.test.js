@@ -119,3 +119,18 @@ test('起動失敗した自動バックエンドを解放する', async () => {
   await assert.rejects(manager.acquire('../gpu'), TypeError);
   assert.equal(stops, 1);
 });
+
+test('手動バックエンドのモデル解放は全生成リースの終了後に一度だけ行う', async () => {
+  const calls = [], connection = {};
+  const manager = createManagedComfyService({ selectGpu: async () => 'GPU-test',
+    createRuntime: () => ({ lifecycle: { status: () => ({ state: 'waiting' }), stop: async () => calls.push('stop') },
+      ensure: async () => connection, verifyConnection: async () => true,
+      unload: async value => { assert.equal(value, connection); calls.push('unload'); } }) });
+  await manager.start();
+  const first = await manager.acquire('GPU-test', { unloadAfter: true });
+  const second = await manager.acquire('GPU-test');
+  await first.release(); assert.deepEqual(calls, []);
+  await second.release(); assert.deepEqual(calls, ['unload']);
+  assert.equal(manager.status().manual, true);
+  await manager.close();
+});

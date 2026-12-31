@@ -54,18 +54,21 @@ test('動画LoRAは全資産の照合後に配置し未検証資産があれば�
 });
 
 test('Wan 動画は拡散モデル、エンコーダー、VAE を個別に照合して配置する', async () => {
-  const isolated = createTestUserDataEnvironment(process.cwd()), inspected = [], staged = [];
+  const isolated = createTestUserDataEnvironment(process.cwd()), inspected = [], staged = [], stages = [];
   try {
     const runtime = createManagedVideoGeneration({ directory: isolated.root,
       installer: { inspect: async id => { inspected.push(id); return { directory: isolated.root }; } },
       backendManager: { acquire: async () => { throw new Error('stop before backend'); } },
-      resourceCoordinator: { acquireMedia: async () => ({ release: async () => {} }) },
+      resourceCoordinator: { acquireMedia: async () => ({ offloaded: true, release: async () => {} }) },
       checkCapacity: async () => ({ status: 'available', gpu_ids: ['GPU-123'] }),
       stageCheckpoint: async descriptor => { staged.push(descriptor.kind); return 'staged'; },
       ffmpeg: process.execPath, ffprobe: process.execPath, canReadImage: () => true });
-    await assert.rejects(runtime.generate({ ...settings, modelId: 'wan22-ti2v-5b' }), /stop before backend/u);
+    await assert.rejects(runtime.generate({ ...settings, modelId: 'wan22-ti2v-5b' }, {
+      reportStage: async stage => { stages.push(stage); }
+    }), /stop before backend/u);
     assert.deepEqual(inspected, ['wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae']);
     assert.deepEqual(staged, ['diffusion_model', 'text_encoder', 'vae']);
+    assert.deepEqual(stages, ['checking', 'preparing', 'starting', 'restoring']);
   } finally { isolated.cleanup(); }
 });
 

@@ -61,7 +61,9 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
       if (verified.sha256 !== source.sha256) throw new Error('Video guide changed.');
       return { frames: guide, sha256: source.sha256 };
     },
-    async withBackend(settings, action, { signal } = {}) {
+    async withBackend(settings, action, { signal, reportStage } = {}) {
+      const stageProgress = async stage => { await reportStage?.(stage); };
+      await stageProgress('checking');
       const a14 = settings.modelId === 'wan22-a14b' ? settings.wanA14b : null;
       const wan = settings.modelId === 'wan22-ti2v-5b';
       const ids = a14 ? [] : wan ? ['wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae']
@@ -118,7 +120,7 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
       let resources, lease, gpuLease;
       try {
         if (assessment.status === 'available' || isMediaComputeShortage(assessment)) {
-          resources = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal });
+          resources = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal, onStage: reportStage });
           if (resources.offloaded) assessment = await checkCapacity({ phase: 'generation', paths, requirements }, { signal });
         }
         if (gpuLeases && assessment.status === 'available') gpuLease = await gpuLeases.acquire({ paths, requirements }, { signal });
@@ -127,6 +129,7 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
           throw Object.assign(new Error('Video capacity unavailable.'), { code: 'MEDIA_CAPACITY_UNAVAILABLE', assessment });
         }
         const names = [];
+        await stageProgress('preparing');
         for (const [index, descriptor] of descriptors.entries()) names.push(await stage({
           ref: path.join(installed[index].directory, descriptor.entry), sha256: descriptor.sha256, bytes: descriptor.bytes,
           kind: wan ? ['diffusion_model', 'text_encoder', 'vae'][index] : index ? 'text_encoder' : 'checkpoint'
@@ -148,7 +151,8 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
             vaeSha256: a14Main[3].asset.sha256, lowModelSha256: a14Main[1].asset.sha256,
             pairSha256: a14Pairs.map(pair => [pair.high.sha256, pair.low.sha256]) };
         }
-        lease = await backendManager.acquire(gpuId, { signal });
+        await stageProgress('starting');
+        lease = await backendManager.acquire(gpuId, { signal, unloadAfter: resources?.offloaded });
         const backend = createComfyImageHttpPort({ ensure: async () => lease.connection, verifyConnection: lease.verifyConnection });
         const result = await action({ backend, connection: lease.connection, checkpoint: names[0], textEncoder: names[1], loras,
           ...(wan ? { vae: names[2] } : {}),
@@ -159,8 +163,19 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
         for (const asset of [...loraAssets, ...a14Assets]) await catalog.markUsed(asset.id);
         return result;
       } finally {
-        try { if (lease) await lease.release(); }
-        finally { try { if (gpuLease) await gpuLease.release(); } finally { if (resources) await resources.release(); } }
+        try {
+          if (lease) {
+            try { await lease.release(); }
+            catch (error) { await resources?.release({ restoreAllowed: false }); throw error; }
+          }
+        }
+        finally {
+          try { if (gpuLease) await gpuLease.release(); }
+          finally {
+            try { if (resources?.offloaded && !signal?.aborted) await stageProgress('restoring'); }
+            finally { if (resources) await resources.release(); }
+          }
+        }
       }
     }
   });

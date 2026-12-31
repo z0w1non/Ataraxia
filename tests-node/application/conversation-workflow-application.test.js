@@ -268,7 +268,7 @@ test('新規の背景依頼は生成設定の結果を回答とともに保存�
   const result = await execute({ projectName: 'P', sessionId: 'session-a', request: '背景を生成して設定して' });
   assert.equal(events.length, 1);
   assert.equal(events[0].session, 'session-a');
-  assert.match(result.response_text, /港 · 背景に設定済み/u);
+  assert.match(result.response_text, /港（背景に設定済み）/u);
   assert.equal(calls.at(-1)[4], result.response_text);
   await execute({ projectName: 'P', sessionId: 'session-a', request: 'こんにちは' });
   assert.equal(events.length, 1);
@@ -287,6 +287,40 @@ test('画像設定だけの依頼は通常の文章工程を待たず一度だ�
   assert.equal(preparations, 1); assert.equal(executions, 1);
   assert.deepEqual(calls.map(call => call[0]), ['request', 'report']);
   assert.match(result.response_text, /立ち絵を保存してセッションに選択済み/u);
+});
+
+test('基準を確認した画像依頼の再試行も画像生成経路を使う', async () => {
+  const request = 'デフォルト設定で画像を生成して';
+  const events = [];
+  const workflow = createConversationWorkflowApplication({ now: () => 0,
+    conversationApplication: {
+      addRequest: async () => { throw Error('duplicate request'); },
+      getConversation: async () => ({ entries: [{ kind: 'user_query', entry_id: 'r', body: request, turn_status: 'failed' }] }),
+      updateRequestStatus: async (_p, _s, _r, status) => events.push(status),
+      addAssistantReport: async () => ({ entries: [] }),
+    },
+    hasBaseSnapshot: async () => true, isAtBaseSnapshot: async () => true,
+    executeWorkflow: async () => { throw Error('unexpected text workflow'); },
+    prepareVisualAssets: async input => { assert.equal(input.request, request); return { onlyVisual: true, items: [{}] }; },
+    applyVisualAssets: async input => { assert.equal(input.request, request); events.push('image');
+      return [{ kind: 'image', name: '画像', status: 'generated' }]; },
+  });
+  const result = await workflow({ projectName: 'P', sessionId: 'session-a', request,
+    retryRequest: { entryIndex: 0, requestId: 'r', expectedBody: request } });
+  assert.deepEqual(events, ['running', 'image']);
+  assert.match(result.response_text, /画像を生成済み/u);
+});
+
+test('素材判定に失敗した依頼は文章工程や生成を開始しない', async () => {
+  let generated = false;
+  const { execute, calls } = setup(async () => { throw Error('unexpected workflow'); }, {
+    prepareVisualAssets: async () => { throw Object.assign(Error('incomplete'), { code: 'VISUAL_RESPONSE_INCOMPLETE' }); },
+    applyVisualAssets: async () => { generated = true; }
+  });
+  const result = await execute({ projectName: 'P', sessionId: 'session-a', request: '画像を生成' });
+  assert.equal(generated, false);
+  assert.deepEqual(calls.map(call => call[0]), ['request', 'report']);
+  assert.match(result.response_text, /判定できませんでした/u);
 });
 
 test('復旧の事前確認は最新依頼と基準一致を照合し副作用を起こさない', async () => {

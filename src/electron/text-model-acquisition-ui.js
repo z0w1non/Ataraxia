@@ -1,9 +1,12 @@
+import { updateProgressDisplay } from './progress-display.js';
+
 export function connectTextModelAcquisition({ document, api, format, onInstalled }) {
   const ids = ['purpose', 'context', 'recommend', 'gpu', 'gpu-fit', 'distribution', 'family', 'capacity', 'catalog', 'catalog-preview', 'repository', 'file', 'preview',
     'details', 'resources', 'estimate', 'page', 'license', 'base', 'unverified', 'install', 'cancel'];
   const controls = Object.fromEntries(ids.map(id => [id, document.querySelector('#text-model-' + id)]));
   if (!Object.values(controls).every(Boolean) || !api) throw new TypeError('Text model controls are required.');
   const c = controls, listeners = [];
+  const meter = document.querySelector('#text-model-progress'), percent = document.querySelector('#text-model-percent');
   let catalog = [], recommended = null, byGpuFamily = {}, observedResources = null, visibleRows = [], preview = null, busy = false, downloading = false, generation = 0, disposed = false;
   const t = key => format('gui_text_model_' + key);
   const capacity = bytes => Number.isSafeInteger(bytes) && bytes >= 0 ? (bytes / 1024 ** 3).toFixed(2) + ' GiB' : t('unknown');
@@ -114,12 +117,15 @@ export function connectTextModelAcquisition({ document, api, format, onInstalled
       preview = null; c.details.textContent = t('done');
       try { await onInstalled(); } catch { /* 取得結果は保持し、一覧は手動更新できる。 */ }
     } catch (error) { c.details.textContent = error?.name === 'AbortError' || cancelled ? t('cancelled') : t('failed'); }
-    finally { busy = downloading = cancelled = false; if (!disposed) state(); }
+    finally { busy = downloading = cancelled = false; updateProgressDisplay(meter, percent, null, null); if (!disposed) state(); }
   });
   let cancelled = false;
   on('cancel', 'click', () => { if (downloading) { cancelled = true; void api.cancel(); } });
   const unsubscribe = api.onProgress(progress => {
-    if (downloading && !disposed) c.details.textContent = t('progress') + ': ' + progress.received + ' / ' + (progress.total ?? t('unknown'));
+    if (downloading && !disposed) {
+      updateProgressDisplay(meter, percent, progress.received, progress.total);
+      c.details.textContent = t('progress') + ': ' + progress.received + ' / ' + (progress.total ?? t('unknown'));
+    }
   });
   void api.list().then(models => { if (!disposed) { catalog = models; populateFamilies(); renderCatalog(); } }).catch(() => {
     if (!disposed) c.details.textContent = t('failed');

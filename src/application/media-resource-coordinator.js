@@ -1,12 +1,29 @@
-import { assessMediaResourcePolicy } from '../domain/media-resource-policy.js';
+import { assessMediaResourcePolicy, isMediaComputeShortage } from '../domain/media-resource-policy.js';
 
 const busy = (reason, assessment) => Object.assign(new Error('Media resources are busy.'), {
   code: 'MEDIA_RESOURCE_BUSY', ...(reason ? { reason } : {}), ...(assessment ? { assessment } : {})
 });
+
+// CPU 音声モデルの処理全体で退避枠を保持する。音声側の実行条件は既存の生成処理に委ねる。
+export function createCpuMediaModelExecution(coordinator) {
+  if (typeof coordinator?.acquireMedia !== 'function') throw new TypeError('Media coordinator is required.');
+  return async (execute, { signal, onStage = async () => {} } = {}) => {
+    signal?.throwIfAborted();
+    const lease = await coordinator.acquireMedia({ capacity: 'available', signal, onStage });
+    try {
+      signal?.throwIfAborted();
+      await onStage('generating');
+      return await execute();
+    } finally {
+      try { if (lease.offloaded && !signal?.aborted) await onStage('restoring'); }
+      finally { await lease.release(); }
+    }
+  };
+}
 // 所有会話バックエンドだけを包み、退避中は新しい会話生成を拒否する。
 export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, onRestoreFailure = () => {} }) {
   if (![getPolicy, getIntent, confirm, onRestoreFailure].every(port => typeof port === 'function')) throw new TypeError('Resource ports required.');
-  let backend, exclusive = false, media = 0, intent = 0, chain = Promise.resolve(), restoration = null;
+  let backend, exclusive = false, media = 0, intent = 0, chain = Promise.resolve(), restoration = null, restoreBlocked = false;
   const serial = operation => { const result = chain.then(operation); chain = result.catch(() => {}); return result; };
   function wrapBackend(raw) {
     if (backend || !['getLifecycleStatus', 'beginGeneration', 'start', 'stop', 'restart', 'recover']
@@ -43,18 +60,22 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
   function mediaLease(offloaded) {
     media++;
     let released = false;
-    return Object.freeze({ offloaded, release: () => serial(async () => {
+    return Object.freeze({ offloaded, release: ({ restoreAllowed = true } = {}) => serial(async () => {
       if (released) return;
+      if (!restoreAllowed) restoreBlocked = true;
       released = true; media--;
       if (!media && restoration) {
         const { epoch, settings } = restoration; restoration = null;
-        try { await restore(epoch, settings); } finally { exclusive = false; }
-      }
+        try {
+          if (restoreBlocked) onRestoreFailure(new Error('Media memory release was not confirmed.'));
+          else await restore(epoch, settings);
+        } finally { exclusive = false; restoreBlocked = false; }
+      } else if (!media) restoreBlocked = false;
     }) });
   }
   return Object.freeze({ wrapBackend,
     assertConversationAvailable() { if (exclusive) throw busy(); },
-    acquireMedia: ({ capacity, assessment, signal } = {}) => {
+    acquireMedia: ({ capacity, assessment, signal, onStage = async () => {} } = {}) => {
       const requestedIntent = intent;
       return serial(async () => {
       if (intent !== requestedIntent) throw busy();
@@ -66,9 +87,11 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
         throw busy();
       }
       let policy = getPolicy();
+      const offloadObservation = conversation.owned && conversation.state === 'idle' && !media
+        && (capacity === 'available' || isMediaComputeShortage(assessment))
+        ? { afterOffload: 'available' } : {};
       let decision = assessMediaResourcePolicy(policy, { capacity, conversation,
-        ...(conversation.owned && conversation.state === 'idle' && !media && capacity !== 'unknown'
-          ? { afterOffload: 'available' } : {}) });
+        ...offloadObservation });
       if (decision.action === 'confirm') {
         if (await confirm({ capacity, conversation }) !== true) throw busy();
         signal?.throwIfAborted();
@@ -76,8 +99,9 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
         // 確認中に会話状態や方針が変わった場合は、古い承認で進めない。
         if (intent !== requestedIntent || getPolicy() !== policy
             || current.state !== conversation.state || current.owned !== conversation.owned) throw busy();
-        policy = 'automatic';
-        decision = assessMediaResourcePolicy(policy, { capacity, conversation: current });
+        // 手動確認では従来どおり、容量不足時に限って退避を選ぶ。
+        policy = 'generation_first';
+        decision = assessMediaResourcePolicy(policy, { capacity, conversation: current, ...offloadObservation });
       }
       if (decision.action === 'wait' && ['capacity_insufficient', 'capacity_unknown'].includes(decision.reason)
           && assessment?.status === capacity) {
@@ -89,6 +113,8 @@ export function createMediaResourceCoordinator({ getPolicy, getIntent, confirm, 
       if (decision.action === 'offload') {
         exclusive = true; epoch = intent; settings = getIntent();
         try {
+          await onStage('offloading');
+          signal?.throwIfAborted();
           await backend.stop();
           offloaded = true;
           signal?.throwIfAborted();

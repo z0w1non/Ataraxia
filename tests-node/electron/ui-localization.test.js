@@ -308,7 +308,7 @@ test('設定タブは同じ日本語を持つ別のキーに影響されず、�
     querySelectorAll: (selector) => selector === '[data-i18n]' ? tabs : [] };
   localizeStaticDocument(document, 'en', ja, en);
   assert.deepEqual(tabs.map(({ id, textContent }) => [id, textContent]), [
-    ['application', 'General'], ['features', 'Add features'], ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['model-connection', 'LLM'], ['media-generation', 'Media generation'],
+    ['application', 'General'], ['features', 'Add features'], ['display', 'Display settings'], ['background', 'Background images'], ['roleplay', 'Roleplay'], ['structured-state', 'Structured state'], ['model-management', 'Model management'], ['model-connection', 'Language'], ['media-generation', 'Media generation'],
     ['generation', 'Generation settings'], ['mcp', 'MCP server integration'],
     ['command-policy', 'Global command permissions'], ['openapi', 'OpenAPI integration'], ['lan-web', 'Web access'], ['web-search', 'Web search settings'],
   ]);

@@ -4,7 +4,7 @@ export function formatShortcutTooltip(content, shortcuts = '') {
   if (!content) return '';
   const keys = shortcuts.trim().split(/\s+/u).filter(Boolean).map(key => key.replaceAll('Control+', 'Ctrl+'));
   const missing = keys.filter(key => !content.includes(key));
-  return missing.length ? content + ' · ' + missing.join(' / ') : content;
+  return missing.length ? content + '（' + missing.join(' / ') + '）' : content;
 }
 
 export function createTooltipOwnership() {

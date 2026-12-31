@@ -91,7 +91,11 @@ test('会話中は退避せず、画像取消と終了後に会話を復帰し�
   const started = () => new Promise(resolve => { entered = resolve; });
   const makeQueue = () => createMediaJobQueue({ store, createId: () => 'job-' + ++serial,
     now: () => '2026-01-01T00:00:00.000Z', execute: async (_request, { signal }) => {
-      const lease = await coordinator.acquireMedia({ capacity: 'insufficient', signal });
+      const lease = await coordinator.acquireMedia({ capacity: 'insufficient', signal, assessment: {
+        status: 'insufficient', gpu_state: 'contended', checks: [
+          { kind: 'ram', status: 'available' }, { kind: 'vram', status: 'insufficient' }
+        ]
+      } });
       try {
         entered();
         await new Promise((_resolve, reject) => {

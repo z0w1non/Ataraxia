@@ -320,7 +320,7 @@ function readFile(file, ...options) {
 
 test('機能別GUI検証は指定した操作と共通準備だけを実行する', async () => {
   for (const [feature, expected] of [
-    ['settings', ['settings-search', 'configuration', 'display-settings', 'model-profiles', 'text-model-acquisition', 'model-parameters',
+    ['settings', ['settings-search', 'configuration', 'display-settings', 'text-model-acquisition', 'model-profiles', 'model-parameters',
       'model-presets', 'model-preset-import', 'command-policy', 'settings-drawers', 'settings-navigation']],
     ['settings-layout', ['settings-drawers', 'settings-navigation']],
     ['project', ['create-project', 'create-session', 'project-accordion', 'project-duplicate', 'project-rename', 'project-delete']],
@@ -1113,12 +1113,12 @@ test('セッション検索の案内は表示・非表示で同じ内容と属�
     hidden = event.type === 'pointerout';
     description = hidden ? 'existing-help' : 'existing-help shared-tooltip';
   } };
-  const tooltip = { get hidden() { return hidden; }, textContent: '検索構文 · Ctrl+K' };
+  const tooltip = { get hidden() { return hidden; }, textContent: '検索構文（Ctrl+K）' };
   try {
     globalThis.PointerEvent = class { constructor(type) { this.type = type; } };
     globalThis.document = { querySelector: (selector) => selector === '#project-session-search' ? trigger : tooltip };
     globalThis.window = { ataraxia: { ui: { getLocale: async () => ({ targetLocale: { gui_search_syntax: '検索構文' } }) } } };
-    assert.deepEqual(await inspectSessionSearchTooltip(), { shown: true, restored: true, text: '検索構文 · Ctrl+K' });
+    assert.deepEqual(await inspectSessionSearchTooltip(), { shown: true, restored: true, text: '検索構文（Ctrl+K）' });
     assert.equal(description, 'existing-help');
   } finally {
     globalThis.document = originalDocument;

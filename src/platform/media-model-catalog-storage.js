@@ -60,6 +60,9 @@ export function createMediaModelCatalogStore({ directory } = {}) {
 
 // 管理ルート直下で作成したファイルだけに所有マーカーを付ける。
 export function createMediaModelFileStorage({ managedDirectory, managedDirectories = [] } = {}) {
+  // 同じファイルの再選択では指紋を再利用し、変更時は必ず読み直す。
+  const verified = new Map();
+  const stamp = info => [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':');
   if (!Array.isArray(managedDirectories) || managedDirectories.length > 31) throw new TypeError('Invalid managed directories.');
   const suppliedRoots = [managedDirectory, ...managedDirectories];
   if (suppliedRoots.some(root => typeof root !== 'string' || !path.isAbsolute(root))) throw new TypeError('Invalid managed directory.');
@@ -105,8 +108,23 @@ export function createMediaModelFileStorage({ managedDirectory, managedDirectori
   async function inspect(ref) {
     if (typeof ref !== 'string' || !path.isAbsolute(ref) || path.resolve(ref) !== ref) throw new TypeError('Invalid model reference.');
     try {
-      await realFile(ref);
-      const observed = await digest(ref);
+      const before = await realFile(ref), identity = stamp(before);
+      let entry = verified.get(ref);
+      if (entry?.identity !== identity) {
+        const result = (async () => {
+          const observed = await digest(ref);
+          if (stamp(await realFile(ref)) !== identity || observed.bytes !== before.size) {
+            throw new Error('Model changed during verification.');
+          }
+          return observed;
+        })();
+        entry = { identity, result };
+        if (verified.size >= 64) verified.delete(verified.keys().next().value);
+        verified.set(ref, entry);
+      }
+      let observed;
+      try { observed = await entry.result; }
+      catch (error) { if (verified.get(ref) === entry) verified.delete(ref); throw error; }
       return { ...observed, ref, owned: await isOwned(ref, observed) };
     } catch (error) { if (absent(error)) return null; throw error; }
   }

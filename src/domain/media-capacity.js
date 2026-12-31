@@ -9,6 +9,19 @@ const bytes = (value) => typeof value === 'number' && Number.isSafeInteger(value
 const optionalBytes = (value) => value === null || bytes(value);
 const gpuVendors = new Set(['nvidia', 'amd', 'intel', 'apple', 'qualcomm', 'unknown']);
 
+// 表示には観測から判定できる分類だけを渡す。
+/** @param {MediaCapacityAssessment | null | undefined} assessment */
+export function mediaCapacityFailureReason(assessment) {
+  const checks = Array.isArray(assessment?.checks) ? assessment.checks : [];
+  if (checks.some(check => ['destination', 'temporary', 'shared_storage', 'unidentified_storage'].includes(check.kind)
+      && check.status === 'insufficient')) return 'storage';
+  if (assessment?.gpu_state === 'contended') return 'gpu_busy';
+  if (checks.some(check => check.kind === 'vram' && check.status === 'insufficient')) return 'gpu_limit';
+  if (checks.some(check => check.kind === 'ram' && check.status === 'insufficient')) return 'memory';
+  if (checks.some(check => check.status === 'unknown')) return 'capacity_unknown';
+  return 'capacity';
+}
+
 // Unknown observations never authorize an acquisition or generation.
 /** @param {MediaCapacitySnapshot} snapshot @param {MediaCapacityRequirements} requirements
  * @returns {MediaCapacityAssessment} */

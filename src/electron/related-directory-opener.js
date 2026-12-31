@@ -6,7 +6,7 @@ export function createRelatedDirectoryOpener({ pathApi, repositoryRoot, configur
   return async function openRelatedDirectory(target) {
     if (!target || typeof target !== 'object' || Array.isArray(target)) throw new TypeError('Invalid directory target.');
     const allowed = { resources: ['kind'], 'model-storage': ['kind'], koboldcpp: ['kind'], model: ['kind', 'modelKind', 'index', 'directory'],
-      background: ['kind', 'id'], project: ['kind', 'projectName'], session: ['kind', 'projectName', 'sessionId'] };
+      'media-model': ['kind', 'index', 'directory'], background: ['kind', 'id'], project: ['kind', 'projectName'], session: ['kind', 'projectName', 'sessionId'] };
     if (!Object.hasOwn(allowed, target.kind) || Object.keys(target).some(key => !allowed[target.kind].includes(key))) {
       throw new TypeError('Invalid directory target.');
     }
@@ -25,6 +25,10 @@ export function createRelatedDirectoryOpener({ pathApi, repositoryRoot, configur
       const key = getModelDirectoryKind(target.modelKind).directories;
       if (!Number.isSafeInteger(target.index) || target.index < 0) throw new TypeError('Invalid directory index.');
       directory = getModelSettings()[key]?.[target.index];
+      if (typeof target.directory !== 'string' || directory !== target.directory) throw new Error('Directory selection changed.');
+    } else if (target.kind === 'media-model') {
+      if (!Number.isSafeInteger(target.index) || target.index < -1) throw new TypeError('Invalid directory index.');
+      directory = target.index === -1 ? getModelStorageDirectory?.() : config.media_model_search_directories?.[target.index];
       if (typeof target.directory !== 'string' || directory !== target.directory) throw new Error('Directory selection changed.');
     } else if (target.kind === 'background') {
       directory = (config.gui?.background_folders ?? []).find(path => folderId(path) === target.id);

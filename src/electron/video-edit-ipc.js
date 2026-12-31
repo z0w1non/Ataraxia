@@ -56,7 +56,7 @@ export function registerVideoEditIpc({ ipcMain, getMainWindow, getRuntime, choos
       const page = offset === undefined ? null : await runtime.storage.list({ signal, offset, limit: 50, withNextOffset: true });
       const records = page ? page.records : await runtime.storage.list({ signal });
       if (!preserveReferences && (offset === undefined || offset === 0)) { references.clear(); origins.clear(); }
-      const result = records.map(record => remember(record, record.created + ' · ' + record.id.slice(0, 8)));
+      const result = records.map(record => remember(record, record.created + '（' + record.id.slice(0, 8) + '）'));
       return page ? { records: result, nextOffset: page.nextOffset } : result;
     });
   });

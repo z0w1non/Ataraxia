@@ -55,8 +55,9 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
             ...(staged[0] ? { referenceName: staged[0].name } : {}),
             ...(staged[1] ? { endReferenceName: staged[1].name } : {}),
             ...(transform ? { videoReferenceNames: guide.map(ref => ref.name), guideStrength: transform.strength } : {}),
-            ...(lipSync ? { audioName: audioStage.name } : {}) }, { signal });
-          const references = await backend.waitVideo(connection, promptId, { frames: settings.frames, prefix, signal });
+            ...(lipSync ? { audioName: audioStage.name } : {}) }, { signal, trackProgress: true });
+          const references = await backend.waitVideo(connection, promptId, { frames: settings.frames, prefix, signal,
+            onProgress: percent => reportStage('generating', percent) });
           finished = true;
           operation = await frames.begin(settings);
           if (lipSync) await frames.attachAudio(operation, audioBytes, { signal });
@@ -89,7 +90,7 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
           }
           throw error;
         }
-      }, { signal });
+      }, { signal, reportStage });
     } finally {
       try { if (operation) await frames.release(operation); }
       finally {

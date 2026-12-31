@@ -306,6 +306,7 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
   regenerateAction?.closest('[data-conversation-entry-context-menu="true"]')?.remove();
   let liveCore = false;
   let replacedDuringStream = false;
+  let coreObservation = null;
   const progressObserver = new MutationObserver(() => {
     const preview = document.querySelector('[data-stream-preview]');
     if (!lastAnswer.checkVisibility() && preview?.checkVisibility()
@@ -317,7 +318,17 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
     const label = heading?.querySelector('.workflow-stream-label');
     const metrics = heading?.querySelector('.conversation-generation-duration');
     const spinner = heading?.querySelector('.workflow-running-spinner');
-    if (!lastAnswer.checkVisibility() && heading?.checkVisibility() && label?.textContent.includes(' · ')
+    if (step) coreObservation = {
+      priorAnswerVisible: lastAnswer.checkVisibility(), headingVisible: heading?.checkVisibility() ?? false,
+      label: label?.textContent ?? null, labelWidth: label?.getBoundingClientRect().width ?? null,
+      labelHeight: label?.getBoundingClientRect().height ?? null,
+      labelVisibility: label ? getComputedStyle(label).visibility : null,
+      labelBeforeSpinner: label?.nextElementSibling === spinner,
+      spinnerBeforeMetrics: spinner?.parentElement?.nextElementSibling === metrics,
+      spinnerGap: spinner && label ? spinner.getBoundingClientRect().left - label.getBoundingClientRect().right : null,
+      roleParent: step.parentElement?.className ?? null,
+    };
+    if (!lastAnswer.checkVisibility() && heading?.checkVisibility() && label?.textContent.includes('（') && label.textContent.endsWith('）')
         && label.getBoundingClientRect().width > 0 && label.getBoundingClientRect().height > 0
         && getComputedStyle(label).visibility === 'visible' && label.nextElementSibling === spinner
         && spinner?.parentElement?.nextElementSibling === metrics
@@ -333,7 +344,7 @@ export async function inspectConversationRegeneration(projectName, sessionId, ed
   if (regenerationCompleted && (!replacedDuringStream || document.querySelector('[data-stream-preview]'))) {
     throw new Error('再生成の途中表示または確定後の除去に失敗しました。');
   }
-  if (regenerationCompleted && !liveCore) throw new Error('再生成中にCoreの実行状況と階層を確認できません。');
+  if (regenerationCompleted && !liveCore) throw new Error('再生成中にCoreの実行状況と階層を確認できません。 ' + JSON.stringify(coreObservation));
   const regeneratedConversation = await window.ataraxia.conversation.get(projectName, sessionId);
   const regeneratedEntry = regeneratedConversation.entries[editQueryIndex];
   const regenerationStableRequestId = regeneratedEntry?.entry_id === regenerationEntry?.entry_id;

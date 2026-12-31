@@ -1696,7 +1696,7 @@ test('prepares selected media once per request and passes metadata separately fr
   const observed = [];
   let prepareCalls = 0;
   const selected = [{ path: 'images/selected.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12,
-    data_base64: 'iVBORw0KGgoAAAAA' }];
+    data_base64: 'iVBORw0KGgoAAAAA', untrusted_png_parameters: 'synthetic parameters' }];
   const { app } = setup(async ({ role, input, workspaceMedia }) => {
     observed.push({ role: role.id, metadata: input.workspace_media, payload: workspaceMedia });
     if (role.id === 'core') return { result: 'plan', role_text: '選択', workflow: { roles: [
@@ -1710,6 +1710,7 @@ test('prepares selected media once per request and passes metadata separately fr
   assert.ok(observed.length >= 3);
   assert.equal(prepareCalls, 1);
   assert.ok(observed.every(({ metadata }) => metadata[0]?.sha256 === 'a'.repeat(64)));
+  assert.ok(observed.every(({ metadata }) => metadata[0]?.untrusted_png_parameters === 'synthetic parameters'));
   assert.ok(observed.every(({ payload }) => payload[0]?.data_base64 === 'iVBORw0KGgoAAAAA'));
 });
 

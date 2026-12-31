@@ -154,7 +154,7 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
       group.classList.add('structured-definition-row');
       const details = node('details', '', 'structured-definition-details');
       const summary = node('summary', '', 'ui-disclosure-trigger');
-      const updateSummary = () => { summary.textContent = [definition.name, definition.id].filter(Boolean).join(' · ') || translate('項目'); };
+      const updateSummary = () => { summary.textContent = definition.name ? definition.name + (definition.id ? '（' + definition.id + '）' : '') : definition.id || translate('項目'); };
       updateSummary(); details.append(summary); group.append(details);
       const body = node('div', '', 'structured-json-form'); details.append(body);
       textField(body, '規則ID', definition.id, value => { definition.id = value; updateSummary(); });

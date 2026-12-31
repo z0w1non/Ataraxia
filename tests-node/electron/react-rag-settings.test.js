@@ -17,6 +17,6 @@ test('RAG設定は全上書き項目と継承選択を表示する', () => {
 
 test('RAG検索根拠は内容と位置を表示し空結果を通知する', () => {
   const render = (items) => renderToStaticMarkup(createElement(RagSearchResults, { items, emptyText: 'なし' }));
-  assert.match(render([{ path: 'a.md', line_start: 2, line_end: 4, source_sha256: 'abc', content: '<資料>' }]), /a.md:2–4 · abc\n&lt;資料&gt;/u);
+  assert.match(render([{ path: 'a.md', line_start: 2, line_end: 4, source_sha256: 'abc', content: '<資料>' }]), /a.md:2–4\nSHA-256: abc\n&lt;資料&gt;/u);
   assert.equal(render([]), '<li>なし</li>');
 });

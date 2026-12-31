@@ -1,5 +1,6 @@
 import { validateConversationVideoPreview, validateWorkspaceMedia } from '../domain/media-attachments.js';
 import { createHash } from 'node:crypto';
+import { readPngGenerationInfo } from './png-generation-info.js';
 
 const definitions = Object.freeze({
   image: Object.freeze({ name: '画像', extensions: Object.freeze(['png', 'jpg', 'jpeg', 'webp']) }),
@@ -45,7 +46,9 @@ export function createWorkspaceMediaFilePort({ showOpenDialog, fileSystem, paths
     const record = { path: pathApi.relative(root, selected).split(pathApi.sep).join('/'),
       mime_type: kind === 'video' ? 'video/mp4' : mimeByExtension[extension], data_base64: bytes.toString('base64'), byte_length: bytes.length };
     const media = kind === 'video' ? validateConversationVideoPreview(record) : validateWorkspaceMedia(record, kind);
-    return { ...media, kind, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const parameters = extension === 'png' ? readPngGenerationInfo(bytes)?.parameters : null;
+    return { ...media, kind, sha256: createHash('sha256').update(bytes).digest('hex'),
+      ...(parameters ? { untrusted_png_parameters: parameters.slice(0, 16000) } : {}) };
   }
   return Object.freeze({
     async pick({ parentWindow, workspaceRoot, kind } = {}) {

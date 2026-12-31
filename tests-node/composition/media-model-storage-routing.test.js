@@ -54,3 +54,12 @@ test('取得済み埋め込みモデルと音声認識モデルを用途別に�
   assert.deepEqual(filterManagedModelInventory(entries, 'embedding', root, path), [entries[0], entries[2], entries[3]]);
   assert.deepEqual(filterManagedModelInventory(entries, 'transcription', root, path), [entries[1], entries[2], entries[3]]);
 });
+
+test('用途別の配置先を他のモデル一覧へ混ぜない', () => {
+  const root = path.resolve('models');
+  const entries = ['llm/checkpoints/main.gguf', 'embedding/embed.gguf', 'transcription/audio.gguf',
+    'llm/projectors/projector.gguf', 'llm/loras/adapter.gguf'].map(name => ({ path: path.join(root, name) }));
+  assert.deepEqual(filterManagedModelInventory(entries, 'main', root, path), [entries[0]]);
+  assert.deepEqual(filterManagedModelInventory(entries, 'embedding', root, path), [entries[1]]);
+  assert.deepEqual(filterManagedModelInventory(entries, 'transcription', root, path), [entries[2]]);
+});

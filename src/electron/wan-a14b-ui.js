@@ -8,7 +8,7 @@ export function connectWanA14b({ document, format, onChange }) {
     const previous = select.value;
     const empty = document.createElement('option'); empty.value = ''; empty.textContent = '—';
     select.replaceChildren(empty, ...models.filter(model => model.capabilities?.includes(capability)).map(model => {
-      const option = document.createElement('option'); option.value = model.id; option.textContent = model.label + ' / ' + model.version; return option;
+      const option = document.createElement('option'); option.value = model.id; option.textContent = [model.label, model.version].filter(Boolean).join(' / '); return option;
     }));
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
   };

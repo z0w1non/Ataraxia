@@ -1,3 +1,5 @@
+import { updateProgressDisplay } from './progress-display.js';
+
 // 画面は取得先を指定できない。進捗は Main が検証した固定資産だけを表示する。
 export function connectManagedMediaAssets({ document, api, format }) {
   const check = document.querySelector('#managed-media-check');
@@ -5,6 +7,7 @@ export function connectManagedMediaAssets({ document, api, format }) {
   const cancel = document.querySelector('#managed-media-cancel');
   const repair = document.querySelector('#managed-media-repair');
   const status = document.querySelector('#managed-media-status');
+  const meter = document.querySelector('#managed-media-progress'), percent = document.querySelector('#managed-media-percent');
   const asset = document.querySelector('#managed-media-asset');
   const backendStatus = document.querySelector('#comfy-backend-status');
   const backendStart = document.querySelector('#comfy-backend-start');
@@ -49,7 +52,7 @@ export function connectManagedMediaAssets({ document, api, format }) {
       else if (result.code === 'ASSET_RANGE_UNAVAILABLE') show('gui_managed_media_range_unavailable');
       else show('gui_managed_media_failed');
     } catch { show('gui_managed_media_failed'); }
-    finally { installing = false; if (!disposed) controls(false); }
+    finally { installing = false; updateProgressDisplay(meter, percent, null, null); if (!disposed) controls(false); }
   };
   const onInstall = () => installSelected(false);
   const onRepair = () => installSelected(true);
@@ -73,8 +76,9 @@ export function connectManagedMediaAssets({ document, api, format }) {
   const onAssetChange = () => { resumeId = undefined; status.textContent = ''; controls(false); };
   const unsubscribe = api.onProgress(progress => {
     if (!busy || disposed) return;
+    updateProgressDisplay(meter, percent, progress.phase === 'acquisition' ? progress.bytes : null, progress.total);
     if (progress.phase === 'acquisition' && Number.isSafeInteger(progress.bytes) && progress.total > 0) {
-      show('gui_managed_media_progress', Math.min(100, Math.floor(progress.bytes * 100 / progress.total)));
+      show('gui_managed_media_acquiring');
     } else if (progress.phase === 'verification') show('gui_managed_media_verifying');
     else if (progress.phase === 'extraction') show('gui_managed_media_extracting');
   });

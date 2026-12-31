@@ -1,7 +1,16 @@
 import { assessMediaResourcePolicy, compareMediaResourcePolicies, isMediaComputeShortage } from '../../src/domain/media-resource-policy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessMediaCapacity } from '../../src/domain/media-capacity.js';
+import { assessMediaCapacity, mediaCapacityFailureReason } from '../../src/domain/media-capacity.js';
+
+test('生成失敗の案内は観測した保存容量、GPU 使用、メモリ不足、確認不能を区別する', () => {
+  assert.equal(mediaCapacityFailureReason({ checks: [{ kind: 'shared_storage', status: 'insufficient' }] }), 'storage');
+  assert.equal(mediaCapacityFailureReason({ gpu_state: 'contended' }), 'gpu_busy');
+  assert.equal(mediaCapacityFailureReason({ checks: [{ kind: 'vram', status: 'insufficient' }] }), 'gpu_limit');
+  assert.equal(mediaCapacityFailureReason({ checks: [{ kind: 'ram', status: 'insufficient' }] }), 'memory');
+  assert.equal(mediaCapacityFailureReason({ checks: [{ kind: 'vram', status: 'unknown' }] }), 'capacity_unknown');
+  assert.equal(mediaCapacityFailureReason(undefined), 'capacity');
+});
 
 const requirements = { ram_bytes: 10, vram_bytes: 8, storage_bytes: 30, temporary_bytes: 20 };
 const snapshot = () => ({
@@ -15,7 +24,8 @@ const snapshot = () => ({
 test('会話退避で改善し得るRAM・VRAM不足だけを区別する', () => {
   const checks = [{ kind: 'ram', status: 'insufficient' }, { kind: 'vram', status: 'available' },
     { kind: 'shared_storage', status: 'available' }];
-  assert.equal(isMediaComputeShortage({ status: 'insufficient', checks }), true);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', gpu_state: 'available', checks }), true);
+  assert.equal(isMediaComputeShortage({ status: 'insufficient', checks }), false);
   assert.equal(isMediaComputeShortage({ status: 'insufficient', checks: [...checks, { kind: 'destination', status: 'insufficient' }] }), false);
   assert.equal(isMediaComputeShortage({ status: 'insufficient', checks: [...checks, { kind: 'temporary', status: 'unknown' }] }), false);
   assert.equal(isMediaComputeShortage({ status: 'available', checks }), false);
@@ -99,7 +109,7 @@ test('メディア資源方針は所有外や実行中の会話を退避対象�
   const observation = { capacity: 'insufficient', conversation: { state: 'idle', owned: true }, afterOffload: 'available' };
   const comparison = compareMediaResourcePolicies(observation);
   assert.equal(comparison.find(item => item.policy === 'generation_first').action, 'offload');
-  assert.equal(comparison.find(item => item.policy === 'automatic').action, 'wait');
+  assert.equal(comparison.find(item => item.policy === 'automatic').action, 'offload');
   assert.equal(comparison.find(item => item.policy === 'manual').action, 'confirm');
   for (const conversation of [{ state: 'idle', owned: false }, { state: 'busy', owned: true }, { state: 'unknown', owned: true }]) {
     assert.ok(compareMediaResourcePolicies({ ...observation, conversation }).every(item => item.action !== 'offload'));

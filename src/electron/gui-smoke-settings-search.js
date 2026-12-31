@@ -110,7 +110,7 @@ export const settingsSearchSmokeScript = `(async () => {
       const initialScrollTop = scrollContainer?.scrollTop ?? 0;
       const groups = {
         background: document.querySelector('#background-settings-details'),
-        general: document.querySelector('#display-settings-details'), model: document.querySelector('#model-settings-details'),
+        general: document.querySelector('#display-settings-details'), model: document.querySelector('#settings-page-model-connection'),
         media: document.querySelector('#settings-page-media-generation'),
         generation: document.querySelector('#model-generation-settings-details'),
         tools: document.querySelector('#mcp-settings-details'), command: document.querySelector('#command-policy-details'),

@@ -213,7 +213,7 @@ import { createGuiBackgroundPicker } from './gui-background-picker.js';
 import { createElectronBackgroundThumbnail } from '../platform/electron-background-thumbnail.js';
 import { createDiagnosticLogger } from '../platform/diagnostic-logger.js';
 import { createCompletionHttpAdapter } from '../platform/completion-http-adapter.js';
-import { createMediaResourceCoordinator } from '../application/media-resource-coordinator.js';
+import { createCpuMediaModelExecution, createMediaResourceCoordinator } from '../application/media-resource-coordinator.js';
 import { createTrackedBackendCompletion } from '../application/tracked-backend-completion.js';
 import { createLocalModelDiagnosticAdapter } from '../platform/local-model-diagnostic-adapter.js';
 import { createLocalModelAvailabilityAdapter } from '../platform/local-model-availability-adapter.js';
@@ -258,6 +258,9 @@ import { createManagedAssetRuntime, createSerializedAssetExtraction } from '../c
 import { createMediaModelStorageRouting, filterManagedModelInventory } from '../composition/media-model-storage-routing.js';
 import { createPublicModelInspector } from '../platform/public-model-inspector.js';
 import { resolveModelStoragePath, resolveManagedModelPath, resolveCatalogModelPath, catalogStorageKinds, resolveCatalogStorageKind } from '../domain/model-storage-layout.js';
+import { createLocalModelImport } from '../application/local-model-import.js';
+import { createLocalModelImportFiles } from '../platform/local-model-import-files.js';
+import { registerLocalModelImportIpc } from './local-model-import-ipc.js';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from './managed-media-assets-ipc.js';
 import { createComfyUiRuntime, createManagedComfyDeviceService } from '../composition/comfyui-runtime.js';
 import { createMediaGpuLeases } from '../application/media-gpu-leases.js';
@@ -282,6 +285,7 @@ import { createImageWorkflowStorage } from '../platform/image-workflow-storage.j
 import { registerImageWorkflowIpc } from './image-workflow-ipc.js';
 import { readImageWorkflowFile } from '../platform/read-image-workflow-file.js';
 import { registerGeneratedImagesIpc, validateGeneratedImageRequest } from './generated-images-ipc.js';
+import { createConversationImageReference } from '../platform/electron-image-reference.js';
 import { createMixedMediaGoal } from '../composition/mixed-media-goal.js';
 import { createAgentMediaGeneration } from '../application/agent-media-generation.js';
 import { createAudioMixing } from '../application/audio-mixing.js';
@@ -312,11 +316,14 @@ import { registerVideoGenerationIpc } from './video-generation-ipc.js';
 import { createManagedVideoGeneration } from '../composition/managed-video-generation.js';
 import { createQueuedVideoGeneration } from '../composition/queued-video-generation.js';
 import { resolveMediaBackendAsset, resolveMediaModelAsset, managedMediaAssetIds, mediaModelAssets, resolveManagedMediaAsset } from '../domain/media-backend-assets.js';
+import { createMediaImageBenchmark } from '../application/media-model-benchmark.js';
+import { createMediaBenchmarkContext } from '../platform/media-benchmark-context.js';
 import { setupPathRevision, setupManagedAssetRevision, setupModelDirectoryRevision } from '../platform/setup-file-revisions.js';
 import { readSelectedAudioFile, writeSelectedAudioFile } from '../platform/selected-audio-files.js';
 import { createSyntheticSpeechWave, createSyntheticStereoWave, inspectSpeechGeneration, inspectAudioMixing } from './gui-smoke-speech.js';
 import { inspectVideoEditing } from './gui-smoke-video-edit.js';
 import { inspectMixedMediaGoal } from './gui-smoke-mixed-media-goal.js';
+import { inspectProgressDisplay } from './gui-smoke-progress-display.js';
 import { createSpeechGeneration } from '../application/speech-generation.js';
 import { createSpeechQualityGeneration } from '../application/speech-quality-generation.js';
 import { createLocalSpeechQualityTranscription } from '../application/local-speech-quality-transcription.js';
@@ -1436,8 +1443,8 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
               await waitForLayout();
             }
           }
-          const summary = detail.querySelector(':scope > h3');
-          if (!summary) continue;
+          // 内容見出しを共有するグループは自身の位置から検査する。
+          const summary = detail.querySelector(':scope > h3') ?? detail;
           summary.scrollIntoView({ block: 'center', inline: 'nearest' });
           await waitForLayout();
           const candidates = [...detail.querySelectorAll('h3, button, input, select, textarea')]
@@ -4487,7 +4494,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           const priorSearchDescription = search.getAttribute('aria-describedby');
           search.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 120, clientY: 160 }));
           const sessionSearchTooltipMatchesLocale = !searchTooltip.hidden
-            && searchTooltip.querySelector('.help-tooltip-content')?.textContent === sessionSearchLocale.targetLocale.gui_search_syntax + ' · Ctrl+K'
+            && searchTooltip.querySelector('.help-tooltip-content')?.textContent === sessionSearchLocale.targetLocale.gui_search_syntax + '（Ctrl+K）'
             && (search.getAttribute('aria-describedby') ?? '').split(' ').includes(searchTooltip.id);
           search.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, clientX: 120, clientY: 160 }));
           const sessionSearchTooltipRestored = searchTooltip.hidden && search.getAttribute('aria-describedby') === priorSearchDescription;
@@ -7919,6 +7926,40 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
           'selectedEntryPressed', 'selectionFocusReturned', 'activeSessionMatches'].filter(key => !navigation?.[key]).join(',') : '';
       throw new Error(`GUI smoke acceptance checks failed: ${Object.keys(failedChecks).join(', ')} ${navigationDiagnostic} ${navigationDiagnostic ? JSON.stringify({summary: navigation?.summaryAtClick, scrollport: navigation?.scrollport, metrics: navigation?.sidebarScrollMetrics}) : ''} ${Object.hasOwn(failedChecks, 'roleResultsRendered') ? JSON.stringify(conversationResult.roleHistoryDiagnostic) : ''}`);
     }
+    // 保存済み running が残った状態から、実際の依頼フォームで再送できることを検証する。
+    const interruptedProbe = await conversationApplication.submitRequest(renamedSmokeName, sessionResult.sessionId,
+      'Synthetic interrupted request', {}, async () => {});
+    const interruptedProbeId = interruptedProbe.entries.at(-1).entry_id;
+    const interruptedProbeResult = await mainWindow.webContents.executeJavaScript(`(async () => {
+      const project = ${JSON.stringify(renamedSmokeName)}, session = ${JSON.stringify(sessionResult.sessionId)};
+      const button = [...document.querySelectorAll('#project-list [data-session-select]')].find(item => item.dataset.sessionId === session);
+      button?.click();
+      const input = document.querySelector('#conversation-request'), submit = document.querySelector('#conversation-submit');
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline && (button?.getAttribute('aria-pressed') !== 'true' || input?.disabled || submit?.disabled
+          || document.querySelector('#conversation-entries')?.getAttribute('aria-busy') !== 'false')) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      if (!input || !submit || input.disabled || submit.disabled || button?.getAttribute('aria-pressed') !== 'true') return null;
+      input.value = '空の画像を作成'; input.dispatchEvent(new Event('input', { bubbles: true })); submit.click();
+      while (Date.now() < deadline) {
+        const conversation = await window.ataraxia.conversation.get(project, session);
+        const latest = conversation.entries.findLast(entry => entry.kind === 'user_query');
+        if (latest?.body === '空の画像を作成' && latest.turn_status === 'completed'
+            && document.querySelector('#conversation-form')?.getAttribute('aria-busy') === 'false') {
+          return { completed: true, previous: conversation.entries.find(entry => entry.entry_id === ${JSON.stringify(interruptedProbeId)})?.turn_status };
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      return null;
+    })()`, true);
+    if (!interruptedProbeResult?.completed || interruptedProbeResult.previous !== 'interrupted') {
+      throw new Error('Interrupted conversation GUI submission failed.');
+    }
+    logger.write('gui-smoke-interrupted-request-recovered', { passed: true });
+    const progressDisplayChecks = await mainWindow.webContents.executeJavaScript('(' + inspectProgressDisplay.toString() + ')()');
+    if (!Object.values(progressDisplayChecks).every(Boolean)) throw new Error('Progress display GUI checks failed.');
+    logger.write('gui-smoke-progress-display', progressDisplayChecks);
     logger.write('gui-smoke-project-created', { projectName: smokeName });
     logger.write('gui-smoke-project-renamed', { projectName: renamedSmokeName });
     guiSmokeWindowController?.prepareForDisplay();
@@ -8910,7 +8951,7 @@ async function runGuiLocaleSmoke() {
       'セッションを既読にしました。', 'セッションをアーカイブしました。', 'セッションを復元しました。',
     ]);
     const expectedSettingsTabLabels = resolveUiTranslationKeys(englishUiMessages, [
-      'gui_settings_tab_application', 'gui_settings_tab_features', 'gui_settings_tab_display', 'gui_settings_tab_background', 'gui_settings_tab_roleplay', 'gui_settings_tab_structured_state', 'gui_settings_tab_model_connection', 'gui_settings_tab_media_generation',
+      'gui_settings_tab_application', 'gui_settings_tab_features', 'gui_settings_tab_display', 'gui_settings_tab_background', 'gui_settings_tab_roleplay', 'gui_settings_tab_structured_state', 'gui_settings_tab_model_management', 'gui_settings_tab_model_connection', 'gui_settings_tab_media_generation',
       'gui_settings_tab_generation', 'gui_settings_tab_mcp', 'gui_settings_tab_command_policy',
       'gui_settings_tab_openapi', 'gui_settings_tab_lan_web', 'gui_settings_tab_web_search',
     ]);
@@ -9143,10 +9184,10 @@ async function runGuiLocaleSmoke() {
         status: statusControl ? [...statusControl.options].map((option) => option.textContent.trim()) : [],
         priority: priorityControl ? [...priorityControl.options].map((option) => option.textContent.trim()) : [],
       };
-      window.__ataraxiaGuiSmokeSetValue(statusControl, 'in_progress');
+      window.__ataraxiaGuiSmokeSetValue(statusControl, statusControl.value === 'in_progress' ? 'waiting' : 'in_progress');
       const classificationSaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_state_saved']
         ? document.querySelector('#project-status').textContent : null);
-      window.__ataraxiaGuiSmokeSetValue(priorityControl, 'high');
+      window.__ataraxiaGuiSmokeSetValue(priorityControl, priorityControl.value === 'high' ? 'low' : 'high');
       const prioritySaveStatus = await waitFor(() => document.querySelector('#project-status').textContent === expectedUiText['gui_session_priority_saved_text']
         ? document.querySelector('#project-status').textContent : null);
       const tagEditButton = sessionDetails.querySelector('button[data-edit-session-tags]');
@@ -9228,9 +9269,9 @@ async function runGuiLocaleSmoke() {
       const englishSessionFlagOperations = [];
       const applyEnglishSessionFlag = async (flag, value, expectedStatus) => {
         const sessionId = localeSessionId;
-        const expectedActionLabel = flag === 'pinned' ? (value ? expectedUiText['gui_unpin_session'] : expectedUiText['gui_pin_session'])
+        const expectedActionLabel = flag === 'pinned' ? (value ? expectedUiText['gui_pin_session'] : expectedUiText['gui_unpin_session'])
           : flag === 'unread' ? (value ? expectedUiText.gui_mark_as_unread : expectedUiText.gui_mark_as_read)
-            : (value ? expectedUiText.gui_restore_from_archive : expectedUiText.gui_archive);
+            : (value ? expectedUiText.gui_archive : expectedUiText.gui_restore_from_archive);
         let targetSelect;
         let targetActions;
         let targetButton;
@@ -9257,7 +9298,7 @@ async function runGuiLocaleSmoke() {
           }
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
-        if (!targetButton || targetButton.disabled) throw new Error('English ' + flag + ' operation was unavailable: '
+        if (!targetButton || targetButton.disabled || targetButton.textContent.trim() !== expectedActionLabel) throw new Error('English ' + flag + ' operation was unavailable: '
           + JSON.stringify({ target: Boolean(targetSelect), actions: Boolean(targetActions), open: targetActions?.open ?? null,
             button: Boolean(targetButton), disabled: targetButton?.disabled ?? null }));
         targetButton.click();
@@ -9273,6 +9314,10 @@ async function runGuiLocaleSmoke() {
         englishSessionFlagOperations.push(operation);
         return operation.status === expectedStatus && operation.persisted;
       };
+      const initialFlagSession = (await window.ataraxia.sessions.list(projectName)).find(session => session.id === localeSessionId);
+      if (initialFlagSession?.pinned) await applyEnglishSessionFlag('pinned', false, sessionFlagStatuses[1]);
+      if (initialFlagSession?.unread) await applyEnglishSessionFlag('unread', false, sessionFlagStatuses[3]);
+      if (initialFlagSession?.archived) await applyEnglishSessionFlag('archived', false, sessionFlagStatuses[5]);
       const englishSessionFlagsPassed = await applyEnglishSessionFlag('pinned', true, sessionFlagStatuses[0])
         && await applyEnglishSessionFlag('pinned', false, sessionFlagStatuses[1])
         && await applyEnglishSessionFlag('unread', true, sessionFlagStatuses[2])
@@ -10380,7 +10425,7 @@ async function runGuiLocaleSmoke() {
           === expectedUiText['gui_a_profile_with_this_id_already_exists_remove_the_duplicate_entry_the_catalog_was_not_changed']
         && duplicateProfileKeptDialogOpen && duplicateProfileRemovedWithoutChanges
         && sessionSelect && sessionTitle && accessibleNames.session.includes(sessionTitle)
-        && !/[ぁ-んァ-ン一-龯]/u.test(accessibleNames.session)
+        && accessibleNames.session?.startsWith(currentSessionTitle)
         && accessibleNames.sessionStatus === currentSessionTitle + ' status'
         && accessibleNames.workflow === expectedUiText['gui_core_workflow']
         && accessibleNames.sessionActions === localizedSmokeText.moreActions.replace('{0}', currentSessionTitle)
@@ -10995,8 +11040,10 @@ async function start() {
       : buildWindowsSpeechHelper({ outputPath: nodePaths.resolve(currentDirectory, '..', '..', 'runtime', 'windows', 'windows-speech.exe') })
   });
   mediaDisposers.push(() => { void voicevox.close().catch(() => {}); });
-  const musicGenerate = createMusicGeneration({ sing: isGuiSmokeMode() ? async () => createSyntheticSpeechWave() : voicevoxPort(createVoicevoxSingingPort),
+  const generateMusicContent = createMusicGeneration({ sing: isGuiSmokeMode() ? async () => createSyntheticSpeechWave() : voicevoxPort(createVoicevoxSingingPort),
     save: async output => output });
+  const musicGenerate = (plan, options = {}) => plan.vocal
+    ? executeCpuMediaModel(() => generateMusicContent(plan, options), options) : generateMusicContent(plan, options);
   const disposeMusic = registerMusicIpc({ ipcMain, getMainWindow: () => mainWindow, generate: musicGenerate,
     authorizeOrigin: authorizeMediaOrigin,
     listStyles: isGuiSmokeMode() ? async () => [] : voicevoxPort(createVoicevoxSingingStylesPort),
@@ -11011,9 +11058,11 @@ async function start() {
     } });
   mediaDisposers.push(disposeMusic);
   const voicevoxSpeech = voicevoxPort(createVoicevoxHttpPort);
-  const speechGenerate = createSpeechGeneration({ synthesize: isGuiSmokeMode() ? async () => createSyntheticSpeechWave({ audible: true })
+  const generateSpeechContent = createSpeechGeneration({ synthesize: isGuiSmokeMode() ? async () => createSyntheticSpeechWave({ audible: true })
     : (segment, options) => segment.backend === 'windows' ? windowsSpeech.synthesize(segment, options) : voicevoxSpeech(segment, options),
     save: async output => output });
+  const speechGenerate = (segments, options = {}) => segments.some(segment => segment.backend !== 'windows')
+    ? executeCpuMediaModel(() => generateSpeechContent(segments, options), options) : generateSpeechContent(segments, options);
   const speechTranscription = createLocalSpeechQualityTranscription({
     getProfile: isGuiSmokeMode() ? () => ({ protocol: 'koboldcpp', api_server: 'http://127.0.0.1:5001' }) : () => mediaProfile(),
     transcribe: isGuiSmokeMode() ? async () => ({ text: 'Synthetic quality' }) : createAudioTranscriptionHttpPort()
@@ -11316,6 +11365,7 @@ async function start() {
     },
     onRestoreFailure: error => logger.writeError('media-conversation-restore-failed', error)
   });
+  const executeCpuMediaModel = (execute, options) => createCpuMediaModelExecution(mediaResources)(execute, options);
   function createTrackedCompletionHttpAdapter(options) {
     return createTrackedBackendCompletion({ sendCompletion: createCompletionHttpAdapter(options),
     getBackend: () => localBackendApplication, assertAvailable: mediaResources.assertConversationAvailable });
@@ -13368,7 +13418,36 @@ async function start() {
       const installed = await mediaAssetReader.inspect(id);
       return installed ? nodePaths.join(installed.directory, entry) : null;
     } });
+  const localModelImport = createLocalModelImport({
+    files: createLocalModelImportFiles(), getRoot: resolveApplicationModelsDirectory, pathApi: nodePaths,
+    async register({ kind, destination, root, metadata }) {
+      if (root !== resolveApplicationModelsDirectory()) throw new Error('Model storage changed.');
+      if (['main', 'embedding', 'transcription'].includes(kind)) {
+        await modelSettingsApplication.registerModelDirectory(kind, nodePaths.dirname(destination), { allowExisting: true });
+        return true;
+      }
+      if (metadata) {
+        await mediaCatalog.register(metadata, destination);
+        return true;
+      }
+      return false;
+    },
+  });
+  mediaDisposers.push(registerLocalModelImportIpc({ ipcMain, getWindow: () => mainWindow,
+    importer: localModelImport, createId: randomUUID, chooseFile: async (window, extensions) => {
+      const result = await dialog.showOpenDialog(window, { properties: ['openFile'],
+        filters: [{ name: 'Model', extensions: extensions.map(extension => extension.slice(1)) }] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    } }));
+  let getMediaBenchmarkContext = async () => null, runMediaBenchmark;
   const disposeMediaCatalog = registerMediaModelCatalogIpc({ ipcMain, getMainWindow: () => mainWindow,
+    getBenchmarkContext: () => getMediaBenchmarkContext(), benchmark: (...args) => runMediaBenchmark(...args),
+    confirmBenchmark: async (window, model) => {
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['測定する', '取消'], defaultId: 1, cancelId: 1,
+        message: model.label + ' の画像生成を測定しますか？',
+        detail: '512×512、20ステップの画像を1枚生成して保存します。ローカル画像対応モデルが設定されている場合は品質も評価します。' });
+      return result.response === 0;
+    },
     searchFiles: createMediaModelSearch({ inspectInventory: annotateModelInventory, getDirectories: () => effectiveDirectories(
       [resolveApplicationModelsDirectory()],
       appConfig.media_model_search_directories ?? [], nodePaths),
@@ -13433,14 +13512,24 @@ async function start() {
     mediaDisposers.push(registerTextModelAcquisitionIpc({ ipcMain, getMainWindow: () => mainWindow,
       acquisition: textModelAcquisition, openExternal: url => shell.openExternal(url),
       registerInstalled: registerInstalledTextModel }));
-    const checkImageCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia });
+    const observeImageCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia });
+    const checkImageCapacity = async (...args) => {
+      const assessment = await observeImageCapacity(...args);
+      if (assessment.status !== 'available') {
+        // 入力やファイルパスを含めず、容量判定の再現に必要な分類だけを記録する。
+        logger.write('media-capacity-observed', { status: assessment.status, gpuState: assessment.gpu_state,
+          checks: assessment.checks.map(({ kind, status }) => ({ kind, status })) });
+      }
+      return assessment;
+    };
     const gpuLeases = createMediaGpuLeases({ checkCapacity: checkImageCapacity });
     const stageCheckpoint = createComfyCheckpointStaging({
       prepareWorkspace: createComfyUiWorkspace(nodePaths.join(userDataRoot, 'comfyui-image-workspace')) });
     const comfyManager = createManagedComfyDeviceService({
       getMemoryMode: () => appConfig.media_resource_policy === 'low_memory' ? 'low_memory' : 'automatic',
       createRuntime: (gpuId, memoryMode) => createComfyUiRuntime({ installer: mediaAssetReader,
-        workspace: nodePaths.join(userDataRoot, 'comfyui-image-workspace'), authorize: async () => true, processPorts: { gpuId, memoryMode } }),
+        workspace: nodePaths.join(userDataRoot, 'comfyui-image-workspace'), authorize: async () => true,
+        processPorts: { gpuId, memoryMode, onDiagnostic: details => logger.write('comfy-readiness-failed', details) } }),
       selectGpu: async () => {
         const assessment = await checkImageCapacity({ phase: 'generation',
           paths: { destination: userDataRoot, temporary: userDataRoot },
@@ -13493,7 +13582,7 @@ async function start() {
       onCompleted: notifyMediaCompleted });
     const visualPlanningPorts = {
       getConfig: () => modelSettingsApplication.getCompletionConfig(),
-      complete: createTrackedCompletionHttpAdapter({ timeoutMs: 60000, maxResponseBytes: 65536 })
+      complete: createTrackedCompletionHttpAdapter({ timeoutMs: 120000, maxResponseBytes: 65536 })
     };
     const visualPlanner = createVisualAssetPlanner(visualPlanningPorts);
     const applyVisual = createConversationVisualAssets({
@@ -13541,8 +13630,8 @@ async function start() {
         }
         throw new Error('A verified image model is required.');
       },
-      async generate(request, { signal, originSession }) {
-        const result = await generatedImages.generate({ ...request, originSession }, { signal });
+      async generate(request, { signal, originSession, onStage }) {
+        const result = await generatedImages.generate({ ...request, originSession }, { signal, onStage });
         return { kind: 'image', id: result.id, sha256: result.sha256 };
       },
       readImage: id => generatedImages.read(id),
@@ -13663,7 +13752,9 @@ async function start() {
           processing: JSON.stringify(candidate.request.processing) }, ...(originSession ? { originSession } : {}) }, { signal });
         return { reference: { kind: 'audio', id: saved.id, sha256: saved.sha256 }, status: result.status };
       },
-      async execute({ type, settings }, { signal, originSession }) {
+      async execute({ type, settings }, { signal, originSession, onStage = () => {} }) {
+        await onStage('preparing');
+        if (!['image', 'video', 'speech', 'music'].includes(type)) await onStage('generating');
         if (type === 'audio-separation') {
           const sources = [settings.source, settings.reference, settings.interference].filter(Boolean);
           const ports = {
@@ -13727,7 +13818,7 @@ async function start() {
           return { kind: 'image', id: result.id, sha256: result.sha256 };
         }
         if (type === 'image') {
-          const result = await generatedImages.generate({ ...settings, ...(originSession ? { originSession } : {}) }, { signal });
+          const result = await generatedImages.generate({ ...settings, ...(originSession ? { originSession } : {}) }, { signal, onStage });
           return { kind: 'image', id: result.id, sha256: result.sha256, ...(result.candidates ? { candidates: result.candidates } : {}) };
         }
         if (type === 'video') {
@@ -13752,11 +13843,12 @@ async function start() {
             ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]),
             canReadImage: ref => images.get(ref.id) === ref.sha256, canReadVideo: ref => videos.get(ref.id) === ref.sha256,
             canReadAudio: ref => audios.get(ref.id) === ref.sha256, readAudio: (ref, options) => goalAudioStorage.read(ref, options) });
-          return runtime.generate({ ...settings, ...(originSession ? { originSession } : {}) }, { signal });
+          return runtime.generate({ ...settings, ...(originSession ? { originSession } : {}) }, { signal, reportStage: onStage });
         }
         let bytes, metadata;
         if (type === 'music') {
-          const output = await musicGenerate({ music: settings.music, vocal: settings.vocal ?? null }, { signal });
+          if (!settings.vocal) await onStage('generating');
+          const output = await musicGenerate({ music: settings.music, vocal: settings.vocal ?? null }, { signal, onStage });
           const part = settings.part ?? 'mix';
           bytes = part === 'mix' ? output.bytes : output.stems[part];
           const { prompt, ...parameters } = settings.music;
@@ -13764,7 +13856,8 @@ async function start() {
             settings: { ...parameters, ...(part !== 'mix' ? { stem: part } : {}),
               ...(settings.vocal ? { vocal: JSON.stringify(settings.vocal) } : {}) } };
         } else if (type === 'speech') {
-          const output = await speechGenerate(settings.segments, { signal, processing: settings.processing });
+          if (settings.segments.every(segment => segment.backend === 'windows')) await onStage('generating');
+          const output = await speechGenerate(settings.segments, { signal, processing: settings.processing, onStage });
           bytes = output.bytes;
           const backend = settings.segments[0].backend === 'windows' ? 'Windows SAPI' : 'VOICEVOX';
           metadata = { kind: 'audio', label: backend, source: 'speech', modelId: backend,
@@ -13777,6 +13870,7 @@ async function start() {
           metadata = { kind: 'audio', label: 'Agent effect', source: 'effect', modelId: 'Ataraxia', prompt: '', settings };
         }
         signal?.throwIfAborted();
+        await onStage('saving');
         const saved = await audioGallery.registerGenerated(bytes, { ...metadata, ...(originSession ? { originSession } : {}) }, { signal });
         return { kind: 'audio', id: saved.id, sha256: saved.sha256 };
       }
@@ -13787,7 +13881,20 @@ async function start() {
       authorize: authorizeMediaOrigin, notify: notifyMediaCompleted
     });
     prepareConversationVisualAssets = input => isGuiSmokeMode() ? { items: [], onlyVisual: false } : conversationGeneration.prepare(input);
-    applyConversationVisualAssets = input => isGuiSmokeMode() ? [] : conversationGeneration(input);
+    applyConversationVisualAssets = input => {
+      if (isGuiSmokeMode()) return [];
+      let previous;
+      return conversationGeneration({ ...input, onProgress: update => {
+        const media = update.media;
+        if (media) {
+          const observation = { index: media.index, status: media.status, stage: media.stage,
+            ...(Number.isInteger(media.progress) ? { progress: media.progress } : {}) };
+          const signature = JSON.stringify(observation);
+          if (signature !== previous) { logger.write('conversation-media-progress', observation); previous = signature; }
+        }
+        return input.onProgress?.(update);
+      } });
+    };
     const disposeAgentMedia = registerAgentMediaIpc({ ipcMain, getMainWindow: () => mainWindow, agent: agentMedia,
       authorizeOrigin: authorizeMediaOrigin,
       async confirmConnection(window, connection, instruction) {
@@ -13840,6 +13947,18 @@ async function start() {
         sendCompletion: isGuiSmokeMode() ? async () => ({ choices: [{ finish_reason: 'stop',
           message: { content: '{"outcome":"pass","score":1,"evidence":"合成評価"}' } }] })
           : createTrackedCompletionHttpAdapter({ timeoutMs: 60000, maxResponseBytes: 8192 }) });
+    getMediaBenchmarkContext = createMediaBenchmarkContext({ getGPUInfo: kind => app.getGPUInfo(kind),
+      backend: resolveMediaBackendAsset('comfyui-nvidia').sha256, getEvaluator: async () => {
+        try {
+          await imageAssessment.check();
+          const profile = await mediaProfile();
+          return { identity: [profile.model_id, profile.api_server, profile.generate_path ?? '/v1/chat/completions'] };
+        } catch { return null; }
+      } });
+    runMediaBenchmark = createMediaImageBenchmark({ catalog: mediaCatalog, getContext: getMediaBenchmarkContext,
+      generate: (request, options) => imageRuntime.generate(request, options),
+      evaluate: async (id, request, options) => imageAssessment.evaluateFrame((await generatedImages.read(id)).bytes, request, options),
+      now: () => new Date().toISOString(), monotonic: () => performance.now() });
     const qualityGenerate = createQualityImageGeneration({ images: generatedImages, assessment: imageAssessment });
     const disposeGeneratedImages = registerGeneratedImagesIpc({ ipcMain, getMainWindow: () => mainWindow,
       qualityGenerate, compareImages: imageAssessment.compare, authorizeOrigin: authorizeMediaOrigin,
@@ -14001,6 +14120,7 @@ async function start() {
   stopLanAccess = () => lanAccess.stop();
 
   disposeProjectIpc = registerProjectIpc({
+    importConversationImage: async bytes => generatedImages.importReference(createConversationImageReference(nativeImage)(bytes)),
     onWorkflowFailure: report => logger.write('workflow-failure-report', { report }),
     structuredStateApplication,
     ipcMain,

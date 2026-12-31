@@ -43,6 +43,9 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
         }
         const sampling = validateSampling(workflow.sampling);
         Object.assign(workflowGraph['5'].inputs, { sampler_name: sampling.sampler, scheduler: sampling.scheduler });
+      } else if (request.sampling) {
+        const sampling = validateSampling(request.sampling);
+        Object.assign(workflowGraph['5'].inputs, { sampler_name: sampling.sampler, scheduler: sampling.scheduler });
       }
       const plan = await planCapacity({ model, width: request.width, height: request.height }, { signal });
       return await executePhase({ phase: 'generation', plan, operation: async () => {
@@ -50,8 +53,8 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
         const connection = await backend.ensure({ signal });
         signal?.throwIfAborted();
         await reportStage('generating');
-        promptId = await backend.submit(connection, workflowGraph, { signal });
-        const result = await backend.wait(connection, promptId, { signal });
+        promptId = await backend.submit(connection, workflowGraph, { signal, trackProgress: true });
+        const result = await backend.wait(connection, promptId, { signal, onProgress: percent => reportStage('generating', percent) });
         finished = true;
         const reference = validateComfyImageOutput(result, prefix);
         const bytes = await backend.read(connection, reference, { signal });
@@ -65,6 +68,7 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
         return artifacts.save({ bytes, format: 'png', width: request.width, height: request.height,
           modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}), seed: request.seed,
           prompt: request.prompt, negative: request.negative ?? '', steps: request.steps, cfg: request.cfg,
+          sampling: { sampler: workflowGraph['5'].inputs.sampler_name, scheduler: workflowGraph['5'].inputs.scheduler },
           parentId: request.parentId ?? null, edit: request.edit ?? null, originSession: request.originSession ?? null,
           loras: verifiedLoras.map(({ id, sha256, strength }) => ({ id, sha256, strength })),
           control: control ? { id: control.id, imageId: control.imageId, strength: control.strength, start: control.start,

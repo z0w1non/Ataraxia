@@ -180,6 +180,9 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     ['scripts/evaluate-core-multiseed.js', 'tests-node/platform/local-backend-comparison-verification.test.js', 'Core複数シード評価は明示した期限・依頼上限・所有接続を要求し、監査は台帳を照合する'],
     ['scripts/verify-managed-gpu-service.js', 'tests-node/application/media-gpu-leases.test.js', 'GPU管理実測入口は明示許可、期限、所有領域と接続解放を要求する'],
     ['scripts/verify-approved-openpose.js', 'tests-node/platform/media-runtime-adapters.test.js', '姿勢制御実測入口は固定資産と所有領域、期限を要求する'],
+    ['scripts/verify-redeployed-media.js', 'tests-node/test-infrastructure/redeployed-media-verification.test.js', '再配備メディア検証は明示実行と容量検査を要求し取得を許可しない'],
+    ['scripts/verify-comfy-readiness.js', 'tests-node/test-infrastructure/redeployed-media-verification.test.js', 'ComfyUI 起動診断は明示実行と所有領域を要求する'],
+    ['scripts/verify-redeployed-background.cjs', 'tests-node/test-infrastructure/redeployed-media-verification.test.js', '背景の実検証は所有領域の Electron を非表示で起動し終了後に清掃する'],
     ['scripts/verify-approved-lip-sync.js', 'tests-node/platform/media-runtime-adapters.test.js', '口唇同期実測入口は固定資産と所有領域、期限を要求する'],
     ['scripts/verify-approved-trailer-integration.js', 'tests-node/platform/media-composition-adapters.test.js', '実動画と音声の統合入口は固定資産と期限付き所有領域を要求する'],
     ['scripts/verify-approved-birefnet.js', 'tests-node/platform/media-runtime-adapters.test.js', '背景除去実測入口は固定資産と期限付きの所有領域を要求する'],
@@ -203,6 +206,7 @@ test('製品と配布スクリプトの子プロセス境界は検証先を明�
     ['src/platform/comfyui-process-port.js', 'tests-node/application/comfyui-runtime.test.js', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
     ['src/platform/windows-7z-extraction.js', 'tests-node/platform/windows-7z-extraction.test.js', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
     ['scripts/verify-local-media-capacity.js', 'tests-node/platform/local-media-capacity-verification.test.js', 'GPU 実測の入口は明示実行と固定の読み取り照会に限定する'],
+    ['scripts/verify-text-image-residency.js', 'tests-node/platform/text-image-residency-diagnostic.test.js', '常駐診断は明示実行と期限、既存資産の読取と所有プロセスの解放を要求する'],
     ['scripts/evaluate-language-and-ui-trials.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
     ['scripts/verify-typescript-build.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
     ['scripts/run-typescript-tests.js', 'tests-node/test-infrastructure/typescript-tooling.test.js', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
@@ -319,6 +323,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/comfyui-workspace.js', 'application/comfyui-runtime', '所有 ComfyUI だけをループバックで起動し、終了時は所有ハンドルだけを停止する'],
     ['src/platform/windows-7z-extraction.js', 'platform/windows-7z-extraction', 'Windows の展開一覧はリンク、逸脱、重複と容量超過を拒否する'],
     ['scripts/verify-local-media-capacity.js', 'platform/local-media-capacity-verification', 'GPU 実測の入口は明示実行と固定の読み取り照会に限定する'],
+    ['scripts/verify-text-image-residency.js', 'platform/text-image-residency-diagnostic', '常駐診断は明示実行と期限、既存資産の読取と所有プロセスの解放を要求する'],
     ['src/platform/managed-asset-storage.js', 'application/managed-asset-installation', '管理資産は許可と各段階の容量判定後に検証済み版だけを切り替える'],
     ['src/platform/verified-zip-extraction.js', 'platform/verified-zip-extraction', '検証済み ZIP は固定したファイルだけを展開し、逸脱とリンクを拒否する'],
     ['scripts/verify-typescript-build.js', 'test-infrastructure/typescript-tooling', '型検査と画面試験の入口は固定依存と所有領域を使用する'],
@@ -405,6 +410,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/node-project-mutation-lock.js', 'platform/node-project-mutation-lock', 'リンクまたは通常ファイルのProjectルートにはロックを作成しない'],
     ['src/platform/node-workflow-preflight-adapter.js', 'platform/node-workflow-preflight-adapter', '実行前の容量は指定領域の利用可能ブロックから判定する'],
     ['src/platform/public-model-inspector.js', 'platform/media-runtime-adapters', '公開配置モデルは指紋を照合し元ファイルを保持する'],
+    ['src/platform/local-model-import-files.js', 'application/local-model-import', '検証付き配置は原本と競合を保持し登録失敗後も再利用できる'],
     ['src/platform/windows-speech-build.js', 'platform/windows-speech-port', 'Windows音声のビルドは相対出力先を拒否する'],
   ];
   assert.deepEqual(found.sort(), owners.map(([file]) => file).sort(), '新しいI/O境界は責務と検証先を分類する');
@@ -425,6 +431,7 @@ test('通信境界はAdapterに限定し拒否・上限・取消の検証先を�
   assert.deepEqual(found.filter(([file]) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationは通信Portを経由する');
   const owners = [
+    ['verify-text-image-residency', ['net'], '常駐診断は明示実行と期限、既存資産の読取と所有プロセスの解放を要求する', 'text-image-residency-diagnostic'],
     ['llama-cpp-release-http', ['fetch'], 'release lookup is restricted to official metadata and bounded selection'],
     ['lan-web-access-policy', ['net'], '許可IPと端末認証、期限、失効を独立に確認する'],
     ['lan-web-server', ['https'], 'LAN HTTPS待受は不正設定を起動前に拒否する', 'lan-web-access-policy'],
@@ -563,6 +570,8 @@ test('製品の実行時requireとresolveの参照先を監査する', async () 
     for (const call of findRuntimeRequireCalls(source)) calls.push([file, call.operation, call.argument, call.literal]);
   }
   assert.deepEqual(calls.sort(), [
+    ['scripts/verify-redeployed-background.cjs', 'load', "'electron'", true],
+    ['scripts/verify-redeployed-background.cjs', 'load', "'node:child_process'", true],
     ...['electron', 'node:fs', 'node:path', 'node:perf_hooks', 'node:url'].map(name =>
       ['scripts/trials/ui-trial-electron.cjs', 'load', "'" + name + "'", true]),
     ['scripts/ensure-electron-windows-sandbox-access.js', 'resolve', "'electron/package.json'", true],

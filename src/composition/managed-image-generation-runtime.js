@@ -15,6 +15,14 @@ import { validateGeneratedPng } from '../platform/validate-generated-png.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { isMediaComputeShortage } from '../domain/media-resource-policy.js';
 
+async function releaseImageBackend(lease, resourceLease) {
+  try { await lease.release(); }
+  catch (error) {
+    await resourceLease?.release({ restoreAllowed: false });
+    throw error;
+  }
+}
+
 // 確認済みの依頼だけを受け取り、所有バックエンドと検証済みモデルを使用する。
 export function createManagedImageGeneration({ directory, catalog, installer, prepareAsset, backendManager, checkCapacity,
   authorizeBackend, authorizeOrigin = async () => false, workflowCatalog, resourceCoordinator, gpuLeases, stageCheckpoint, processPorts = {}, fetchImpl, storage, removeBackgroundPixels, applyForegroundMask } = {}) {
@@ -49,7 +57,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
     while (gpuLeases && ownedShortage(assessment) && await gpuLeases.waitForRelease({ signal })) assessment = await assess();
     return assessment;
   }
-  async function generate(request, { signal, reportStage = async () => {} } = {}) {
+  async function generate(request, { signal, reportStage = async () => {}, localOnly = false } = {}) {
     if (busy && !gpuLeases) throw Object.assign(new Error('Image generation is busy.'), { code: 'MEDIA_BACKEND_BUSY' });
     busy = true;
     let backend, lease, reference, controlReference, resourceLease, gpuLease;
@@ -70,7 +78,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         platform: 'win32', backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER,
         vram_bytes: Number.MAX_SAFE_INTEGER });
       let selection = await select();
-      if (!request.originSession && selection.model?.source_asset_id && selection.requiresAcquisition && typeof prepareAsset === 'function') {
+      if (!localOnly && !request.originSession && selection.model?.source_asset_id && selection.requiresAcquisition && typeof prepareAsset === 'function') {
         await prepareAsset(selection.model.source_asset_id, { signal });
         signal?.throwIfAborted();
         selection = await select();
@@ -94,7 +102,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         throw new Error('Workflow asset fingerprint mismatch.');
       }
       let installed = await installer.inspect('comfyui-nvidia', { signal });
-      if (!request.originSession && !installed && typeof prepareAsset === 'function') {
+      if (!localOnly && !request.originSession && !installed && typeof prepareAsset === 'function') {
         await prepareAsset('comfyui-nvidia', { signal });
         signal?.throwIfAborted();
         installed = await installer.inspect('comfyui-nvidia', { signal });
@@ -109,7 +117,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       let assessment = await settleOwned(await assess(), assess, signal);
       if (resourceCoordinator && (assessment.status === 'available' || isMediaComputeShortage(assessment))) {
-        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal });
+        resourceLease = await resourceCoordinator.acquireMedia({ capacity: assessment.status, assessment, signal, onStage: reportStage });
         if (resourceLease.offloaded) assessment = await checkCapacity({ phase: 'generation', paths, requirements }, { signal });
       }
       if (assessment.status !== 'available' || !/^GPU-[A-Za-z0-9-]+$/u.test(assessment.gpu_ids?.[0] ?? '')) {
@@ -138,7 +146,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       }
       await reportStage('starting');
       if (backendManager) {
-        lease = await backendManager.acquire(gpuId, { signal });
+        lease = await backendManager.acquire(gpuId, { signal, unloadAfter: resourceLease?.offloaded });
         backend = { ensure: async () => lease.connection, verifyConnection: lease.verifyConnection };
       } else {
         backend = createComfyUiRuntime({ installer: { inspect: async () => installed }, workspace,
@@ -167,11 +175,14 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         try { try { if (reference) await reference.release(); } finally { if (controlReference) await controlReference.release(); } }
         finally {
           try {
-            if (lease) await lease.release();
+            if (lease) await releaseImageBackend(lease, resourceLease);
             else if (backend?.lifecycle) await backend.lifecycle.stop('comfyui-nvidia');
           } finally {
             try { if (gpuLease) await gpuLease.release(); }
-            finally { if (resourceLease) await resourceLease.release(); }
+            finally {
+              try { if (resourceLease?.offloaded && !signal?.aborted) await reportStage('restoring'); }
+              finally { if (resourceLease) await resourceLease.release(); }
+            }
           }
         }
       }
@@ -213,7 +224,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       const filename = await stage({ ...model.locations[0], sha256: model.sha256, bytes: model.bytes, kind: 'upscale' }, { signal });
       reference = await stageReference(source.bytes, { signal });
       if (backendManager) {
-        lease = await backendManager.acquire(gpuId, { signal });
+        lease = await backendManager.acquire(gpuId, { signal, unloadAfter: resourceLease?.offloaded });
         backend = { ensure: async () => lease.connection, verifyConnection: lease.verifyConnection };
       } else {
         backend = createComfyUiRuntime({ installer: { inspect: async () => installed }, workspace,
@@ -229,7 +240,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         try { if (reference) await reference.release(); }
         finally {
           try {
-            if (lease) await lease.release();
+            if (lease) await releaseImageBackend(lease, resourceLease);
             else if (backend?.lifecycle) await backend.lifecycle.stop('comfyui-nvidia');
           } finally {
             try { if (gpuLease) await gpuLease.release(); }
@@ -280,7 +291,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         sha256: birefnetSha256, bytes: 444473596, kind: 'background_removal' }, { signal });
       reference = await stageReference(source.bytes, { signal });
       if (backendManager) {
-        lease = await backendManager.acquire(gpuId, { signal });
+        lease = await backendManager.acquire(gpuId, { signal, unloadAfter: resourceLease?.offloaded });
         backend = { ensure: async () => lease.connection, verifyConnection: lease.verifyConnection };
       } else {
         backend = createComfyUiRuntime({ installer: { inspect: async () => installed }, workspace,
@@ -309,7 +320,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
         try { if (reference) await reference.release(); }
         finally {
           try {
-            if (lease) await lease.release();
+            if (lease) await releaseImageBackend(lease, resourceLease);
             else if (backend?.lifecycle) await backend.lifecycle.stop('comfyui-nvidia');
           } finally {
             try { if (gpuLease) await gpuLease.release(); }

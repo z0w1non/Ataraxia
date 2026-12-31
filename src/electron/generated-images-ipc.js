@@ -1,4 +1,4 @@
-import { isWorkflowId } from '../domain/image-workflow-catalog.js';
+import { isWorkflowId, validateSampling } from '../domain/image-workflow-catalog.js';
 import { resolveMediaQualityResourceLimit } from '../domain/media-quality.js';
 import { validateImageEdit, imageLoras, validateImageControl, validateImageDetailer } from '../domain/comfy-image-workflow.js';
 import { validateImageUpscale } from '../domain/image-upscale.js';
@@ -34,13 +34,14 @@ export function validateGeneratedImageRequest(input) {
   const detailer = validateImageDetailer(input.detailer);
   const postprocess = validateImagePostprocessing(input.postprocess, input);
   const originSession = validateMediaOriginSession(input.originSession);
+  const sampling = input.sampling === undefined ? undefined : validateSampling(input.sampling);
   if (edit && !input.parentId) throw new TypeError('A reference image is required.');
   return { modelId: input.modelId, prompt: input.prompt, negative: input.negative ?? '',
     width: input.width, height: input.height, steps: input.steps, cfg: input.cfg, seed: input.seed,
     parentId: input.parentId ?? null, ...(originSession ? { originSession } : {}), ...(input.count ? { count: input.count } : {}),
     ...(input.priority !== undefined ? { priority: input.priority } : {}),
     ...(input.seriesDenoise !== undefined ? { seriesDenoise: input.seriesDenoise } : {}),
-    ...(edit ? { edit } : {}), ...(loras.length ? { loras } : {}),
+    ...(edit ? { edit } : {}), ...(sampling ? { sampling } : {}), ...(loras.length ? { loras } : {}),
     ...(control ? { control } : {}), ...(detailer ? { detailer } : {}),
     ...(input.workflowId ? { workflowId: input.workflowId } : {}),
     ...(input.workflowVersion !== undefined ? { workflowVersion: input.workflowVersion } : {}), ...(postprocess ? { postprocess } : {}) };

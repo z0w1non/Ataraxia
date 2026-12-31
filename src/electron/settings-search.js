@@ -15,7 +15,7 @@ const settingsGroups = [
   { id: 'generation', terms: ['design work steps automatically', '作業手順を自動設計する', '作業手順・コンテキスト', 'diagnostic objective', '設定診断の目的', 'overrides for this scope (json)', 'この範囲の上書き値（json）', 'generation and context', 'json response retries', 'context compression', 'compression trigger tokens', 'target tokens after compression', 'context compression role id', 'model input format', 'json indentation width', 'workflow role definitions file', 'workflow settings file', 'generation settings', 'generation parameter', 'model parameter', 'request parameter', 'max tokens', 'maximum model output tokens', 'model max tokens', 'モデルの最大生成トークン数',
     'temperature', 'top_p', 'top_k', 'presence penalty', 'frequency penalty', 'repetition penalty', 'stop sequence', 'stop strings',
     'thinking mode', 'thinking', 'workflow', 'ワークフロー', '生成設定', '生成パラメータ', 'パラメータ', '温度', '思考モード', '思考', '停止文字列', '停止語'] },
-  { id: 'model', terms: ['VOICEVOX', 'speech synthesis', '音声合成', 'connection type', 'model api type', 'model settings file', 'local connection profiles', 'installation directory', 'executable path',
+  { id: 'model', terms: ['LLM', '言語', 'language model', 'VOICEVOX', 'speech synthesis', '音声合成', 'connection type', 'model api type', 'model settings file', 'local connection profiles', 'installation directory', 'executable path',
     'additional launch arguments', 'installed build release tag', 'installed executable sha-256', 'インストール先ディレクトリ', '実行ファイルのパス',
     '追加の起動引数', '導入済みビルド', '導入済み実行ファイル', 'ローカル接続プロファイル', 'automatic detection', 'explicit selection',
     '自動判定', 'モデル', 'model', 'kobold', 'connection', '接続', 'token', 'トークン', '画像', 'image', '音声', 'audio', '音声認識', 'transcription', 'embedding', '埋め込み', 'gguf', 'ビルド', 'build'] },

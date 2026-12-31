@@ -4,6 +4,7 @@ import { connectMusic } from '../../src/electron/music-ui.js';
 import { connectVideoEditing } from '../../src/electron/video-edit-ui.js';
 import { connectVideoGeneration, loadVideoSourcePages } from '../../src/electron/video-generation-ui.js';
 import { connectMediaComposition } from '../../src/electron/media-composition-ui.js';
+import { videoGenerationNegative } from '../../src/domain/comfy-video-workflow.js';
 
 test('動画参照一覧は全ページを読み、不整合や重複を拒否する', async () => {
   const records = Array.from({ length: 201 }, (_, i) => ({ id: String(i) })), offsets = [];
@@ -47,6 +48,28 @@ test('Wan の選択は非対応操作を無効にし生成条件へモデルを�
   } finally { dispose(); }
 });
 
+test('動画モデルの変更は既定値だけを切り替え、手動設定を保持する', () => {
+  const { get, document } = syntheticControls('#video-generation-',
+    ['model', 'form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video',
+      'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'status']);
+  for (const [key, value] of Object.entries({ width: 512, height: 320, frames: 17, steps: 8, cfg: 3 })) get(key).value = String(value);
+  const dispose = connectVideoGeneration({ document, format: key => key, api: {
+    images: async () => [], videos: async () => [], run: async () => {}, cancel() {}
+  } });
+  try {
+    get('model').value = 'wan22-ti2v-5b'; get('model').listeners.get('change')();
+    for (const [key, value] of Object.entries({ width: 768, height: 512, frames: 33, steps: 20, cfg: 5 })) {
+      assert.equal(get(key).value, String(value));
+    }
+    assert.equal(get('negative').value, videoGenerationNegative('wan22-ti2v-5b'));
+    get('width').value = '640';
+    get('negative').value = 'custom';
+    get('model').value = ''; get('model').listeners.get('change')();
+    assert.equal(get('width').value, '640');
+    assert.equal(get('negative').value, 'custom');
+  } finally { dispose(); }
+});
+
 test('動画ジョブの読取が遅い場合は次の周期を重ねず結果を表示する', async () => {
   const { get, document } = syntheticControls('#video-generation-',
     ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video',
@@ -67,6 +90,25 @@ test('動画ジョブの読取が遅い場合は次の周期を重ねず結果�
     finish(); await first;
     assert.match(get('jobs').children[0].textContent, /gui_generated_job_completed/u);
     assert.equal(cancelled, 42);
+  } finally { dispose(); }
+});
+
+test('動画を新規登録したら以前の失敗ジョブから新しいジョブに切り替える', async () => {
+  const { get, document } = syntheticControls('#video-generation-',
+    ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video',
+      'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'status', 'jobs', 'retry']);
+  let submitted = false;
+  const dispose = connectVideoGeneration({ document, format: key => key,
+    scheduleInterval: () => 42, cancelInterval() {},
+    api: { images: async () => [], videos: async () => [], run: async () => {}, cancel() {},
+      jobs: async () => submitted ? [{ id: 'old', status: 'failed' }, { id: 'new', status: 'queued' }] : [{ id: 'old', status: 'failed' }],
+      enqueue: async () => { submitted = true; return { id: 'new', status: 'queued' }; } } });
+  try {
+    for (const [key, value] of Object.entries({ prompt: 'Synthetic', width: '512', height: '320', frames: '17', steps: '8', seed: '123', cfg: '3' })) get(key).value = value;
+    await get('load').listeners.get('click')();
+    assert.equal(get('jobs').value, 'old');
+    await get('form').listeners.get('submit')({ preventDefault() {} });
+    assert.equal(get('jobs').value, 'new');
   } finally { dispose(); }
 });
 
@@ -146,6 +188,8 @@ test('動画画面は生成完了を待たずに追加し、選択ジョブを�
     const submit = () => get('form').listeners.get('submit')({ preventDefault() {} });
     await submit(); await submit();
     assert.equal(submitted.length, 2); assert.equal(get('cancel').disabled, false);
+    assert.equal(get('jobs').value, 'job1');
+    get('jobs').value = 'job0'; get('jobs').listeners.get('change')();
     get('cancel').listeners.get('click')();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(cancelled, ['job0']);

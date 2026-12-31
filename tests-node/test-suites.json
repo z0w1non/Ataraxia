@@ -37,6 +37,7 @@
         { "path": "src/domain/request-interpretation.js", "tests": ["domain/core-workflow-intent.test.js"] },
         { "path": "src/domain/curated-text-models.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/model-storage-layout.js", "tests": ["domain/model-storage-layout.test.js"] },
+        { "path": "src/domain/local-model-import.js", "tests": ["domain/local-model-import.test.js"] },
         { "path": "src/domain/wan-a14b-assets.js", "tests": ["domain/comfy-wan-a14b-workflow.test.js"] },
         { "path": "src/domain/llm-auxiliary-model-paths.js", "tests": ["domain/model-storage-layout.test.js"] },
         { "path": "src/domain/comfy-wan-a14b-workflow.js", "tests": ["domain/comfy-wan-a14b-workflow.test.js"] },
@@ -652,6 +653,8 @@
         }
       ],
       "source_tests": [
+        { "path": "src/application/local-model-import.js", "tests": ["application/local-model-import.test.js"] },
+        { "path": "src/platform/local-model-import-files.js", "tests": ["application/local-model-import.test.js"] },
         { "path": "src/composition/media-model-storage-routing.js", "tests": ["composition/media-model-storage-routing.test.js"] },
         { "path": "src/domain/local-execution-resources.js", "tests": ["application/local-build-selection-resources.test.js"] },
         { "path": "src/domain/comfy-video-loras.js", "tests": ["application/comfy-video-generation.test.js"] },
@@ -713,6 +716,14 @@
         },
         {
           "path": "src/composition/media-model-catalog-runtime.js",
+          "tests": ["application/media-model-catalog-application.test.js"]
+        },
+        {
+          "path": "src/application/media-model-benchmark.js",
+          "tests": ["application/media-model-catalog-application.test.js"]
+        },
+        {
+          "path": "src/platform/media-benchmark-context.js",
           "tests": ["application/media-model-catalog-application.test.js"]
         },
         {
@@ -1191,6 +1202,7 @@
           "path": "src/platform/electron-generated-image-thumbnail.js",
           "tests": ["platform/generated-image-storage.test.js"]
         },
+        { "path": "src/platform/png-generation-info.js", "tests": ["platform/generated-image-storage.test.js"] },
         {
           "path": "src/platform/generated-image-storage.js",
           "tests": ["platform/generated-image-storage.test.js"]
@@ -1260,6 +1272,12 @@
           "path": "src/platform/electron-media-gpu-inventory.js",
           "tests": [
             "platform/media-capacity-adapter.test.js"
+          ]
+        },
+        {
+          "path": "src/platform/comfy-progress-socket.js",
+          "tests": [
+            "platform/media-runtime-adapters.test.js"
           ]
         },
         {
@@ -1629,6 +1647,7 @@
         "test-infrastructure/dependency-graph-cache.test.js",
         "test-infrastructure/native-picker-evidence.test.js",
         "test-infrastructure/documentation-contracts.test.js",
+        "test-infrastructure/redeployed-media-verification.test.js",
         "test-infrastructure/document-structure.test.js",
         "test-infrastructure/current-gui-boundary.test.js",
         "test-infrastructure/document-inventory.test.js",
@@ -2168,6 +2187,7 @@
         "electron/package-entrypoint.test.js",
         "electron/pending-queue-close-confirmation.test.js",
         "electron/agent-media.test.js",
+        "electron/local-model-import.test.js",
         "electron/project-bridge.test.js",
         "electron/media-capacity-diagnostics-ipc.test.js",
         "electron/managed-media-assets-ipc.test.js",
@@ -2195,6 +2215,8 @@
       ],
       "source_roots": [],
       "source_tests": [
+        { "path": "src/electron/local-model-import-ipc.js", "tests": ["electron/local-model-import.test.js"] },
+        { "path": "src/electron/local-model-import-ui.js", "tests": ["electron/local-model-import.test.js"] },
         { "path": "src/electron/initial-setup-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
         { "path": "src/electron/setup-acquisition-queue-ipc.js", "tests": ["electron/setup-acquisition-queue-ipc.test.js"] },
         { "path": "src/electron/text-model-acquisition-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
@@ -2400,6 +2422,8 @@
         "electron/context-menu-presentation.test.js",
         "electron/confirmation-dialog-pending-feedback.test.js",
         "electron/conversation-mode-hierarchy.test.js",
+        "electron/conversation-media-progress.test.js",
+        "electron/progress-display.test.js",
         "electron/conversation-presentation-contract.test.js",
         "electron/conversation-reading-layout.test.js",
         "electron/gui-panel-frame-measurement.test.js",
@@ -3047,7 +3071,9 @@
             "electron/layout-audit.test.js"
           ]
         },
-        { "path": "src/electron/setup-inspection-cache.js", "tests": ["electron/text-model-acquisition-ui.test.js"] }
+        { "path": "src/electron/setup-inspection-cache.js", "tests": ["electron/text-model-acquisition-ui.test.js"] },
+        { "path": "src/electron/progress-display.js", "tests": ["electron/progress-display.test.js"] },
+        { "path": "src/electron/gui-smoke-progress-display.js", "tests": ["electron/conversation-media-progress.test.js"] }
       ]
     },
     {
@@ -3526,6 +3552,10 @@
         },
         {
           "path": "src/electron/media-model-catalog-ui.js",
+          "tests": ["electron/media-model-catalog-ui.test.js"]
+        },
+        {
+          "path": "src/electron/media-model-metadata-fields.js",
           "tests": ["electron/media-model-catalog-ui.test.js"]
         },
         {

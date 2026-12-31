@@ -4,7 +4,7 @@ import { connectManagedMediaAssets } from '../../src/electron/managed-media-asse
 
 test('メディア導入画面は進捗、停止、再開と破棄を反映する', async () => {
   const elements = new Map();
-  for (const id of ['check', 'install', 'repair', 'cancel', 'status', 'asset']) {
+  for (const id of ['check', 'install', 'repair', 'cancel', 'status', 'asset', 'progress', 'percent']) {
     elements.set('#managed-media-' + id, { listeners: new Map(),
       addEventListener(name, fn) { this.listeners.set(name, fn); },
       removeEventListener(name) { this.listeners.delete(name); } });
@@ -33,7 +33,9 @@ test('メディア導入画面は進捗、停止、再開と破棄を反映す�
   assert.match(item('status').textContent, /missing:1/u);
   const pending = item('install').listeners.get('click')();
   progress({ phase: 'acquisition', bytes: 1, total: 2 });
-  assert.match(item('status').textContent, /progress:50/u);
+  assert.match(item('status').textContent, /acquiring/u);
+  assert.equal(item('percent').textContent, '50%');
+  assert.equal(item('progress').value, 50);
   item('cancel').listeners.get('click')();
   resolve({ ok: false, code: 'CANCELLED', resumeId: 'id' });
   await pending;

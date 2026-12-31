@@ -103,13 +103,13 @@ export function connectSettingsChangeReview({ dialog, getDefault, translateKey }
         const review = createSettingsChangeReview(change.path, change.current, change.value, undefined);
         const row = dialog.ownerDocument.createElement('div');
         const title = dialog.ownerDocument.createElement('p');
-        title.textContent = (change.label || change.path) + (change.reason ? ' · ' + change.reason : '');
+        title.textContent = (change.label || change.path) + (change.reason ? '（' + change.reason + '）' : '');
         const detail = dialog.ownerDocument.createElement('p');
         const format = value => formatSettingsReviewValue(value, { sensitive: review.sensitive,
           booleanLabel: flag => translateKey(flag ? 'gui_review_enabled' : 'gui_review_disabled') });
         const timing = review.scope === 'restart' ? 'gui_review_restart'
           : change.appliesAt === 'next_request' ? 'gui_review_next_request' : 'gui_review_immediate';
-        detail.textContent = format(change.current) + ' → ' + format(change.value) + ' · ' + translateKey(timing);
+        detail.textContent = format(change.current) + ' → ' + format(change.value) + '（' + translateKey(timing) + '）';
         row.append(title, detail);
         return row;
       });

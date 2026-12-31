@@ -40,8 +40,8 @@ test('実行進捗は展開状態、本文、未計測と再試行情報を表�
   }));
   assert.match(html, /<details[^>]*open=""/u);
   assert.match(html, /<pre>結果<\/pre>/u);
-  assert.match(html, /確認 · 完了/u);
-  assert.match(html, /計画 · 実行中/u);
+  assert.match(html, /確認（完了）/u);
+  assert.match(html, /計画（実行中）/u);
   assert.match(html, /途中/u);
   assert.doesNotMatch(html, /未計測/u);
 });
@@ -54,7 +54,7 @@ test('実行中は外側の折りたたみを使わずロールを直接表示�
   assert.match(html, /aria-live="polite"/u);
   assert.doesNotMatch(html, /role="status"/u);
   assert.doesNotMatch(html, /ワークフローを実行中|実行状況/u);
-  assert.match(html, /<summary[^>]*><span class="workflow-running-heading"><strong[^>]*>計画 · 実行中<\/strong><span class="workflow-running-spinner"[^>]*><\/span><\/span><small/u);
+  assert.match(html, /<summary[^>]*><span class="workflow-running-heading"><strong[^>]*>計画（実行中）<\/strong><span class="workflow-running-spinner"[^>]*><\/span><\/span><small/u);
 });
 
 test('段階表示はフェード設定と途中の本文を共有する', () => {
@@ -72,7 +72,7 @@ test('実行中の回転アイコンは計測値に左右されずロール名�
     progress: [{ heading: '調査担当', role: 'researcher', status: 'running', retry_count: 1, retry_limit: 3 }],
     translate: String, fadeMs: 120,
   }));
-  const heading = /<span class="workflow-running-heading"><strong[^>]*>調査担当 · 実行中<\/strong><span class="workflow-running-spinner" aria-hidden="true"><\/span><\/span><small class="conversation-generation-duration">/u;
+  const heading = /<span class="workflow-running-heading"><strong[^>]*>調査担当（実行中）<\/strong><span class="workflow-running-spinner" aria-hidden="true"><\/span><\/span><small class="conversation-generation-duration">/u;
   assert.match(html, heading);
   for (const metrics of [{ elapsed_ms: 999, retry_count: 0, retry_limit: 1 },
     { elapsed_ms: 86400000, retry_count: 10, retry_limit: -1 }, {}]) {
@@ -84,10 +84,10 @@ test('実行中の回転アイコンは計測値に左右されずロール名�
   const named = renderToStaticMarkup(createElement(WorkflowProgress, {
     progress: [{ heading: '作業手順の設計', role_name: 'Core', role: 'core', status: 'running' }], translate: String,
   }));
-  assert.match(named, /Core · 実行中/u);
+  assert.match(named, /Core（実行中）/u);
   const fallback = renderToStaticMarkup(createElement(WorkflowProgress, {
     progress: [{ heading: '', role: 'researcher', status: 'running' }], translate: String,
   }));
-  assert.match(fallback, /researcher · 実行中/u);
+  assert.match(fallback, /researcher（実行中）/u);
   assert.doesNotMatch(fallback, /workflow-running-spinner[^>]*>.*workflow-running-spinner/u);
 });

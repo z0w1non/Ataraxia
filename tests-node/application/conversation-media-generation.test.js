@@ -1,11 +1,60 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversationGenerationClassifier, createConversationMediaGeneration } from '../../src/application/conversation-media-generation.js';
+import { createConversationVisualAssets } from '../../src/application/conversation-visual-assets.js';
 
 const ref = (kind, n) => ({ kind, id: '12345678-1234-4234-8234-' + String(n).padStart(12, '0'), sha256: 'a'.repeat(64) });
 const input = { request: '背景を設定し、その背景から動画を作って', project: 'project', session: 'session-test' };
 const intent = { visual: true, media: true, onlyGeneration: true, requiresControl: false, requiresReference: true,
   backgroundScopes: ['session'], mediaTypes: ['video'] };
+
+test('単純な依頼もすべて会話モデルで生成意図を判定する', async () => {
+  let calls = 0;
+  const imageIntent = { ...intent, visual: false, media: true, requiresReference: false, mediaTypes: ['image'] };
+  const classify = createConversationGenerationClassifier({ getConfig: async () => ({}),
+    complete: async () => { calls++; return { choices: [{ message: { content: JSON.stringify(imageIntent) } }] }; } });
+  for (const request of ['デフォルト設定で画像を生成して', '標準の設定で画像を作成してください。', '画像を生成して', 'デフォルト設定で画像生成', '空の画像を作成']) {
+    const result = await classify(request);
+    assert.equal(result.media, true);
+    assert.equal(result.onlyGeneration, true);
+  }
+  assert.equal(calls, 5);
+});
+
+test('対象を指定した画像依頼を会話モデルの計画から認可済み画像生成経路へ渡す', async () => {
+  const unexpected = () => { throw new Error('unexpected model call'); };
+  const generated = [];
+  const visual = createConversationVisualAssets({ propose: async () => ({ onlyVisual: true,
+    items: [{ kind: 'image', name: '空', prompt: 'The sky', settings: { width: 768, height: 768, steps: 20, cfg: 6, seed: 1 } }] }),
+    selectModel: async () => 'sdxl-base-1',
+    authorize: async () => true, generate: async request => { generated.push(request); return ref('image', 1); },
+    readImage: async () => ({ metadata: { sha256: 'a'.repeat(64) } }), registerBackground: unexpected,
+    background: { getScoped: unexpected, setScoped: unexpected }, preparePortrait: unexpected,
+    profiles: { list: async () => [], getSession: unexpected, save: unexpected, setSession: unexpected } });
+  const service = createConversationMediaGeneration({
+    classify: createConversationGenerationClassifier({ getConfig: async () => ({}), complete: async () => ({ choices: [{ message: {
+      content: JSON.stringify({ ...intent, visual: true, media: false, requiresReference: false, mediaTypes: [] }) } }] }) }), visual,
+    agent: { proposePlan: unexpected, run: unexpected }, createPoseReference: unexpected, authorize: async () => true });
+  const input = { request: '空の画像を作成', project: 'project', session: 'session-test' };
+  const plan = await service.prepare(input);
+  assert.equal(plan.onlyVisual, true);
+  const results = await service({ ...input, plan });
+  assert.equal(results[0].status, 'generated');
+  assert.equal(generated[0].modelId, 'sdxl-base-1');
+  assert.equal(generated[0].prompt, 'The sky');
+  assert.deepEqual([generated[0].width, generated[0].height, generated[0].steps, generated[0].cfg, generated[0].seed], [768, 768, 20, 6, 1]);
+});
+
+test('質問や複合依頼も会話モデルへ渡し、その判定を使用する', async () => {
+  let calls = 0;
+  const classify = createConversationGenerationClassifier({ getConfig: async () => ({}), complete: async () => {
+    calls++; return { choices: [{ message: { content: JSON.stringify({ ...intent, visual: false, media: false, mediaTypes: [] }) } }] };
+  } });
+  for (const request of ['画像を生成する方法を教えて', '画像を生成しないで', '画像を生成して動画も作って', '画像を生成できる？']) {
+    assert.equal((await classify(request)).visual, false);
+  }
+  assert.equal(calls, 4);
+});
 
 test('自然文の生成意図を構造化し、質問を生成から除外できる', async () => {
   const classify = createConversationGenerationClassifier({ getConfig: async () => ({}),
@@ -75,4 +124,21 @@ test('品質評価付き生成を指定した経路へ渡す', async () => {
   const results = await service({ ...input, plan });
   assert.equal(calls.length, 1);
   assert.equal(results[0].reference.kind, 'image');
+});
+
+test('単独の画像作成は分類結果にかかわらず追加の会話実行を要求せず進捗を通知する', async () => {
+  const classification = { ...intent, visual: false, mediaTypes: ['image'], requiresReference: false, onlyGeneration: false };
+  const events = [];
+  const service = createConversationMediaGeneration({ classify: async () => classification,
+    visual: Object.assign(async () => [], { prepare: async () => ({ items: [] }) }),
+    agent: { proposePlan: async () => [{ name: '青い空', request: { type: 'image', settings: {} } }],
+      run: async (_request, { onStage }) => { onStage('generating', 42); onStage('saving'); return ref('image', 1); } },
+    createPoseReference: async () => {}, authorize: async () => true });
+  const direct = { ...input, request: '青い空の画像を作成', onProgress: event => events.push(event.media) };
+  const plan = await service.prepare(direct);
+  assert.equal(plan.onlyVisual, true);
+  assert.equal((await service({ ...direct, plan }))[0].status, 'generated');
+  assert.ok(events.some(event => event.stage === 'generating' && event.progress === 42));
+  assert.equal(events.at(-1).status, 'complete');
+  assert.equal((await service.prepare({ ...direct, request: '画像を作成して、その作り方も説明して' })).onlyVisual, false);
 });

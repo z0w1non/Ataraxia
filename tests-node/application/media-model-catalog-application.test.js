@@ -1,4 +1,38 @@
 import test from 'node:test';
+import { createMediaImageBenchmark } from '../../src/application/media-model-benchmark.js';
+
+test('画像測定は導入済みモデルを明示条件で実行し、評価不能を点数化しない', async () => {
+  const context = { benchmark_id: 'image-teapot-v1', capability: 'image', evaluator_id: 'local-vision-v1',
+    environment_sha256: 'a'.repeat(64), settings_sha256: 'b'.repeat(64) };
+  let time = 0, saved, generated = 0;
+  const ports = { catalog: { select: async () => ({ model: { id: 'model' }, requiresAcquisition: false }),
+    recordMeasurement: async (id, result) => { saved = [id, result]; } }, getContext: async () => context,
+    generate: async (request, options) => { generated++; assert.equal(request.width, 512); assert.equal(options.localOnly, true); return { id: 'image' }; },
+    evaluate: async () => ({ outcome: 'indeterminate', score: 1 }), now: () => '2026-12-31T00:00:00Z', monotonic: () => ++time * 100 };
+  const result = await createMediaImageBenchmark(ports)('model');
+  assert.equal(result.measurement.duration_ms, 100); assert.equal(result.measurement.quality, null);
+  assert.equal(saved[0], 'model'); assert.equal(generated, 1);
+  await assert.rejects(createMediaImageBenchmark({ ...ports,
+    catalog: { ...ports.catalog, select: async () => ({ model: null }) } })('missing'));
+  assert.equal(generated, 1);
+});
+
+test('測定結果は固定モデルにも保存され、同条件でのみ選択に使われる', async () => {
+  const curated = curatedMediaModels().find(model => model.id === 'sdxl-base-1');
+  let state = { revision: 0, models: [] };
+  const catalog = createMediaModelCatalogApplication({ curatedModels: [curated], authorize: async () => true,
+    now: () => '2026-12-31T00:00:00Z', files: { inspect() {}, copyVerified() {}, removeOwned() {} },
+    store: { read: async () => structuredClone(state), save: async (models, revision) => { state = { models, revision: revision + 1 }; } } });
+  const context = { benchmark_id: 'image-teapot-v1', capability: 'image', evaluator_id: 'local-vision-v1',
+    environment_sha256: 'a'.repeat(64), settings_sha256: 'b'.repeat(64) };
+  await catalog.recordMeasurement(curated.id, { ...context, quality: 75, duration_ms: 1234, measured_at: '2026-12-31T00:00:00Z' });
+  assert.equal((await catalog.list())[0].measurements[0].quality, 75);
+  const request = { mode: 'highest', capability: 'image', platform: 'win32', backends: ['comfyui-nvidia'],
+    ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER };
+  assert.equal((await catalog.select({ ...request, measurement_context: context })).reason, 'highest');
+  assert.equal((await catalog.select({ ...request, measurement_context: { ...context, settings_sha256: 'c'.repeat(64) } })).reason,
+    'unmeasured_fallback');
+});
 import assert from 'node:assert/strict';
 import { readFile, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +41,19 @@ import { createMediaModelCatalogStore } from '../../src/platform/media-model-cat
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
 import { createMediaModelCatalogApplication } from '../../src/application/media-model-catalog-application.js';
 import { curatedMediaModels } from '../../src/domain/curated-media-models.js';
+
+test('明示モデルの選択は無関係なモデルを検証しない', async () => {
+  const models = curatedMediaModels().slice(0, 2).map((model, index) => ({ ...model,
+    locations: [{ ref: 'fixture-' + index, owned: false }] }));
+  const inspected = [];
+  const catalog = createMediaModelCatalogApplication({ store: { read: async () => ({ models }), save: async () => {} },
+    files: { inspect: async ref => { inspected.push(ref); return { ...models[0], ref }; }, copyVerified() {}, removeOwned() {} },
+    authorize: async () => true, now: () => '2026-12-31T00:00:00Z' });
+  const selected = await catalog.select({ mode: 'custom', modelId: models[0].id, capability: 'image', platform: 'win32',
+    backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+  assert.equal(selected.model.id, models[0].id);
+  assert.deepEqual(inspected, ['fixture-0']);
+});
 
 test('固定モデルと同じ既存ファイルは共有し利用日時を保持する', async () => {
   let state = { revision: 0, models: [] };

@@ -66,7 +66,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
   let manualRetrySequence = 0;
   const runInternal = async function runInternal({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
     referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
-    clarification, clarificationResponse, requestParameters, maxSteps, onPromptInspectionEvent, onWorkflowProgress, signal } = {}, goal = null) {
+    clarification, clarificationResponse, requestParameters, maxSteps, onPromptInspectionEvent, onWorkflowProgress, mediaSignalFor, signal } = {}, goal = null) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string') {
@@ -211,6 +211,17 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       if (acquireSessionExecutionLock && typeof conversationApplication.recoverRequestTransaction === 'function') {
         await conversationApplication.recoverRequestTransaction(projectName, sessionId);
+      }
+      // 排他ロック取得後に残る running は以前の実行の記録。作業ファイルは変更せず中断を記録する。
+      if (releaseSessionExecutionLock && !goal && !resume && !regenerate && !continueReporter
+          && typeof conversationApplication.getConversation === 'function') {
+        const saved = await conversationApplication.getConversation(projectName, sessionId);
+        const latest = saved?.entries?.findLast(entry => entry?.kind === 'user_query');
+        if (latest?.turn_status === 'running' && typeof latest.entry_id === 'string') {
+          await conversationApplication.updateRequestStatus(projectName, sessionId, latest.entry_id, 'interrupted', {
+            expectedStatus: 'running', recoveryReason: 'execution',
+          });
+        }
       }
       if (continueReporter && generateReporterContinuation) {
         return await appendReporterAnswer({ conversationApplication, generate: (options) =>
@@ -357,18 +368,20 @@ export function createConversationWorkflowApplication({ conversationApplication,
       const workflowStartedAt = now();
       let visualPlan, visualPlanningFailed = false, visualSummary = '';
       const visualProgress = status => onWorkflowProgress?.({ phase: 'VisualAssets', role: 'visual-assets',
-        role_name: '素材生成', heading: '素材の生成と設定', status });
+        role_name: '生成内容の確認', heading: '生成内容の確認', status });
       const visualError = '\n\n素材の生成または設定反映を完了できませんでした。利用可能なモデルと参照素材を確認してください。';
       const runVisual = async plan => {
         try {
-          visualProgress('running');
-          const assets = await applyVisualAssets({ request, project: projectName, session: sessionId, signal, plan,
-            onProgress: ({ current, total, name }) => onWorkflowProgress?.({ phase: 'VisualAssets', role: 'visual-assets',
-              role_name: '素材生成', heading: '素材の生成と設定 ' + current + '/' + total + ' · ' + name, status: 'running' }) });
-          visualProgress('complete');
+          const assets = await applyVisualAssets({ request: executionRequest, project: projectName, session: sessionId, signal, mediaSignalFor, plan,
+            onProgress: ({ current, total, name, stage, media }) => {
+              const label = { preparing: '準備中', checking: '容量確認中', offloading: '会話モデルを退避中', starting: '画像モデルを起動中',
+                generating: '画像生成中', saving: '保存中', postprocessing: '後処理中', restoring: '会話モデルを復帰中' }[stage];
+              onWorkflowProgress?.({ phase: 'VisualAssets', role: 'visual-assets', role_name: '素材生成',
+                heading: '素材の生成と設定（' + current + '/' + total + '）' + name + (label ? '（' + label + '）' : ''),
+                status: 'running', ...(media ? { media } : {}) });
+            } });
           return describeVisualAssetResults(assets);
         } catch (error) {
-          visualProgress(signal?.aborted ? 'cancelled' : 'failed');
           signal?.throwIfAborted();
           return visualError;
         }
@@ -376,18 +389,20 @@ export function createConversationWorkflowApplication({ conversationApplication,
       try {
         signal?.throwIfAborted();
         if (goal) await authorizeGoal('before-execute');
-        if (prepareVisualAssets && applyVisualAssets && !goal && !regenerate && !resume && !retryRequest && !continueReporter
-            && mayRequestVisualAssets(request)) {
+        if (prepareVisualAssets && applyVisualAssets && !goal && !regenerate && (!resume || restartFromBase) && !continueReporter
+            && mayRequestVisualAssets(executionRequest)) {
           const recentConversation = (started?.entries ?? []).filter(entry => entry.entry_id !== requestId
             && ['user_query', 'assistant_report'].includes(entry.kind) && typeof entry.body === 'string')
             .slice(-12).map(({ kind, body }) => ({ kind, body: body.slice(0, 2000) }));
           try {
             visualProgress('running');
-            visualPlan = await prepareVisualAssets({ request, project: projectName, session: sessionId, signal, recentConversation });
+            visualPlan = await prepareVisualAssets({ request: executionRequest, project: projectName, session: sessionId, signal, recentConversation });
             visualProgress('complete');
           } catch (error) {
             visualProgress('failed'); signal?.throwIfAborted();
-            visualPlanningFailed = true;
+            visualPlanningFailed = error?.code === 'MEDIA_RESOURCE_BUSY'
+              ? '会話モデルを一時的に利用できません。メディア処理の終了後にもう一度お試しください。'
+              : '画像生成の意図または設定を判定できませんでした。会話モデルの出力上限と設定を確認して、もう一度お試しください。';
           }
         }
         const handoff = goal ? await takeGoalBudget({ project: projectName, session: sessionId,
@@ -396,7 +411,9 @@ export function createConversationWorkflowApplication({ conversationApplication,
           throw Object.assign(new Error('Goal workflow budget is unavailable.'), { code: 'GOAL_DISPATCH_BUDGET' });
         }
         signal?.throwIfAborted();
-        if (visualPlan?.onlyVisual && visualPlan.items.length) {
+        if (visualPlanningFailed) {
+          result = { response_text: visualPlanningFailed, task: {}, state: {} };
+        } else if (visualPlan?.onlyVisual && visualPlan.items.length) {
           visualSummary = await runVisual(visualPlan);
           result = { response_text: visualSummary.trim(), task: {}, state: {} };
         } else result = await executeWorkflow({ projectName, sessionId, request: executionRequest, config, permissionRequestId: requestId,
@@ -442,7 +459,6 @@ export function createConversationWorkflowApplication({ conversationApplication,
       }
       signal?.throwIfAborted();
       if (!visualSummary && visualPlan?.items.length) visualSummary = await runVisual(visualPlan);
-      if (visualPlanningFailed) visualSummary = visualError;
       if (visualSummary && !visualPlan?.onlyVisual) {
         result.response_text += visualSummary;
       }
