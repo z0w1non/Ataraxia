@@ -31,7 +31,7 @@ test('モデルは現在の保存先だけを使い、実行資産は専用保�
 test('公開配置が検証済みなら取得せず同じ資産を実行へ渡す', async () => {
   const old = store('backend'), managed = store('managed');
   const root = path.resolve('models');
-  const publicDirectory = path.join(root, 'shared', 'vae');
+  const publicDirectory = path.join(root, 'media', 'vae');
   const installed = { id: 'wan22-vae', version: '1', directory: publicDirectory };
   const router = createMediaModelStorageRouting({ assets: old, createModels: () => managed, resolveDirectory: () => root,
     resolveModelDirectory: (directory, id) => resolveManagedModelPath(directory, id, path),

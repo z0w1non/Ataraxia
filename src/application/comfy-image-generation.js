@@ -31,7 +31,8 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
       if (detailer && ['id', 'confidence', 'denoise'].some(key => request.detailer?.[key] !== detailer[key])) {
         throw new TypeError('Detailer selection mismatch.');
       }
-      const workflowGraph = createComfyImageWorkflow(request, { checkpoint: model.checkpoint, outputPrefix: prefix, referenceName, loras: verifiedLoras, control, detailer });
+      const workflowGraph = createComfyImageWorkflow(request, { checkpoint: model.checkpoint, diffusion: model.diffusion,
+        outputPrefix: prefix, referenceName, loras: verifiedLoras, control, detailer });
       if (workflow) {
         if (workflow.mode !== (request.edit?.mode ?? 'text')) throw new TypeError('Workflow mode mismatch.');
         const workflowLoras = workflow.assets?.loras ?? [];
@@ -67,7 +68,8 @@ export function createComfyImageGeneration({ resolveModel, planCapacity, execute
         await checkOrigin();
         return artifacts.save({ bytes, format: 'png', width: request.width, height: request.height,
           modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}), seed: request.seed,
-          prompt: request.prompt, negative: request.negative ?? '', steps: request.steps, cfg: request.cfg,
+          prompt: request.prompt, negative: request.negative ?? '', ...(request.promptComposition ? { promptComposition: request.promptComposition } : {}),
+          steps: request.steps, cfg: request.cfg,
           sampling: { sampler: workflowGraph['5'].inputs.sampler_name, scheduler: workflowGraph['5'].inputs.scheduler },
           parentId: request.parentId ?? null, edit: request.edit ?? null, originSession: request.originSession ?? null,
           loras: verifiedLoras.map(({ id, sha256, strength }) => ({ id, sha256, strength })),

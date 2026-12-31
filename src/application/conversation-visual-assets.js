@@ -4,6 +4,8 @@ import { validateOpenPosePeople, openPoseJoints } from '../domain/openpose-pose.
 import { validateImageEdit, imageLoras, validateImageDetailer } from '../domain/comfy-image-workflow.js';
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
 import { isWorkflowId } from '../domain/image-workflow-catalog.js';
+import { inheritConversationMediaSettings } from '../domain/conversation-media-settings.js';
+import { validatePromptPolicy } from '../domain/common-media-prompts.js';
 
 // 空の入力を除き、生成意図は会話モデルへ委ねる。
 export function mayRequestVisualAssets(text) {
@@ -50,9 +52,12 @@ export function createVisualAssetPlanner({ getConfig, complete }) {
     signal?.throwIfAborted();
     const plan = await completeVisualJson(complete, config, { stream: false, temperature: 0.2, messages: [
       { role: 'system', content: 'Interpret the user request in ordinary language. Determine whether the user requests image generation, including OpenPose or ControlNet guidance. '
+        + 'Omit modelId, width, height, steps, cfg, seed and negative unless deliberately overriding a setting to satisfy the request. '
+        + 'Omit promptPolicy unless the user explicitly requests replacing or disabling a common prompt. For that side use {mode:replace|off, text:replacement only, reason:quoted user request}. '
+        + 'For qualitative requests such as portrait orientation you may choose explicit dimensions. The application supplies omitted settings. '
         + 'Return JSON only: {"onlyVisual":true,"items":[{"kind":"image|background|character","name":"display name","prompt":"detailed image generation prompt",'
         + '"scope":"session|project|global","description":"character profile description","existingId":"optional existing character ID","select":true,'
-        + '"settings":{"width":1024,"height":576,"steps":25,"cfg":7,"seed":1,"negative":""},'
+        + '"settings":{},'
         + '"parentId":"optional existing image UUID","edit":{"mode":"reference|region|outpaint","denoise":0.6},'
         + '"control":{"modelId":"available ControlNet ID","imageId":"available reference image UUID","people":[{"nose":[0.5,0.2]}],"strength":1,"start":0,"end":1}}]}. '
         + 'Set onlyVisual to true if the entire request is image generation or applying generated visual assets, including ordinary images saved to the gallery. Set it to false if other work is requested. '
@@ -104,7 +109,7 @@ export function validateVisualAssetPlan(plan, profiles = [], assets = {}) {
     if (item.settings !== undefined) {
       const s = item.settings;
       if (!s || typeof s !== 'object' || Array.isArray(s)
-          || Object.keys(s).some(key => !['width', 'height', 'steps', 'cfg', 'seed', 'negative', 'modelId', 'loras',
+          || Object.keys(s).some(key => !['width', 'height', 'steps', 'cfg', 'seed', 'negative', 'promptPolicy', 'modelId', 'loras',
             'detailer', 'workflowId', 'workflowVersion', 'postprocess'].includes(key))
           || ['width', 'height'].some(key => s[key] !== undefined && (!Number.isSafeInteger(s[key]) || s[key] < 64 || s[key] > 2048 || s[key] % 8))
           || (s.steps !== undefined && (!Number.isSafeInteger(s.steps) || s.steps < 1 || s.steps > 100))
@@ -115,6 +120,7 @@ export function validateVisualAssetPlan(plan, profiles = [], assets = {}) {
           || (s.workflowVersion !== undefined && (!isWorkflowId(s.workflowId) || !Number.isSafeInteger(s.workflowVersion) || s.workflowVersion < 1))
           || (s.negative !== undefined && (typeof s.negative !== 'string' || s.negative.length > 16000))) throw new TypeError('Invalid image settings.');
       imageLoras(s);
+      validatePromptPolicy(s.promptPolicy);
       validateImageDetailer(s.detailer);
       validateImagePostprocessing(s.postprocess, { width: s.width ?? (item.kind === 'character' ? 768 : 1024),
         height: s.height ?? (item.kind === 'character' ? 1024 : 576) });
@@ -149,7 +155,7 @@ export function createConversationVisualAssets({ propose, selectModel, generate,
   if (![propose, selectModel, generate, readImage, registerBackground, background?.getScoped, background?.setScoped,
     profiles?.list, profiles?.save, profiles?.getSession, profiles?.setSession, preparePortrait, authorize]
     .every(port => typeof port === 'function')) throw new TypeError('Visual asset ports are required.');
-  async function prepare({ request, project, session, signal, recentConversation = [], intent: suppliedIntent }) {
+  async function prepare({ request, project, session, signal, recentConversation = [], intent: suppliedIntent, mediaSettings }) {
     if (!mayRequestVisualAssets(request)) return { items: [], known: [], onlyVisual: false };
     const context = { project, session };
     signal?.throwIfAborted();
@@ -159,6 +165,9 @@ export function createConversationVisualAssets({ propose, selectModel, generate,
     const known = (await profiles.list()).filter(p => p.kind === 'character');
     const assets = await getAssets({ signal, context, intent, request });
     const proposal = await propose(request, known.map(({ id, name }) => ({ id, name })), { signal, recentConversation, assets });
+    if (mediaSettings?.image && Array.isArray(proposal?.items)) {
+      proposal.items = proposal.items.map(item => ({ ...item, settings: inheritConversationMediaSettings('image', item.settings ?? {}, mediaSettings) }));
+    }
     const items = validateVisualAssetPlan(proposal, known, assets);
     if (intent?.requiresControl && !intent.deferControlCheck && !items.some(item => item.control)) throw new TypeError('Requested control guidance is unavailable.');
     for (const item of items) {
@@ -170,9 +179,9 @@ export function createConversationVisualAssets({ propose, selectModel, generate,
     }
     return { items, known, onlyVisual: proposal.onlyVisual === true && items.length > 0 };
   }
-  async function applyVisualAssets({ request, project, session, signal: parentSignal, mediaSignalFor, onProgress, recentConversation = [], plan }) {
+  async function applyVisualAssets({ request, project, session, signal: parentSignal, mediaSignalFor, onProgress, recentConversation = [], plan, mediaSettings }) {
     const signal = parentSignal;
-    const { items, known } = plan ?? await prepare({ request, project, session, signal, recentConversation });
+    const { items, known } = plan ?? await prepare({ request, project, session, signal, recentConversation, mediaSettings });
     if (!items.length) return [];
     const context = { project, session };
     const results = [];
@@ -214,7 +223,7 @@ export function createConversationVisualAssets({ propose, selectModel, generate,
         }
         const generated = await generate({ modelId, prompt: item.prompt, negative: settings.negative ?? '', width,
           height, steps: settings.steps ?? 25, cfg: settings.cfg ?? 7, seed: settings.seed ?? index + 1, count: 1,
-          ...Object.fromEntries(['loras', 'detailer', 'workflowId', 'workflowVersion', 'postprocess']
+          ...Object.fromEntries(['promptPolicy', 'loras', 'detailer', 'workflowId', 'workflowVersion', 'postprocess']
             .filter(key => settings[key] !== undefined).map(key => [key, settings[key]])),
           ...(item.edit ? { parentId: item.parentId, edit: item.edit } : {}),
           ...(control ? { control } : {}) }, { signal, originSession: context,

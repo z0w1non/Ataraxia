@@ -25,7 +25,10 @@ test('全取得モデルに用途別の保存先があり、未知の種類や�
     assert.ok(!path.relative(root, directory).startsWith('..'));
   }
   assert.equal(resolveModelStoragePath(root, 'main', path), path.join(root, 'llm', 'checkpoints'));
-  assert.equal(resolveCatalogStorageKind(['video-lora']), 'video-lora');
+  assert.equal(resolveCatalogStorageKind(['video-lora']), 'media-lora');
+  assert.equal(resolveCatalogStorageKind(['image', 'image-diffusion']), 'diffusion');
+  assert.equal(resolveModelStoragePath(root, 'checkpoint', path), path.join(root, 'media', 'checkpoints'));
+  assert.equal(resolveModelStoragePath(root, 'diffusion', path), path.join(root, 'media', 'diffusion-models'));
   assert.throws(() => resolveModelStoragePath('relative', 'main', path));
   assert.throws(() => resolveManagedModelPath(root, 'unknown', path));
   assert.throws(() => resolveCatalogStorageKind(['image', 'video-lora']));

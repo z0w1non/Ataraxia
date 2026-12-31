@@ -1,11 +1,13 @@
+import { matchesComposedPrompts } from './common-media-prompts.js';
+
 const boundedText = value => typeof value === 'string' && value.length <= 16000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(value);
 
 // 保存記録と依頼の一致を再開時と品質評価時で共通に検査する。
 export function matchesImageGenerationRequest(metadata, request) {
   if (!metadata || !request) return false;
   return metadata.modelId === request.modelId
-    && ['prompt', 'width', 'height', 'steps', 'cfg', 'seed'].every(key => metadata[key] === request[key])
-    && (metadata.negative ?? '') === (request.negative ?? '')
+    && ['width', 'height', 'steps', 'cfg', 'seed'].every(key => metadata[key] === request[key])
+    && matchesComposedPrompts(metadata, request)
     && (!request.sampling || (metadata.sampling?.sampler === request.sampling.sampler
       && metadata.sampling?.scheduler === request.sampling.scheduler))
     && (metadata.parentId ?? null) === (request.parentId ?? null)
@@ -69,14 +71,20 @@ export function validateImageEdit(edit, width, height) {
       || w < 8 || h < 8 || x + w > width || y + h > height) throw new TypeError('Invalid image region.');
   return { mode: 'region', denoise: edit.denoise, region: { x, y, width: w, height: h } };
 }
-export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, referenceName, loras = [], control, detailer } = {}) {
+export function createComfyImageWorkflow(request, { checkpoint, diffusion, outputPrefix, referenceName, loras = [], control, detailer } = {}) {
+  const modelFile = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,160}\.safetensors$/u.test(value);
+  if (diffusion && (!modelFile(diffusion.filename) || !modelFile(diffusion.vae)
+      || !Array.isArray(diffusion.encoders) || !diffusion.encoders.every(modelFile)
+      || !(diffusion.encoders.length === 1 ? ['stable_diffusion'] : diffusion.encoders.length === 2 ? ['sdxl', 'sd3', 'flux'] : []).includes(diffusion.clipType))) {
+    throw new TypeError('Invalid image diffusion components.');
+  }
   if (!request || !boundedText(request.prompt) || !request.prompt.trim() || !boundedText(request.negative ?? '')
       || !Number.isSafeInteger(request.width) || !Number.isSafeInteger(request.height)
       || request.width < 64 || request.height < 64 || request.width > 2048 || request.height > 2048
       || request.width % 8 || request.height % 8 || !Number.isSafeInteger(request.seed) || request.seed < 0
       || !Number.isSafeInteger(request.steps) || request.steps < 1 || request.steps > 100
       || !Number.isFinite(request.cfg) || request.cfg < 0 || request.cfg > 30
-      || typeof checkpoint !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,160}\.safetensors$/u.test(checkpoint)
+      || (!diffusion && !modelFile(checkpoint))
       || typeof outputPrefix !== 'string' || !/^ataraxia-[a-f0-9-]{16,64}$/u.test(outputPrefix)) {
     throw new TypeError('Invalid image workflow parameters.');
   }
@@ -150,6 +158,25 @@ export function createComfyImageWorkflow(request, { checkpoint, outputPrefix, re
     graph['35'] = node('ImageCompositeMasked', { destination: ['6', 0], source: ['34', 0], mask: ['30', 0], x: 0, y: 0, resize_source: false });
     graph['7'].inputs.images = ['35', 0];
   } else if (request.detailer) throw new TypeError('A verified face detector is required.');
+  if (diffusion) {
+    graph['1'] = node('UNETLoader', { unet_name: diffusion.filename, weight_dtype: 'default' });
+    graph['40'] = diffusion.encoders.length === 1
+      ? node('CLIPLoader', { clip_name: diffusion.encoders[0], type: diffusion.clipType, device: 'default' })
+      : node('DualCLIPLoader', { clip_name1: diffusion.encoders[0], clip_name2: diffusion.encoders[1], type: diffusion.clipType, device: 'default' });
+    graph['41'] = node('VAELoader', { vae_name: diffusion.vae });
+    for (const item of Object.values(graph)) for (const [key, value] of Object.entries(item.inputs)) {
+      if (Array.isArray(value) && value[0] === '1' && value[1] === 1) item.inputs[key] = ['40', 0];
+      if (Array.isArray(value) && value[0] === '1' && value[1] === 2) item.inputs[key] = ['41', 0];
+    }
+    if (['sd3', 'flux'].includes(diffusion.clipType) && !edit) {
+      graph['4'] = node('EmptySD3LatentImage', { width: request.width, height: request.height, batch_size: 1 });
+    }
+    if (diffusion.clipType === 'flux') {
+      graph['42'] = node('FluxGuidance', { conditioning: graph['5'].inputs.positive, guidance: request.cfg });
+      graph['5'].inputs.positive = ['42', 0];
+      graph['5'].inputs.cfg = 1;
+    }
+  }
   return graph;
 }
 

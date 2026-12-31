@@ -16,7 +16,7 @@ export function createModuleSpecifierReader(parse = collectRelativeModuleSpecifi
 // 内容が変われば監査をやり直すまで全件へ戻す。
 const auditedRuntimeBoundaries = new Map([
   // bridgeは固定のelectron応答を返すVM内の偽require、評価テストの動的importは文字列fixture。
-  ['tests-node/electron/project-bridge.test.js', '46256afbb15a455581f4d4776a6abcaa5bc089ff7c099bd8b46ffcb2b17201de'],
+  ['tests-node/electron/project-bridge.test.js', 'aaf3118ad56f9ac8ed9e75316bacbb74d54dcb0452983b4e69a29b0bdf8d4941'],
   ['tests-node/test-infrastructure/test-detection-evaluation.test.js', '6c88d084454a46413fc51a2f260d98f362b98d02aa4e5561ba4d1e3e07fca5ec'],
   // 表示・非表示スモークのcreateRequireは固定のelectronだけを読み込む。
   ['tests-node/run-electron-gui-smoke.js', '0a6f516ad7fc202b0023794ea496f1b18532b61e7c05469bd5ae6c6561a1d6c5'],

@@ -5,6 +5,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createComfyImageWorkflow, imageLoras, matchesImageGenerationRequest, validateComfyImageOutput, validateImageDetailer } from '../../src/domain/comfy-image-workflow.js';
 
+test('拡散モデルは検証済みのエンコーダーとVAEを個別に読み込み編集にも接続する', () => {
+  const request = { prompt: 'sample', width: 512, height: 512, steps: 20, cfg: 7, seed: 1 };
+  const diffusion = { filename: 'model.safetensors', encoders: ['clip1.safetensors', 'clip2.safetensors'],
+    vae: 'vae.safetensors', clipType: 'sdxl' };
+  const options = { diffusion, outputPrefix: 'ataraxia-1234567890123456' };
+  const graph = createComfyImageWorkflow(request, options);
+  assert.equal(graph['1'].class_type, 'UNETLoader');
+  assert.equal(graph['40'].class_type, 'DualCLIPLoader');
+  assert.equal(graph['41'].class_type, 'VAELoader');
+  assert.deepEqual(graph['2'].inputs.clip, ['40', 0]);
+  assert.deepEqual(graph['6'].inputs.vae, ['41', 0]);
+  assert.deepEqual(graph['5'].inputs.model, ['1', 0]);
+  const flux = createComfyImageWorkflow(request, { ...options, diffusion: { ...diffusion, clipType: 'flux' } });
+  assert.equal(flux['4'].class_type, 'EmptySD3LatentImage');
+  assert.equal(flux['42'].class_type, 'FluxGuidance');
+  assert.equal(flux['5'].inputs.cfg, 1);
+  assert.throws(() => createComfyImageWorkflow(request, { ...options, diffusion: { ...diffusion, vae: '../vae' } }));
+  assert.throws(() => createComfyImageWorkflow(request, { ...options, diffusion: { ...diffusion, encoders: [] } }));
+});
+
 test('顔補正は検証済み検出器のマスクだけを再生成して元画像へ合成する', () => {
   const detailer = { id: 'anime-face-detector', confidence: 0.35, denoise: 0.4 };
   assert.deepEqual(validateImageDetailer(detailer), detailer);

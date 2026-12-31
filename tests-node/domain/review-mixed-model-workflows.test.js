@@ -27,3 +27,14 @@ test('モデル名を隠した採点を対応表で復元し、改変と根拠�
   const changed = structuredClone(review); changed.items[0].goal = 'changed';
   assert.throws(() => summarizeBlindWorkflowReview(changed, key));
 });
+
+test('単一モデルの実験差分は明示時だけ採点用に準備する', () => {
+  const [base] = ledgers(), candidate = structuredClone(base);
+  base[0].answer_review_batch_size = 1;
+  candidate[0].answer_review_batch_size = 4;
+  assert.throws(() => prepareBlindWorkflowReview(base, candidate, 'salt'));
+  const prepared = prepareBlindWorkflowReview(base, candidate, 'salt', { experimentDifference: true });
+  assert.equal(prepared.review.items.length, 3);
+  candidate[1].model_sha256 = 'b'.repeat(64);
+  assert.throws(() => prepareBlindWorkflowReview(base, candidate, 'salt', { experimentDifference: true }));
+});

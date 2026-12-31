@@ -15,6 +15,8 @@ import { createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp
 import { createKoboldCppChatTemplatePreparation } from '../src/platform/koboldcpp-chat-template.js';
 import { createKoboldCppLaunchPlan } from '../src/domain/koboldcpp-launch.js';
 import { createLlamaCppLaunchPlan } from '../src/domain/llama-cpp-launch.js';
+import { estimateGpuOffloadBytes } from '../src/domain/local-execution-resources.js';
+import { inspectModelStructure } from '../src/platform/model-structure-inspection.js';
 import { createRoleExecutionApplication, coreGenerationConfig, resolveConfiguredCoreGeneration } from '../src/application/role-execution-application.js';
 import { createWorkflowExecutionApplication } from '../src/application/workflow-execution-application.js';
 import { createSessionTaskTemplate } from '../src/application/session-task-template.js';
@@ -68,6 +70,7 @@ import { coreRoleplayOrderCases } from './core-roleplay-order-cases.js';
 import { coreRoleplayOperationCases, checkRoleplayOperation } from './core-roleplay-operation-cases.js';
 import { isAllowedEvaluationSeed } from './core-evaluation-seeds.js';
 import { selectExperimentalRoute } from './core-calibrated-routing-experiment.js';
+import { createEvaluationWindow } from './evaluation-deadline.js';
 
 const root = process.env.MODELS_DIRECTORY ?? readModelStorageDirectory();
 const models = {
@@ -94,6 +97,10 @@ const retrySeedPolicy = process.env.CORE_EVALUATION_RETRY_SEED ?? 'advance';
 if (!['advance', 'fixed'].includes(retrySeedPolicy)) throw new Error('Invalid retry seed policy.');
 
 const generationPolicy = process.env.CORE_EVALUATION_GENERATION ?? 'product';
+const answerReviewBatchSize = Number(process.env.CORE_EVALUATION_ANSWER_REVIEW_BATCH ?? 1);
+if (!Number.isSafeInteger(answerReviewBatchSize) || answerReviewBatchSize < 1 || answerReviewBatchSize > 4) {
+  throw new Error('Invalid answer review batch size.');
+}
 const useModelProfile = process.env.CORE_EVALUATION_MODEL_PROFILE === '1';
 const evaluationTemperature = process.env.CORE_EVALUATION_TEMPERATURE === undefined ? null : Number(process.env.CORE_EVALUATION_TEMPERATURE);
 if (evaluationTemperature !== null && (!Number.isFinite(evaluationTemperature) || evaluationTemperature < 0 || evaluationTemperature > 2)) {
@@ -114,7 +121,7 @@ const gpuLayers = process.env.CORE_EVALUATION_GPU_LAYERS === undefined ? -1 : Nu
 if (!Number.isSafeInteger(gpuLayers) || gpuLayers < -1 || gpuLayers > 999) throw new Error('Invalid GPU layer count.');
 const secondaryName = process.env.CORE_EVALUATION_SECONDARY_MODEL ?? null;
 const backend = process.env.CORE_EVALUATION_BACKEND ?? 'koboldcpp';
-if (!['koboldcpp', 'llama-cpp'].includes(backend) || (backend === 'llama-cpp' && secondaryName)) {
+if (!['koboldcpp', 'llama-cpp'].includes(backend)) {
   throw new Error('Unsupported evaluation backend combination.');
 }
 const calibrationPath = process.env.CORE_EVALUATION_ROUTING_CALIBRATION ?? null;
@@ -216,6 +223,7 @@ const evaluatorFiles = ['scripts/evaluate-core-multiseed.js', 'scripts/core-mult
 evaluatorFiles.push('scripts/core-evaluation-seeds.js', 'scripts/core-position-plan-experiment.js', 'scripts/core-legacy-catalog-experiment.js', 'scripts/core-consensus-experiment.js', 'scripts/core-mode-consistency-experiment.js', 'scripts/core-staged-outcomes-experiment.js', 'scripts/core-split-contract-experiment.js', 'scripts/core-reliability-cases.js', 'scripts/core-grounded-roles-experiment.js', 'scripts/core-primary-cases.js', 'scripts/core-outcome-map-experiment.js', 'scripts/score-roleplay-format.js');
 evaluatorFiles.push('scripts/core-evidence-boundary-experiment.js');
 evaluatorFiles.push('scripts/core-calibrated-routing-experiment.js', 'src/domain/model-routing-policy.js', 'src/domain/llama-cpp-launch.js');
+evaluatorFiles.push('src/domain/local-execution-resources.js', 'src/platform/model-structure-inspection.js');
 async function sourceFingerprints() {
   const fingerprintFiles = async files => sha256(JSON.stringify(await Promise.all(files.map(async name => [name, sha256(await readFile(name))]))));
   const product = await fingerprintCoreSources({ roots: productRoots, readSource: readFile, collectSpecifiers: collectRelativeModuleSpecifiers });
@@ -260,7 +268,7 @@ async function verifySources() {
   if (calibrationFile && sha256(await readFile(calibrationFile)) !== calibrationHash) throw new Error('Calibration changed during evaluation.');
 }
 await record({ phase: 'start', suite, names, seeds, secondary_model: secondaryName, secondary_roles: secondaryRoles,
-    backend,
+    backend, answer_review_batch_size: answerReviewBatchSize,
     routing_calibration_sha256: calibrationHash,
   secondary_modes: secondaryModes,
   secondary_gpu_layers: secondaryName ? secondaryGpuLayers : null,
@@ -300,7 +308,20 @@ async function freePort() {
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return value;
 }
+function llamaEvaluationPlan(executablePath, model, port, layers) {
+  const plan = createLlamaCppLaunchPlan({ executablePath, pathApi: path, settings: {
+    active_connection_profile_id: 'evaluation', connection_profiles: [{ id: 'evaluation', local_backend: 'llama-cpp',
+      protocol: 'openai-chat-completions', host: '127.0.0.1', port, model_id: 'evaluation' }],
+    paths: { model_file: model, model_directories: [path.dirname(model)] }, request_parameters: { context_size: 8192 },
+    llama_cpp: { build: 'cpu', startup_parameters: [] } } });
+  const args = [...plan.args];
+  args[args.indexOf('--n-gpu-layers') + 1] = String(layers < 0 ? 999 : layers);
+  // 構造化回答を推論出力で消費しない。
+  args.push('--reasoning', 'off');
+  return { ...plan, args };
+}
 async function owned() {
+  if (deadline !== null && Date.now() >= deadline) abort();
   signal.throwIfAborted();
   const owner = activeSecondary ? secondaryChild : child;
   if (!owner || await inspect({ port: currentPort(), pid: await owner.listenerPid, ownsPid: owner.ownsPid, signal }) !== 'owned') {
@@ -342,15 +363,8 @@ try {
     await record({ phase: 'model_start', name, model_sha256: expectedHash, executable_sha256: executableHash, resources, gpu_layers: gpuLayers });
     port = await freePort();
     if (await inspect({ port }) !== 'unbound') throw new Error('Port unavailable.');
-    const plan = backend === 'llama-cpp' ? (() => {
-      const llama = createLlamaCppLaunchPlan({ executablePath, pathApi: path, settings: {
-        active_connection_profile_id: 'evaluation', connection_profiles: [{ id: 'evaluation', local_backend: 'llama-cpp',
-          protocol: 'openai-chat-completions', host: '127.0.0.1', port, model_id: 'evaluation' }],
-        paths: { model_file: model, model_directories: [path.dirname(model)] }, request_parameters: { context_size: 8192 },
-        llama_cpp: { build: 'cpu', startup_parameters: [] } } });
-      const args = [...llama.args]; args[args.indexOf('--n-gpu-layers') + 1] = String(gpuLayers < 0 ? 999 : gpuLayers);
-      return { ...llama, args };
-    })() : createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(model), pathApi: path,
+    const plan = backend === 'llama-cpp' ? llamaEvaluationPlan(executablePath, model, port, gpuLayers)
+      : createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(model), pathApi: path,
       settings: { server: { host: '127.0.0.1', port }, paths: { model_file: model, model_directories: [path.dirname(model)] }, request_parameters: { context_size: 8192 },
         startup_parameters: [{ name: 'threads', value: 0 }, { name: 'gpulayers', value: gpuLayers },
           { name: 'batchsize', value: 256 }, { name: 'ubatchsize', value: 128 }, { name: 'quantkv', value: 'q8_0' }] } });
@@ -373,14 +387,18 @@ try {
             || await fingerprint(secondaryModel) !== secondaryHash) throw new Error('Secondary model identity changed.');
         const secondaryBytes = (await stat(secondaryModel)).size;
         const resources = await hardware();
+        const offload = secondaryGpuLayers > 0
+          ? (await inspectModelStructure(secondaryModel, { resourceShape: true, offloadShape: true })).resource_shape?.offload : null;
+        const gpuRequired = secondaryGpuLayers > 0 ? estimateGpuOffloadBytes(offload, secondaryGpuLayers, 2 * 2 ** 30) : 0;
         if (freemem() < (await stat(model)).size + secondaryBytes + 4 * 2 ** 30
-            || (secondaryGpuLayers > 0 && (!resources.gpu_mib_free_total?.length
-              || resources.gpu_mib_free_total[0][0] * 2 ** 20 < secondaryBytes + 2 * 2 ** 30))) {
+            || (secondaryGpuLayers > 0 && (gpuRequired === null || !resources.gpu_mib_free_total?.length
+              || resources.gpu_mib_free_total[0][0] * 2 ** 20 < gpuRequired))) {
           throw new Error('Insufficient observed resources for secondary model.');
         }
         secondaryPort = await freePort();
         if (await inspect({ port: secondaryPort }) !== 'unbound') throw new Error('Secondary port unavailable.');
-        const secondaryPlan = createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(secondaryModel), pathApi: path,
+        const secondaryPlan = backend === 'llama-cpp' ? llamaEvaluationPlan(executablePath, secondaryModel, secondaryPort, secondaryGpuLayers)
+          : createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(secondaryModel), pathApi: path,
           settings: { server: { host: '127.0.0.1', port: secondaryPort }, paths: { model_file: secondaryModel, model_directories: [path.dirname(secondaryModel)] },
             request_parameters: { context_size: 8192 }, startup_parameters: [{ name: 'threads', value: 0 },
               { name: 'gpulayers', value: secondaryGpuLayers }, { name: 'batchsize', value: 256 },
@@ -394,13 +412,14 @@ try {
           throw error;
         }
         await record({ phase: 'secondary_ready', model: secondaryName, model_sha256: secondaryHash,
-          gpu_layers: secondaryGpuLayers, resources, startup_ms: Math.round(performance.now() - secondaryStartup),
+          gpu_layers: secondaryGpuLayers, estimated_gpu_bytes: gpuRequired, resources, startup_ms: Math.round(performance.now() - secondaryStartup),
           ready_resources: await hardware() });
       }
       for (const item of cases) for (const seed of seeds) {
         signal.throwIfAborted();
         const started = performance.now();
-        const trialSignal = AbortSignal.any([signal, AbortSignal.timeout(150000)]);
+        const trialWindow = createEvaluationWindow(signal, 150000);
+        const trialSignal = trialWindow.signal;
         await record({ phase: 'trial_start', model: name, case_id: item.key, seed });
         let rawRoles = null, proposed = null, installed = null, calls = 0, code = null, rawShape = null, schemaError = null, answer = null;
         let blockedRole = null;
@@ -411,7 +430,9 @@ try {
         let outcomePhase = 'extract', extractedOutcomes = null, splitPhase = 'plan', outcomeMapPhase = 'interpret';
         const rejections = [], policyDiagnostics = [], verificationTrace = [], styleTrace = [], qualityTrace = [], selectionTrace = [], routeTrace = [];
         const countTokens = async (_config, messages) => {
+            trialWindow.check();
             await owned();
+            trialWindow.check();
             const prompt = typeof messages === 'string' ? messages : messages.map(m => m.role + ': ' + m.content).join('\n');
             await record({ phase: 'transport', operation: 'token_count_start', model: name, case_id: item.key, seed });
             const response = await fetch(`http://127.0.0.1:${currentPort()}${backend === 'llama-cpp' ? '/tokenize' : '/api/extra/tokencount'}`, { method: 'POST', redirect: 'error',
@@ -426,6 +447,7 @@ try {
             return value + (Array.isArray(messages) ? messages.length * 16 : 0);
           };
         const execute = createRoleExecutionApplication({
+          answerReviewBatchSize,
           countTokens,
           resolveSystemPrompt: async role => {
             if (role.id === 'answer' && reporterVariant === 'named' && item.config?.roleplay?.character) {
@@ -486,6 +508,7 @@ try {
           } : generationPolicy === 'candidate' ? coreGenerationConfig : resolveConfiguredCoreGeneration,
           monotonicNow: () => performance.now(),
           sendCompletion: async (_config, request, options = {}) => {
+            trialWindow.check();
             if (!isAllowedEvaluationSeed(request, activeSeed, config.json_retry_limit ?? 0)) {
               throw new Error('Effective seed mismatch.');
             }
@@ -501,6 +524,7 @@ try {
             if (compactSummary) request = { ...request, response_format: { ...request.response_format,
               json_schema: { ...request.response_format.json_schema, schema: omitCoreSummary(request.response_format.json_schema.schema) } } };
             await owned();
+            trialWindow.check();
             if ((maxCalls !== null && totalCalls >= maxCalls) || (deadline !== null && Date.now() >= deadline)) { abort(); signal.throwIfAborted(); }
             totalCalls++; calls++;
               const transportStarted = performance.now(), transportModel = activeSecondary ? secondaryName : name;
@@ -796,6 +820,7 @@ try {
         const app = createWorkflowExecutionApplication({ countTokens,
           ...(virtualWorkspace ? { prepareRoleInput: async ({ input }) => virtualWorkspace.input(input) } : {}),
           executeRole: async args => {
+            trialWindow.check();
             const modes = args.input?.interpretation?.modes ?? [];
               const eligible = Boolean(secondaryName && secondaryRoles.includes(args.role.id)
                 && (!secondaryModes.length || secondaryModes.some(mode => modes.includes(mode))));

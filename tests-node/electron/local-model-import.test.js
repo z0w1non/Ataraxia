@@ -50,17 +50,17 @@ test('共通ファイル選択はメディア形式を表示し用途を選ん�
   });
   const choose = handlers.get('ataraxia:local-model-import:choose');
   const selection = await choose(event, 'main');
-  assert.ok(selection.kinds.includes('image-checkpoint') && selection.kinds.includes('video-diffusion'));
+  assert.ok(selection.kinds.includes('checkpoint') && selection.kinds.includes('diffusion'));
   assert.ok(!selection.kinds.includes('main'));
   await assert.rejects(choose(event, 'main', selection.selectionId));
-  const preview = await choose(event, 'video-diffusion', selection.selectionId);
+  const preview = await choose(event, 'diffusion', selection.selectionId);
   assert.equal(preview.source, 'model.SAFETENSORS');
   assert.equal(picks, 1);
-  assert.deepEqual(previews, [{ source: 'model.SAFETENSORS', kind: 'video-diffusion' }]);
-  await assert.rejects(choose(event, 'image-checkpoint', selection.selectionId));
+  assert.deepEqual(previews, [{ source: 'model.SAFETENSORS', kind: 'diffusion' }]);
+  await assert.rejects(choose(event, 'checkpoint', selection.selectionId));
   const expired = await choose(event, 'main');
   time = 600002;
-  await assert.rejects(choose(event, 'image-checkpoint', expired.selectionId));
+  await assert.rejects(choose(event, 'checkpoint', expired.selectionId));
   dispose();
 });
 
@@ -73,6 +73,7 @@ test('用途が異なるファイルを選ぶと再選択せず用途指定か�
     removeEventListener(type) { this.listeners.delete(type); }
     emit(type, event = {}) { this.listeners.get(type)?.(event); }
     removeAttribute() {}
+    replaceChildren(...children) { this.children = children; }
     showModal() {}
   }
   const elements = new Map();
@@ -80,26 +81,26 @@ test('用途が異なるファイルを選ぶと再選択せず用途指定か�
     if (!elements.has(selector)) elements.set(selector, new Element());
     return elements.get(selector);
   };
-  const document = { querySelector: get, addEventListener() {}, removeEventListener() {} };
+  const document = { querySelector: get, createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
   const kind = get('#local-model-import-kind');
-  kind.options = ['', 'main', 'image-checkpoint', 'video-diffusion'].map(value => ({ value, disabled: false }));
+  kind.options = ['', 'main', 'checkpoint', 'diffusion'].map(value => ({ value, disabled: false }));
   kind.value = 'main';
   const calls = [];
   const dispose = connectLocalModelImport({ document, translate: text => text, onImported() {}, api: {
     onProgress: () => () => {}, cancel() {}, async choose(...args) {
       calls.push(args);
       return args[1] ? { source: 'model.safetensors', destination: 'destination', bytes: 8, sha256: 'abc' }
-        : { selectionId: 'selection', kinds: ['image-checkpoint', 'video-diffusion'] };
+        : { selectionId: 'selection', kinds: ['checkpoint', 'diffusion'] };
     },
   } });
   get('#local-model-import-choose').emit('click');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(kind.value, '');
   assert.equal(kind.options[1].disabled, true);
-  kind.value = 'video-diffusion';
+  kind.value = 'diffusion';
   kind.emit('change');
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [['main', undefined], ['video-diffusion', 'selection']]);
+  assert.deepEqual(calls, [['main', undefined], ['diffusion', 'selection']]);
   assert.equal(get('#local-model-import-preview').hidden, false);
   assert.equal(get('#local-model-import-copy').disabled, false);
   dispose();

@@ -24,6 +24,8 @@
         }
       ],
       "source_tests": [
+        { "path": "src/domain/conversation-media-settings.js", "tests": ["domain/conversation-media-settings.test.js"] },
+        { "path": "src/domain/conversation-other-media-settings.js", "tests": ["domain/conversation-media-settings.test.js"] },
         { "path": "src/domain/openpose-pose.js", "tests": ["domain/openpose-pose.test.js"] },
         { "path": "src/domain/direct-answer-instructions.js", "tests": ["domain/workflow-model.test.js"] },
         { "path": "scripts/compare-core-answer-quality.js", "tests": ["domain/core-general-cases.test.js"] },
@@ -50,6 +52,7 @@
         { "path": "src/domain/initial-setup-plan.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/text-model-acquisition.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/common-prompt-conditions.js", "tests": ["domain/common-prompt-conditions.test.js"] },
+        { "path": "src/domain/common-media-prompts.js", "tests": ["domain/common-media-prompts.test.js"] },
         { "path": "src/domain/image-upscale.js", "tests": ["domain/comfy-image-workflow.test.js"] },
         { "path": "src/domain/video-motion-observation.js", "tests": ["domain/video-motion-observation.test.js"] },
         { "path": "src/domain/manuscript-storyboard.js", "tests": ["domain/manuscript-storyboard.test.js"] },
@@ -1143,7 +1146,7 @@
         { "path": "src/application/generated-image-attachment.js", "tests": ["application/generated-image-attachment.test.js"] },
         { "path": "src/application/video-edit-application.js", "tests": ["application/video-edit-application.test.js"] },
         { "path": "src/application/speech-generation.js", "tests": ["application/speech-generation.test.js"] },
-        { "path": "src/application/agent-media-generation.js", "tests": ["application/agent-media-generation.test.js"] },
+        { "path": "src/application/agent-media-generation.js", "tests": ["application/agent-media-generation.test.js", "application/conversation-media-settings.test.js"] },
         { "path": "src/application/conversation-media-generation.js", "tests": ["application/conversation-media-generation.test.js"] },
         { "path": "src/application/conversation-visual-assets.js", "tests": ["application/conversation-visual-assets.test.js"] },
         { "path": "src/composition/video-edit-runtime.js", "tests": ["composition/video-edit-runtime.test.js"] }
@@ -2463,6 +2466,7 @@
         "electron/dialog-root-layer.test.js",
         "electron/dynamic-accessible-name-localization.test.js",
         "electron/gui-button-styles.test.js",
+        "electron/text-icon-size.test.js",
         "electron/gui-contrast-smoke-contract.test.js",
         "electron/json-repair-dialog-adapter.test.js",
         "electron/layout-audit.test.js",
@@ -3516,6 +3520,7 @@
         "electron/media-prompt-language-gui-smoke-contract.test.js",
         "electron/managed-media-assets-ui.test.js",
         "electron/generated-images-ui.test.js",
+        "electron/common-prompt-preview.test.js",
         "electron/mixed-media-goal-ui.test.js",
         "electron/media-model-catalog-ui.test.js",
         "electron/microphone-wave-diagnostics.test.js",
@@ -3674,6 +3679,7 @@
         { "path": "src/electron/video-generation-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/wan-a14b-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/media-job-presentation.js", "tests": ["electron/generated-images-ui.test.js", "electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/common-prompt-preview.js", "tests": ["electron/common-prompt-preview.test.js"] },
         { "path": "src/electron/media-composition-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/speech-generation-ui.js", "tests": ["electron/speech-generation-ui.test.js"] },
         { "path": "src/electron/audio-mixing-ui.js", "tests": ["electron/audio-mixing-ui.test.js"] },
@@ -4137,6 +4143,7 @@
       "id": "gui-crosscutting",
       "description": "複数GUI領域をまたぐsmoke契約、診断、共通操作",
       "roots": [
+        "electron/conversation-media-settings-ui.test.js",
         "electron/command-approval-loading-state.test.js",
         "electron/command-approval-selection-race.test.js",
         "electron/disclosure-target-size-contract.test.js",
@@ -4183,6 +4190,8 @@
       ],
       "source_roots": [],
       "source_tests": [
+        { "path": "src/electron/conversation-media-settings-ui.js", "tests": ["electron/conversation-media-settings-ui.test.js"] },
+        { "path": "src/electron/conversation-other-media-settings-ui.js", "tests": ["electron/conversation-media-settings-ui.test.js"] },
         {"path":"src/electron/related-directory-opener.js","tests":["electron/log-directory-opener.test.js"]},
         {"path":"src/electron/input-token-usage-display.js","tests":["electron/prompt-inspection-ui-contract.test.js"]},
         {

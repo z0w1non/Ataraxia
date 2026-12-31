@@ -27,6 +27,8 @@
   --group-gap: 0.75rem;
   --field-padding-block: 0.2rem;
   --icon-size: 1.35rem;
+  --text-icon-size: 1em;
+  --text-icon-gap: 0.5em;
 }
 
 @font-face {
@@ -1785,14 +1787,15 @@ span.ui-status-indicator {
   align-items: center;
   color: var(--secondary-text, currentColor);
   display: inline-grid;
+  font-size: inherit;
   justify-items: center;
 }
 .model-directory-standard::before {
   background: currentColor;
   content: "";
-  height: var(--icon-size);
+  height: var(--text-icon-size);
   mask: url("../../assets/ui-icons/folder-standard.svg") center / contain no-repeat;
-  width: var(--icon-size);
+  width: var(--text-icon-size);
 }
 .model-directory-row.media-search-directory-row {
   grid-template-areas: "reorder path standard open remove";
@@ -2769,9 +2772,9 @@ button.ui-button.danger:active {
 }
 .session-classification-control {
   align-items: center;
-  column-gap: 0.35rem;
+  column-gap: var(--text-icon-gap);
   display: grid;
-  grid-template-columns: 1.1rem minmax(0, 1fr);
+  grid-template-columns: var(--text-icon-size) minmax(0, 1fr);
   row-gap: 0.25rem;
 }
 .session-classification-control::before {
@@ -2779,11 +2782,11 @@ button.ui-button.danger:active {
   content: "";
   grid-column: 1;
   grid-row: 1;
-  height: 1.1rem;
+  height: var(--text-icon-size);
   mask-position: center;
   mask-repeat: no-repeat;
   mask-size: contain;
-  width: 1.1rem;
+  width: var(--text-icon-size);
 }
 .session-classification-control[data-icon="dialog-info"]::before { mask-image: url("../../assets/ui-icons/dialog-info.svg"); }
 .session-classification-control[data-icon="dialog-warning"]::before { mask-image: url("../../assets/ui-icons/dialog-warning.svg"); }
@@ -3069,7 +3072,6 @@ html[data-reduce-motion="true"] *::after {
   translate: 0 -50%;
 }
 .conversation-workflow-details summary .role-heading-icon { order: 0; }
-.conversation-workflow-details .role-heading-icon { max-height: 1.2em; }
 #workspace-artifact-preview-list > li {
   display: flex;
   align-items: center;
@@ -3110,14 +3112,14 @@ summary.ui-disclosure-trigger[data-role-icon] > .role-heading-icon {
   background-color: currentColor;
   display: block;
   flex: none;
-  height: 1.25rem;
+  height: var(--text-icon-size);
   mask-image: var(--role-icon);
   mask-mode: alpha;
   mask-position: center;
   mask-repeat: no-repeat;
   mask-size: contain;
   order: -1;
-  width: 1.25rem;
+  width: var(--text-icon-size);
 }
 summary.ui-disclosure-trigger[data-role-icon]::before { order: -2; }
 summary[data-role-icon="core"] { --role-icon: url("../../assets/role-icons/core.svg"); }

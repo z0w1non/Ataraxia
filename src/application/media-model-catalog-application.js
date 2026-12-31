@@ -1,4 +1,4 @@
-import { registerMediaModel, selectMediaModel, validateMediaModel } from '../domain/media-model-catalog.js';
+import { registerMediaModel, selectMediaModel, validateMediaModel, validateImageComponents } from '../domain/media-model-catalog.js';
 
 // 保存先の操作と許可判定は構成側の Port に委ねる。
 export function createMediaModelCatalogApplication({ store, files, authorize, now, curatedModels = [],
@@ -29,6 +29,20 @@ export function createMediaModelCatalogApplication({ store, files, authorize, no
     return next;
   }
   return Object.freeze({
+    async setImageComponents(id, input) {
+      const components = validateImageComponents(input);
+      await allowed('configure', { id });
+      return change(models => {
+        const available = combined(models), model = models.find(item => item.id === id);
+        if (!model?.capabilities.includes('image-diffusion') || isCurated(id)) throw new Error('Image diffusion model is unknown.');
+        const has = (componentId, capability) => available.some(item => item.id === componentId
+          && item.backend === model.backend && item.capabilities.includes(capability));
+        if (!components.encoderIds.every(componentId => has(componentId, 'media-encoder'))
+            || !has(components.vaeId, 'media-vae')) throw new Error('Incompatible image components.');
+        model.imageComponents = components;
+        return { models };
+      });
+    },
     async list() {
       const { models } = await store.read();
       return combined(models);

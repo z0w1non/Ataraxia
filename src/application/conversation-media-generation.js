@@ -49,7 +49,7 @@ export function createConversationMediaGeneration({ classify, visual, agent, cre
   if (![classify, visual?.prepare, visual, agent?.proposePlan, agent?.run, createPoseReference, authorize, notify]
     .every(port => typeof port === 'function')) throw new TypeError('Conversation generation ports are required.');
   async function prepare(input) {
-    const { request, project, session, signal, recentConversation = [] } = input;
+    const { request, project, session, signal, recentConversation = [], mediaSettings } = input;
     const intent = await classify(request, { signal, recentConversation });
     if (!intent.visual && !intent.media) return { items: [], onlyVisual: false };
     if (await authorize({ project, session }) !== true) throw new Error('Conversation media origin is not authorized.');
@@ -58,7 +58,7 @@ export function createConversationMediaGeneration({ classify, visual, agent, cre
       requiresReference: intent.requiresReference, backgroundScopes: intent.backgroundScopes
     } }) : { items: [] };
     const media = intent.media ? await agent.proposePlan(request, { signal, originSession: { project, session }, recentConversation,
-      types: intent.mediaTypes, needsReferences: intent.requiresReference,
+      types: intent.mediaTypes, needsReferences: intent.requiresReference, mediaSettings,
       visual: visualPlan.items.map(({ kind, name }) => ({ kind, name })) }) : [];
     if (visualPlan.items.some(item => !['image', 'background', 'character'].includes(item.kind))
         || media.some(item => !intent.mediaTypes.includes(item.request.type))

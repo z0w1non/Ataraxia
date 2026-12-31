@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { summarizePairedAnswerTrials } from './compare-core-answer-quality.js';
+import { summarizeWorkflowMetrics, summarizeWorkflowResources } from './workflow-evaluation-metrics.js';
 
 // 実際に異なるモデルを工程へ割り当てた全工程の対比較。
 export function compareMixedModelWorkflows(baseline, candidate) {
@@ -18,6 +19,7 @@ export function compareMixedModelWorkflows(baseline, candidate) {
   if (secondary.length !== 1 || secondary[0].model !== candidate[0].secondary_model
       || !/^[a-f0-9]{64}$/u.test(secondary[0].model_sha256)) throw new Error('Secondary identity is unverified.');
   const allowedRoles = new Set(candidate[0].secondary_roles ?? []);
+  let secondaryCalls = 0;
   for (const trial of rows(candidate)) {
     if (!Array.isArray(trial.route_trace) || trial.route_trace.some(entry => !entry
         || ![model, secondary[0].model].includes(entry.model) || typeof entry.role !== 'string'
@@ -25,7 +27,9 @@ export function compareMixedModelWorkflows(baseline, candidate) {
         || (entry.model === secondary[0].model && !allowedRoles.has(entry.role)))) {
       throw new Error('Invalid model route trace.');
     }
+    secondaryCalls += trial.route_trace.filter(entry => entry.model === secondary[0].model).length;
   }
+  if (!secondaryCalls) throw new Error('The secondary model was never selected.');
   const summarize = ledger => {
     const trials = rows(ledger), groups = Map.groupBy(trials, row => row.case_id);
     const routes = {};
@@ -38,7 +42,8 @@ export function compareMixedModelWorkflows(baseline, candidate) {
       stableDependencyAndAnswer: [...groups.values()].filter(group => group.length === ledger[0].seeds.length
         && group.every(row => row.dependency_exact === true && typeof row.answer === 'string' && row.answer.trim())).length,
       workspacePassed: trials.filter(row => row.workspace_check === true).length,
-      workspaceFailed: trials.filter(row => row.workspace_check === false).length, routes };
+      workspaceFailed: trials.filter(row => row.workspace_check === false).length, routes,
+      metrics: summarizeWorkflowMetrics(trials, ledger[0].seeds), resources: summarizeWorkflowResources(ledger) };
   };
   return { model, secondary: candidate[0].secondary_model, answer: paired[model],
     baseline: summarize(baseline), candidate: summarize(candidate),

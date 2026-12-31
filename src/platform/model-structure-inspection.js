@@ -4,7 +4,7 @@ import { classifyModelStructure } from '../domain/model-structure-classification
 import { inspectSafetensors } from './safetensors-inspection.js';
 
 const limit = 32 * 1024 ** 2;
-const wanted = new Set(['general.architecture', 'general.type', 'adapter.type']);
+const wanted = new Set(['general.architecture', 'general.type', 'adapter.type', 'general.alignment']);
 const widths = new Map([[0, 1], [1, 1], [2, 2], [3, 2], [4, 4], [5, 4], [6, 4], [7, 1], [10, 8], [11, 8], [12, 8]]);
 const invalid = () => new Error('Unsupported or incomplete model header.');
 function ggufHeader(buffer) {
@@ -38,16 +38,37 @@ function ggufHeader(buffer) {
     const result = value(type, keep);
     if (keep && result !== undefined) metadata[key] = result;
   }
-  const tensorNames = [];
+  const tensorNames = [], tensorOffsets = [];
   for (let i = 0; i < tensors; i++) {
     tensorNames.push(string());
     const dimensions = u32(); if (dimensions > 16) throw invalid();
-    take(dimensions * 8); u32(); u64();
+    take(dimensions * 8); u32(); tensorOffsets.push(u64());
   }
-  return { format: 'gguf', metadata, tensorNames };
+  return { format: 'gguf', metadata, tensorNames, tensorOffsets, headerBytes: offset };
 }
 
-export async function inspectModelStructure(file, { resourceShape = false } = {}) {
+// 層外の重みは全てGPUへ載る可能性があるものとして見積もる。
+function describeOffload(structure, fileBytes, blockCount) {
+  const alignment = structure.metadata['general.alignment'] ?? 32;
+  if (!Number.isSafeInteger(blockCount) || blockCount < 1 || blockCount > 4096
+      || !Number.isSafeInteger(alignment) || alignment < 1 || alignment > 4096) return null;
+  const dataStart = Math.ceil(structure.headerBytes / alignment) * alignment;
+  const tensors = structure.tensorNames.map((name, i) => ({ name, offset: structure.tensorOffsets[i] }))
+    .sort((a, b) => a.offset - b.offset);
+  const layers = Array(blockCount).fill(0);
+  let other = 0;
+  for (let i = 0; i < tensors.length; i++) {
+    const size = (tensors[i + 1]?.offset ?? fileBytes - dataStart) - tensors[i].offset;
+    if (!Number.isSafeInteger(size) || size <= 0 || tensors[i].offset < 0) return null;
+    const match = /^blk\.(\d+)\./u.exec(tensors[i].name);
+    const layer = match ? Number(match[1]) : -1;
+    if (layer >= blockCount) return null;
+    if (layer < 0) other += size; else layers[layer] += size;
+  }
+  return layers.every(bytes => bytes > 0) ? { layerBytes: layers, otherBytes: other } : null;
+}
+
+export async function inspectModelStructure(file, { resourceShape = false, offloadShape = false } = {}) {
   const extension = path.extname(file).toLowerCase();
   const format = extension === '.gguf' ? 'gguf' : extension === '.safetensors' ? 'safetensors'
     : extension === '.bin' ? 'ggml' : 'unknown';
@@ -98,8 +119,9 @@ export async function inspectModelStructure(file, { resourceShape = false } = {}
     if (!resourceShape || format !== 'gguf') return classification;
     const architecture = structure.metadata?.['general.architecture'];
     const positive = value => Number.isSafeInteger(value) && value > 0 ? value : null;
+    const blockCount = positive(structure.metadata?.[`${architecture}.block_count`]);
     return { ...classification, resource_shape: { modelBytes: before.size,
-      blockCount: positive(structure.metadata?.[`${architecture}.block_count`]),
+      blockCount, ...(offloadShape ? { offload: describeOffload(structure, before.size, blockCount) } : {}),
       maxContext: positive(structure.metadata?.[`${architecture}.context_length`]) } };
   } catch { return unknown(); }
   finally { await handle?.close(); }

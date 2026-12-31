@@ -27,6 +27,7 @@ test('異なる資源条件、未確認モデル、許可されていない経�
     rows => { rows[2].model_sha256 = 'unknown'; },
     rows => { rows[3].route_trace[0].role = 'executor'; },
     rows => { delete rows[3].route_trace; },
+    rows => { for (const row of rows.filter(r => r.phase === 'trial')) row.route_trace[0].model = 'base'; },
   ]) {
     const [base, mixed] = fixture(); change(mixed);
     assert.throws(() => compareMixedModelWorkflows(base, mixed));

@@ -1,6 +1,6 @@
-import { validateMediaModel } from '../domain/media-model-catalog.js';
+import { validateMediaModel, catalogRegistrationCapabilities } from '../domain/media-model-catalog.js';
 
-const channels = ['list', 'files', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation', 'benchmark'];
+const channels = ['list', 'files', 'register', 'unregister', 'select', 'copy', 'move', 'removeLocation', 'benchmark', 'setImageComponents'];
 const text = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 160
   && !/[\x00-\x1f\x7f]/u.test(value);
 
@@ -17,7 +17,7 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
     return window;
   }
   const summary = model => ({ id: model.id, label: model.label ?? model.id, version: model.version,
-    sha256: model.sha256, bytes: model.bytes, license: model.license, capabilities: model.capabilities, ram_bytes: model.ram_bytes,
+    sha256: model.sha256, bytes: model.bytes, license: model.license, capabilities: model.capabilities, imageComponents: model.imageComponents, ram_bytes: model.ram_bytes,
     vram_bytes: model.vram_bytes, measurements: model.measurements ?? [], last_used: model.last_used ?? null,
     curated: Boolean(model.source_asset_id), sourceAssetId: model.source_asset_id ?? null,
     locations: model.locations?.map((location, index) => ({ index, owned: location.owned })) ?? [] });
@@ -82,23 +82,32 @@ export function registerMediaModelCatalogIpc({ ipcMain, getMainWindow, catalog, 
     const window = trusted(event);
     if (busy) throw new Error('Media catalog is busy.');
     const kind = input?.kind ?? 'image';
-    if (!input || !['image', 'lora', 'video-lora', 'controlnet', 'upscale', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae'].includes(kind) || !text(input.label)
+    const capabilities = catalogRegistrationCapabilities(kind);
+    if (!input || !text(input.label)
         || !['version', 'license'].every(key => input[key] == null || text(input[key]))
         || !['ram_bytes', 'vram_bytes'].every(key => input[key] == null || Number.isSafeInteger(input[key]) && input[key] >= 0)) {
       throw new TypeError('Invalid media model metadata.');
     }
     const metadata = validateMediaModel({ id: 'model-' + createId(), label: input.label.trim(), version: input.version?.trim() || null,
       license: input.license?.trim() || null, ram_bytes: input.ram_bytes ?? null, vram_bytes: input.vram_bytes ?? null,
-      backend: 'comfyui-nvidia', capabilities: [kind === 'image' || kind === 'video-lora' || kind.startsWith('wan-') ? kind : 'image-' + kind],
+      backend: 'comfyui-nvidia', capabilities,
       platforms: ['win32'], sha256: '0'.repeat(64), bytes: 1, locations: [] });
     busy = true;
     try {
       const file = input.fileId === undefined ? await chooseFile(window) : await searchFiles?.resolve(input.fileId);
       if (!file) return { cancelled: true };
-      await inspectFile(file, kind !== 'image' && !kind.startsWith('wan-') ? { kind: kind === 'video-lora' ? 'lora' : kind } : undefined);
+      const inspectionKind = { lora: 'lora', 'video-lora': 'lora', controlnet: 'controlnet', upscale: 'upscale' }[kind];
+      await inspectFile(file, inspectionKind ? { kind: inspectionKind } : undefined);
       const result = await catalog.register(metadata, file);
       return { cancelled: false, id: result.id, duplicate: result.duplicate };
     } finally { busy = false; }
+  });
+  ipcMain.handle('ataraxia:media-models:setImageComponents', async (event, id, components) => {
+    trusted(event);
+    if (busy || typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) throw new Error('Invalid configuration request.');
+    busy = true;
+    try { await catalog.setImageComponents(id, components); return { saved: true }; }
+    finally { busy = false; }
   });
   ipcMain.handle('ataraxia:media-models:unregister', async (event, id) => {
     const window = trusted(event);

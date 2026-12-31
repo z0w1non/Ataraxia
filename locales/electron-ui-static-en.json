@@ -1988,5 +1988,18 @@
   "取消": "Cancel",
   "完了後に言語モデルを起動する": "Start the language model when setup completes",
   "立ち絵の元画像": "Full character artwork",
-  "キャラクターの立ち絵": "Character standing artwork"
+  "キャラクターの立ち絵": "Character standing artwork",
+  "メディアチェックポイント": "Media checkpoint",
+  "拡散モデル": "Diffusion model",
+  "メディアLoRA": "Media LoRA",
+  "利用用途": "Intended use",
+  "画像チェックポイント": "Image checkpoint",
+  "動画チェックポイント": "Video checkpoint",
+  "Wan 高ノイズ動画生成": "Wan high-noise video generation",
+  "Wan 低ノイズ動画生成": "Wan low-noise video generation",
+  "共通エンコーダー": "Shared encoder",
+  "Wan テキストエンコーダー": "Wan text encoder",
+  "共通VAE": "Shared VAE",
+  "Wan VAE": "Wan VAE",
+  "動画生成": "Video generation"
 }

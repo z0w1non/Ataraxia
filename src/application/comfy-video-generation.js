@@ -1,9 +1,11 @@
 import { validateLtxVideoRequest } from '../domain/comfy-video-workflow.js';
 import { validateMediaCheckpoint, validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { trimLipSyncAudio } from '../domain/comfy-lip-sync-workflow.js';
+import { composeMediaPrompts } from '../domain/common-media-prompts.js';
 
 // バックエンドの所有と資源管理は withBackend が担当する。
-export function createComfyVideoGeneration({ withBackend, stageReference, readImage, readAudio, readVideoFrame, readVideoGuide, frames, save, createId, maxConcurrent = 1 } = {}) {
+export function createComfyVideoGeneration({ withBackend, stageReference, readImage, readAudio, readVideoFrame, readVideoGuide, frames, save, createId,
+  getCommonPrompts = () => ({}), maxConcurrent = 1 } = {}) {
   if (![withBackend, stageReference, readImage, frames?.begin, frames?.add, frames?.finish, frames?.release, save, createId]
     .every(port => typeof port === 'function') || !Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 4) {
     throw new TypeError('Video generation ports are required.');
@@ -11,7 +13,9 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
   let active = 0;
   return async function generate(request, { signal, reportStage = async () => {} } = {}) {
     if (active >= maxConcurrent) throw new Error('Video generation is busy.');
-    const { transform, lipSync, ...settings } = validateLtxVideoRequest(request), originSession = validateMediaOriginSession(request.originSession);
+    const { transform, lipSync, promptComposition, promptPolicy: _policy, ...settings } =
+      composeMediaPrompts(validateLtxVideoRequest(request), getCommonPrompts('video'), 4000);
+    const originSession = validateMediaOriginSession(request.originSession);
     const image = request.image == null ? null : validateMediaCheckpoint('reference', request.image);
     const endImage = request.endImage == null ? null : validateMediaCheckpoint('end-reference', request.endImage);
     const continuation = request.continueVideo == null ? null : validateMediaCheckpoint('continuation', request.continueVideo);
@@ -77,6 +81,7 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
           return save({ file: operation.file, metadata, originSession, ...(continuation || transform ? { parent: continuation ?? transform.source } : {}), generation: {
             modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}),
             encoderSha256: model.encoderSha256, ...(model.vaeSha256 ? { vaeSha256: model.vaeSha256 } : {}), settings,
+            ...(promptComposition ? { promptComposition } : {}),
             ...(model.loraSha256 ? { loraSha256: model.loraSha256 } : {}),
             ...(model.lowModelSha256 ? { lowModelSha256: model.lowModelSha256, pairSha256: model.pairSha256 } : {}),
             ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}),

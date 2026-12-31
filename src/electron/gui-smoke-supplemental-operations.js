@@ -387,7 +387,7 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
           opener?.click();
           disclosure &&= Boolean(dialog?.open && kind?.value === 'main'
             && document.querySelector('#local-model-import-copy')?.disabled);
-          if (kind) { kind.value = 'image-checkpoint'; kind.dispatchEvent(new Event('change', { bubbles: true })); }
+          if (kind) { kind.value = 'checkpoint'; kind.dispatchEvent(new Event('change', { bubbles: true })); }
           disclosure &&= Boolean(document.querySelector('#local-model-import-metadata')?.checkVisibility());
         } finally {
           if (dialog?.open) document.querySelector('#local-model-import-cancel')?.click();

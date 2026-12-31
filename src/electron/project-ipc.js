@@ -1064,7 +1064,7 @@ export function registerProjectIpc({ importConversationImage = null, ipcMain, ra
     return responseRefinementApplication.cancel(preview);
   });
   ipcMain.handle(runConversationWorkflowChannel, async (event, projectName, sessionId, request, referenceAttachments,
-    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse, requestParameters) => {
+    referenceAttachmentHashes, continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, clarificationResponse, requestParameters, mediaSettings) => {
     assertTrustedSender(event);
     const reportFailure = error => {
       const report = createWorkflowFailureReport(error);
@@ -1089,6 +1089,7 @@ export function registerProjectIpc({ importConversationImage = null, ipcMain, ra
     if (controller) activeConversationWorkflows.set(operationId, controller);
     try {
       const result = await conversationWorkflowApplication({ projectName, sessionId, request,
+      ...(mediaSettings === undefined ? {} : { mediaSettings }),
       ...(controller ? { signal: controller.signal } : {}),
       ...(controller ? { mediaSignalFor: index => {
         if (!Number.isSafeInteger(index) || index < 0 || index >= 64) throw new TypeError('Invalid media job index.');

@@ -6,6 +6,7 @@ import { validateGeneratedPng } from './validate-generated-png.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { validateSampling } from '../domain/image-workflow-catalog.js';
+import { validatePromptComposition } from '../domain/common-media-prompts.js';
 import { writePngGenerationInfo, readPngGenerationInfo } from './png-generation-info.js';
 
 const owner = 'ataraxia-generated-images-v1';
@@ -227,8 +228,9 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       if (withNextOffset) return { records, nextOffset: offset + limit < candidates.length ? offset + limit : null };
       return records.sort((a, b) => b.created.localeCompare(a.created));
     },
-    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', steps, cfg, sampling = { sampler: 'euler', scheduler: 'normal' }, parentId = null, edit = null, workflow = null, loras = [], control = null, detailer = null, originSession = null }, { signal } = {}) {
+    async save({ bytes, width, height, modelId, modelSha256, modelVersion, seed, prompt = '', negative = '', promptComposition, steps, cfg, sampling = { sampler: 'euler', scheduler: 'normal' }, parentId = null, edit = null, workflow = null, loras = [], control = null, detailer = null, originSession = null }, { signal } = {}) {
       signal?.throwIfAborted();
+      if (promptComposition) promptComposition = validatePromptComposition(promptComposition);
       const image = validateGeneratedPng(bytes);
       if (image.width !== width || image.height !== height || typeof modelId !== 'string'
           || !/^[a-z][a-z0-9-]{0,63}$/u.test(modelId) || !/^[a-f0-9]{64}$/u.test(modelSha256)
@@ -269,7 +271,7 @@ export function createGeneratedImageStorage({ root, createId = randomUUID, now =
       if (embedded.control) delete embedded.control.imageId;
       const output = writePngGenerationInfo(bytes, embedded);
       return writeRecord(output, { width, height, modelId, modelSha256, sampling: checkedSampling, ...(modelVersion ? { modelVersion } : {}), ...(origin ? { originSession: origin } : {}),
-        seed, prompt, negative, steps, cfg, parentId, ...(validatedEdit ? { edit: validatedEdit } : {}), ...(workflow ? { workflow } : {}),
+        seed, prompt, negative, ...(promptComposition ? { promptComposition } : {}), steps, cfg, parentId, ...(validatedEdit ? { edit: validatedEdit } : {}), ...(workflow ? { workflow } : {}),
         loras: validatedLoras,
         ...(validatedDetailer ? { detailer: { ...validatedDetailer, sha256: detailer.sha256 } } : {}),
         ...(validatedControl ? { control: { ...validatedControl, sha256: control.sha256, imageSha256: control.imageSha256 } } : {}) }, signal);

@@ -649,6 +649,20 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
     && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
   const gallery = rendererSources.find(({ name }) => name === 'media-gallery-ui.js')?.source ?? '';
   const unconnected = controls.filter((control) => {
+    const promptPreview = rendererSources.find(({ name }) => name === 'common-prompt-preview.js')?.source ?? '';
+    const imageUi = rendererSources.find(({ name }) => name === 'generated-images-ui.js')?.source ?? '';
+    const videoPromptUi = rendererSources.find(({ name }) => name === 'video-generation-ui.js')?.source ?? '';
+    if ((control.id === 'generated-image-common-preview' && imageUi.includes("element('common-preview')") && imageUi.includes('connectCommonPromptPreview({')
+      || control.id === 'video-generation-common-preview' && videoPromptUi.includes("document.querySelector('#video-generation-common-preview')")
+        && videoPromptUi.includes('connectCommonPromptPreview({'))
+        && promptPreview.includes("button.addEventListener('click', show)")) return false;
+    const catalogUi = rendererSources.find(({ name }) => name === 'media-model-catalog-ui.js')?.source ?? '';
+    if (['image-components-type', 'image-components-encoder-1', 'image-components-encoder-2',
+      'image-components-vae', 'image-components-save'].includes(control.id)
+        && catalogUi.includes("document.querySelector('#image-components-' + name)")
+        && catalogUi.includes("control?.addEventListener('change', componentState)")
+        && catalogUi.includes("componentSave?.addEventListener('click', onComponentSave)")
+        && projectUi.includes('connectMediaModelCatalog({')) return false;
     const wanUi = rendererSources.find(({ name }) => name === 'wan-a14b-ui.js')?.source ?? '';
     const videoUi = rendererSources.find(({ name }) => name === 'video-generation-ui.js')?.source ?? '';
     if (['video-a14b-mode', 'video-a14b-high', 'video-a14b-low', 'video-a14b-encoder', 'video-a14b-vae', 'video-a14b-split', 'video-a14b-add-pair'].includes(control.id)

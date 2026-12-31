@@ -5,6 +5,7 @@ import path from 'node:path';
 import { validateMediaCheckpoint, validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { describeVideoRecord } from '../domain/video-edit.js';
 import { validateLtxVideoRequest } from '../domain/comfy-video-workflow.js';
+import { validatePromptComposition } from '../domain/common-media-prompts.js';
 
 const owner = 'ataraxia-generated-videos-v1';
 const maxBytes = 512 * 1024 ** 2;
@@ -43,7 +44,8 @@ function validateGeneration(value) {
     encoderSha256: value.encoderSha256, ...(value.vaeSha256 ? { vaeSha256: value.vaeSha256 } : {}),
     ...(value.lowModelSha256 ? { lowModelSha256: value.lowModelSha256, pairSha256: value.pairSha256 } : {}),
     ...(loraCount ? { loraSha256: [...value.loraSha256] } : {}),
-    settings: validateLtxVideoRequest(value.settings), ...(image ? { image } : {}), ...(endImage ? { endImage } : {}),
+    settings: validateLtxVideoRequest(value.settings), ...(value.promptComposition ? { promptComposition: validatePromptComposition(value.promptComposition, 4000) } : {}),
+    ...(image ? { image } : {}), ...(endImage ? { endImage } : {}),
     ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}), ...(lipSync ? { lipSync } : {}) };
 }
 async function regular(file, directory = false) {
@@ -143,8 +145,9 @@ export function createGeneratedVideoStorage({ root, canRead, createId = randomUU
               ...(parent ? { video: parent } : {})
             } } : {}),
             ...(generation ? { generation: { modelId: generation.modelId, modelSha256: generation.modelSha256,
-              ...(generation.modelVersion ? { modelVersion: generation.modelVersion } : {}),
+            ...(generation.modelVersion ? { modelVersion: generation.modelVersion } : {}),
               encoderSha256: generation.encoderSha256, ...(generation.vaeSha256 ? { vaeSha256: generation.vaeSha256 } : {}), settings: generation.settings,
+              ...(generation.promptComposition ? { promptComposition: generation.promptComposition } : {}),
               ...(generation.lipSync ? { lipSync: true } : {}),
               ...(generation.transform ? { transform: generation.transform } : {}) } } : {}),
             ...describeVideoRecord(data) });

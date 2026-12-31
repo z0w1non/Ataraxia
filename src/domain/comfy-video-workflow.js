@@ -1,6 +1,7 @@
 import { validateMediaCheckpoint } from './media-checkpoint.js';
 import { videoLoras, applyVideoLoras } from './comfy-video-loras.js';
 import { validateWanA14BAssets } from './wan-a14b-assets.js';
+import { validatePromptPolicy } from './common-media-prompts.js';
 
 // Wan 5B は実生成で確認した条件を初期値に使う。利用者の指定値は変更しない。
 export function videoGenerationPreset(modelId) {
@@ -101,7 +102,7 @@ export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefi
 
 export function validateLtxVideoRequest(request) {
   if (!request || typeof request !== 'object' || Array.isArray(request)
-      || Object.keys(request).some(key => !['modelId', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'image', 'endImage', 'continueVideo', 'transform', 'lipSync', 'originSession', 'loras', 'wanA14b'].includes(key))
+      || Object.keys(request).some(key => !['modelId', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'image', 'endImage', 'continueVideo', 'transform', 'lipSync', 'originSession', 'loras', 'wanA14b', 'promptPolicy'].includes(key))
       || (request.modelId != null && !['wan22-ti2v-5b', 'wan22-a14b'].includes(request.modelId))
       || (['wan22-ti2v-5b', 'wan22-a14b'].includes(request.modelId) && [request.endImage, request.transform, request.lipSync].some(value => value != null))
       || (request.modelId === 'wan22-a14b' ? request.wanA14b == null || request.loras?.length || request.continueVideo != null
@@ -112,6 +113,7 @@ export function validateLtxVideoRequest(request) {
     throw new TypeError('Invalid LTX video request.');
   }
   const loras = videoLoras(request);
+  const promptPolicy = validatePromptPolicy(request.promptPolicy);
   const wanA14b = request.modelId === 'wan22-a14b' ? validateWanA14BAssets(request.wanA14b, request.steps) : null;
   createComfyLtxWorkflow({ ...request, loras: [] }, { checkpoint: 'a'.repeat(64) + '.safetensors',
     textEncoder: 'b'.repeat(64) + '.safetensors', prefix: 'ataraxia-12345678-1234-4234-8234-123456789abc' });
@@ -133,6 +135,6 @@ export function validateLtxVideoRequest(request) {
     lipSync = { audio };
   }
   return { ...(request.modelId ? { modelId: request.modelId } : {}), prompt: request.prompt, negative: request.negative ?? '', width: request.width, height: request.height,
-    frames: request.frames, steps: request.steps, seed: request.seed, cfg: request.cfg, ...(transform ? { transform } : {}),
+    frames: request.frames, steps: request.steps, seed: request.seed, cfg: request.cfg, ...(promptPolicy ? { promptPolicy } : {}), ...(transform ? { transform } : {}),
     ...(lipSync ? { lipSync } : {}), ...(loras.length ? { loras } : {}), ...(wanA14b ? { wanA14b } : {}) };
 }

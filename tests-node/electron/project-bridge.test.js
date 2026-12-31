@@ -532,7 +532,7 @@ test('preload bridge exposes only typed project, session, conversation, profile,
   assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:upscale', { imageId: 'sample', modelId: 'upscaler', scale: 2 }]);
   await bridge.generatedImages.importReference();
   assert.deepEqual(calls.at(-1), ['ataraxia:generated-images:import-reference']);
-  assert.deepEqual(Object.keys(bridge.mediaModels), ['list', 'files', 'select', 'benchmark', 'copy', 'move', 'removeLocation', 'register', 'unregister']);
+  assert.deepEqual(Object.keys(bridge.mediaModels), ['list', 'files', 'select', 'benchmark', 'copy', 'move', 'removeLocation', 'register', 'setImageComponents', 'unregister']);
   await bridge.mediaModels.files();
   assert.deepEqual(calls.at(-1), ['ataraxia:media-models:files']);
   assert.deepEqual(Object.keys(bridge.managedMediaAssets), ['backendStatus', 'backendAction', 'status', 'registerModel', 'repair', 'install', 'cancel', 'cancelAsset', 'onProgress']);

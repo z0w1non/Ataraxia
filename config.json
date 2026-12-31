@@ -6,6 +6,10 @@
   "media_model_directories": [],
   "media_model_search_directories": [],
   "media_resource_policy": "automatic",
+  "media_common_prompts": {
+    "image": { "positive": "", "negative": "" },
+    "video": { "positive": "", "negative": "" }
+  },
   "resources_user": "default-user",
   "json_retry_limit": 3,
   "core_generation_policy": "structured",

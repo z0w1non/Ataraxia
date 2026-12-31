@@ -39,13 +39,14 @@ export function compareCoreAnswerQuality(baseline, candidate, { allowProductDiff
   const a = inspect(baseline), b = inspect(candidate);
   for (const field of ['suite', 'names', 'seeds', 'cases', 'product_sha256', 'evaluator_sha256', 'config_sha256',
     'corpus_sha256', 'contracts_sha256', 'profile_policy', 'generation_policy', 'max_workflow_roles',
-    'retry_seed_policy', 'use_model_profile', 'core_schema_variant', 'reporter_variant', 'prompt_variant', 'evaluation_temperature', 'role_temperatures', 'workspace_policy']) {
+    'retry_seed_policy', 'use_model_profile', 'core_schema_variant', 'reporter_variant', 'prompt_variant', 'evaluation_temperature', 'role_temperatures', 'workspace_policy', 'backend', 'max_calls', 'answer_review_batch_size']) {
     if (field === 'product_sha256' && allowProductDifference) continue;
-    if (allowExperimentDifference && ['core_schema_variant', 'reporter_variant', 'prompt_variant', 'evaluation_temperature', 'role_temperatures'].includes(field)) continue;
+    if (allowExperimentDifference && ['core_schema_variant', 'reporter_variant', 'prompt_variant', 'evaluation_temperature', 'role_temperatures', 'answer_review_batch_size'].includes(field)) continue;
     if (JSON.stringify(a.header[field]) !== JSON.stringify(b.header[field])) throw new Error('Conditions differ: ' + field);
   }
   for (const [name, model] of a.models) {
-    if (model.model_sha256 !== b.models.get(name)?.model_sha256 || model.executable_sha256 !== b.models.get(name)?.executable_sha256) {
+    if (model.model_sha256 !== b.models.get(name)?.model_sha256 || model.executable_sha256 !== b.models.get(name)?.executable_sha256
+        || model.gpu_layers !== b.models.get(name)?.gpu_layers) {
       throw new Error('Model or executable differs: ' + name);
     }
   }

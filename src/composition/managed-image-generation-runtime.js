@@ -14,6 +14,7 @@ import { createComfyImageHttpPort } from '../platform/comfy-image-http-port.js';
 import { validateGeneratedPng } from '../platform/validate-generated-png.js';
 import { birefnetSha256, validateBackgroundRemoval } from '../domain/image-background-removal.js';
 import { isMediaComputeShortage } from '../domain/media-resource-policy.js';
+import { composeMediaPrompts } from '../domain/common-media-prompts.js';
 
 async function releaseImageBackend(lease, resourceLease) {
   try { await lease.release(); }
@@ -25,6 +26,7 @@ async function releaseImageBackend(lease, resourceLease) {
 
 // 確認済みの依頼だけを受け取り、所有バックエンドと検証済みモデルを使用する。
 export function createManagedImageGeneration({ directory, catalog, installer, prepareAsset, backendManager, checkCapacity,
+  getCommonPrompts = () => ({}),
   authorizeBackend, authorizeOrigin = async () => false, workflowCatalog, resourceCoordinator, gpuLeases, stageCheckpoint, processPorts = {}, fetchImpl, storage, removeBackgroundPixels, applyForegroundMask } = {}) {
   if (!path.isAbsolute(directory ?? '') || ![catalog?.select, catalog?.markUsed, installer?.inspect,
     checkCapacity, authorizeBackend].every(port => typeof port === 'function')) throw new TypeError('Image runtime ports are required.');
@@ -63,6 +65,7 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
     let backend, lease, reference, controlReference, resourceLease, gpuLease;
     try {
       signal?.throwIfAborted();
+      request = composeMediaPrompts(request, getCommonPrompts('image'));
       if (request?.originSession && !await authorizeOrigin(request.originSession)) throw new Error('Media origin is not authorized.');
       signal?.throwIfAborted();
       await reportStage('preparing');
@@ -85,6 +88,15 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       }
       const model = selection.model, ref = model?.locations?.[0]?.ref;
       if (!model || selection.requiresAcquisition || !ref) throw new Error('A verified image model is required.');
+      let diffusionComponents;
+      if (model.capabilities?.includes('image-diffusion')) {
+        const components = model.imageComponents;
+        if (!components) throw new Error('Configure the image diffusion text encoders and VAE in the model catalog.');
+        const encoders = [];
+        for (const id of components.encoderIds) encoders.push(await selectAsset(id, 'media-encoder', signal, !!request.originSession));
+        const vae = await selectAsset(components.vaeId, 'media-vae', signal, !!request.originSession);
+        diffusionComponents = { encoders, vae, clipType: components.clipType };
+      }
       const loraModels = [];
       for (const selected of requestedLoras) loraModels.push(await selectAsset(selected.id, 'image-lora', signal, !!request.originSession));
       let controlModel, controlImage;
@@ -109,9 +121,11 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       }
       if (!installed) throw new Error('ComfyUI is not installed.');
       const loraTotal = key => loraModels.reduce((sum, item) => sum + item[key], 0);
-      const requirements = { ram_bytes: model.ram_bytes + loraTotal('ram_bytes') + (controlModel?.ram_bytes ?? 0) + (detailerModel?.ram_bytes ?? 0),
-        vram_bytes: model.vram_bytes + loraTotal('vram_bytes') + (controlModel?.vram_bytes ?? 0),
-        storage_bytes: model.bytes + loraTotal('bytes') + (controlModel?.bytes ?? 0) + (detailerModel?.bytes ?? 0) + 64 * 1024 ** 2, temporary_bytes: 0 };
+      const componentModels = diffusionComponents ? [...diffusionComponents.encoders, diffusionComponents.vae] : [];
+      const componentTotal = key => componentModels.reduce((sum, item) => sum + item[key], 0);
+      const requirements = { ram_bytes: model.ram_bytes + loraTotal('ram_bytes') + componentTotal('ram_bytes') + (controlModel?.ram_bytes ?? 0) + (detailerModel?.ram_bytes ?? 0),
+        vram_bytes: model.vram_bytes + loraTotal('vram_bytes') + componentTotal('vram_bytes') + (controlModel?.vram_bytes ?? 0),
+        storage_bytes: model.bytes + loraTotal('bytes') + componentTotal('bytes') + (controlModel?.bytes ?? 0) + (detailerModel?.bytes ?? 0) + 64 * 1024 ** 2, temporary_bytes: 0 };
       const paths = { destination: directory, temporary: directory };
       await reportStage('checking');
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
@@ -126,7 +140,15 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
       if (gpuLeases) gpuLease = await gpuLeases.acquire({ paths, requirements }, { signal });
       const gpuId = gpuLease?.gpuId ?? assessment.gpu_ids[0];
       await reportStage('preparing');
-      const checkpoint = await stage({ ref, sha256: model.sha256, bytes: model.bytes }, { signal });
+      const filename = await stage({ ref, sha256: model.sha256, bytes: model.bytes,
+        kind: diffusionComponents ? 'diffusion_model' : 'checkpoint' }, { signal });
+      let diffusion;
+      if (diffusionComponents) {
+        const stageComponent = (item, kind) => stage({ ...item.locations[0], sha256: item.sha256, bytes: item.bytes, kind }, { signal });
+        const encoders = [];
+        for (const encoder of diffusionComponents.encoders) encoders.push(await stageComponent(encoder, 'text_encoder'));
+        diffusion = { filename, encoders, vae: await stageComponent(diffusionComponents.vae, 'vae'), clipType: diffusionComponents.clipType };
+      }
       let detailer = null;
       if (detailerModel) {
         await stage({ ...detailerModel.locations[0], sha256: detailerModel.sha256, bytes: detailerModel.bytes, kind: 'face_detector' }, { signal });
@@ -159,13 +181,14 @@ export function createManagedImageGeneration({ directory, catalog, installer, pr
             || source.metadata.height + padding.top + padding.bottom !== request.height) throw new TypeError('Reference dimensions must match.');
         reference = await stageReference(source.bytes, { signal });
       }
-      const render = createComfyImageRuntime({ resolveModel: async id => id === model.id ? { ...model, checkpoint } : null,
+      const render = createComfyImageRuntime({ resolveModel: async id => id === model.id ? { ...model, ...(diffusion ? { diffusion } : { checkpoint: filename }) } : null,
         planCapacity: async () => ({ paths, requirements: { generation: { ...requirements, storage_bytes: 64 * 1024 ** 2, gpu_id: gpuId } } }),
         checkCapacity, fetchImpl, backendConnection: { ensure: backend.ensure, verifyConnection: backend.verifyConnection }, artifacts: images,
         createId: randomUUID, authorizeOrigin });
       // 生成直前にも同じ GPU の空き容量を照合する。
       const result = await render(request, { signal, referenceName: reference?.name, workflow, loras, control, detailer, reportStage });
       await catalog.markUsed(model.id);
+      for (const component of componentModels) await catalog.markUsed(component.id);
       for (const loraModel of loraModels) await catalog.markUsed(loraModel.id);
       if (controlModel) await catalog.markUsed(controlModel.id);
       if (detailerModel) await catalog.markUsed(detailerModel.id);

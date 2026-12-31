@@ -28,6 +28,19 @@ const context = { request: '背景とキャラクターの立ち絵を生成し�
 const items = [{ kind: 'background', name: '港', prompt: 'A harbor at dawn' },
   { kind: 'character', name: 'アオ', prompt: 'Full body character', description: '船員' }];
 
+test('背景の会話生成は画面設定を継承し計画の指定だけを優先する', async () => {
+  const { calls, apply } = fixture([{ kind: 'background', name: '港', prompt: 'harbor', settings: { width: 512 } }], {
+    getAssets: async () => ({ models: [{ id: 'sdxl-base-1' }] }),
+    classify: async () => ({ generate: true, backgroundScopes: ['session'] })
+  });
+  await apply({ ...context, mediaSettings: { image: { modelId: 'sdxl-base-1', width: 768, height: 512, steps: 30, cfg: 6, seed: 42 } } });
+  const request = calls.find(([kind]) => kind === 'generate')[1];
+  assert.equal(request.width, 512);
+  assert.equal(request.height, 512);
+  assert.equal(request.steps, 30);
+  assert.equal(request.seed, 42);
+});
+
 test('画像生成の容量不足は観測した原因を進捗へ通知する', async () => {
   const { apply } = fixture([{ kind: 'image', name: '空', prompt: 'sky' }], { generate: async () => {
     throw Object.assign(Error('capacity'), { code: 'MEDIA_CAPACITY_UNAVAILABLE',

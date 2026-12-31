@@ -81,12 +81,14 @@ function repairOutputSchema(failures) {
 
 export function createAnswerQualityRole(kind, checks, segments, roleplayFormat) {
   if (!['review', 'repair'].includes(kind) || !checks.length || !segments.length) throw new TypeError('Invalid quality role.');
-  const reviewScope = checks.length === 1 ? ({
+  const reviewScopes = {
     content: 'Assess the requested information, reasoning or transformation only. Ignore punctuation, markup, voice and speaker identity unless they change the factual meaning. A formatting defect alone cannot fail this check. A requested transformation must appear, and a requested explanation must state what changed and why.',
     speaker: 'Assess who is speaking and whose actions are described. Ignore punctuation and markup when identifying the speaker. A direct utterance by the assistant in the selected character’s voice is the character’s contribution. Do not fail or mark uncertain merely because the assistant generated the utterance. Do not require an announcement of identity.',
     format: 'Assess only the requested presentation, marks and ordering. Use complete generated segments when supplied. The presentation field contains the resolved format when available. Compare it to the current request and applicable conditions, then inspect the actual segment text. Do not claim marks are present unless they occur in that text. Do not fail this check for factual or speaker issues. Current presentation instructions take precedence over conflicting earlier formatting.',
     constraint: 'Assess the remaining explicit constraints and applicable conditions. Avoid repeating content, speaker or formatting checks unless the constraint independently requires them.',
-  }[checks[0].dimension] ?? '') : '';
+  };
+  const reviewScope = checks.length === 1 ? (reviewScopes[checks[0].dimension] ?? '')
+    : [...new Set(checks.map(check => check.dimension))].map(dimension => dimension + ': ' + (reviewScopes[dimension] ?? '')).join('\n');
   const input = kind === 'review' ? contextSchema : item({ ...contextSchema.properties,
     failures: { type: 'array', minItems: 1, maxItems: 16, items: item({ id: string, segment_id: string, feedback: string }) },
     protected_segment_ids: { type: 'array', maxItems: 128, items: string } });

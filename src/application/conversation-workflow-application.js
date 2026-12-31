@@ -3,6 +3,7 @@ import { validateGoalRequestIdentity, assertNotGoalReplay, isGoalRequest } from 
 import { validateScopedModelParameters } from './scoped-model-parameters.js';
 import { appendReporterAnswer } from './reporter-append-application.js';
 import { describeVisualAssetResults, mayRequestVisualAssets } from './conversation-visual-assets.js';
+import { validateConversationMediaSettings } from '../domain/conversation-media-settings.js';
 
 function classifyRecoveryReason(error, { stopped, executionFailed, terminationUnconfirmed }) {
   if (terminationUnconfirmed) return 'termination';
@@ -66,13 +67,14 @@ export function createConversationWorkflowApplication({ conversationApplication,
   let manualRetrySequence = 0;
   const runInternal = async function runInternal({ projectName, sessionId, request, config = {}, regenerate, retryRequest,
     referenceAttachments, referenceAttachmentHashes, mediaAttachments, continueReporter = false, resume = false,
-    clarification, clarificationResponse, requestParameters, maxSteps, onPromptInspectionEvent, onWorkflowProgress, mediaSignalFor, signal } = {}, goal = null) {
+    clarification, clarificationResponse, requestParameters, mediaSettings, maxSteps, onPromptInspectionEvent, onWorkflowProgress, mediaSignalFor, signal } = {}, goal = null) {
     if (typeof projectName !== 'string' || !projectName.trim()
         || typeof sessionId !== 'string' || !sessionId.trim()
         || typeof request !== 'string') {
       throw new TypeError('Conversation workflow requires a project, session, and request.');
     }
     if (typeof continueReporter !== 'boolean') throw new TypeError('Reporter continuation flag must be boolean.');
+    mediaSettings = validateConversationMediaSettings(mediaSettings);
     if (requestParameters !== undefined) {
       if (goal || resume || continueReporter || regenerate !== undefined || retryRequest !== undefined) {
         throw new TypeError('Scoped parameters require a new user request.');
@@ -396,7 +398,7 @@ export function createConversationWorkflowApplication({ conversationApplication,
             .slice(-12).map(({ kind, body }) => ({ kind, body: body.slice(0, 2000) }));
           try {
             visualProgress('running');
-            visualPlan = await prepareVisualAssets({ request: executionRequest, project: projectName, session: sessionId, signal, recentConversation });
+            visualPlan = await prepareVisualAssets({ request: executionRequest, project: projectName, session: sessionId, signal, recentConversation, mediaSettings });
             visualProgress('complete');
           } catch (error) {
             visualProgress('failed'); signal?.throwIfAborted();

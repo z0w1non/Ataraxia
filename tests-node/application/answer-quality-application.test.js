@@ -13,6 +13,22 @@ const review = (checks, pass) => ({ result: '確認', checks: Object.fromEntries
     : { status: pass ? 'pass' : 'fail', segment_ids: ['S2'], feedback: pass ? '訂正を確認' : '訂正する' }])) });
 const requirements = () => ({ result: '確認', requirements: ['根拠'] });
 
+test('複数項目の実験検査でも項目ごとの結果を検証する', async () => {
+  const calls = [];
+  const executeRole = async ({ role, input }) => {
+    calls.push(role.id);
+    if (role.id === 'answer_quality_requirements') return requirements();
+    return { result: '確認', checks: Object.fromEntries(input.checks.map(({ id }) => [id,
+      { status: 'pass', segment_ids: ['S1'], feedback: '' }])) };
+  };
+  const prepared = { ...plan, prepared: true };
+  assert.equal(await reviewAndRepairAnswer({ executeRole, answer: '根拠。', request: '依頼',
+    plan: prepared, config: {}, reviewBatchSize: 2 }), '根拠。');
+  assert.deepEqual(calls, ['answer_quality_review']);
+  await assert.rejects(reviewAndRepairAnswer({ executeRole, answer: '根拠。', request: '依頼',
+    plan: prepared, config: {}, reviewBatchSize: 0 }), RangeError);
+});
+
 test('役柄だけの回答は要件を再生成せず原文から個別検査を構成する', async () => {
   const plan = planAnswerQuality({ interpretation: { modes: ['roleplay'], criteria: ['推測'] } });
   const prepared = await prepareAnswerQualityPlan({ plan, executeRole: async () => { throw new Error('Unexpected call'); } });

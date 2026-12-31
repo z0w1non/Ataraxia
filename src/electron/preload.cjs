@@ -182,6 +182,7 @@ contextBridge.exposeInMainWorld(
         move: input => ipcRenderer.invoke('ataraxia:media-models:move', input),
       removeLocation: input => ipcRenderer.invoke('ataraxia:media-models:removeLocation', input),
       register: input => ipcRenderer.invoke('ataraxia:media-models:register', input),
+      setImageComponents: (id, components) => ipcRenderer.invoke('ataraxia:media-models:setImageComponents', id, components),
       unregister: id => ipcRenderer.invoke('ataraxia:media-models:unregister', id),
     }),
     managedMediaAssets: Object.freeze({
@@ -407,7 +408,10 @@ contextBridge.exposeInMainWorld(
         'ataraxia:conversation:cancel-translation', operationId,
       ),
       runWorkflow: (projectName, sessionId, request, referenceAttachments, referenceAttachmentHashes,
-        continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, requestParameters) => requestParameters !== undefined
+        continueReporter = false, capturePromptInspection = false, mediaAttachments, regenerate, operationId, retryRequest, requestParameters, mediaSettings) => mediaSettings !== undefined
+        ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
+          referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate, operationId, retryRequest, undefined, requestParameters, mediaSettings)
+        : requestParameters !== undefined
         ? ipcRenderer.invoke('ataraxia:conversation:run-workflow', projectName, sessionId, request,
           referenceAttachments, referenceAttachmentHashes, continueReporter, capturePromptInspection, mediaAttachments, regenerate, operationId, retryRequest, undefined, requestParameters)
         : retryRequest !== undefined

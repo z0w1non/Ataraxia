@@ -37,8 +37,14 @@ export function classifyModelStructure({ format, metadata = {}, tensorNames = []
       add('segmentation', 'high', ['image encoder / mask decoder']);
     } else if (has(/(?:rrdb|rdb[123]|residual_dense_block)/) && has(/(?:conv_last|conv_hr|conv_up|upsample)/)) {
       add('upscale', 'high', ['residual dense blocks / upsampling']);
-    } else if (diffusion) add(temporal ? 'video' : 'image', temporal ? 'high' : 'medium',
-      temporal ? ['diffusion / temporal blocks'] : ['diffusion blocks']);
+    } else if (diffusion) {
+      const encoder = has(/(?:cond_stage_model|conditioner\.embedders|text_encoder)\./);
+      const vae = has(/(?:first_stage_model|vae)\./);
+      if (temporal) add('video', 'high', ['diffusion / temporal blocks']);
+      else if (encoder && vae) add('image-checkpoint', 'high', ['diffusion / text encoder / VAE']);
+      else if (!encoder && !vae) add('image-diffusion', 'medium', ['diffusion blocks without bundled encoder / VAE']);
+      else add('image', 'medium', ['diffusion blocks / partial components']);
+    }
     else if (has(/(?:encoder|encoder\.layers)\./) && has(/(?:decoder|decoder\.layers)\./)
         && has(/(?:conv1|conv2|embed_positions)\./) && has(/(?:self_attn|attn)\./)) {
       add('transcription', 'medium', ['encoder / decoder attention']);

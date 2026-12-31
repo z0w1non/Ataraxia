@@ -1,4 +1,4 @@
-import { localModelKinds, localModelExtensions, localCatalogCapabilities } from '../domain/local-model-import.js';
+import { localModelKinds, localModelExtensions, localModelCapabilities } from '../domain/local-model-import.js';
 import { validateMediaModel } from '../domain/media-model-catalog.js';
 
 export function registerLocalModelImportIpc({ ipcMain, getWindow, chooseFile, importer, createId, now = Date.now }) {
@@ -45,13 +45,13 @@ export function registerLocalModelImportIpc({ ipcMain, getWindow, chooseFile, im
     const window = trusted(event);
     if (controller || !plan || plan.id !== input?.id || now() >= plan.expires) throw new Error('Import preview expired.');
     let metadata;
-    const capability = localCatalogCapabilities[plan.kind];
-    if (capability) {
+    const capabilities = localModelCapabilities(plan.kind, input?.purpose);
+    if (capabilities.length) {
       const m = input.metadata;
       const text = value => typeof value === 'string' && value.trim() && value.length <= 160 && !/[\x00-\x1f\x7f]/u.test(value);
       if (!m || !text(m.label) || ![m.version, m.license].every(value => value == null || text(value))) throw new Error('Invalid catalog metadata.');
       metadata = validateMediaModel({ id: 'model-' + createId(), label: m.label.trim(), version: m.version?.trim() || null,
-        license: m.license?.trim() || null, backend: 'comfyui-nvidia', capabilities: [capability], platforms: ['win32'],
+        license: m.license?.trim() || null, backend: 'comfyui-nvidia', capabilities, platforms: ['win32'],
         sha256: plan.sha256, bytes: plan.bytes, locations: [], ram_bytes: m.ram_bytes ?? null, vram_bytes: m.vram_bytes ?? null,
       });
     }

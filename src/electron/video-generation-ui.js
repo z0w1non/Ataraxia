@@ -2,6 +2,8 @@ import { validateLtxVideoRequest, videoGenerationPreset, videoGenerationNegative
 import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
 import { connectAdditionalLoras } from './additional-loras-ui.js';
 import { connectWanA14b } from './wan-a14b-ui.js';
+import { replayPromptPolicy } from '../domain/common-media-prompts.js';
+import { connectCommonPromptPreview } from './common-prompt-preview.js';
 
 export async function loadVideoSourcePages(readPage, pageSize) {
   if (typeof readPage !== 'function' || ![50, 100].includes(pageSize)) throw new TypeError('Invalid media page size.');
@@ -18,7 +20,7 @@ export async function loadVideoSourcePages(readPage, pageSize) {
   throw new Error('Media source list exceeds the supported size.');
 }
 
-export function connectVideoGeneration({ document, api, format, listModels, getOriginSession = () => null,
+export function connectVideoGeneration({ document, api, format, listModels, getOriginSession = () => null, getCommonPrompts,
   scheduleInterval = setInterval, cancelInterval = clearInterval }) {
   const model = document.querySelector('#video-generation-model');
   const controls = {
@@ -47,6 +49,21 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
   const names = ['form', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'load', 'image', 'video', 'transform', 'lip-sync', 'audio', 'start', 'strength', 'end-image', 'run', 'cancel', 'status'];
   const elements = Object.fromEntries(names.map(key => [key, controls[key]]));
   if (names.some(key => !elements[key]) || !['images', 'videos', 'run', 'cancel'].every(key => typeof api?.[key] === 'function')) return () => {};
+  let replayPolicy;
+  const compositions = new Map();
+  const historyInfo = document.querySelector('#video-generation-prompt-history');
+  const showHistory = () => {
+    if (!historyInfo) return;
+    const composition = compositions.get(elements.video.value);
+    historyInfo.hidden = !composition;
+    historyInfo.textContent = composition ? JSON.stringify(composition, null, 2) : '';
+  };
+  const resetCommonPreview = connectCommonPromptPreview({ button: document.querySelector('#video-generation-common-preview'),
+    output: document.querySelector('#video-generation-common-result'), kind: 'video', format, getCommonPrompts,
+    getInput: () => ({ prompt: elements.prompt.value, negative: elements.negative.value, promptPolicy: replayPolicy }) });
+  const onPromptEdit = () => { replayPolicy = undefined; resetCommonPreview(); };
+  elements.prompt.addEventListener('input', onPromptEdit); elements.negative.addEventListener('input', onPromptEdit);
+  elements.video.addEventListener('change', showHistory);
   const reuse = document.querySelector('#video-generation-reuse');
   const jobList = document.querySelector('#video-generation-jobs');
   const retry = document.querySelector('#video-generation-retry');
@@ -169,6 +186,7 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
           if (!matches(images, original.image) || !matches(images, original.endImage)
               || !matches(audios, original.audio) || !matches(videos, original.video)) throw new Error('Video source is unavailable.');
           recipes.set(ref.id, validateLtxVideoRequest(ref.settings));
+          if (ref.promptComposition) compositions.set(ref.id, ref.promptComposition); else compositions.delete(ref.id);
           sources.set(ref.id, original);
           if (ref.lipSync) lipSyncRecipes.add(ref.id);
           if (ref.transform) {
@@ -179,10 +197,11 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
       }
       const item = document.createElement('option'); item.value = ref.id; item.textContent = ref.id; return item;
     }));
+    showHistory();
     elements.status.textContent = format('gui_video_generate_loaded');
   });
   const run = perform(async () => {
-    const request = { prompt: elements.prompt.value, negative: elements.negative.value,
+    const request = { prompt: elements.prompt.value, negative: elements.negative.value, ...(replayPolicy ? { promptPolicy: replayPolicy } : {}),
       ...(model?.value ? { modelId: model.value } : {}) };
     if (model?.value === 'wan22-a14b') request.wanA14b = a14b?.read();
     const selectedLoras = model?.value === 'wan22-a14b' ? [] : loras?.read() ?? [];
@@ -220,6 +239,9 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
     const id = elements.video.value, settings = recipes.get(id);
     if (busy || !settings) return;
     for (const key of ['prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg']) elements[key].value = String(settings[key]);
+    const composition = compositions.get(id);
+    if (composition) { elements.prompt.value = composition.original.prompt; elements.negative.value = composition.original.negative; }
+    replayPolicy = replayPromptPolicy(composition); resetCommonPreview();
     if (model) model.value = settings.modelId ?? '';
     previousModel = model?.value ?? '';
     a14b?.set(settings.wanA14b);
@@ -271,8 +293,10 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
   for (const [element, event, fn] of handlers) element.addEventListener(event, fn);
   update();
   void refreshLoras();
-  return () => {
+  const dispose = () => {
     disposed = true;
+    resetCommonPreview.dispose(); elements.prompt.removeEventListener('input', onPromptEdit); elements.negative.removeEventListener('input', onPromptEdit);
+    elements.video.removeEventListener('change', showHistory);
     loras?.dispose();
     a14b?.dispose();
     model?.removeEventListener('change', onModel);
@@ -288,4 +312,6 @@ export function connectVideoGeneration({ document, api, format, listModels, getO
     for (const [element, event, fn] of handlers) element.removeEventListener(event, fn);
     if (busy) cancel();
   };
+  dispose.readWanA14b = () => model?.value === 'wan22-a14b' ? a14b?.read() : undefined;
+  return dispose;
 }

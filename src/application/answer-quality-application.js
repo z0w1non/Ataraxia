@@ -24,6 +24,8 @@ export async function prepareAnswerQualityPlan(options) {
 // 生成済み回答を保持したまま、独立した検査結果に対応する変更だけを適用する。
 export async function reviewAndRepairAnswer(options) {
   const { executeRole, answer, request, evidence = '', config, conversationMessages, signal, onAnswerQuality } = options;
+  const batchSize = options.reviewBatchSize ?? 1;
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 4) throw new RangeError('Invalid answer review batch size.');
   const plan = options.plan.prepared ? options.plan : await prepareAnswerQualityPlan(options);
   const history = JSON.stringify(conversationMessages ?? []);
   const common = qualityOptions(options);
@@ -38,9 +40,9 @@ export async function reviewAndRepairAnswer(options) {
       generation_seed_offset: ((common.config.generation_seed_offset ?? 0) + attempt * 1009) % 2_147_483_648 } } : common;
     const segments = currentSegments ?? segmentAnswer(current);
     const failures = [], protectedSegmentIds = [], outcomes = [];
-    // 各項目の判定を独立したモデル呼び出しに分け、他の判定への追従を抑える。
-    for (const check of plan.checks) {
-      const checks = [check];
+    // 既定は個別判定。実験時の複数項目も各項目の根拠を独立して検査する。
+    for (let index = 0; index < plan.checks.length; index += batchSize) {
+      const checks = plan.checks.slice(index, index + batchSize);
       const context = { request, answer: current, segments, evidence, history, checks, roleplay: plan.roleplay,
         conditions: plan.conditions, presentation };
       const review = await executeRole({ ...attemptOptions, role: createAnswerQualityRole('review', checks, segments), input: context,

@@ -28,19 +28,55 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   }
   let busy = false, acquiring = false, acquisitionToken = null, disposed = false, models = [], fileRequest = 0, loadingFiles = false, category;
   let automaticLabel = '', automaticVersion = '';
+  const componentPanel = document.querySelector('#image-components');
+  const component = name => document.querySelector('#image-components-' + name);
+  const componentType = component('type'), encoder1 = component('encoder-1'), encoder2 = component('encoder-2'),
+    vae = component('vae'), componentSave = component('save'), encoder2Row = component('encoder-2-row');
+  function fillComponent(select, capability, selected) {
+    if (!select) return;
+    const option = (value, label) => { const entry = document.createElement('option'); entry.value = value; entry.textContent = label; return entry; };
+    select.replaceChildren(option('', format('gui_select_item')), ...models.filter(item => item.capabilities?.includes(capability))
+      .map(item => option(item.id, mediaModelDisplayName(item))));
+    select.value = selected ?? '';
+  }
+  function componentState() {
+    if (!componentType) return;
+    const dual = Boolean(componentType.value && componentType.value !== 'stable_diffusion');
+    encoder2Row.hidden = !dual;
+    componentSave.disabled = busy || !componentType.value || !encoder1.value || !vae.value
+      || (dual && (!encoder2.value || encoder1.value === encoder2.value));
+  }
+  function showComponents(model) {
+    if (!componentPanel) return;
+    componentPanel.hidden = !model?.capabilities?.includes('image-diffusion');
+    if (componentPanel.hidden) return;
+    const saved = model.imageComponents;
+    componentType.value = saved?.clipType ?? '';
+    fillComponent(encoder1, 'media-encoder', saved?.encoderIds[0]);
+    fillComponent(encoder2, 'media-encoder', saved?.encoderIds[1]);
+    fillComponent(vae, 'media-vae', saved?.vaeId);
+    componentState();
+  }
+  const onComponentSave = () => run(async () => {
+    const encoderIds = [encoder1.value, ...(componentType.value === 'stable_diffusion' ? [] : [encoder2.value])];
+    await api.setImageComponents(list.value, { encoderIds, vaeId: vae.value, clipType: componentType.value });
+    await load(); show('gui_media_catalog_updated');
+  });
+  for (const control of [componentType, encoder1, encoder2, vae]) control?.addEventListener('change', componentState);
+  componentSave?.addEventListener('click', onComponentSave);
   const onCategory = event => {
     if (!['image-models', 'video-models'].includes(event.detail)) return;
     category = event.detail;
     byId('kind').value = category === 'video-models' ? 'video-lora' : 'image';
     for (const option of byId('kind').options) option.hidden = category === 'video-models'
-      ? !['video-lora', 'wan-high', 'wan-low'].includes(option.value)
-      : ['video-lora', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae'].includes(option.value);
+      ? !['video-checkpoint', 'video-lora', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae', 'media-encoder', 'media-vae'].includes(option.value)
+      : ['video-checkpoint', 'video-lora', 'wan-high', 'wan-low', 'wan-encoder', 'wan-vae'].includes(option.value);
     renderModels();
   };
   document.addEventListener('media-model-category', onCategory);
   function renderModels(selected = list.value) {
     const visible = models.filter(model => !category || (model.capabilities ?? []).some(value =>
-      category === 'video-models' ? /^(video|wan-|ltx)/u.test(value) : /^image/u.test(value)));
+      category === 'video-models' ? /^(video|wan-|ltx|media-)/u.test(value) : /^(image|media-|background-removal)/u.test(value)));
     list.replaceChildren(...visible.map(model => {
       const option = document.createElement('option');
       option.value = model.id;
@@ -52,6 +88,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   }
   function controls(value) {
     busy = value;
+    componentState();
     submit.disabled = value || loadingFiles || !fileList.value;
     fileList.disabled = fileRefresh.disabled = value || loadingFiles;
     refresh.disabled = list.disabled = select.disabled = mode.disabled = ram.disabled = vram.disabled = value;
@@ -94,8 +131,10 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
     }
     const candidates = fileList.selectedOptions?.[0]?.modelAnalysis?.candidates ?? [];
     const kind = candidates.length === 1 ? candidates[0].kind : null;
-    if (candidates[0]?.confidence === 'high' && ['image', 'lora', 'controlnet', 'upscale'].includes(kind)
-        && !(kind === 'lora' && byId('kind').value === 'video-lora')) byId('kind').value = kind;
+    const suggestedKind = { 'image-checkpoint': 'image', 'image-diffusion': 'image-diffusion',
+      lora: 'lora', controlnet: 'controlnet', upscale: 'upscale' }[kind];
+    if (candidates[0]?.confidence === 'high' && suggestedKind
+        && !(kind === 'lora' && byId('kind').value === 'video-lora')) byId('kind').value = suggestedKind;
     if (candidates.length) status.textContent = format('model_structure_suggestion',
       hint(fileList.selectedOptions[0].modelAnalysis), format('model_structure_confidence_' + candidates[0].confidence));
   };
@@ -108,6 +147,7 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   }
   function showDetails() {
     const model = models.find(item => item.id === list.value);
+    showComponents(model);
     const measurement = model?.measurements?.at(-1);
     details.textContent = model ? [model.version, model.license || format('gui_media_catalog_license_unknown'), model.bytes + ' bytes', model.sha256,
       measurement ? format('gui_media_catalog_measurement', String(Math.round(measurement.duration_ms)),
@@ -219,6 +259,8 @@ export function connectMediaModelCatalog({ document, api, assets, format }) {
   move.addEventListener('click', onMove);
   removeLocation.addEventListener('click', onRemoveLocation);
   return { dispose() {
+    for (const control of [componentType, encoder1, encoder2, vae]) control?.removeEventListener('change', componentState);
+    componentSave?.removeEventListener('click', onComponentSave);
     document.removeEventListener('media-model-category', onCategory);
     disposed = true;
     fileList.removeEventListener('change', onFileChange);

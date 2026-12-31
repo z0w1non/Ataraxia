@@ -40,3 +40,14 @@ export function applyKoboldExecutionResources(settings, observation) {
   if (!configured.has('threads') && tuning.threads !== undefined) parameters.push({ name: 'threads', value: tuning.threads });
   return { ...settings, startup_parameters: parameters };
 }
+// GPUに配置する末尾層と層外重みの上限に、実行時の余裕を加える。
+export function estimateGpuOffloadBytes(shape, layers, reserveBytes) {
+  if (!Array.isArray(shape?.layerBytes) || !shape.layerBytes.length
+      || shape.layerBytes.some(n => !Number.isSafeInteger(n) || n < 1)
+      || !Number.isSafeInteger(shape.otherBytes) || shape.otherBytes < 0
+      || !Number.isSafeInteger(layers) || layers < -1 || !Number.isSafeInteger(reserveBytes) || reserveBytes < 0) return null;
+  const count = layers < 0 ? shape.layerBytes.length : Math.min(layers, shape.layerBytes.length);
+  const bytes = shape.otherBytes + shape.layerBytes.slice(shape.layerBytes.length - count).reduce((a, b) => a + b, 0) + reserveBytes;
+  return Number.isSafeInteger(bytes) ? bytes : null;
+}
+

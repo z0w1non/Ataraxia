@@ -91,6 +91,7 @@ export function registerVideoGenerationIpc({ ipcMain, getMainWindow, listImages,
           && (!record.generation?.transform || Boolean(sources.video))
           && (!record.generation?.lipSync || Boolean(sources.audio && sources.image));
         return { ...refs[index], ...(record.generation ? { settings: record.generation.settings,
+          ...(record.generation.promptComposition ? { promptComposition: record.generation.promptComposition } : {}),
           sourcesAvailable: available, ...(available ? { sources } : {}),
           ...(record.generation.transform ? { transform: record.generation.transform } : {}),
           ...(record.generation.lipSync ? { lipSync: true } : {}) } : {}) };

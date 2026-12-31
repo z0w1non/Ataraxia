@@ -12,7 +12,8 @@ import { openComfyProgressSocket } from './comfy-progress-socket.js';
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const classes = new Set(['CheckpointLoaderSimple', 'CLIPTextEncode', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage',
   'LoadImage', 'VAEEncode', 'VAEEncodeForInpaint', 'SolidMask', 'MaskComposite', 'ImageCompositeMasked', 'ImagePadForOutpaint',
-  'LoraLoader', 'ControlNetLoader', 'ControlNetApplyAdvanced', 'AtaraxiaFaceMask', 'SetLatentNoiseMask']);
+  'LoraLoader', 'ControlNetLoader', 'ControlNetApplyAdvanced', 'AtaraxiaFaceMask', 'SetLatentNoiseMask',
+  'UNETLoader', 'CLIPLoader', 'DualCLIPLoader', 'VAELoader', 'EmptySD3LatentImage', 'FluxGuidance']);
 export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl = globalThis.fetch, wait = delay,
   timeoutMs = 600000, openProgress = fetchImpl === globalThis.fetch ? openComfyProgressSocket : async () => null } = {}) {
   if (![ensure, verifyConnection, fetchImpl, wait].every(port => typeof port === 'function')
@@ -123,7 +124,7 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
           width: workflow['4']?.inputs?.width, height: workflow['4']?.inputs?.height });
         upscale = isDeepStrictEqual(workflow, expected);
       }
-      if (!upscale && (!workflow || Object.keys(workflow).length < 7 || Object.keys(workflow).length > 28 || Object.values(workflow).some(node => !classes.has(node?.class_type)))) {
+      if (!upscale && (!workflow || Object.keys(workflow).length < 7 || Object.keys(workflow).length > 30 || Object.values(workflow).some(node => !classes.has(node?.class_type)))) {
         throw new TypeError('Unsupported ComfyUI workflow.');
       }
       return submitGraph(connection, workflow, signal, trackProgress);

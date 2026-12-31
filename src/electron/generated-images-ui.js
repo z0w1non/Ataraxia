@@ -1,18 +1,25 @@
 import { connectMediaGoalEditor } from './media-goal-ui.js';
 import { connectAdditionalLoras } from './additional-loras-ui.js';
 import { getMediaJobTiming, getMediaJobFailureKey } from './media-job-presentation.js';
+import { replayPromptPolicy } from '../domain/common-media-prompts.js';
+import { connectCommonPromptPreview } from './common-prompt-preview.js';
 
 export const getImageJobTiming = getMediaJobTiming;
 
 export const getImageJobFailureKey = getMediaJobFailureKey;
 
 export function connectGeneratedImages({ document, api, models, format, attachToConversation,
-  onRevoke, getOriginSession = () => null,
+  onRevoke, getOriginSession = () => null, getCommonPrompts,
   schedulePoll = setTimeout, cancelPoll = clearTimeout }) {
   const element = name => document.querySelector('#generated-image-' + name);
   const names = ['form', 'model', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed',
     'count', 'priority', 'series', 'series-denoise', 'upscale-model', 'upscale-scale', 'upscale', 'background-color', 'background-tolerance', 'background-remove', 'lora', 'lora-strength', 'detailer', 'detailer-confidence', 'detailer-denoise', 'control', 'control-image', 'control-strength', 'control-start', 'control-end', 'edit', 'denoise', 'region', 'padding', 'generate', 'cancel', 'refresh', 'list', 'preview', 'export', 'reuse', 'status', 'jobs', 'retry-job', 'cancel-job'];
   const e = Object.fromEntries(names.map(name => [name, element(name)]));
+  let replayPolicy;
+  const resetCommonPreview = connectCommonPromptPreview({ button: element('common-preview'), output: element('common-result'),
+    kind: 'image', format, getCommonPrompts, getInput: () => ({ prompt: e.prompt.value, negative: e.negative.value, promptPolicy: replayPolicy }) });
+  const onPromptEdit = () => { replayPolicy = undefined; resetCommonPreview(); };
+  e.prompt.addEventListener('input', onPromptEdit); e.negative.addEventListener('input', onPromptEdit);
   const loraList = connectAdditionalLoras({ document, primary: e.lora, strength: e['lora-strength'],
     add: element('lora-add'), container: element('lora-list'), format, onChange: controls });
   const importButton = document.querySelector('#generated-image-import');
@@ -106,6 +113,8 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
       ...(timing?.remaining != null ? [format('gui_generated_job_remaining') + ' ' + timing.remaining + ' s'] : [])].join(' / ');
   }
   function controls() {
+    const negativeWarning = element('negative-warning');
+    if (negativeWarning) negativeWarning.hidden = availableModels.find(item => item.id === e.model.value)?.imageComponents?.clipType !== 'flux';
     loraList?.setBusy(busy);
     for (const key of ['generate', 'refresh', 'import', 'model', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'count', 'priority', 'series', 'lora', 'control', 'edit', 'denoise', 'region', 'padding', 'list', 'jobs']) e[key].disabled = busy;
     e['series-denoise'].disabled = busy || !e.series.checked;
@@ -151,6 +160,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     retryJob.disabled = busy || !['failed', 'cancelled', 'interrupted'].includes(selected?.status);
     cancelJob.disabled = busy || !['queued', 'running'].includes(selected?.status);
   }
+  e.model.addEventListener('change', controls);
   function options(select, entries) {
     select.replaceChildren(...entries.map(([id, label]) => {
       const option = document.createElement('option'); option.value = id; option.textContent = label; return option;
@@ -189,7 +199,8 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     const selected = e.model.value, previous = e.list.value, previousJob = jobs.value;
     records = saved; jobRecords = pending;
     availableModels = available;
-    const baseModels = available.filter(item => !item.capabilities || item.capabilities.includes('image'));
+    const baseModels = available.filter(item => !item.capabilities || (item.capabilities.includes('image')
+      && (!item.capabilities.includes('image-diffusion') || item.imageComponents)));
     const loras = available.filter(item => item.capabilities?.includes('image-lora'));
     upscaleModels = available.filter(item => item.capabilities?.includes('image-upscale'));
     const previousUpscale = e['upscale-model'].value;
@@ -227,7 +238,8 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     e.preview.src = result.data; e.preview.alt = result.metadata.prompt ?? format('gui_generated_image_imported'); e.preview.hidden = false;
     const record = result.metadata;
     const details = record.embeddedGenerationInfo?.parameters ?? (record.prompt !== undefined ? JSON.stringify({
-      prompt: record.prompt, negative: record.negative, modelId: record.modelId, modelSha256: record.modelSha256,
+      prompt: record.prompt, negative: record.negative, ...(record.promptComposition ? { promptComposition: record.promptComposition } : {}),
+      modelId: record.modelId, modelSha256: record.modelSha256,
       width: record.width, height: record.height, seed: record.seed, steps: record.steps, cfg: record.cfg,
       sampling: record.sampling, loras: record.loras, control: record.control, detailer: record.detailer,
       edit: record.edit, workflow: record.workflow }, null, 2) : null);
@@ -289,7 +301,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
         }
       }
       const originSession = getOriginSession();
-      return { modelId: e.model.value, prompt: e.prompt.value, negative: e.negative.value,
+      return { modelId: e.model.value, prompt: e.prompt.value, negative: e.negative.value, ...(replayPolicy ? { promptPolicy: replayPolicy } : {}),
         ...(restoredSampling && (!workflow.value || workflow.value === 'standard') ? { sampling: restoredSampling } : {}),
         ...(originSession ? { originSession } : {}),
         width: Number(e.width.value), height: Number(e.height.value), steps: Number(e.steps.value),
@@ -405,7 +417,9 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     }
     if (item.edit && !records.some(record => record.id === item.parentId)) { status('gui_generated_image_failed'); return; }
     parentId = item.edit ? item.parentId : null; restoredSampling = item.sampling ?? null;
-    e.model.value = item.modelId; e.prompt.value = item.prompt; e.negative.value = item.negative;
+    e.model.value = item.modelId; e.prompt.value = item.promptComposition?.original.prompt ?? item.prompt;
+    e.negative.value = item.promptComposition?.original.negative ?? item.negative;
+    replayPolicy = replayPromptPolicy(item.promptComposition); resetCommonPreview();
     pinnedWorkflow = item.workflow ?? null;
     const workflowId = pinnedWorkflow?.id ?? 'standard';
     if (![...(workflow.options ?? [])].some(option => option.value === workflowId)) {
@@ -519,5 +533,7 @@ export function connectGeneratedImages({ document, api, models, format, attachTo
     if (!records.some(item => item.id === id)) throw new Error('Image is unavailable.');
     e.list.value = id; await preview(); e.list.focus(); e.list.scrollIntoView({ block: 'nearest' });
   }, dispose() { disposed = true; if (jobPollTimer !== null) cancelPoll(jobPollTimer);
-    jobPollTimer = null; watchedJobs.clear(); loraList?.dispose(); listeners.forEach(remove => remove()); } };
+    jobPollTimer = null; watchedJobs.clear(); loraList?.dispose(); listeners.forEach(remove => remove());
+    resetCommonPreview.dispose(); e.prompt.removeEventListener('input', onPromptEdit); e.negative.removeEventListener('input', onPromptEdit);
+    e.model.removeEventListener('change', controls); } };
 }

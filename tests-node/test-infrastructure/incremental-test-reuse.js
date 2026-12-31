@@ -111,7 +111,7 @@ export async function prepareCaseSelection({ root, files, changedPaths,
     // 固定ブリッジ試験の監査指紋を更新した。依存探索関数の動作は変更していない。
     for (const [source, expected] of [
       ['tests-node/owned-smoke-environment.js', '1b8da35f674c612c4fd889450972dbd4b72b3a244d982f2a259c515af6b0cf29'],
-      ['tests-node/test-infrastructure/changed-module-dependencies.js', '9fb242865660d96006a1222ca831c7bee90ab100db80e4bff37c0caba7348a13'],
+      ['tests-node/test-infrastructure/changed-module-dependencies.js', 'fae1241593b16584d8c201a693b2a63208fab8e2d3ee1c1b82a8b72a52ab412a'],
       ['tests-node/test-infrastructure/source-dependency-audit.js', 'be0f28f5b5fd99b8ded040bb6cd9a4622b2702c8979064cff379300f4572a057'],
     ]) {
       if (digest(normalize(await readSource(source))) !== expected) return null;

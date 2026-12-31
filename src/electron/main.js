@@ -258,6 +258,7 @@ import { createManagedAssetRuntime, createSerializedAssetExtraction } from '../c
 import { createMediaModelStorageRouting, filterManagedModelInventory } from '../composition/media-model-storage-routing.js';
 import { createPublicModelInspector } from '../platform/public-model-inspector.js';
 import { resolveModelStoragePath, resolveManagedModelPath, resolveCatalogModelPath, catalogStorageKinds, resolveCatalogStorageKind } from '../domain/model-storage-layout.js';
+import { isImageModelReady } from '../domain/media-model-catalog.js';
 import { createLocalModelImport } from '../application/local-model-import.js';
 import { createLocalModelImportFiles } from '../platform/local-model-import-files.js';
 import { registerLocalModelImportIpc } from './local-model-import-ipc.js';
@@ -13411,7 +13412,7 @@ async function start() {
   mediaDisposers.push(disposeManagedMediaAssets);
   const catalogRoots = new Map(catalogStorageKinds.map(kind => [kind, resolveCatalogModelPath(resolveApplicationModelsDirectory(), kind, nodePaths)]));
   const mediaCatalog = createMediaModelCatalogRuntime({ directory: userDataRoot,
-    managedDirectory: catalogRoots.get('image-checkpoint'),
+    managedDirectory: catalogRoots.get('checkpoint'),
     managedDirectories: [...catalogRoots.values()].slice(1).concat(appConfig.media_model_directories ?? []), authorize: async () => true,
     resolveCuratedLocation: async id => {
       const { entry } = resolveMediaModelAsset(id);
@@ -13547,7 +13548,7 @@ async function start() {
       } });
     mediaDisposers.push(disposeComfyManagement);
     const imageWorkflows = createImageWorkflowCatalog({ store: createImageWorkflowStorage({ directory: userDataRoot }),
-      hasModel: async id => (await mediaCatalog.list()).some(model => model.id === id && model.capabilities.includes('image') && model.backend === 'comfyui-nvidia'),
+      hasModel: async id => (await mediaCatalog.list()).some(model => model.id === id && isImageModelReady(model) && model.backend === 'comfyui-nvidia'),
       inspectModel: async modelId => {
         const selection = await mediaCatalog.select({ mode: 'custom', modelId, capability: 'image', platform: 'win32',
           backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
@@ -13571,6 +13572,7 @@ async function start() {
       } });
     mediaDisposers.push(disposeImageWorkflows);
     const imageRuntime = createManagedImageGeneration({ directory: userDataRoot, catalog: mediaCatalog,
+      getCommonPrompts: kind => appConfig.media_common_prompts?.[kind] ?? {},
       backendManager: comfyManager, gpuLeases, stageCheckpoint, workflowCatalog: imageWorkflows, resourceCoordinator: mediaResources, installer: mediaAssetReader, prepareAsset: (id, options) => mediaAssetReader(id, options), authorizeBackend: async () => true,
       authorizeOrigin: authorizeMediaOrigin,
       checkCapacity: checkImageCapacity, removeBackgroundPixels: createElectronBackgroundRemoval(nativeImage),
@@ -13590,7 +13592,7 @@ async function start() {
       classify: createVisualIntentClassifier(visualPlanningPorts),
       authorize: authorizeMediaOrigin,
       async getAssets({ signal, context, intent, request }) {
-        const models = (await mediaCatalog.list()).filter(item => item.backend === 'comfyui-nvidia')
+        const models = (await mediaCatalog.list()).filter(item => item.backend === 'comfyui-nvidia' && isImageModelReady(item))
           .map(({ id, label, capabilities }) => ({ id, label, capabilities }));
         if (!intent?.requiresControl && !intent?.requiresReference) return { models, controls: [], images: [] };
         const controls = [];
@@ -13622,7 +13624,7 @@ async function start() {
           if (!selection.model || selection.requiresAcquisition) throw new Error('A verified SDXL model is required for OpenPose.');
           return selection.model.id;
         }
-        const models = (await mediaCatalog.list()).filter(model => model.capabilities.includes('image') && model.backend === 'comfyui-nvidia');
+        const models = (await mediaCatalog.list()).filter(model => isImageModelReady(model) && model.backend === 'comfyui-nvidia');
         for (const model of models) {
           const selection = await mediaCatalog.select({ mode: 'custom', modelId: model.id, capability: 'image', platform: 'win32',
             backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
@@ -13839,6 +13841,7 @@ async function start() {
           if (!installed) throw new Error('FFmpeg is not installed.');
           const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
           const runtime = createManagedVideoGeneration({ directory: userDataRoot, installer: mediaAssetReader, catalog: mediaCatalog, run: runCpuMediaProcess,
+            getCommonPrompts: kind => appConfig.media_common_prompts?.[kind] ?? {},
             backendManager: comfyManager, gpuLeases, stageCheckpoint, resourceCoordinator: mediaResources, checkCapacity: checkImageCapacity,
             ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]),
             canReadImage: ref => images.get(ref.id) === ref.sha256, canReadVideo: ref => videos.get(ref.id) === ref.sha256,
@@ -13930,6 +13933,7 @@ async function start() {
         if (!installed) throw new Error('FFmpeg is not installed.');
         const files = resolveMediaBackendAsset('ffmpeg-windows').requiredFiles;
         return createManagedVideoGeneration({ directory: userDataRoot, installer: mediaAssetReader, catalog: mediaCatalog, run: runCpuMediaProcess,
+          getCommonPrompts: kind => appConfig.media_common_prompts?.[kind] ?? {},
           backendManager: comfyManager, gpuLeases, stageCheckpoint, resourceCoordinator: mediaResources, checkCapacity: checkImageCapacity,
           ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]),
           canReadImage, canReadVideo, canReadAudio, readAudio: (ref, options) => goalAudioStorage.read(ref, options) });

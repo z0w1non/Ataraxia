@@ -1242,7 +1242,13 @@
               <textarea id="media-model-directories" data-config-path="media_model_directories" data-config-format="json" rows="3" spellcheck="false" class="ui-textarea"></textarea></div>
             <form id="media-model-register-form">
               <div class="ui-field"><label for="media-model-kind" class="ui-label" data-i18n="gui_media_catalog_kind">資産の種類</label>
-                <select id="media-model-kind" class="ui-select"><option value="image" data-i18n="gui_media_catalog_kind_image">画像モデル</option>
+                <select id="media-model-kind" class="ui-select"><option value="image" data-i18n="gui_image_checkpoint">画像チェックポイント</option>
+                  <option value="image-diffusion" data-i18n="gui_image_diffusion">画像拡散モデル</option>
+                  <option value="video-checkpoint" data-i18n="gui_video_checkpoint">動画チェックポイント</option>
+                  <option value="media-encoder" data-i18n="gui_media_encoder">テキストエンコーダー</option>
+                  <option value="media-vae" data-i18n="gui_media_vae">VAE</option>
+                  <option value="detector" data-i18n="gui_media_detector">顔検出モデル</option>
+                  <option value="background-removal" data-i18n="gui_media_background_removal">背景除去モデル</option>
                   <option value="lora" data-i18n="gui_media_catalog_kind_lora">画像LoRA</option>
                   <option value="video-lora" data-i18n="gui_media_catalog_kind_video_lora">動画LoRA</option>
                   <option value="wan-high" data-i18n="gui_media_catalog_kind_wan_high">Wan 高ノイズ動画生成モデル</option>
@@ -1268,6 +1274,21 @@
             <div class="ui-field"><label for="media-model-list" class="ui-label" data-i18n="gui_media_catalog_list">登録済みモデル</label>
               <select id="media-model-list" class="ui-select"></select></div>
             <p id="media-model-details"></p>
+            <fieldset id="image-components" class="ui-group" hidden>
+              <legend data-i18n="gui_image_components">画像拡散モデルの構成</legend>
+              <label class="ui-field"><span data-i18n="gui_image_clip_type">エンコーダーの構成</span>
+                <select id="image-components-type" class="ui-select">
+                  <option value="" data-i18n="gui_select_item">選択してください</option>
+                  <option value="stable_diffusion">Stable Diffusion</option><option value="sdxl">SDXL</option>
+                  <option value="sd3">SD3</option><option value="flux">FLUX</option>
+                </select></label>
+              <label class="ui-field"><span data-i18n="gui_image_encoder_1">テキストエンコーダー 1</span>
+                <select id="image-components-encoder-1" class="ui-select"></select></label>
+              <label id="image-components-encoder-2-row" class="ui-field" hidden><span data-i18n="gui_image_encoder_2">テキストエンコーダー 2</span>
+                <select id="image-components-encoder-2" class="ui-select"></select></label>
+              <label class="ui-field"><span>VAE</span><select id="image-components-vae" class="ui-select"></select></label>
+              <button id="image-components-save" type="button" class="ui-button" data-i18n="gui_image_components_save">モデル構成を保存</button>
+            </fieldset>
             <div class="ui-field"><label for="media-model-location" class="ui-label" data-i18n="gui_media_catalog_location">保存先</label>
               <select id="media-model-location" class="ui-select"></select></div>
             <div class="ui-field"><label for="media-model-mode" class="ui-label" data-i18n="gui_media_catalog_mode">選択方針</label>
@@ -1299,6 +1320,18 @@
           </fieldset>
       </section>
       <section id="settings-page-media-generation" role="tabpanel" aria-labelledby="settings-tab-media-generation" data-settings-content="media-generation" hidden>
+        <fieldset class="settings-group ui-group" data-settings-subpage="environment">
+          <legend data-i18n="gui_common_media_prompts">画像・動画の共通プロンプト</legend>
+          <p data-i18n="gui_common_media_prompts_help">各生成の個別プロンプトに追加します。空欄の場合は追加しません。</p>
+          <div class="ui-field"><label class="ui-label" for="common-image-positive" data-i18n="gui_common_image_positive">画像の共通プロンプト</label>
+            <textarea id="common-image-positive" class="ui-textarea" data-config-path="media_common_prompts.image.positive" maxlength="2000" rows="2"></textarea></div>
+          <div class="ui-field"><label class="ui-label" for="common-image-negative" data-i18n="gui_common_image_negative">画像の共通ネガティブプロンプト</label>
+            <textarea id="common-image-negative" class="ui-textarea" data-config-path="media_common_prompts.image.negative" maxlength="2000" rows="2"></textarea></div>
+          <div class="ui-field"><label class="ui-label" for="common-video-positive" data-i18n="gui_common_video_positive">動画の共通プロンプト</label>
+            <textarea id="common-video-positive" class="ui-textarea" data-config-path="media_common_prompts.video.positive" maxlength="2000" rows="2"></textarea></div>
+          <div class="ui-field"><label class="ui-label" for="common-video-negative" data-i18n="gui_common_video_negative">動画の共通ネガティブプロンプト</label>
+            <textarea id="common-video-negative" class="ui-textarea" data-config-path="media_common_prompts.video.negative" maxlength="2000" rows="2"></textarea></div>
+        </fieldset>
         <div class="ui-disclosure" data-static-group>
           <fieldset class="settings-group ui-group" data-settings-subpage="environment">
             <div class="ui-field"><label for="media-resource-policy" class="ui-label" data-i18n="gui_media_resource_policy">メディア生成の資源方針</label>
@@ -1365,6 +1398,9 @@
                 <textarea id="generated-image-prompt" class="ui-textarea" required maxlength="16000"></textarea></div>
               <div class="ui-field"><label class="ui-label" for="generated-image-negative" data-i18n="gui_generated_image_negative">避ける内容</label>
                 <textarea id="generated-image-negative" class="ui-textarea" maxlength="16000"></textarea></div>
+              <button type="button" id="generated-image-common-preview" class="ui-button" data-i18n="gui_common_prompt_preview">合成プロンプトを確認</button>
+              <p id="generated-image-negative-warning" data-i18n="gui_common_negative_unsupported" hidden>選択したモデルではネガティブプロンプトが生成結果に反映されません。</p>
+              <pre id="generated-image-common-result" hidden aria-live="polite"></pre>
               <div class="ui-field"><label class="ui-label" for="generated-image-width" data-i18n="gui_generated_image_width">幅</label>
                 <input id="generated-image-width" class="ui-input" type="number" min="64" max="2048" step="8" value="768" required></div>
               <div class="ui-field"><label class="ui-label" for="generated-image-height" data-i18n="gui_generated_image_height">高さ</label>
@@ -1543,6 +1579,9 @@
                 <textarea id="video-generation-prompt" class="ui-textarea" maxlength="4000" rows="4" required></textarea></div>
               <div class="ui-field"><label for="video-generation-negative" class="ui-label" data-i18n="gui_video_generate_negative">避けたい内容</label>
                 <textarea id="video-generation-negative" class="ui-textarea" maxlength="4000" rows="2">overexposed, oversaturated, blurry, low quality, compression artifacts, banding, flicker, distorted motion, text, watermark</textarea></div>
+              <button type="button" id="video-generation-common-preview" class="ui-button" data-i18n="gui_common_prompt_preview">合成プロンプトを確認</button>
+              <pre id="video-generation-prompt-history" hidden></pre>
+              <pre id="video-generation-common-result" hidden aria-live="polite"></pre>
               <div class="ui-field"><label for="video-generation-width" class="ui-label" data-i18n="gui_generated_image_width">幅</label>
                 <input id="video-generation-width" class="ui-input" type="number" min="256" max="768" step="32" value="768" required></div>
               <div class="ui-field"><label for="video-generation-height" class="ui-label" data-i18n="gui_generated_image_height">高さ</label>
@@ -2581,15 +2620,16 @@
             <option value="" disabled hidden data-i18n="gui_local_model_select_kind">用途を選択してください</option>
             <option value="main">生成モデル</option><option value="projector">Projector</option>
             <option value="llm-lora">言語LoRA</option><option value="embedding">Embedding</option>
-            <option value="transcription">音声認識</option><option value="image-checkpoint">画像モデル</option>
-            <option value="image-diffusion">画像拡散モデル</option><option value="image-lora">画像LoRA</option>
+            <option value="transcription">音声認識</option><option value="checkpoint">メディアチェックポイント</option>
+            <option value="diffusion">拡散モデル</option><option value="media-lora">メディアLoRA</option>
             <option value="controlnet">ControlNet</option><option value="detector">検出モデル</option>
             <option value="upscale">超解像モデル</option><option value="background-removal">背景除去</option>
-            <option value="video-checkpoint">動画モデル</option><option value="video-diffusion">動画拡散モデル</option>
-            <option value="video-lora">動画LoRA</option><option value="encoder">テキストエンコーダー</option>
+            <option value="encoder">テキストエンコーダー</option>
             <option value="vae">VAE</option>
           </select>
         </div>
+        <label id="local-model-import-purpose-row" class="ui-field" hidden><span>利用用途</span>
+          <select id="local-model-import-purpose" class="ui-select"></select></label>
         <button id="local-model-import-choose" type="button" class="ui-button">モデルファイルを選択</button>
         <pre id="local-model-import-preview" class="ui-textarea" hidden></pre>
         <fieldset id="local-model-import-metadata" class="ui-group" hidden>

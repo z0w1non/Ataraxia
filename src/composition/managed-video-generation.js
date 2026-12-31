@@ -14,6 +14,7 @@ import { isMediaComputeShortage } from '../domain/media-resource-policy.js';
 
 // 動画は固定モデルを検証済みの管理領域から読み、共有 GPU 資源を取得する。
 export function createManagedVideoGeneration({ directory, installer, backendManager, resourceCoordinator, checkCapacity, gpuLeases, stageCheckpoint,
+  getCommonPrompts = () => ({}),
   ffmpeg, ffprobe, run, canReadImage, canReadVideo = () => false, canReadAudio = () => false, readAudio, catalog } = {}) {
   if (![installer?.inspect, backendManager?.acquire, resourceCoordinator?.acquireMedia, checkCapacity, canReadImage]
     .every(port => typeof port === 'function')) throw new TypeError('Managed video ports are required.');
@@ -25,7 +26,7 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
   const processPorts = { ffmpeg, ffprobe, outputRoot: directory, ...(run ? { run } : {}) };
   const frames = createFfmpegVideoFrames(processPorts);
   const processing = createFfmpegMediaProcessing(processPorts);
-  const generate = createComfyVideoGeneration({ stageReference, frames, save: videos.save, createId: randomUUID,
+  const generate = createComfyVideoGeneration({ stageReference, frames, save: videos.save, createId: randomUUID, getCommonPrompts,
     maxConcurrent: gpuLeases ? 4 : 1,
     async readAudio(ref, { signal } = {}) {
       signal?.throwIfAborted();

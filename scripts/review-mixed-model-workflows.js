@@ -3,13 +3,18 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { corePrimaryCases } from './core-primary-cases.js';
 import { compareMixedModelWorkflows } from './compare-mixed-model-workflows.js';
+import { summarizePairedAnswerTrials } from './compare-core-answer-quality.js';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const dimensions = ['fulfillment', 'correctness', 'presentation'];
 
 // モデル名を隠し、依頼と回答だけを評価者へ渡す。対応表は別ファイルに保存する。
-export function prepareBlindWorkflowReview(baseline, candidate, salt = randomUUID()) {
-  compareMixedModelWorkflows(baseline, candidate);
+export function prepareBlindWorkflowReview(baseline, candidate, salt = randomUUID(), { experimentDifference = false } = {}) {
+  if (experimentDifference) {
+    if (baseline[0]?.secondary_model || candidate[0]?.secondary_model || baseline[0]?.names?.length !== 1
+        || !baseline[0]?.suite?.startsWith('primary_')) throw new Error('Single-model primary experiments are required.');
+    summarizePairedAnswerTrials(baseline, candidate, { allowExperimentDifference: true });
+  } else compareMixedModelWorkflows(baseline, candidate);
   const header = baseline[0], split = header.suite === 'primary_dev' ? 'dev' : 'holdout';
   const cases = new Map(corePrimaryCases(split).map(item => [item.key, item]));
   const index = ledger => new Map(ledger.filter(row => row.phase === 'trial')
@@ -65,11 +70,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [operation, first, second, prefix] = process.argv.slice(2);
   const json = async file => JSON.parse(await readFile(file, 'utf8'));
   const ledger = async file => (await readFile(file, 'utf8')).trim().split('\n').map(JSON.parse);
-  if (operation === 'prepare' && first && second && prefix) {
-    const { review, key } = prepareBlindWorkflowReview(await ledger(first), await ledger(second));
+  if (['prepare', 'prepare-experiment'].includes(operation) && first && second && prefix) {
+    const { review, key } = prepareBlindWorkflowReview(await ledger(first), await ledger(second), randomUUID(),
+      { experimentDifference: operation === 'prepare-experiment' });
     await writeFile(prefix + '.review.json', JSON.stringify(review, null, 2), { flag: 'wx' });
     await writeFile(prefix + '.key.json', JSON.stringify(key, null, 2), { flag: 'wx' });
   } else if (operation === 'score' && first && second) {
     console.log(JSON.stringify(summarizeBlindWorkflowReview(await json(first), await json(second)), null, 2));
-  } else throw new Error('Specify prepare baseline candidate prefix, or score review key.');
+  } else throw new Error('Specify prepare or prepare-experiment with baseline, candidate and prefix, or score review key.');
 }

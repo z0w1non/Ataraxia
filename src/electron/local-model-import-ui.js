@@ -1,4 +1,4 @@
-import { localCatalogCapabilities, localModelKinds } from '../domain/local-model-import.js';
+import { localCatalogCapabilities, localModelKinds, localModelPurposes } from '../domain/local-model-import.js';
 import { inferMediaModelVersion, readMediaModelMetadata } from './media-model-metadata-fields.js';
 import { updateProgressDisplay } from './progress-display.js';
 
@@ -9,9 +9,24 @@ export function connectLocalModelImport({ document, api, translate, onImported }
   const cancel = document.querySelector('#local-model-import-cancel'), preview = get('preview'), metadata = get('metadata');
   const form = document.querySelector('#local-model-import-form');
   const status = get('status'), progress = get('progress'), percent = get('percent');
+  const purposeRow = get('purpose-row'), purpose = get('purpose');
+  let purposeKind;
+  const purposeLabels = { image: '画像チェックポイント', 'video-checkpoint': '動画チェックポイント',
+    'image-diffusion': '画像生成', 'wan-high': 'Wan 高ノイズ動画生成', 'wan-low': 'Wan 低ノイズ動画生成',
+    'image-lora': '画像生成', 'video-lora': '動画生成', 'media-encoder': '共通エンコーダー',
+    'wan-encoder': 'Wan テキストエンコーダー', 'media-vae': '共通VAE', 'wan-vae': 'Wan VAE' };
   let plan = null, selection = null, busy = false, copying = false, cancelling = false;
   function update() {
-    metadata.hidden = !Object.hasOwn(localCatalogCapabilities, kind.value);
+    const choices = localModelPurposes[kind.value] ?? [];
+    purposeRow.hidden = !choices.length;
+    if (purposeKind !== kind.value) {
+      purposeKind = kind.value;
+      purpose.replaceChildren(...choices.map(value => {
+        const option = document.createElement('option'); option.value = value; option.textContent = translate(purposeLabels[value]); return option;
+      }));
+    }
+    purpose.disabled = busy || !choices.length;
+    metadata.hidden = !Object.hasOwn(localCatalogCapabilities, kind.value) && !choices.length;
     kind.disabled = choose.disabled = busy;
     metadata.disabled = busy || metadata.hidden;
     copy.disabled = busy || !plan;
@@ -72,7 +87,7 @@ export function connectLocalModelImport({ document, api, translate, onImported }
     updateProgressDisplay(progress, percent, 0, plan.bytes);
     status.textContent = translate('コピーしています。');
     try {
-      const result = await api.execute({ id: plan.id, metadata: info });
+      const result = await api.execute({ id: plan.id, metadata: info, purpose: purpose.value });
       status.textContent = translate(result.registration === 'registered' ? 'コピーして登録しました。モデルの選択は変更していません。'
         : result.registration === 'failed' ? 'コピーしましたが、登録に失敗しました。配置済みファイルは保持しています。'
           : '指定先へコピーしました。必要に応じて利用先を設定してください。');

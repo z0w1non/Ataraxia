@@ -42,6 +42,22 @@ import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-
 import { createMediaModelCatalogApplication } from '../../src/application/media-model-catalog-application.js';
 import { curatedMediaModels } from '../../src/domain/curated-media-models.js';
 
+test('画像拡散モデルの構成は同じバックエンドの登録済み構成要素だけを保存する', async () => {
+  const fixture = (id, capability, hash) => ({ id, backend: 'comfyui-nvidia', capabilities: [capability],
+    platforms: ['win32'], sha256: hash.repeat(64), bytes: 100, locations: [] });
+  const diffusion = { ...fixture('diffusion', 'image-diffusion', 'a'), capabilities: ['image', 'image-diffusion'] };
+  let state = { revision: 0, models: [diffusion, fixture('encoder', 'media-encoder', 'b'), fixture('vae', 'media-vae', 'c')] };
+  const catalog = createMediaModelCatalogApplication({ authorize: async () => true, now: () => '2026-12-31T00:00:00Z',
+    files: { inspect() {}, copyVerified() {}, removeOwned() {} }, store: {
+      read: async () => structuredClone(state), save: async (models, revision) => { state = { models, revision: revision + 1 }; },
+    } });
+  const components = { encoderIds: ['encoder'], vaeId: 'vae', clipType: 'stable_diffusion' };
+  await assert.rejects(catalog.setImageComponents('diffusion', { ...components, vaeId: 'encoder' }));
+  await assert.rejects(catalog.setImageComponents('diffusion', { ...components, clipType: 'flux' }));
+  await catalog.setImageComponents('diffusion', components);
+  assert.deepEqual(state.models[0].imageComponents, components);
+});
+
 test('明示モデルの選択は無関係なモデルを検証しない', async () => {
   const models = curatedMediaModels().slice(0, 2).map((model, index) => ({ ...model,
     locations: [{ ref: 'fixture-' + index, owned: false }] }));

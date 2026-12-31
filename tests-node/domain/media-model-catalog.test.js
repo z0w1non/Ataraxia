@@ -56,7 +56,9 @@ test('静的なテンソル構造から用途候補を推定し曖昧な構造�
   for (const [names, expected] of [
     [['x.lora_A.weight', 'x.lora_B.weight'], 'lora'],
     [['input_hint_block.0.weight', 'zero_convs.0.weight'], 'controlnet'],
-    [['model.diffusion_model.input_blocks.0.weight', 'model.diffusion_model.attn.weight'], 'image'],
+    [['model.diffusion_model.input_blocks.0.weight', 'model.diffusion_model.attn.weight'], 'image-diffusion'],
+    [['model.diffusion_model.input_blocks.0.weight', 'model.diffusion_model.attn.weight',
+      'cond_stage_model.transformer.weight', 'first_stage_model.encoder.weight'], 'image-checkpoint'],
     [['model.diffusion_model.input_blocks.0.weight', 'model.diffusion_model.temporal.weight'], 'video'],
     [['image_encoder.patch_embed.weight', 'mask_decoder.weight'], 'segmentation'],
     [['rrdb.0.weight', 'conv_up.weight'], 'upscale'],

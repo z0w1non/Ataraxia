@@ -1,3 +1,5 @@
+import { resolveCatalogStorageKind } from './model-storage-layout.js';
+
 const idPattern = /^[a-z][a-z0-9-]{0,63}$/u;
 const token = value => typeof value === 'string' && idPattern.test(value);
 const bytes = value => Number.isSafeInteger(value) && value >= 0;
@@ -6,6 +8,18 @@ const optionalText = value => value == null || (typeof value === 'string' && val
   && !/[\x00-\x1f\x7f]/u.test(value));
 const optionalBytes = value => value == null || bytes(value);
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+export function validateImageComponents(value) {
+  if (!value || !Array.isArray(value.encoderIds) || ![1, 2].includes(value.encoderIds.length)
+      || !value.encoderIds.every(token) || new Set(value.encoderIds).size !== value.encoderIds.length || !token(value.vaeId)
+      || !(value.encoderIds.length === 1 ? ['stable_diffusion'] : ['sdxl', 'sd3', 'flux']).includes(value.clipType)) {
+    throw new TypeError('Invalid image diffusion components.');
+  }
+  return { encoderIds: [...value.encoderIds], vaeId: value.vaeId, clipType: value.clipType };
+}
+export function isImageModelReady(model) {
+  return Boolean(model?.capabilities?.includes('image')
+    && (!model.capabilities.includes('image-diffusion') || model.imageComponents));
+}
 function validMeasurement(value) {
   return value && token(value.benchmark_id) && hash(value.environment_sha256) && hash(value.settings_sha256)
     && token(value.capability) && Number.isFinite(value.duration_ms) && value.duration_ms > 0
@@ -24,6 +38,17 @@ export function mediaModelMemoryRequirements(model) {
     vram_bytes: model.vram_bytes ?? estimate, memory_estimated: model.ram_bytes == null || model.vram_bytes == null };
 }
 const list = value => Array.isArray(value) && value.length > 0 && value.every(token) && new Set(value).size === value.length;
+const registrationCapabilities = Object.freeze({
+  image: ['image'], 'image-diffusion': ['image', 'image-diffusion'], 'video-checkpoint': ['video-checkpoint'],
+  lora: ['image-lora'], 'video-lora': ['video-lora'], controlnet: ['image-controlnet'], upscale: ['image-upscale'],
+  detector: ['image-face-detailer'], 'background-removal': ['background-removal'],
+  'media-encoder': ['media-encoder'], 'media-vae': ['media-vae'],
+  'wan-high': ['wan-high'], 'wan-low': ['wan-low'], 'wan-encoder': ['media-encoder', 'wan-encoder'], 'wan-vae': ['media-vae', 'wan-vae'],
+});
+export function catalogRegistrationCapabilities(kind) {
+  if (!Object.hasOwn(registrationCapabilities, kind)) throw new TypeError('Invalid media model kind.');
+  return [...registrationCapabilities[kind]];
+}
 export const mediaSelectionModes = Object.freeze(['fastest', 'speed', 'balanced', 'quality', 'highest', 'custom']);
 
 export function validateMediaModel(model) {
@@ -38,9 +63,12 @@ export function validateMediaModel(model) {
       || new Set(model.locations.map(item => item.ref)).size !== model.locations.length
       || (model.last_used !== undefined && (typeof model.last_used !== 'string'
         || !Number.isFinite(Date.parse(model.last_used))))) throw new TypeError('Invalid media model.');
+  if (model.imageComponents !== undefined) {
+    if (!model.capabilities.includes('image-diffusion')) throw new TypeError('Unexpected image components.');
+    validateImageComponents(model.imageComponents);
+  }
   return structuredClone(model);
 }
-
 // 明示指定が不適合の場合は別モデルへ黙って切り替えない。
 export function selectMediaModel(models, request) {
   if (!Array.isArray(models) || !request || !mediaSelectionModes.includes(request.mode)
@@ -51,6 +79,7 @@ export function selectMediaModel(models, request) {
   const catalog = models.map(validateMediaModel);
   if (new Set(catalog.map(model => model.id)).size !== catalog.length) throw new TypeError('Duplicate model ID.');
   const candidates = catalog.filter(model => model.capabilities.includes(request.capability)
+    && (request.capability !== 'image' || isImageModelReady(model))
     && model.platforms.includes(request.platform) && request.backends.includes(model.backend)
     && mediaModelMemoryRequirements(model).ram_bytes <= request.ram_bytes
     && mediaModelMemoryRequirements(model).vram_bytes <= request.vram_bytes);
@@ -98,10 +127,17 @@ export function registerMediaModel(models, candidate) {
   if (sameId && sameId.sha256 !== validated.sha256) throw new Error('Model ID is already assigned.');
   if (sameId && sameHash && sameId.id !== sameHash.id) throw new Error('Conflicting model identity.');
   if (sameHash) {
+    const sameCapabilities = JSON.stringify(sameHash.capabilities) === JSON.stringify(validated.capabilities);
+    let sameStructure = sameCapabilities;
+    if (!sameCapabilities) {
+      try { sameStructure = resolveCatalogStorageKind(sameHash.capabilities) === resolveCatalogStorageKind(validated.capabilities); }
+      catch { sameStructure = false; }
+    }
     if (sameHash.backend !== validated.backend || (sameHash.version && validated.version && sameHash.version !== validated.version)
-        || sameHash.bytes !== validated.bytes || JSON.stringify(sameHash.capabilities) !== JSON.stringify(validated.capabilities)) {
+        || sameHash.bytes !== validated.bytes || !sameStructure) {
       throw new Error('Conflicting model metadata.');
     }
+    sameHash.capabilities = [...new Set([...sameHash.capabilities, ...validated.capabilities])];
     const refs = new Set(sameHash.locations.map(item => item.ref));
     sameHash.locations.push(...validated.locations.filter(item => !refs.has(item.ref)));
     return { models: catalog, id: sameHash.id, duplicate: true };

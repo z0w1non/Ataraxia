@@ -400,11 +400,15 @@ async function splitTextByTokenCount(text, config, countTokens) {
 }
 
 export function createRoleExecutionApplication({ resolveSystemPrompt, sendCompletion, countTokens, monotonicNow,
-  validateOutput = () => {}, resolveCoreGenerationConfig = resolveConfiguredCoreGeneration, onCoreParameterResolution = () => {} } = {}) {
+  validateOutput = () => {}, resolveCoreGenerationConfig = resolveConfiguredCoreGeneration, onCoreParameterResolution = () => {},
+  answerReviewBatchSize = 1 } = {}) {
   if (typeof resolveSystemPrompt !== 'function') throw new TypeError('Role execution requires resolveSystemPrompt.');
   if (typeof sendCompletion !== 'function') throw new TypeError('Role execution requires sendCompletion.');
   if (countTokens !== undefined && typeof countTokens !== 'function') throw new TypeError('Role execution countTokens must be a function.');
   if (typeof validateOutput !== 'function') throw new TypeError('Role execution validateOutput must be a function.');
+  if (!Number.isSafeInteger(answerReviewBatchSize) || answerReviewBatchSize < 1 || answerReviewBatchSize > 4) {
+    throw new RangeError('Invalid answer review batch size.');
+  }
   if (typeof resolveCoreGenerationConfig !== 'function' || typeof onCoreParameterResolution !== 'function') {
     throw new TypeError('Core parameter resolution ports must be functions.');
   }
@@ -1524,7 +1528,7 @@ export function createRoleExecutionApplication({ resolveSystemPrompt, sendComple
         if (qualityPlan) {
           reviewingAnswer = true;
           const response_text = await reviewAndRepairAnswer({ executeRole, answer: result.response_text, initialSegments: roleplaySegments,
-            roleplayFormat,
+            roleplayFormat, reviewBatchSize: answerReviewBatchSize,
             request: qualityRequest, plan: qualityPlan, config, conversationMessages, evidence: qualityEvidence,
             modelBudget, signal, onPromptInspectionEvent, onValidationRejection, onModelRetry, onModelTiming, onContextUsage, onAnswerQuality });
           result = { ...result, response_text };

@@ -9,6 +9,7 @@ import { connectMediaDirectoryEditor } from './media-directory-editor.js';
 import { connectMediaSearchDirectories } from './media-search-directories-ui.js';
 import { connectDisplaySettingsPreview } from './display-settings-preview.js';
 import { connectWorkspaceMediaSettings } from './workspace-media-settings.js';
+import { readConversationMediaSettings } from './conversation-media-settings-ui.js';
 import { createModelAvailabilityMonitor, createModelUnavailableNotice } from './model-availability-monitor.js';
 import { connectSpeechGeneration } from './speech-generation-ui.js';
 import { connectAudioMixing } from './audio-mixing-ui.js';
@@ -7613,6 +7614,7 @@ conversationForm.addEventListener('submit', async (event) => {
       workflowOperation.id,
       retry ? { entryIndex: retry.entryIndex, requestId: retry.requestId, expectedBody: retry.expectedBody } : undefined,
       requestParameters,
+      readConversationMediaSettings(document, { readWanA14b: disposeVideoGeneration.readWanA14b }),
     );
     if (result.workflow_failure) throw Object.assign(new Error('Workflow failed.'), { workflowFailure: result.workflow_failure });
     while (result.pause_reason === 'waiting' && result.state?.clarification?.status === 'waiting') {
@@ -8536,6 +8538,7 @@ window.addEventListener('pagehide', mediaModelAcquisitionUi.dispose, { once: tru
 window.addEventListener('pagehide', textModelUi.dispose, { once: true });
 window.addEventListener('pagehide', mediaCatalogUi.dispose, { once: true });
 const generatedImagesUi = connectGeneratedImages({ document, api: window.ataraxia.generatedImages, models: window.ataraxia.mediaModels,
+  getCommonPrompts: async kind => (await window.ataraxia.configuration.get()).media_common_prompts?.[kind] ?? {},
   onRevoke: () => mediaGalleryUi.invalidate(),
   getOriginSession: scopedContext,
   attachToConversation: async imageId => {
@@ -8590,6 +8593,7 @@ const disposeMediaComposition = connectMediaComposition({ document, api: window.
   getOriginSession: scopedContext, format: key => formatUiTranslation(localeData.targetLocale, key) });
 window.addEventListener('pagehide', disposeMediaComposition, { once: true });
 const disposeVideoGeneration = connectVideoGeneration({ document, api: window.ataraxia.videoGeneration,
+  getCommonPrompts: async kind => (await window.ataraxia.configuration.get()).media_common_prompts?.[kind] ?? {},
   listModels: window.ataraxia.mediaModels.list,
   getOriginSession: scopedContext, format: key => formatUiTranslation(localeData.targetLocale, key) });
 window.addEventListener('pagehide', disposeVideoGeneration, { once: true });

@@ -2,20 +2,19 @@
 export const modelStorageSegments = Object.freeze(Object.fromEntries(Object.entries({
   main: ['llm', 'checkpoints'], projector: ['llm', 'projectors'], 'llm-lora': ['llm', 'loras'],
   embedding: ['embedding'], transcription: ['transcription'],
-  'image-checkpoint': ['image', 'checkpoints'], 'image-diffusion': ['image', 'diffusion-models'],
-  'image-lora': ['image', 'loras'], controlnet: ['image', 'controlnet'], detector: ['image', 'detectors'],
-  upscale: ['image', 'upscale'], 'background-removal': ['image', 'background-removal'],
-  'video-checkpoint': ['video', 'checkpoints'], 'video-diffusion': ['video', 'diffusion-models'],
-  'video-lora': ['video', 'loras'], encoder: ['shared', 'text-encoders'], vae: ['shared', 'vae'],
+  checkpoint: ['media', 'checkpoints'], diffusion: ['media', 'diffusion-models'],
+  'media-lora': ['media', 'loras'], controlnet: ['media', 'controlnet'], detector: ['media', 'detectors'],
+  upscale: ['media', 'upscale'], 'background-removal': ['media', 'background-removal'],
+  encoder: ['media', 'text-encoders'], vae: ['media', 'vae'],
 }).map(([key, segments]) => [key, Object.freeze(segments)])));
 
 export const mediaAssetStorageKinds = Object.freeze({
-  'wan22-ti2v-5b': 'video-diffusion', 'wan22-umt5-fp8': 'encoder', 'wan22-vae': 'vae',
-  'sdxl-base-1': 'image-checkpoint', 'ltxv-2b-098-fp8': 'video-checkpoint',
-  't5xxl-fp16': 'encoder', 'ltx-23-distilled-fp8': 'video-checkpoint', 'gemma-3-12b-fp4': 'encoder',
+  'wan22-ti2v-5b': 'diffusion', 'wan22-umt5-fp8': 'encoder', 'wan22-vae': 'vae',
+  'sdxl-base-1': 'checkpoint', 'ltxv-2b-098-fp8': 'checkpoint',
+  't5xxl-fp16': 'encoder', 'ltx-23-distilled-fp8': 'checkpoint', 'gemma-3-12b-fp4': 'encoder',
   birefnet: 'background-removal', 'controlnet-openpose-sdxl': 'controlnet',
   'realesrgan-x4plus': 'upscale', 'anime-face-detector': 'detector', 'face-yolov8m': 'detector',
-  'pixel-art-xl': 'image-lora', 'kobold-whisper-small-q5': 'transcription', 'nomic-embed-text-v15-q8': 'embedding',
+  'pixel-art-xl': 'media-lora', 'kobold-whisper-small-q5': 'transcription', 'nomic-embed-text-v15-q8': 'embedding',
 });
 
 export function resolveModelStoragePath(root, kind, pathApi) {
@@ -35,14 +34,17 @@ export function resolveCatalogModelPath(root, kind, pathApi) {
 }
 
 export const catalogStorageKinds = Object.freeze([
-  'image-checkpoint', 'image-lora', 'controlnet', 'detector', 'upscale', 'video-lora', 'video-diffusion', 'encoder', 'vae',
+  'checkpoint', 'diffusion', 'media-lora', 'controlnet', 'detector', 'upscale', 'background-removal', 'encoder', 'vae',
 ]);
 
 export function resolveCatalogStorageKind(capabilities) {
-  const mapping = { image: 'image-checkpoint', 'image-lora': 'image-lora', 'video-lora': 'video-lora',
+  const mapping = { image: 'checkpoint', 'image-diffusion': 'diffusion', 'video-checkpoint': 'checkpoint',
+    'image-lora': 'media-lora', 'video-lora': 'media-lora',
     'image-controlnet': 'controlnet', 'image-face-detailer': 'detector', 'image-upscale': 'upscale',
-    'wan-high': 'video-diffusion', 'wan-low': 'video-diffusion', 'wan-encoder': 'encoder', 'wan-vae': 'vae' };
-  const kinds = [...new Set((capabilities ?? []).map(value => mapping[value]).filter(Boolean))];
+    'background-removal': 'background-removal', 'wan-high': 'diffusion', 'wan-low': 'diffusion',
+    'wan-encoder': 'encoder', 'wan-vae': 'vae', 'media-encoder': 'encoder', 'media-vae': 'vae' };
+  const kinds = [...new Set((capabilities ?? []).filter(value => value !== 'image' || !capabilities.includes('image-diffusion'))
+    .map(value => mapping[value]).filter(Boolean))];
   if (kinds.length !== 1) throw new TypeError('A single supported media model kind is required.');
   return kinds[0];
 }

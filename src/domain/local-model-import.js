@@ -4,19 +4,34 @@ import { resolveModelStoragePath } from './model-storage-layout.js';
 export const localModelKinds = Object.freeze({
   main: ['.gguf'], projector: ['.gguf'], 'llm-lora': ['.gguf'],
   embedding: ['.gguf'], transcription: ['.gguf', '.bin'],
-  'image-checkpoint': ['.safetensors'], 'image-diffusion': ['.safetensors'],
-  'image-lora': ['.safetensors'], controlnet: ['.safetensors'], detector: ['.safetensors'],
+  checkpoint: ['.safetensors'], diffusion: ['.safetensors'],
+  'media-lora': ['.safetensors'], controlnet: ['.safetensors'], detector: ['.safetensors'],
   upscale: ['.safetensors'], 'background-removal': ['.safetensors'],
-  'video-checkpoint': ['.safetensors'], 'video-diffusion': ['.safetensors'],
-  'video-lora': ['.safetensors'], encoder: ['.safetensors'], vae: ['.safetensors'],
+  encoder: ['.safetensors'], vae: ['.safetensors'],
 });
 
 export const localModelExtensions = Object.freeze([...new Set(Object.values(localModelKinds).flat())]);
 
-export const localCatalogCapabilities = Object.freeze({
-  'image-checkpoint': 'image', 'image-lora': 'image-lora', 'video-lora': 'video-lora',
-  controlnet: 'image-controlnet', detector: 'image-face-detailer', upscale: 'image-upscale',
+export const localModelPurposes = Object.freeze({
+  checkpoint: ['image', 'video-checkpoint'],
+  diffusion: ['image-diffusion', 'wan-high', 'wan-low'],
+  'media-lora': ['image-lora', 'video-lora'],
+  encoder: ['media-encoder', 'wan-encoder'], vae: ['media-vae', 'wan-vae'],
 });
+export const localCatalogCapabilities = Object.freeze({
+  controlnet: 'image-controlnet', detector: 'image-face-detailer', upscale: 'image-upscale',
+  'background-removal': 'background-removal', encoder: 'media-encoder', vae: 'media-vae',
+});
+export function localModelCapabilities(kind, purpose) {
+  if (Object.hasOwn(localModelPurposes, kind)) {
+    if (!localModelPurposes[kind].includes(purpose)) throw new TypeError('Invalid model purpose.');
+    if (purpose === 'image-diffusion') return ['image', 'image-diffusion'];
+    if (purpose === 'wan-encoder') return ['media-encoder', 'wan-encoder'];
+    if (purpose === 'wan-vae') return ['media-vae', 'wan-vae'];
+    return [purpose];
+  }
+  return localCatalogCapabilities[kind] ? [localCatalogCapabilities[kind]] : [];
+}
 
 export function resolveLocalModelDestination(root, kind, name, pathApi) {
   if (!Object.hasOwn(localModelKinds, kind) || typeof name !== 'string'

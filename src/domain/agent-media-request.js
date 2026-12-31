@@ -24,7 +24,8 @@ export const agentMediaCatalog = Object.freeze({
     optional: { method: 'birefnet', color: '#rrggbb', tolerance: '0..100 when method omitted' } },
   image: {
     required: { modelId: 'sdxl-base-1', prompt: 'description', negative: '', width: 768, height: 768, steps: 20, cfg: 6, seed: 1 },
-    optional: { count: '1..4', priority: '-100..100', seriesDenoise: '0..1 for count > 1',
+    optional: { promptPolicy: 'optional {positive|negative: {mode: auto|replace|off, text: replacement only, reason: explicit user request only}}',
+      count: '1..4', priority: '-100..100', seriesDenoise: '0..1 for count > 1',
       parentId: 'existing image UUID', edit: { mode: 'reference | region | outpaint', denoise: '0..1',
         region: { x: 'integer', y: 'integer', width: 'integer', height: 'integer' },
         padding: { left: 'integer', top: 'integer', right: 'integer', bottom: 'integer' } },
@@ -39,7 +40,8 @@ export const agentMediaCatalog = Object.freeze({
   video: {
     required: { modelId: 'wan22-ti2v-5b', prompt: 'description', negative: videoGenerationNegative('wan22-ti2v-5b'),
       ...videoGenerationPreset('wan22-ti2v-5b'), seed: 123 },
-    optional: { image: 'image checkpoint {kind,id,sha256}',
+    optional: { promptPolicy: 'optional {positive|negative: {mode: auto|replace|off, text: replacement only, reason: explicit user request only}}',
+      image: 'image checkpoint {kind,id,sha256}',
       endImage: 'image checkpoint (LTX only)', continueVideo: 'video checkpoint', loras: 'ordered video LoRAs [{id,strength}]',
       transform: { source: 'video checkpoint', start: 'seconds', strength: '0.1..0.95' },
       lipSync: { audio: 'audio checkpoint; requires image, steps 8 and cfg 1' } },
@@ -63,7 +65,7 @@ export const agentMediaCatalog = Object.freeze({
   }
 });
 
-const allowedImage = ['modelId', 'prompt', 'negative', 'width', 'height', 'steps', 'cfg', 'seed', 'parentId',
+const allowedImage = ['modelId', 'prompt', 'negative', 'promptPolicy', 'width', 'height', 'steps', 'cfg', 'seed', 'parentId',
   'count', 'priority', 'seriesDenoise', 'edit', 'loras', 'control', 'detailer', 'workflowId', 'workflowVersion', 'postprocess'];
 
 export function validateAgentMediaRequest(input, { validateImage } = {}) {
@@ -92,7 +94,7 @@ export function validateAgentMediaRequest(input, { validateImage } = {}) {
     // 実素材の寸法と尺は実行時に照合する。ここでは編集条件自体の範囲を検査する。
     const edit = settings.edit ?? {};
     const duration = edit.end ?? (Array.isArray(edit.ranges) && edit.ranges.length
-      ? Math.max(...edit.ranges.map(range => range.end)) : Math.min(86400, (edit.start ?? 0) + 60));
+      ? Math.max(...edit.ranges.map(range => range.end)) : Math.min(86400, (edit.start ?? 0) + 60 * Math.min(1, Number.isFinite(edit.speed) && edit.speed > 0 ? edit.speed : 1)));
     const width = edit.fps === undefined ? Math.max(1920, (edit.crop?.x ?? 0) + (edit.crop?.width ?? 0)) : 1920;
     const height = edit.fps === undefined ? Math.max(1080, (edit.crop?.y ?? 0) + (edit.crop?.height ?? 0)) : 1080;
     validateVideoEdit(settings.edit, { duration, width, height, fps: 1 });

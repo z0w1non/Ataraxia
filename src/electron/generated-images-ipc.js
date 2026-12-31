@@ -6,6 +6,7 @@ import { validateBackgroundRemoval } from '../domain/image-background-removal.js
 import { validateImagePostprocessing } from '../domain/image-postprocessing.js';
 import { validateMediaOriginSession } from '../domain/media-checkpoint.js';
 import { compareImageLineage } from '../application/image-lineage-comparison.js';
+import { validatePromptPolicy } from '../domain/common-media-prompts.js';
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const modelPattern = /^[a-z][a-z0-9-]{0,63}$/u;
@@ -36,7 +37,8 @@ export function validateGeneratedImageRequest(input) {
   const originSession = validateMediaOriginSession(input.originSession);
   const sampling = input.sampling === undefined ? undefined : validateSampling(input.sampling);
   if (edit && !input.parentId) throw new TypeError('A reference image is required.');
-  return { modelId: input.modelId, prompt: input.prompt, negative: input.negative ?? '',
+  const promptPolicy = validatePromptPolicy(input.promptPolicy);
+  return { modelId: input.modelId, prompt: input.prompt, negative: input.negative ?? '', ...(promptPolicy ? { promptPolicy } : {}),
     width: input.width, height: input.height, steps: input.steps, cfg: input.cfg, seed: input.seed,
     parentId: input.parentId ?? null, ...(originSession ? { originSession } : {}), ...(input.count ? { count: input.count } : {}),
     ...(input.priority !== undefined ? { priority: input.priority } : {}),

@@ -95,6 +95,8 @@ export function createConfigurationSettings({ initial, defaults, save, readCurre
         : expected === null ? value === null
         : typeof expected === 'number' ? Number.isFinite(value) && (hasModelRule || !Number.isInteger(expected) || Number.isSafeInteger(value))
           : typeof expected === typeof value;
+      if (path.startsWith('media_common_prompts.') && (typeof value !== 'string' || value.length > 2000
+          || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(value))) throw new TypeError('Invalid common media prompt.');
       if (!valid || (typeof value === 'number' && value < 0 && !hasModelRule && !(path === 'json_retry_limit' && value === -1))
           || (['context_compression.trigger_tokens', 'context_compression.target_tokens',
             'workflow_budget.max_model_calls', 'workflow_budget.max_generated_tokens', 'workflow_budget.max_elapsed_ms',
