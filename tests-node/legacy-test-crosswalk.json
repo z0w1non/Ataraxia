@@ -94,14 +94,6 @@
         },
         {
           "path": "tests-node/application/model-settings-application.test.js",
-          "title": "legacy server settings receive profile defaults and survive a save as the normalized profile"
-        },
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "active connection profile changes are mirrored into the legacy server fallback in config.json"
-        },
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
           "title": "rejects invalid profile mutations without saving and keeps prior profile values"
         },
         {
@@ -116,14 +108,6 @@
       "legacy_title": "Local connection diagnostics verify loopback models through the injected OpenAI models endpoint",
       "audit_state": "covered",
       "test_refs": [
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "tests only the selected profile through the injected diagnostic port without saving settings"
-        },
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "rejects unknown connection test profile and preserves settings when diagnosis fails"
-        },
         {
           "path": "tests-node/platform/local-model-diagnostic-adapter.test.js",
           "title": "checks local model availability and tokenizer contract with bounded requests"
@@ -1299,7 +1283,7 @@
       "test_refs": [
         {
           "path": "tests-node/domain/conversation-context.test.js",
-          "title": "selects visible historical turns, omits the current request, and suppresses excluded-only Reporter candidates"
+          "title": "uses the selected saved conversation and excludes reports belonging to hidden requests"
         }
       ]
     },
@@ -1309,10 +1293,6 @@
       "legacy_title": "Conversation context filtering reaches the captured completion request",
       "audit_state": "covered",
       "test_refs": [
-        {
-          "path": "tests-node/domain/conversation-context.test.js",
-          "title": "selects visible historical turns, omits the current request, and suppresses excluded-only Reporter candidates"
-        },
         {
           "path": "tests-node/application/role-execution-application.test.js",
           "title": "conversation context filtering excludes hidden entries from the captured Completion payload"
@@ -3013,10 +2993,6 @@
         {
           "path": "tests-node/domain/model-parameter-presets.test.js",
           "title": "initializes built-ins and preserves valid user overrides without changing the source catalog"
-        },
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "model selection never reads adjacent sidecar parameters over the shared request settings"
         }
       ]
     },
@@ -3026,10 +3002,6 @@
       "legacy_title": "KoboldCpp launch configuration loads selected transcription and embedding models from the model directory",
       "audit_state": "covered",
       "test_refs": [
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "selects transcription and embedding companion models in the shared model directory"
-        },
         {
           "path": "tests-node/domain/koboldcpp-launch.test.js",
           "title": "KoboldCpp launch plan keeps model paths as single arguments and maps settings"
@@ -3065,10 +3037,6 @@
         {
           "path": "tests-node/platform/model-file-system-adapter.test.js",
           "title": "model inventory skips a real directory symlink or junction without traversing it"
-        },
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "lists bounded regular model files from the configured directory through an injected port"
         }
       ]
     },
@@ -3078,10 +3046,6 @@
       "legacy_title": "Companion model selectors localize configure and persist only local relative model paths",
       "audit_state": "covered",
       "test_refs": [
-        {
-          "path": "tests-node/application/model-settings-application.test.js",
-          "title": "selects transcription and embedding companion models in the shared model directory"
-        },
         {
           "path": "tests-node/electron/project-ipc.test.js",
           "title": "routes installed KoboldCpp model inventory through trusted IPC and cleans up the handler"
@@ -3094,10 +3058,6 @@
       "legacy_title": "Model parameter presets migrate and support isolated CRUD and switching",
       "audit_state": "covered",
       "test_refs": [
-        {
-          "path": "tests-node/domain/model-parameter-presets.test.js",
-          "title": "migrates legacy shared parameters into a personal preset instead of replacing them with a built-in"
-        },
         {
           "path": "tests-node/domain/model-parameter-presets.test.js",
           "title": "creates, renames, selects, saves, and deletes user presets while protecting built-ins"
@@ -3769,10 +3729,6 @@
           "title": "validates existing conversation entries and stable parent ancestry"
         },
         {
-          "path": "tests-node/conversation/conversation-model.test.js",
-          "title": "migrates versionless conversations and rejects unsupported versions or malformed entry collections"
-        },
-        {
           "path": "tests-node/conversation/conversation-store.test.js",
           "title": "rejects malformed persisted conversations without overwriting them"
         }
@@ -3884,10 +3840,6 @@
           "title": "validates existing conversation entries and stable parent ancestry"
         },
         {
-          "path": "tests-node/conversation/conversation-model.test.js",
-          "title": "assigns IDs to legacy entries in the retained branch prefix without changing the source"
-        },
-        {
           "path": "tests-node/conversation/conversation-store.test.js",
           "title": "rejects malformed persisted conversations without overwriting them"
         }
@@ -3922,10 +3874,6 @@
         {
           "path": "tests-node/conversation/conversation-model.test.js",
           "title": "creates an immutable conversation branch through the selected user request"
-        },
-        {
-          "path": "tests-node/conversation/conversation-model.test.js",
-          "title": "assigns IDs to legacy entries in the retained branch prefix without changing the source"
         },
         {
           "path": "tests-node/domain/conversation-export.test.js",
@@ -4762,10 +4710,6 @@
         {
           "path": "tests-node/domain/workflow-diagnosis.test.js",
           "title": "summarizes only the latest Node workflow run and omits request or error message text"
-        },
-        {
-          "path": "tests-node/application/workflow-diagnosis-reader.test.js",
-          "title": "falls back to the next legacy log when the current log has no workflow events"
         }
       ]
     },
@@ -5462,18 +5406,6 @@
         {
           "path": "tests-node/domain/media-attachments.test.js",
           "title": "validates bounded image and audio workspace media by safe path, extension, MIME, bytes, and signature"
-        },
-        {
-          "path": "tests-node/platform/workspace-media-file-port.test.js",
-          "title": "旧タスクのメディア収集は除外ディレクトリ・リンク・サイズ上限を適用する"
-        },
-        {
-          "path": "tests-node/platform/workspace-media-file-port.test.js",
-          "title": "旧タスクのメディア収集は設定された拡張子以外を読み込まない"
-        },
-        {
-          "path": "tests-node/application/workflow-execution-application.test.js",
-          "title": "旧タスクだけはメディアを収集し、明示的な空選択では収集しない"
         },
         {
           "path": "tests-node/platform/node-file-system-adapter.test.js",
@@ -6714,7 +6646,7 @@
       "test_refs": [
         {
           "path": "tests-node/test-infrastructure/documentation-contracts.test.js",
-          "title": "仕様書はワークフローとロール結果の受け入れ済み動作を定義する"
+          "title": "仕様書はワークフローとロール結果の要求に対応する実装を説明する"
         }
       ]
     },

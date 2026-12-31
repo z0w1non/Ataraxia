@@ -123,9 +123,11 @@ export function createKoboldCppProcessApplication({ getInstallation, ensureInsta
           if (request.controller.signal.aborted) return await cancelStartup();
           const plan = createLaunchPlan({ settings, executablePath: installation.executablePath, pathApi });
           if (inspectModelFile && plan.args?.[0] === '--model') {
-            const model = await inspectModelFile(plan.args[1]);
-            if (!model?.isFile || model.isSymbolicLink) {
-              throw Object.assign(new Error('The configured model file is missing or unavailable.'), { code: 'MODEL_FILE_MISSING' });
+            for (const file of [plan.args[1], ...(plan.auxiliaryFiles ?? [])]) {
+              const model = await inspectModelFile(file);
+              if (!model?.isFile || model.isSymbolicLink) {
+                throw Object.assign(new Error('The configured model file is missing or unavailable.'), { code: 'MODEL_FILE_MISSING' });
+              }
             }
           }
           if (request.controller.signal.aborted) return await cancelStartup();

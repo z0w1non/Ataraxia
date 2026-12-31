@@ -62,10 +62,31 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
       return { frames: guide, sha256: source.sha256 };
     },
     async withBackend(settings, action, { signal } = {}) {
+      const a14 = settings.modelId === 'wan22-a14b' ? settings.wanA14b : null;
       const wan = settings.modelId === 'wan22-ti2v-5b';
-      const ids = wan ? ['wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae']
+      const ids = a14 ? [] : wan ? ['wan22-ti2v-5b', 'wan22-umt5-fp8', 'wan22-vae']
         : settings.lipSync ? ['ltx-23-distilled-fp8', 'gemma-3-12b-fp4'] : ['ltxv-2b-098-fp8', 't5xxl-fp16'];
       const descriptors = ids.map(resolveMediaModelAsset);
+      const a14Assets = [];
+      async function catalogAsset(id, capability) {
+        signal?.throwIfAborted();
+        if (!catalog?.select) throw new Error('Verified video model catalog is required.');
+        const result = await catalog.select({ mode: 'custom', modelId: id, capability, platform: 'win32',
+          backends: ['comfyui-nvidia'], ram_bytes: Number.MAX_SAFE_INTEGER, vram_bytes: Number.MAX_SAFE_INTEGER });
+        if (!result.model?.locations?.[0]?.ref || result.requiresAcquisition) throw new Error('A verified video asset is required.');
+        a14Assets.push(result.model);
+        return result.model;
+      }
+      let a14Main, a14Pairs = [];
+      if (a14) {
+        a14Main = [];
+        for (const [id, capability, kind] of [[a14.highId, 'wan-high', 'diffusion_model'], [a14.lowId, 'wan-low', 'diffusion_model'],
+          [a14.encoderId, 'wan-encoder', 'text_encoder'], [a14.vaeId, 'wan-vae', 'vae']]) {
+          a14Main.push({ asset: await catalogAsset(id, capability), kind });
+        }
+        for (const pair of a14.pairs) a14Pairs.push({ high: await catalogAsset(pair.highId, 'video-lora'),
+          low: await catalogAsset(pair.lowId, 'video-lora'), highStrength: pair.highStrength, lowStrength: pair.lowStrength });
+      }
       const loraAssets = [];
       for (const selection of settings.loras ?? []) {
         signal?.throwIfAborted();
@@ -84,9 +105,9 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
       }
       // ガイドの画像バッチと VAE 入力用の余裕を容量確認に加える。
       const guideBytes = settings.videoGuide ? settings.width * settings.height * settings.frames * 3 * 4 * 2 : 0;
-      const modelBytes = [...descriptors, ...loraAssets].reduce((n, item) => n + item.bytes, 0);
-      const requirements = { ram_bytes: (settings.lipSync ? 40 : 24) * 1024 ** 3 + guideBytes + loraAssets.reduce((n, item) => n + item.ram_bytes, 0),
-        vram_bytes: 8 * 1024 ** 3 + guideBytes + loraAssets.reduce((n, item) => n + item.vram_bytes, 0),
+      const modelBytes = [...descriptors, ...loraAssets, ...a14Assets].reduce((n, item) => n + item.bytes, 0);
+      const requirements = { ram_bytes: (a14 ? 48 : settings.lipSync ? 40 : 24) * 1024 ** 3 + guideBytes + [...loraAssets, ...a14Assets].reduce((n, item) => n + item.ram_bytes, 0),
+        vram_bytes: 8 * 1024 ** 3 + guideBytes + [...loraAssets, ...a14Assets].reduce((n, item) => n + item.vram_bytes, 0),
         storage_bytes: modelBytes + 2 * 1024 ** 3, temporary_bytes: 0 };
       const paths = { destination: directory, temporary: directory };
       const assess = () => checkCapacity({ phase: 'generation', paths, requirements }, { signal });
@@ -113,14 +134,29 @@ export function createManagedVideoGeneration({ directory, installer, backendMana
         const loras = [];
         for (const asset of loraAssets) loras.push({ id: asset.id, strength: asset.strength, sha256: asset.sha256,
           filename: await stage({ ...asset.locations[0], sha256: asset.sha256, bytes: asset.bytes, kind: 'lora' }, { signal }) });
+        let wanA14b, a14Model;
+        if (a14) {
+          const stageAsset = (asset, kind) => stage({ ...asset.locations[0], sha256: asset.sha256, bytes: asset.bytes, kind }, { signal });
+          const staged = [];
+          for (const { asset, kind } of a14Main) staged.push(await stageAsset(asset, kind));
+          const pairs = [];
+          for (const pair of a14Pairs) pairs.push({ high: await stageAsset(pair.high, 'lora'), low: await stageAsset(pair.low, 'lora'),
+            highStrength: pair.highStrength, lowStrength: pair.lowStrength });
+          wanA14b = { highModel: staged[0], lowModel: staged[1], textEncoder: staged[2], vae: staged[3], pairs,
+            mode: a14.mode, splitStep: a14.splitStep };
+          a14Model = { id: 'wan22-a14b', sha256: a14Main[0].asset.sha256, encoderSha256: a14Main[2].asset.sha256,
+            vaeSha256: a14Main[3].asset.sha256, lowModelSha256: a14Main[1].asset.sha256,
+            pairSha256: a14Pairs.map(pair => [pair.high.sha256, pair.low.sha256]) };
+        }
         lease = await backendManager.acquire(gpuId, { signal });
         const backend = createComfyImageHttpPort({ ensure: async () => lease.connection, verifyConnection: lease.verifyConnection });
         const result = await action({ backend, connection: lease.connection, checkpoint: names[0], textEncoder: names[1], loras,
           ...(wan ? { vae: names[2] } : {}),
-          model: { id: ids[0], version: descriptors[0].version, sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256,
+          ...(wanA14b ? { wanA14b } : {}),
+          model: a14Model ?? { id: ids[0], version: descriptors[0].version, sha256: descriptors[0].sha256, encoderSha256: descriptors[1].sha256,
             ...(wan ? { vaeSha256: descriptors[2].sha256 } : {}),
             ...(loras.length ? { loraSha256: loras.map(item => item.sha256) } : {}) } });
-        for (const asset of loraAssets) await catalog.markUsed(asset.id);
+        for (const asset of [...loraAssets, ...a14Assets]) await catalog.markUsed(asset.id);
         return result;
       } finally {
         try { if (lease) await lease.release(); }

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { assessUiOperationContracts, readUiOperationContractAudit, findUiOperationOverlapCandidates, collectUiSmokeGateChecks, collectFocusedUiSmokeChecks, collectInteractionTimingChecks, collectInteractionOperationChecks, findUnmappedUiSmokeGateCandidates } from '../../scripts/ui-operation-contracts.js';
 
 // 正本とGUIソースは同じテスト実行内で共有し、全体監査は専用検査で行う。
-const uiContractsSource = await readFile(new URL('../../docs/UI_OPERATION_CONTRACTS.json', import.meta.url), 'utf8');
+const uiContractsSource = await readFile(new URL('../contracts/ui-operation-contracts.json', import.meta.url), 'utf8');
 const guiMainSource = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
 
 const contract = () => ({ id: 'UIOP-001', surface: 'settings', task: '設定を保存する',
@@ -88,7 +88,7 @@ test('正本の監査では共有スモークの個別判定を必須にする',
 
 test('現行のUI操作契約は実在するテストとスモーク結果へ対応する', async () => {
   const read = (file) => readFile(new URL('../../' + file, import.meta.url), 'utf8');
-  const contracts = JSON.parse(await read('docs/UI_OPERATION_CONTRACTS.json'));
+  const contracts = JSON.parse(await read('tests-node/contracts/ui-operation-contracts.json'));
   const testFiles = new Set();
   for (const item of contracts) for (const file of item.tests) {
     assert.match(file, /^(?:electron|application)\/[\w.-]+\.test\.js$/u);

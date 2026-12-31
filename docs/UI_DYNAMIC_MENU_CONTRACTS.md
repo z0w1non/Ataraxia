@@ -5,7 +5,7 @@ DEV-281 のコード上の棚卸し。以下は表示条件と実行経路の対
 ## 権限の境界
 
 - [プロジェクト IPC](../src/electron/project-ipc.js) の `assertTrustedSender` はメインウィンドウの送信元、URL、トップフレームを照合する。各ハンドラーは対象識別子を Application に渡す。直接の利用者操作にエージェントの権限設定を流用しない。
-- [エージェント権限](../src/application/agent-permission-application.js) は要求、対象、ポリシー、確認の有効期限と失効を実行直前に検証する。[ワークスペース実行](../src/application/workspace-execution-application.js) は権限ポートが注入された場合にファイルやプロセス操作をこの境界に渡す。[Node 構成](../src/composition/node-agent-runtime.js) は注入するが、現行の [Electron 構成](../src/electron/main.js) は注入していない。Electron での当該強制接続は未実装。既存のコマンド許可リストなどの検証は別に存在する。メニューの表示やプロフィール選択は権限の付与を意味しない。
+- [エージェント権限](../src/application/agent-permission-application.js) は要求、対象、ポリシー、確認の有効期限と失効を実行直前に検証する。[ワークスペース実行](../src/application/workspace-execution-application.js) は権限ポートを通じて操作を検証する。[Node構成](../src/composition/node-agent-runtime.js) と [Electron構成](../src/electron/main.js) はともに権限ポートを注入する。メニューの表示やプロフィール選択は権限の付与を意味しない。
 - 会話変更は [会話 Application](../src/application/conversation-application.js) が実行中のセッションを拒否し、保存時に対象の識別子と期待本文をストアへ渡す。UI の状態が古い場合はエラーを表示し、会話の再読込を案内する。
 
 ## プロジェクトとセッション

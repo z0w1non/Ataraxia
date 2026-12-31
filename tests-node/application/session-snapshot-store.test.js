@@ -364,7 +364,8 @@ test('persists base and completed manifests with verified task, state, and works
     await assert.rejects(store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'completed',
       candidateId: completed.manifest.response_candidate_id }), { code: 'SNAPSHOT_CANDIDATE_MISMATCH' });
     candidateConversation.entries.push({ kind: 'assistant_report', body: 'older answer',
-      timestamp: '2026-12-06T10:02:00.000Z', entry_id: '00000000-0000-4000-8000-000000000002' });
+      timestamp: '2026-12-06T10:02:00.000Z', entry_id: '00000000-0000-4000-8000-000000000002',
+      parent_entry_id: '00000000-0000-4000-8000-000000000001' });
     await adapter.writeJsonAtomically(conversationPath, candidateConversation);
     const restoredCompleted = await store.restoreTurnSnapshot({
       sessionPath, queryEntryIndex: 0, stage: 'completed', candidateId: completed.manifest.response_candidate_id,
@@ -484,7 +485,7 @@ test('persists base and completed manifests with verified task, state, and works
   assert.equal(await lstat(directory).then(() => true, () => false), false);
 });
 
-test('restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path',
+test('rejects a legacy absolute Windows workspace path in a verified snapshot without changing the task',
   { skip: !shouldRunNodeLinkOperationCase() }, async () => {
   const ownerId = randomUUID().replaceAll('-', '');
   const tempRoot = await realpath(tmpdir());
@@ -519,7 +520,8 @@ test('restores a legacy absolute Windows workspace path from a verified snapshot
     const legacyManifest = { ...saved.manifest, task_sha256: legacyHash };
     await adapter.writeJsonAtomically(saved.manifest_path, legacyManifest);
 
-    await store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'base' });
+    await assert.rejects(store.restoreTurnSnapshot({ sessionPath, queryEntryIndex: 0, stage: 'base' }),
+      { code: 'SNAPSHOT_TASK_INVALID' });
 
     assert.equal((await adapter.readJson(taskPath)).working_directory, 'workspace');
   } finally {

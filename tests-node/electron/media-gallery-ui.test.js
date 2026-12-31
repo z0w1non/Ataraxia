@@ -78,8 +78,8 @@ test('統合一覧はメディアを検索・絞り込み・お気に入り・�
   const audio = [{ id: 'audio1', created: '2026-01-03', metadata: { kind: 'music', label: 'Song', parents: [], settings: {} } }];
   assert.deepEqual(collectMediaGalleryEntries({ images, videos, audio }).map(item => item.type), ['music', 'video', 'image']);
   let opened, favorite;
-  const api = { images: { list: async () => images, favorite: async (...args) => { favorite = args; } },
-    videos: { list: async () => videos }, audio: { list: async () => audio } };
+  const api = { images: { list: async (...args) => ({ records: await (async () => images)(...args), nextOffset: null }), favorite: async (...args) => { favorite = args; } },
+    videos: { list: async (...args) => ({ records: await (async () => videos)(...args), nextOffset: null }) }, audio: { list: async (...args) => ({ records: await (async () => audio)(...args), nextOffset: null }) } };
   const ui = connectMediaGallery({ document: { querySelector: key => e(key.replace('#media-gallery-', '')), createElement: () => ({}) },
     apis: api, format: key => key, open: async entry => { opened = entry; } });
   e('load').listeners.get('click')();
@@ -101,7 +101,7 @@ test('取消後は遅れて届いた一覧を表示しない', async () => {
   let complete;
   const pending = new Promise(resolve => { complete = resolve; });
   const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')), createElement: () => ({}) },
-    apis: { images: { list: () => pending }, videos: { list: async () => [] }, audio: { list: async () => [] } },
+    apis: { images: { list: async (...args) => ({ records: await (() => pending)(...args), nextOffset: null }) }, videos: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) }, audio: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) } },
     open: async () => {}, format: key => key });
   elements.get('load').listeners.get('click')(); ui.invalidate();
   complete([{ id: 'revoked', prompt: 'Private' }]);
@@ -119,7 +119,7 @@ test('一覧取得中に会話から開いた場合は取得を共有して指�
   const pending = new Promise(resolve => { complete = resolve; });
   const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
     createElement: () => ({}) }, format: key => key, open: async () => {}, apis: {
-    images: { list: () => { calls++; return pending; } }, videos: { list: async () => [] }, audio: { list: async () => [] },
+    images: { list: async (...args) => ({ records: await (() => { calls++; return pending; })(...args), nextOffset: null }) }, videos: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) }, audio: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) },
   } });
   elements.get('load').listeners.get('click')();
   const opening = ui.showSession({ project: 'p', session: 's' });
@@ -142,8 +142,8 @@ test('一覧取得の取消と会話からの再要求を区別し、取消後�
     const pending = new Promise(resolve => { complete = resolve; });
     const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
       createElement: () => ({}) }, format: key => key, open: async () => {}, apis: {
-      images: { list: () => ++calls === 1 ? pending : Promise.resolve([{ id: 'fresh', originSession: { project: 'p', session: 's' } }]) },
-      videos: { list: async () => [] }, audio: { list: async () => [] },
+      images: { list: async (...args) => ({ records: await (() => ++calls === 1 ? pending : Promise.resolve([{ id: 'fresh', originSession: { project: 'p', session: 's' } }]))(...args), nextOffset: null }) },
+      videos: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) }, audio: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) },
     } });
     elements.get('load').listeners.get('click')();
     if (!invalidateAfterOpening) ui.invalidate();
@@ -165,10 +165,10 @@ test('会話から開いた一覧は同じプロジェクトとセッション�
   let opened;
   const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
     createElement: () => ({}) }, format: key => key, open: async entry => { opened = entry; }, apis: {
-    images: { list: async () => [{ id: 'a', originSession: { project: 'p', session: 's' } },
-      { id: 'b', originSession: { project: 'other', session: 's' } }] },
-    videos: { list: async () => [{ id: 'v', originSession: { project: 'p', session: 's' } }] },
-    audio: { list: async () => [{ id: 'x', metadata: { kind: 'audio', originSession: { project: 'p', session: 'other' } } }] },
+    images: { list: async (...args) => ({ records: await (async () => [{ id: 'a', originSession: { project: 'p', session: 's' } },
+      { id: 'b', originSession: { project: 'other', session: 's' } }])(...args), nextOffset: null }) },
+    videos: { list: async (...args) => ({ records: await (async () => [{ id: 'v', originSession: { project: 'p', session: 's' } }])(...args), nextOffset: null }) },
+    audio: { list: async (...args) => ({ records: await (async () => [{ id: 'x', metadata: { kind: 'audio', originSession: { project: 'p', session: 'other' } } }])(...args), nextOffset: null }) },
   } });
   await ui.showSession({ project: 'p', session: 's' });
   assert.equal(elements.get('list').value, 'image:a');
@@ -190,8 +190,8 @@ test('統合一覧の音声を明示操作で再生・保存し、取消後の�
   const ref = { id: 'a', metadata: { kind: 'audio', label: 'Sample' } };
   const ui = connectMediaGallery({ document: { querySelector: key => elements.get(key.replace('#media-gallery-', '')),
     createElement: () => ({}) }, format: key => key, open: async () => {}, apis: {
-    images: { list: async () => [] }, videos: { list: async () => [] },
-    audio: { list: async () => [ref], preview: () => new Promise(resolve => { finish = resolve; }),
+    images: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) }, videos: { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) },
+    audio: { list: async (...args) => ({ records: await (async () => [ref])(...args), nextOffset: null }), preview: () => new Promise(resolve => { finish = resolve; }),
       export: async value => { exported = value; return 'sample.wav'; } },
   } });
   const get = name => elements.get(name);

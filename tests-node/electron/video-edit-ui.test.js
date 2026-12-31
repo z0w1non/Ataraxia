@@ -356,7 +356,7 @@ test('字幕原稿は選択動画の編集後の尺に配分し、不正時は�
     dispatchEvent() {}, replaceChildren(...items) { this.value = items[0]?.value ?? ''; } }]));
   const get = name => elements.get(name);
   const ui = connectVideoEditing({ document: { querySelector: key => get(key.replace('#video-edit-', '')), createElement: () => ({}) },
-    api: { list: async () => [{ id: 'video', name: 'Video', streams: [{ codec_type: 'video', width: 640, height: 360, duration: 12 }] }] },
+    api: { list: async (...args) => ({ records: await (async () => [{ id: 'video', name: 'Video', streams: [{ codec_type: 'video', width: 640, height: 360, duration: 12 }] }])(...args), nextOffset: null }) },
     format: key => key });
   await get('refresh').listeners.get('click')();
   get('start').value = '2'; get('end').value = '10'; get('speed').value = '2';
@@ -384,7 +384,7 @@ test('動画の編集条件は参照できる派生元にだけ復元する', as
     subtitles: [{ start: 0, end: 1, text: '字幕' }] } };
   let submitted;
   const ui = connectVideoEditing({ document: { querySelector: key => elements.get(key.replace('#video-edit-', '')), createElement: () => ({}) },
-    api: { list: async () => [parent, child], run: async request => { submitted = request; return null; } }, format: key => key });
+    api: { list: async (...args) => ({ records: await (async () => [parent, child])(...args), nextOffset: null }), run: async request => { submitted = request; return null; } }, format: key => key });
   await get('refresh').listeners.get('click')();
   get('source').value = 'child'; get('source').listeners.get('change')();
   assert.equal(get('reuse').disabled, false);

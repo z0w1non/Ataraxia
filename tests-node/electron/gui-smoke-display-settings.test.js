@@ -6,6 +6,7 @@ import { inspectDisplaySettings } from '../../src/electron/gui-smoke-display-set
 test('表示設定の変更と復元は実コントロールのイベントを経由し保存値と描画値を照合する', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
+  const originalComputedStyle = globalThis.getComputedStyle;
   const state = { density: 'standard', fontFamily: 'accessible', fontScalePercent: 100, conversationWidthPercent: 100, roleplayIconSize: 32, reduceMotion: false, autoScroll: true };
   const properties = new Map();
   const list = { style: { fontSize: '14px', getPropertyValue: (key) => properties.get(key) } };
@@ -19,7 +20,7 @@ test('表示設定の変更と復元は実コントロールのイベントを�
     const control = { value: String(state[key]), checked: state[key], dispatchEvent(event) {
       events.push([id, event.type]);
       if (event.type === 'input' && id === 'gui-font-scale') {
-        previewProperties.set('--preview-font-size', Math.round(Number(control.value) * 0.14 * 10) / 10 + 'px');
+        previewProperties.set('--font-size-body', Math.round(Number(control.value) * 0.14 * 10) / 10 + 'px');
       }
       if (event.type !== 'change') return;
       state[key] = checkbox ? control.checked : Number(control.value);
@@ -34,8 +35,14 @@ test('表示設定の変更と復元は実コントロールのイベントを�
   }
   controls.set('#conversation-entries', list);
   const previewProperties = new Map();
-  controls.set('#display-settings-preview', { style: { getPropertyValue: key => previewProperties.get(key) },
-    querySelector: () => ({}) });
+  const project = {}, answer = { querySelector: () => null };
+  controls.set('#project-panel', project);
+  controls.set('#core-workflow-enabled', { checked: false });
+  controls.set('#gui-show-workflow-details', { checked: false });
+  controls.set('#display-settings-preview', {});
+  controls.set('#display-preview-host', { style: { getPropertyValue: key => previewProperties.get(key) },
+    shadowRoot: { querySelector: selector => selector === 'link' ? { sheet: {} }
+      : selector === '#project-panel' ? project : selector.includes('assistant_report') ? answer : {} } });
   controls.set('#gui-density', { value: 'standard', dispatchEvent(event) {
     if (event.type === 'change') { state.density = this.value; globalThis.document.documentElement.dataset.density = this.value; }
   } });
@@ -47,6 +54,7 @@ test('表示設定の変更と復元は実コントロールのイベントを�
   controls.set('#settings-tab-display', { click() {} });
   try {
     globalThis.document = { querySelector: (selector) => controls.get(selector), documentElement: { dataset: {} } };
+    globalThis.getComputedStyle = () => ({ backgroundColor: 'rgba(0, 0, 0, 0)' });
     globalThis.window = { ataraxia: { guiTheme: { getDisplaySettings: async () => ({ ...state }) } } };
     const result = await inspectDisplaySettings();
     assert.equal(result.changedAndRendered, true);
@@ -57,6 +65,7 @@ test('表示設定の変更と復元は実コントロールのイベントを�
   } finally {
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;
+    globalThis.getComputedStyle = originalComputedStyle;
   }
 });
 

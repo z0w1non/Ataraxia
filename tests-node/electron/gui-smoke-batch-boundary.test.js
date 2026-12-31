@@ -15,6 +15,6 @@ test('非表示GUIは配置検証後に同じ描画呼出しでaccordionを検�
 
 test('GUIページング検証は最初の表示と追加取得を保つ最小境界を使用する', async () => {
   const main = await readFile(new URL('../../src/electron/main.js', import.meta.url), 'utf8');
-  assert.equal((main.match(/length: 101 \}, \(_, index\) => \(\{ kind: 'user_query', body:/gu) ?? []).length, 2);
+  assert.equal((main.match(/length: 101 \}, \(_, index\) => \(\{ entry_id: randomUUID\(\), kind: 'user_query', body:/gu) ?? []).length, 2);
   assert.match(inspectConversationPaging.toString(), /list\.children\.length !== 101/u);
 });

@@ -649,6 +649,12 @@ test('静的GUI操作要素は個別Renderer、native disclosure、または所�
     && /window\.ataraxia\.configuration\.set\(/u.test(projectUi);
   const gallery = rendererSources.find(({ name }) => name === 'media-gallery-ui.js')?.source ?? '';
   const unconnected = controls.filter((control) => {
+    const wanUi = rendererSources.find(({ name }) => name === 'wan-a14b-ui.js')?.source ?? '';
+    const videoUi = rendererSources.find(({ name }) => name === 'video-generation-ui.js')?.source ?? '';
+    if (['video-a14b-mode', 'video-a14b-high', 'video-a14b-low', 'video-a14b-encoder', 'video-a14b-vae', 'video-a14b-split', 'video-a14b-add-pair'].includes(control.id)
+        && wanUi.includes("group.addEventListener('change', onChange)")
+        && wanUi.includes("fields['add-pair'].addEventListener('click', addPair)")
+        && videoUi.includes('connectWanA14b({') && projectUi.includes('connectVideoGeneration({')) return false;
     const setupUi = rendererSources.find(({ name }) => name === 'initial-setup-ui.js')?.source ?? '';
     if (control.id === 'initial-setup-refresh' && setupUi.includes("find('refresh')")
         && setupUi.includes("refresh.addEventListener('click', manualRefresh)")

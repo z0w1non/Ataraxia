@@ -43,7 +43,7 @@ test('loads a saved user preset with a one-token generation limit', () => {
 test('preserves unmatched current parameters in a personal preset', () => {
   const settings = { request_parameters: { context_size: 8192, temperature: 0.42, stop: ['END'] } };
   const state = initializeModelParameterPresetCatalog({ settings, builtIns, validateParameters: validate });
-  assert.equal(state.presets.at(-1).name, '以前の共有設定');
+  assert.equal(state.presets.at(-1).name, '現在の設定');
   assert.equal(state.activePresetId, state.presets.at(-1).id);
   assert.deepEqual(state.settings.request_parameters, settings.request_parameters);
 });

@@ -9,8 +9,6 @@ function fail(message) { throw new TypeError(message); }
 function matchesSeedShape(seed, value, prefix = 'settings') {
   if (!record(seed) || !record(value)) return false;
   for (const [key, fallback] of Object.entries(seed)) {
-    if (prefix === 'settings.gui' && key === 'background_view' && !Object.hasOwn(value, key)) continue;
-    if (prefix === 'settings.gui.background_view' && key === 'autoSelect' && !Object.hasOwn(value, key)) continue;
     if (!Object.hasOwn(value, key)) return false;
     const candidate = value[key];
     if (Array.isArray(fallback)) {

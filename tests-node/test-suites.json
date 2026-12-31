@@ -36,6 +36,10 @@
         { "path": "src/domain/generation-profiles.js", "tests": ["domain/core-workflow-intent.test.js"] },
         { "path": "src/domain/request-interpretation.js", "tests": ["domain/core-workflow-intent.test.js"] },
         { "path": "src/domain/curated-text-models.js", "tests": ["domain/text-model-acquisition.test.js"] },
+        { "path": "src/domain/model-storage-layout.js", "tests": ["domain/model-storage-layout.test.js"] },
+        { "path": "src/domain/wan-a14b-assets.js", "tests": ["domain/comfy-wan-a14b-workflow.test.js"] },
+        { "path": "src/domain/llm-auxiliary-model-paths.js", "tests": ["domain/model-storage-layout.test.js"] },
+        { "path": "src/domain/comfy-wan-a14b-workflow.js", "tests": ["domain/comfy-wan-a14b-workflow.test.js"] },
         { "path": "src/domain/curated-text-model-additions.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/curated-text-model-variants.js", "tests": ["domain/text-model-acquisition.test.js"] },
         { "path": "src/domain/curated-text-model-quantizations.js", "tests": ["domain/text-model-acquisition.test.js"] },
@@ -620,7 +624,8 @@
         { "path": "src/domain/sound-effect.js", "tests": ["domain/sound-effect.test.js"] },
         { "path": "src/domain/media-job-stage.js", "tests": ["domain/media-job-stage.test.js"] },
         { "path": "src/domain/video-edit.js", "tests": ["domain/video-edit.test.js"] },
-        { "path": "src/domain/speech-plan.js", "tests": ["domain/speech-plan.test.js"] }
+        { "path": "src/domain/speech-plan.js", "tests": ["domain/speech-plan.test.js"] },
+        { "path": "src/domain/effective-directories.js", "tests": ["domain/effective-directories.test.js"] }
       ]
     },
     {
@@ -647,6 +652,7 @@
         }
       ],
       "source_tests": [
+        { "path": "src/composition/media-model-storage-routing.js", "tests": ["composition/media-model-storage-routing.test.js"] },
         { "path": "src/domain/local-execution-resources.js", "tests": ["application/local-build-selection-resources.test.js"] },
         { "path": "src/domain/comfy-video-loras.js", "tests": ["application/comfy-video-generation.test.js"] },
         { "path": "src/application/koboldcpp-build-selection-application.js", "tests": ["application/local-build-selection-resources.test.js"] },
@@ -698,6 +704,8 @@
         {"path":"src/composition/remote-media-runtime.js","tests":["composition/remote-media-runtime.test.js"]},
         {"path":"src/composition/mixed-media-goal.js","tests":["composition/mixed-media-goal.test.js"]},
         {"path":"src/composition/voicevox-runtime.js","tests":["application/voicevox-runtime.test.js"]},
+        {"path":"src/composition/resumable-koboldcpp-download.js","tests":["application/acquisition-recovery-integrations.test.js"]},
+        {"path":"src/application/acquisition-recovery.js","tests":["application/acquisition-recovery.test.js"]},
         {"path":"src/platform/voicevox-process-port.js","tests":["application/voicevox-runtime.test.js"]},
         {
           "path": "src/composition/managed-asset-runtime.js",
@@ -1157,11 +1165,12 @@
         }
       ],
       "source_tests": [
+        { "path": "scripts/redeploy-model-assets.js", "tests": ["platform/media-runtime-adapters.test.js"] },
+        { "path": "src/platform/public-model-inspector.js", "tests": ["platform/media-runtime-adapters.test.js"] },
         { "path": "src/platform/local-execution-resource-observation.js", "tests": ["platform/local-execution-resource-observation.test.js"] },
         { "path": "src/platform/model-structure-inspection.js", "tests": ["platform/safetensors-inspection.test.js"] },
         { "path": "src/platform/openpose-map.js", "tests": ["platform/openpose-map.test.js"] },
         { "path": "src/platform/llama-cpp-release-http.js", "tests": ["platform/llama-cpp-release-http.test.js"] },
-
         { "path": "src/platform/huggingface-text-model-metadata.js", "tests": ["platform/huggingface-text-model-metadata.test.js"] },
         { "path": "src/platform/text-model-storage-capacity.js", "tests": ["platform/huggingface-text-model-metadata.test.js"] },
         { "path": "src/platform/resumable-text-model-stage.js", "tests": ["platform/default-model-download.test.js"] },
@@ -1277,7 +1286,7 @@
               "platform/lan-web-access-policy.test.js"
             ]
           },
-          {
+        {
             "path": "src/platform/local-web-read-api.js",
           "tests": [
             "platform/local-web-read-api.test.js"
@@ -1516,7 +1525,8 @@
         { "path": "assets/fonts/BIZUDGothic-Bold.ttf", "tests": ["platform/electron-packaging.test.js"] },
         { "path": "assets/fonts/BIZUDGothic-Regular.ttf", "tests": ["platform/electron-packaging.test.js"] },
         { "path": "assets/fonts/UDEVGothic-Regular.ttf", "tests": ["platform/electron-packaging.test.js"] },
-        { "path": "assets/fonts/manifest.json", "tests": ["platform/electron-packaging.test.js"] }
+        { "path": "assets/fonts/manifest.json", "tests": ["platform/electron-packaging.test.js"] },
+        { "path": "src/platform/setup-file-revisions.js", "tests": ["platform/setup-file-revisions.test.js"] }
       ]
     },
     {
@@ -1951,6 +1961,9 @@
             "node-test-suite-selection.test.js"
           ]
         },
+        { "path": "scripts/ui-design-rules.js", "tests": ["test-infrastructure/ui-design-audit.test.js","test-infrastructure/ui-audit-comparison.test.js"] },
+        { "path": "scripts/render-test-execution-boundaries.js", "tests": ["test-infrastructure/side-effect-lanes.test.js"] },
+        { "path": "tests-node/contracts/test-execution-boundaries.json", "tests": ["test-infrastructure/side-effect-lanes.test.js"] },
         {
           "path": "scripts/audit-ui-design.js",
           "tests": [
@@ -1982,12 +1995,7 @@
             "test-infrastructure/ui-ux-evaluation.test.js"
           ]
         },
-        {
-          "path": "docs/UI_OPERATION_CONTRACTS.json",
-          "tests": [
-            "test-infrastructure/ui-operation-contracts.test.js"
-          ]
-        },
+        { "path": "tests-node/contracts/ui-operation-contracts.json", "tests": ["test-infrastructure/ui-operation-contracts.test.js"] },
         {
           "path": "scripts/audit-ui-render-evidence.js",
           "tests": [
@@ -2163,6 +2171,7 @@
         "electron/project-bridge.test.js",
         "electron/media-capacity-diagnostics-ipc.test.js",
         "electron/managed-media-assets-ipc.test.js",
+        "electron/setup-acquisition-queue-ipc.test.js",
         "electron/generated-images-ipc.test.js",
         "electron/media-model-catalog-ipc.test.js",
         "electron/text-model-acquisition-ipc.test.js",
@@ -2187,6 +2196,7 @@
       "source_roots": [],
       "source_tests": [
         { "path": "src/electron/initial-setup-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
+        { "path": "src/electron/setup-acquisition-queue-ipc.js", "tests": ["electron/setup-acquisition-queue-ipc.test.js"] },
         { "path": "src/electron/text-model-acquisition-ipc.js", "tests": ["electron/text-model-acquisition-ipc.test.js"] },
         {
           "path": "tests-node/electron/packaged-runtime-dependencies.js",
@@ -2747,6 +2757,7 @@
           ]
         },
         { "path": "src/electron/display-settings-preview.js", "tests": ["electron/media-settings-controls.test.js"] },
+        { "path": "src/electron/react-display-settings-scene.js", "tests": ["electron/media-settings-controls.test.js"] },
         { "path": "src/electron/media-directory-editor.js", "tests": ["electron/media-settings-controls.test.js"] },
         { "path": "src/electron/media-input-schemas.js", "tests": ["electron/media-settings-controls.test.js"] },
         { "path": "src/electron/structured-json-form.js", "tests": ["electron/media-settings-controls.test.js"] },
@@ -3035,7 +3046,8 @@
           "tests": [
             "electron/layout-audit.test.js"
           ]
-        }
+        },
+        { "path": "src/electron/setup-inspection-cache.js", "tests": ["electron/text-model-acquisition-ui.test.js"] }
       ]
     },
     {
@@ -3630,6 +3642,7 @@
         { "path": "src/electron/gui-smoke-mixed-media-goal.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/media-goal-ui.js", "tests": ["electron/generated-images-ui.test.js"] },
         { "path": "src/electron/video-generation-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
+        { "path": "src/electron/wan-a14b-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/media-job-presentation.js", "tests": ["electron/generated-images-ui.test.js", "electron/video-edit-ui.test.js"] },
         { "path": "src/electron/media-composition-ui.js", "tests": ["electron/video-edit-ui.test.js"] },
         { "path": "src/electron/speech-generation-ui.js", "tests": ["electron/speech-generation-ui.test.js"] },

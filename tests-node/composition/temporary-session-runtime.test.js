@@ -23,7 +23,7 @@ test('一時実行器は通常の回答ロールを使い、文脈と状態を�
   const reporter = structuredClone(schema);
   reporter.required.push('response_text'); reporter.properties.response_text = { type: 'string' };
   let state = { task: { name: 'session-test', goal: '', context: '', constraints: [], roles: [
-    { id: 'reporter', display_name: 'Reporter', purpose: 'Report', input_schema: { type: 'object', properties: {} }, output_schema: reporter }
+    { id: 'core' }, { id: 'reporter', display_name: 'Reporter', purpose: 'Report', input_schema: { type: 'object', properties: {} }, output_schema: reporter }
   ], workflow: { terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
     stages: [{ id: 'Core', role: 'core', default_next: 'Core', transitions: [{ next: 'Core' }], allowed_next_stages: ['Core'] }] } },
   state: { cycle: 0, phase: 'Core', history: [], results: {} } };

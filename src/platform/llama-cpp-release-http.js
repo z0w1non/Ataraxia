@@ -8,7 +8,11 @@ export function createLlamaCppReleaseHttpPort({ fetchImpl = globalThis.fetch } =
     const response = await fetchImpl('https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=5', {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'Ataraxia' }, redirect: 'error',
       credentials: 'omit', cache: 'no-store', signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
-    if (!response?.ok || !response.body?.getReader) throw new Error('llama.cpp release lookup failed.');
+    if (!response?.ok || !response.body?.getReader) {
+      throw Object.assign(new Error('llama.cpp release lookup failed.'), {
+        code: response && (response.status === 429 || response.status >= 500) ? 'ASSET_HTTP_UNAVAILABLE' : undefined,
+      });
+    }
     const reader = response.body.getReader(), chunks = [];
     let size = 0;
     try {

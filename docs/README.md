@@ -7,13 +7,14 @@
 | 資料 | 役割 |
 |---|---|
 | [`REQUIREMENTS.md`](REQUIREMENTS.md) | 製品に求める成果・制約・受け入れ条件を記すユーザー管理の正本。 |
-| [`SPECIFICATION.md`](SPECIFICATION.md) | 現在の製品動作と設定・データ形式を記す仕様。要求を具体化し、要求自体は追加・変更しない。 |
-| [JSON構造カタログ](SPECIFICATION.md#json-contracts) | JSONの構造・制約・共通検証規則を定める。 |
+| [`SPECIFICATION.md`](SPECIFICATION.md) | 現行ソースコードの動作と設定・データ形式を人間向けに説明するビュー。 |
+| [JSON構造カタログ](SPECIFICATION.md#json-contracts) | 実装されたJSONの構造・制約・共通検証規則の説明。 |
 | [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) | 実装・レビューで用いる設計原則。製品要求や具体的な動作仕様の代わりにはしない。 |
 | [ルートの `README.md`](../README.md) | 利用者向けの概要、導入、基本的な使い方。 |
 | [`AGENTS.md`](../AGENTS.md) | 作業時の共通指示。 |
+| [`ENGINEERING_KNOWLEDGE.md`](ENGINEERING_KNOWLEDGE.md) | 開発判断に活用する知見、採否の理由、再検討条件の参考資料。 |
 
-製品の要求、動作仕様、設計方針を確認するときは、それぞれの資料が扱う範囲を保つ。資料間で矛盾を見つけた場合、実装状況や古い計画記録から要求の意味を推定せず、該当する正本に照らして確認する。
+製品要求と設計原則はそれぞれの正本を参照する。機能詳細はソースコードを正本とし、資料との相違は要求・設計原則への適合を確認して解消する。開発知見は判断の参考として用いる。
 
 ## アーキテクチャと移行
 
@@ -50,6 +51,7 @@
 | [画面要素の用語集](DESIGN_PRINCIPLES.md#gui-terminology) | 画面要素の統一名称、位置、従来の呼称。 |
 | [UI設計ガイドライン](DESIGN_PRINCIPLES.md#ui-design-guidelines) | 共有資源を使う際の配置・状態・操作の実務指針。 |
 | [`UI_DESIGN_AUDIT.json`](UI_DESIGN_AUDIT.json) | 画面と規則ごとの監査状態・証拠を機械処理する記録。 |
+| [操作契約のテスト資産](../tests-node/contracts/ui-operation-contracts.json) | 操作経路と期待状態を検査する機械処理用の契約。 |
 | [UI監査の証拠確認手順](DESIGN_PRINCIPLES.md#ui-audit-review-guide) | 監査証拠の確認順序と判定方法。 |
 
 ## 計画・調査
@@ -63,7 +65,7 @@
 
 棚卸しは `node scripts/audit-document-inventory.js` で再生成する。更新時刻は走査時のファイル時刻を示す。参照は相対Markdownリンクと明示パスを対象とし、動的参照や意味的な重複は読取レビューで確認する。
 
-既存の計画書は実装・測定の経緯を保持する履歴資料である。残件が現行でも有効な場合は、開始前に再監査して開発計画へ移す。
+旧計画書は実装・測定の経緯を保持する履歴資料である。現行でも必要な残件が見つかった場合は、開発計画に集約する。棚卸しの生成結果と監査記録は、記載された範囲の確認に用いる。
 
 ## 調査資料
 
@@ -100,14 +102,13 @@
 
 | 資料 | 役割 |
 |---|---|
-| [`ENGINEERING_KNOWLEDGE.md`](ENGINEERING_KNOWLEDGE.md) | 再利用可能な開発知見を安定ID付きで記録する。 |
 | [`ISSUES.md`](ISSUES.md) | 現在の制約と関連する検証・改善の管理先を示す。 |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | 実行時・配布時に含まれる第三者ソフトウェアのライセンス通知。 |
 
 ## 読み進め方
 
 1. 製品が満たすべきことは [`REQUIREMENTS.md`](REQUIREMENTS.md) で確認する。
-2. 現在の製品動作や設定を調べるときは [`SPECIFICATION.md`](SPECIFICATION.md) を参照する。
+2. 現在の製品動作や設定は [`SPECIFICATION.md`](SPECIFICATION.md) を入口として、対応するソースコードで確認する。
 3. 実装・レビュー上の判断は [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) と関連する設計記録で確認する。
 4. 移行、計画、調査、検証の経緯は上記の該当資料を参照し、日付と対象範囲を併せて読む。
 
@@ -124,4 +125,4 @@
 | 開発知見 | `KNW-NNN` | `docs/ENGINEERING_KNOWLEDGE.md` | `KNW-078` |
 | アーキテクチャ移行段階 | `MIG-NN` | `docs/ARCHITECTURE_REDESIGN.md` | `MIG-20` |
 | 改善案 | `IMP-NNN` | 各改善案・履歴の管理資料 | `IMP-075` |
-| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-415` |
+| 開発作業 | `DEV-NNN` | `docs/DEVELOPMENT_PLAN.md` | `DEV-430` |

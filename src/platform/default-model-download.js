@@ -117,6 +117,10 @@ export function createDefaultModelDownloadPort({ fetchImpl = globalThis.fetch, p
             || !(current.hostname === 'huggingface.co' || current.hostname.endsWith('.huggingface.co')
               || current.hostname.endsWith('.hf.co'))) throw new Error('モデル取得の転送先が不正です。');
       }
+      if (response && ([408, 425, 429].includes(response.status) || response.status >= 500)) {
+        await response.body?.cancel();
+        throw Object.assign(new Error('モデル取得元が一時的に利用できません。'), { code: 'ASSET_HTTP_UNAVAILABLE' });
+      }
       if (response && total) {
         const range = /^bytes (\d+)-(\d+)\/(\d+)$/u.exec(response.headers.get('content-range') ?? '');
         if (response.status !== 206 || !range || Number(range[1]) !== total
@@ -142,7 +146,7 @@ export function createDefaultModelDownloadPort({ fetchImpl = globalThis.fetch, p
         }
       } catch (error) { await reader.cancel().catch(() => {}); throw error; }
       finally { reader.releaseLock(); }
-      if (model.bytes !== undefined && total < model.bytes) throw new Error('モデル取得の容量が不足し途中で終了しました。');
+      if (model.bytes !== undefined && total < model.bytes) throw Object.assign(new Error('モデル取得の容量が不足し途中で終了しました。'), { code: 'ECONNRESET' });
       const digest = hash.digest('hex');
       if (!total || (model.bytes !== undefined && total !== model.bytes) || (model.sha256 !== null && digest !== model.sha256)
           || (validateGguf && magic.length !== 4)) {

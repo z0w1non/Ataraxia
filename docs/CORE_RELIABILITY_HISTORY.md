@@ -1109,3 +1109,11 @@ ELYZA 8B Q8を同じ開発用4件、3シードで測定した。工程一致3/12
 ### Core工程指示の簡潔化
 
 既定の工程指示を短く書き換え、開発用3件・3モデル・3シードで比較した。工程一致は16/27から10/27、回答ありは23/27から19/27だった。Gemmaの回答は8/9から4/9に減り、実行禁止の工程選択も発生した。候補は採用せず、保留試験は実施しなかった。台帳は runtime/core-multiseed-7b53e37f-52af-43d4-b69e-bd76ca646a06.jsonl と runtime/core-multiseed-9915fb26-49e9-4fc2-888a-5307c506c862.jsonl。
+### 工程別モデル選択と MoE の比較
+
+RTX 4070 12GB、Windows x64、KoboldCppで、開発5件を各3シード測定した。Gemma 12B単独は工程依存一致5/15、回答14/15。CoreのみQwen 14BのCPU実行に切り替えた構成は3/15、回答5/15で、試行時間合計は約585秒から2,069秒に増えた。CoreのみGemma 26B A4B派生のCPU実行に切り替えた構成は3/15だった。いずれも自動選択の既定には採用しない。モデルと実行方式が異なるため、GPU上の性能比較には使えない。
+
+台帳は `runtime/core-multiseed-cc300e99-55f6-4ed7-88f9-eaab08919365.jsonl`、`runtime/core-multiseed-38f5c4f0-835d-4eb5-922b-534c4aed54bd.jsonl`、`runtime/core-multiseed-212172a0-09d5-4ace-9f94-a5de4e5e3ea5.jsonl`。26B派生と公式量子化の結果は区別する。回答全体の意味品質と安全性は追加採点が必要である。
+
+RTX 4070で12層をGPUへ配置し、同じ開発5件・3シードを測定した。Gemma 26B A4B派生は工程一致3/15、回答11/15、試行合計1,709秒。Qwen 30B A3B派生は0/15、回答1/15、2,362秒だった。起動は約25秒ずつ。全GPU配置や別の量子化の性能は未確認である。台帳は `runtime/core-multiseed-113893b1-aee0-4411-96c0-104c273cd7c9.jsonl`。Gemma 12BのCore温度だけを0.1に変更した15試行は工程一致5/15で基準と同数だった。台帳は `runtime/core-multiseed-6171ca39-93cc-4df5-897d-21ee79b2f8b4.jsonl`。
+

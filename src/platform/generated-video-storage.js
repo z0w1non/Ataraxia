@@ -10,10 +10,14 @@ const owner = 'ataraxia-generated-videos-v1';
 const maxBytes = 512 * 1024 ** 2;
 function validateGeneration(value) {
   if (value == null) return null;
-  if (!['ltxv-2b-098-fp8', 'ltx-23-distilled-fp8', 'wan22-ti2v-5b'].includes(value.modelId)
+  if (!['ltxv-2b-098-fp8', 'ltx-23-distilled-fp8', 'wan22-ti2v-5b', 'wan22-a14b'].includes(value.modelId)
       || ![value.modelSha256, value.encoderSha256].every(hash => /^[a-f0-9]{64}$/u.test(hash))
-      || (value.modelId === 'wan22-ti2v-5b' && !/^[a-f0-9]{64}$/u.test(value.vaeSha256 ?? ''))
-      || (value.modelId !== 'wan22-ti2v-5b' && value.vaeSha256 != null)
+      || (['wan22-ti2v-5b', 'wan22-a14b'].includes(value.modelId) && !/^[a-f0-9]{64}$/u.test(value.vaeSha256 ?? ''))
+      || (!['wan22-ti2v-5b', 'wan22-a14b'].includes(value.modelId) && value.vaeSha256 != null)
+      || (value.modelId === 'wan22-a14b' ? !/^[a-f0-9]{64}$/u.test(value.lowModelSha256 ?? '')
+        || !Array.isArray(value.pairSha256) || value.pairSha256.length !== (value.settings?.wanA14b?.pairs?.length ?? -1)
+        || value.pairSha256.some(pair => !Array.isArray(pair) || pair.length !== 2 || pair.some(hash => !/^[a-f0-9]{64}$/u.test(hash)))
+        : value.lowModelSha256 != null || value.pairSha256 != null)
       || (value.modelVersion !== undefined && (typeof value.modelVersion !== 'string' || !value.modelVersion.trim()
         || value.modelVersion.length > 160))) {
     throw new TypeError('Invalid video generation model.');
@@ -23,7 +27,8 @@ function validateGeneration(value) {
   if (loraCount && (!Array.isArray(value.loraSha256) || value.loraSha256.length !== loraCount
       || value.loraSha256.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/u.test(hash)))
       || !loraCount && value.loraSha256 != null) throw new TypeError('Invalid video LoRA fingerprints.');
-  if ((value.modelId === 'wan22-ti2v-5b') !== (value.settings?.modelId === 'wan22-ti2v-5b')) throw new TypeError('Invalid stored video model.');
+  if ((['wan22-ti2v-5b', 'wan22-a14b'].includes(value.modelId) || value.settings?.modelId === 'wan22-a14b')
+      && value.modelId !== value.settings?.modelId) throw new TypeError('Invalid stored video model.');
   const image = value.image ? validateMediaCheckpoint('image', value.image) : null;
   const endImage = value.endImage ? validateMediaCheckpoint('end-image', value.endImage) : null;
   if ([image, endImage].some(ref => ref && ref.kind !== 'image')) throw new TypeError('Invalid video generation reference.');
@@ -36,6 +41,7 @@ function validateGeneration(value) {
       || !Number.isFinite(transform.strength) || transform.strength < 0.1 || transform.strength > 0.95)) throw new TypeError('Invalid video transformation.');
   return { modelId: value.modelId, modelSha256: value.modelSha256, ...(value.modelVersion ? { modelVersion: value.modelVersion } : {}),
     encoderSha256: value.encoderSha256, ...(value.vaeSha256 ? { vaeSha256: value.vaeSha256 } : {}),
+    ...(value.lowModelSha256 ? { lowModelSha256: value.lowModelSha256, pairSha256: value.pairSha256 } : {}),
     ...(loraCount ? { loraSha256: [...value.loraSha256] } : {}),
     settings: validateLtxVideoRequest(value.settings), ...(image ? { image } : {}), ...(endImage ? { endImage } : {}),
     ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}), ...(lipSync ? { lipSync } : {}) };

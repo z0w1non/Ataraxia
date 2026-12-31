@@ -97,10 +97,7 @@ test('日本語・英語の参照定義は同じ安全な設定パスだけを�
   const excludedConfigPaths = [
     'api_type', 'project_name', 'resources_root', 'resources_user', 'context_compression.role',
     'integrations.web_search.endpoint', 'integrations.mcp_servers', 'integrations.openapi_servers', 'user_output_language',
-    'koboldcpp.server.host', 'koboldcpp.server.port', 'koboldcpp.server.generate_path', 'koboldcpp.server.protocol',
-    'koboldcpp.server.model_id', 'koboldcpp.server.token_count_path', 'koboldcpp.server.token_count_request_format',
-    'koboldcpp.server.token_count_response_field', 'koboldcpp.server.embedding_model_id', 'koboldcpp.server.embedding_path',
-    'koboldcpp.server.input_media_types', 'koboldcpp.paths.install_directory', 'koboldcpp.paths.model_directories',
+    'koboldcpp.paths.install_directory', 'koboldcpp.paths.model_directories',
     'koboldcpp.paths.transcription_model_directories', 'koboldcpp.paths.embedding_model_directories', 'koboldcpp.paths.model_file',
     'koboldcpp.paths.transcription_model_file', 'koboldcpp.paths.embedding_model_file', 'koboldcpp.paths.executable',
     'koboldcpp.startup_parameters', 'koboldcpp.release_tag', 'koboldcpp.sha256', 'koboldcpp.connection_profiles',

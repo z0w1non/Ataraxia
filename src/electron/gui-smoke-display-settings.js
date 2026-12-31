@@ -100,10 +100,26 @@ export async function inspectDisplaySettings(expected) {
     const oldScale = scale.value;
     scale.value = String(changed.fontScalePercent);
     scale.dispatchEvent(new Event('input', { bubbles: true }));
-    const previewUpdated = preview.style.getPropertyValue('--preview-font-size') ===
+    const host = find('display-preview-host');
+    const previewUpdated = host.style.getPropertyValue('--font-size-body') ===
       Math.round(changed.fontScalePercent * 0.14 * 10) / 10 + 'px';
     scale.value = oldScale; scale.dispatchEvent(new Event('input', { bubbles: true }));
-    if (!previewUpdated || !preview.querySelector('.display-preview-conversation')) throw new Error('Display preview did not update.');
+    const deadline = Date.now() + 8000;
+    while (!host.shadowRoot?.querySelector('link')?.sheet && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const scene = host.shadowRoot;
+    const project = scene?.querySelector('#project-panel');
+    const answer = scene?.querySelector('#conversation-entries > [data-entry-kind="assistant_report"]');
+    const workflowExpected = find('core-workflow-enabled').checked && find('gui-show-workflow-details').checked;
+    const realProject = find('project-panel');
+    if (!previewUpdated || !scene?.querySelector('link')?.sheet || !project || !answer
+        || !scene.querySelector('.session-row[aria-label], .session-row [aria-pressed="true"]')
+        || Boolean(answer.querySelector('.conversation-workflow-details')) !== workflowExpected
+        || getComputedStyle(project).backgroundColor !== getComputedStyle(realProject).backgroundColor
+        || getComputedStyle(answer).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+      throw new Error('Display preview does not match the application components.');
+    }
     let changedAndRendered;
     let restoredAndRendered;
     try { changedAndRendered = await apply(changed); }

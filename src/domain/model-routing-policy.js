@@ -31,13 +31,13 @@ function evidenceFor(candidate, scope, cases, seeds) {
 }
 
 // 観測不足、資源不明、基準との比較不能時は現在の選択を維持する。
-export function selectCalibratedModel({ currentId, scope, candidates, caseIds, seeds, availableBytes, maxLatencyMs } = {}) {
+export function selectCalibratedModel({ currentId, scope, candidates, caseIds, seeds, availableBytes, availableVramBytes, maxLatencyMs } = {}) {
   const fallback = reason => ({ modelId: currentId, reason });
   if (!validId(currentId) || !validId(scope) || !Array.isArray(candidates)
       || !Array.isArray(caseIds) || caseIds.length < 2 || !caseIds.every(validId)
       || new Set(caseIds).size !== caseIds.length || !Array.isArray(seeds) || seeds.length < 3
       || seeds.some(seed => !Number.isSafeInteger(seed) || seed < 0) || new Set(seeds).size !== seeds.length
-      || !validNumber(availableBytes) || !validNumber(maxLatencyMs) || maxLatencyMs === 0
+      || !validNumber(availableBytes) || !validNumber(availableVramBytes) || !validNumber(maxLatencyMs) || maxLatencyMs === 0
       || candidates.some(candidate => !validId(candidate?.id))
       || new Set(candidates.map(candidate => candidate.id)).size !== candidates.length) return fallback('invalid');
   const baseline = candidates.find(candidate => candidate.id === currentId);
@@ -46,7 +46,8 @@ export function selectCalibratedModel({ currentId, scope, candidates, caseIds, s
   let best = { id: currentId, ...reference, totalMs: reference.p95Ms };
   for (const candidate of candidates) {
     if (candidate.id === currentId || candidate.ready !== true || !validNumber(candidate.additionalBytes)
-        || candidate.additionalBytes > availableBytes || !validNumber(candidate.switchMs)) continue;
+        || candidate.additionalBytes > availableBytes || !validNumber(candidate.additionalVramBytes)
+        || candidate.additionalVramBytes > availableVramBytes || !validNumber(candidate.switchMs)) continue;
     const evidence = evidenceFor(candidate, scope, caseIds, seeds);
     if (!evidence?.safe) continue;
     const totalMs = evidence.p95Ms + candidate.switchMs;

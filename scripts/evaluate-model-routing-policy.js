@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { selectCalibratedModel } from '../src/domain/model-routing-policy.js';
 
 // 各段階の独立測定を使う事後比較。混在モデルの全工程実行を証明しない。
-export function evaluateModelRoutingPolicy({ baselineId, candidates, seeds, stages, availableBytes, maxLatencyMs }) {
+export function evaluateModelRoutingPolicy({ baselineId, candidates, seeds, stages, availableBytes, availableVramBytes, maxLatencyMs }) {
   if (!Array.isArray(candidates) || !candidates.some(c => c.id === baselineId) || !Array.isArray(stages)
       || candidates.some(c => typeof c.id !== 'string' || !/^[a-f0-9]{64}$/u.test(c.revision)
         || !Number.isFinite(c.switchMs) || c.switchMs < 0)
@@ -37,7 +37,7 @@ export function evaluateModelRoutingPolicy({ baselineId, candidates, seeds, stag
       .map(s => ({ ...s, scope, caseId: s.caseId })) }));
     // 同じケース内の同一責務は、区別できる段階スコープで記録する。
     decisions.set(scope, selectCalibratedModel({ currentId: baselineId, scope, candidates: calibrated,
-      caseIds, seeds, availableBytes, maxLatencyMs }));
+      caseIds, seeds, availableBytes, availableVramBytes, maxLatencyMs }));
   }
   const holdout = stages.filter(s => s.split === 'holdout' && s.modelId === baselineId);
   const groups = new Map();

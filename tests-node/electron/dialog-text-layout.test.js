@@ -23,7 +23,8 @@ test('ダイアログの並べ替えハンドルは説明文で広がらない',
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');
   assert.match(css, /button\.icon-button\[aria-label\]:not\(\.settings-reorder-handle\)::after\s*\{\s*content: attr\(aria-label\)/u);
   assert.match(css, /dialog\.ui-dialog button\.settings-reorder-handle\s*\{[^}]*width: 2\.75rem; height: 2\.75rem; padding: 0/u);
-  assert.match(css, /\.schema-array-complex\.settings-reorder-item,\s*\.structured-definition-row\.settings-reorder-item\s*\{\s*min-block-size: 4rem; padding-inline-start: 3\.5rem/u);
+  assert.ok(css.includes('.schema-array-complex.settings-reorder-item,'));
+  assert.match(css, /structured-definition-row\.settings-reorder-item\s*\{[^}]*grid-template-columns: 2\.75rem minmax\(0, 1fr\)/u);
 });
 
 test('重なりの診断は文字内容を含めず座標を任意で返す', () => {

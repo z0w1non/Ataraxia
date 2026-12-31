@@ -156,16 +156,7 @@ test('lists valid project folders without following links or exposing invalid na
   assert.deepEqual(await store.listProjectNames(), ['alpha', 'Beta']);
 });
 
-test('hides a project while its explicit migration progress marker exists and reveals it after publication', async () => {
-  const dependencies = createMemoryProjectDependencies();
-  const store = createProjectStore({ root: '/data/projects', ...dependencies });
-  const marker = dependencies.paths.resolveProjectMigrationMarkerPath('/data/projects/Beta', '.ataraxia-migration-in-progress');
-  dependencies.migrationMarkers.add(marker);
 
-  assert.deepEqual(await store.listProjectNames(), ['alpha']);
-  dependencies.migrationMarkers.delete(marker);
-  assert.deepEqual(await store.listProjectNames(), ['alpha', 'Beta']);
-});
 
 test('prompt version metadata mutation uses the project path boundary and atomic JSON adapter', async () => {
   const dependencies = createMemoryProjectDependencies();

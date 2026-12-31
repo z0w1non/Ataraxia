@@ -412,6 +412,10 @@ const operationToast = initializeOperationToast(projectStatus, window, {
   onCopyError: () => { reportProjectOperationFailure(translate('ステータスをコピーできませんでした。')); },
   onUndoError: () => { reportProjectOperationFailure(formatUiTranslation(localeData.targetLocale, 'gui_operation_undo_failed')); },
 });
+window.ataraxia.acquisitionRecovery?.onEvent(({ state }) => {
+  if (state === 'resumed') operationToast.notify(formatUiTranslation(localeData.targetLocale, 'gui_acquisition_resumed'));
+  if (state === 'blocked') operationToast.notify(formatUiTranslation(localeData.targetLocale, 'gui_acquisition_blocked'));
+});
 const workflowFailureDialog = document.querySelector('#workflow-failure-dialog');
 document.querySelector('#workflow-failure-close').addEventListener('click', () => workflowFailureDialog.close());
 function showWorkflowFailure(report, session) {
@@ -1925,6 +1929,7 @@ const mediaSearchDirectories = connectMediaSearchDirectories({
   input: document.querySelector('#media-model-search-directories'), translate,
   choose: () => window.ataraxia.configuration.chooseMediaModelDirectory()
 });
+void window.ataraxia.initialSetup.standardMediaDirectories().then(paths => mediaSearchDirectories.setStandardDirectories(paths)).catch(() => {});
 const applicationConfigStatus = document.querySelector('#application-config-status');
 window.ataraxia.configuration.getLocation().then(location => {
   document.querySelector('#config-file-location').textContent = location;
@@ -2774,7 +2779,7 @@ function readGuiPanelSurface() {
     blurDisabled: guiPanelBlurDisabled.checked };
 }
 
-const displaySettingsPreview = connectDisplaySettingsPreview({ document, translate });
+const displaySettingsPreview = connectDisplaySettingsPreview({ document, translate, runtime: reactRuntime });
 function applyGuiDisplaySettings() {
   document.documentElement.dataset.density = guiDisplaySettings.density;
   document.documentElement.dataset.fontFamily = guiDisplaySettings.fontFamily;
@@ -5469,6 +5474,7 @@ function renderModelDirectories(settings) {
   for (const control of modelControls) {
     renderReactElements(control.list, [reactRuntime.createElement(reactRuntime.ModelDirectoryRows, {
       directories: settings[control.directories] ?? [],
+      standard: settings.standard_model_directory, standardLabel: translate('標準'),
       label: (directory) => translate('探索ディレクトリを除外') + ': ' + directory,
       openLabel: translate('保存済みディレクトリを開く'),
       onOpen: index => { void openRelatedDirectory({ kind: 'model', modelKind: control.kind, index,

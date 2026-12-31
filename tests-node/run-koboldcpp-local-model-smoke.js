@@ -174,8 +174,8 @@ try {
     getInstallation: async () => ({ executablePath: executable.path }),
     getSettings: async () => ({
       server: { port }, paths: { model_file: model.path, model_directories: [modelDirectory], transcription_model_directories: [modelDirectory], embedding_model_directories: [modelDirectory],
-        transcription_model_file: testCompanions ? transcriptionFile : '',
-        embedding_model_file: testCompanions ? embeddingFile : '' },
+        transcription_model_file: testCompanions ? paths.join(modelDirectory, transcriptionFile) : '',
+        embedding_model_file: testCompanions ? paths.join(modelDirectory, embeddingFile) : '' },
       request_parameters: { context_size: 2048 }, startup_parameters: startupParameters,
     }),
     getModelDirectory: async () => modelDirectory,

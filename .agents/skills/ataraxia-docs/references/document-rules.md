@@ -7,7 +7,7 @@
 ## 計画への登録と照合
 
 [AGENTS.md](../../../../AGENTS.md#開発計画への追加と優先順位) に従い、開発計画の詳細、進捗行、選択条件を揃える。優先度、requires、parallel、resources、remaining、environment、resume、scope を必要な範囲で設定する。成果だけが必要なら requires に具体的な evidence、完了必須なら complete を指定する。未達の記述と部分一致しない根拠を使う。
-選択が変わる場合は development-progress.js の --next 5 と必要な --item を前後で比較する。並行競合は --running で確認する。未知ID、重複、循環は該当範囲を修正する。完了・対象外の移動は開発計画の「履歴への移動」に従う。
+通常は関連する選択条件の検査を行う。選択の誤りや実際の競合が発生した場合に限り、development-progress.js の --next、--item、--running を必要な範囲で使って原因を確認する。未知ID、重複、循環は該当範囲を修正する。完了・対象外の移動は開発計画の「履歴への移動」に従う。
 
 ## 資料項目の安定識別子
 

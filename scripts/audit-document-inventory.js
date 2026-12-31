@@ -9,20 +9,22 @@ const canonicalGroups = [
   ['利用案内', ['README.md', 'tests/README.md', 'tests-node/EVIDENCE_RETENTION.md'], null],
   ['資料索引', ['docs/README.md'], null],
   ['製品要求', ['docs/REQUIREMENTS.md'], null],
-  ['動作仕様', ['docs/SPECIFICATION.md'], null],
+  ['機能説明', ['docs/SPECIFICATION.md'], null],
   ['設計方針', ['docs/DESIGN_PRINCIPLES.md'], null],
   ['開発計画', ['docs/DEVELOPMENT_PLAN.md'], null],
   ['実施履歴', ['docs/DEVELOPMENT_EXECUTION_HISTORY.md', 'docs/NODEJS_MIGRATION_HISTORY.md',
     'docs/CORE_RELIABILITY_HISTORY.md', 'docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md',
     'docs/GUI_OPERATION_VERIFICATION_HISTORY.md', 'docs/LOCAL_AGENT_FRONTEND_HISTORY.md'], null],
   ['移行台帳', ['docs/NODEJS_MIGRATION_TRACEABILITY.md'], null],
-  ['検証契約', ['docs/GUI_OPERATION_VERIFICATION.md', 'docs/UI_OPERATION_CONTRACTS.json'], null],
+  ['検証説明', ['docs/GUI_OPERATION_VERIFICATION.md'], null],
+  ['検証対応表', ['docs/TEST_BOUNDARY_COVERAGE.md'], null],
+  ['GUI設計説明', ['docs/UI_DYNAMIC_MENU_CONTRACTS.md'], null],
   ['監査記録', ['docs/UI_DESIGN_AUDIT.json'], null],
   ['開発知見', ['docs/ENGINEERING_KNOWLEDGE.md'], null],
   ['課題記録', ['docs/ISSUES.md', 'docs/COMMAND_EXECUTION_BLOCKS.md', 'docs/STARTUP_FAILURE_REPORT.md'], null],
   ['設計資料', ['docs/ARCHITECTURE_REDESIGN.md'], null],
   ['調査資料', ['docs/LOCAL_AGENT_FRONTEND_RESEARCH.md', 'docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md', 'docs/LOCAL_AGENT_RUNTIME_RESEARCH.md',
-    'docs/RAG_RETRIEVAL_REVIEW.md', 'tests/data/core-review-candidates/replacement-review-notes-2026-12.md'], null],
+    'docs/RAG_RETRIEVAL_REVIEW.md', 'docs/VISIBLE_TEST_PERMISSIONS.md', 'tests/data/core-review-candidates/replacement-review-notes-2026-12.md'], null],
   ['権利表示', ['docs/THIRD_PARTY_NOTICES.md'], null],
   ['実行設定', ['.github/workflows/node-platform-tests.yml', '.github/workflows/ui-design-audit.yml'], null],
 ];
@@ -84,11 +86,14 @@ async function main() {
     .split('\0').filter(Boolean);
   const tracked = new Set(gitFiles('--cached'));
   const changed = new Set(execFileSync('git', ['diff', '--name-only', '-z', 'HEAD'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean));
+  const removed = new Set(execFileSync('git', ['diff', '--name-only', '--diff-filter=D', '-z', 'HEAD'],
+    { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean));
   const files = [...new Set([...tracked, ...gitFiles('--others', '--exclude-standard')])];
   const entries = [];
   const sources = [];
   const uninspected = [];
   for (const file of files) {
+    if (removed.has(file)) continue;
     if (/^(?:projects|runtime|dist|node_modules)\//u.test(file)) continue;
     if (!/\.(?:md|json|ya?ml|ps1|js|mjs|cs|ts|xaml)$/iu.test(file) || file === 'docs/DOCUMENT_INVENTORY.json') continue;
     const full = path.join(root, file);

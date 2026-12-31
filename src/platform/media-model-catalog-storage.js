@@ -60,7 +60,7 @@ export function createMediaModelCatalogStore({ directory } = {}) {
 
 // 管理ルート直下で作成したファイルだけに所有マーカーを付ける。
 export function createMediaModelFileStorage({ managedDirectory, managedDirectories = [] } = {}) {
-  if (!Array.isArray(managedDirectories) || managedDirectories.length > 7) throw new TypeError('Invalid managed directories.');
+  if (!Array.isArray(managedDirectories) || managedDirectories.length > 31) throw new TypeError('Invalid managed directories.');
   const suppliedRoots = [managedDirectory, ...managedDirectories];
   if (suppliedRoots.some(root => typeof root !== 'string' || !path.isAbsolute(root))) throw new TypeError('Invalid managed directory.');
   const roots = suppliedRoots.map(root => path.resolve(root));
@@ -68,8 +68,18 @@ export function createMediaModelFileStorage({ managedDirectory, managedDirectori
     throw new TypeError('Distinct managed directories are required.');
   }
   const marker = file => path.join(path.dirname(file), '.' + path.basename(file) + '.ataraxia-owner.json');
+  async function ensureParent(directory) {
+    try { await realFile(directory, true); return; }
+    catch (error) { if (!absent(error)) throw error; }
+    const parent = path.dirname(directory);
+    if (parent === directory) throw new Error('Invalid model directory.');
+    await ensureParent(parent);
+    try { await mkdir(directory); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    await realFile(directory, true);
+  }
   async function managedRoot(managedDirectory, create = false) {
     if (create) {
+      await ensureParent(path.dirname(managedDirectory));
       try {
         await mkdir(managedDirectory);
         await writeFile(path.join(managedDirectory, '.owner'), owner, { flag: 'wx' });

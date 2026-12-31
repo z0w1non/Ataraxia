@@ -327,6 +327,15 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
     }
     throw new Error('Settings navigation smoke timed out: ' + description);
   };
+  const navigate = async control => {
+    control?.click();
+    const dialog = document.querySelector('#settings-unsaved-dialog');
+    if (dialog?.open) {
+      const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+      document.querySelector('#settings-unsaved-discard').click();
+      await closed;
+    }
+  };
   try {
     if (wasHidden) toggle.click();
     const searchArea = document.querySelector('#settings-search-area');
@@ -341,17 +350,20 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       && getComputedStyle(searchArea).position === 'sticky');
     for (const tab of document.querySelectorAll('#settings-tab-list [data-settings-page]')) {
       const page = tab.dataset.settingsPage;
-      tab.click();
+      await navigate(tab);
       const content = document.querySelector('#settings-page-' + page);
       let disclosure = Boolean(content?.querySelector('[data-static-group] > h3'));
       if (page === 'features') {
-        await waitFor(() => content?.querySelectorAll('#initial-setup-features tbody tr').length >= 3, 'required setup rows');
+        await waitFor(() => content?.querySelectorAll('#initial-setup-features tbody tr').length >= 3
+          && content.querySelector('#initial-setup-start')?.disabled === false, 'required setup rows and acquisition readiness');
         const rows = [...content.querySelectorAll('#initial-setup-features tbody tr')].slice(0, 3);
         disclosure = Boolean(content?.querySelector('#initial-setup-features')
           && content.querySelector('#initial-setup-start')
           && !content.querySelector('#initial-setup-features')?.closest('details')
           && !content.querySelector('#initial-setup-start').disabled
-          && rows.every(row => {
+          && rows[0]?.dataset.kind === 'connection' && rows[1]?.dataset.kind === 'connection'
+          && rows[2]?.dataset.kind === 'model'
+          && [rows[0], rows[2]].every(row => {
             const input = row.querySelector('input[type="checkbox"]');
             return input?.checked && input.disabled;
           }));
@@ -464,15 +476,20 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
         if (associated && edited.every(Boolean)) {
           const before = await window.ataraxia.models.getSettings();
           const select = document.querySelector('#model-profile-select');
-          const original = select.value;
+          const original = before.active_connection_profile_id;
           const alternate = before.connection_profiles.find(profile => profile.id !== original);
           try {
+            select.value = original;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            await waitFor(() => select.value === original && save.disabled, 'active connection selection');
             if (alternate) {
               select.value = alternate.id;
               select.dispatchEvent(new Event('change', { bubbles: true }));
+              await waitFor(() => select.value === alternate.id && !save.disabled, 'alternate connection selection');
               const canUse = !save.disabled;
               select.value = original;
               select.dispatchEvent(new Event('change', { bubbles: true }));
+              await waitFor(() => select.value === original && save.disabled, 'restored connection selection');
               savedUnchanged = canUse && save.disabled;
             }
             const after = await window.ataraxia.models.getSettings();
@@ -489,9 +506,9 @@ export async function inspectGuiSettingsNavigation(roleplayProbe) {
       }
     }
   } finally {
-    originalTab.click();
-    if (originalSubpage) document.querySelector('[data-settings-subpage-button="' + originalSubpage + '"]')?.click();
-    if (wasHidden && !panel.hidden) close.click();
+    await navigate(originalTab);
+    if (originalSubpage) await navigate(document.querySelector('[data-settings-subpage-button="' + originalSubpage + '"]'));
+    if (wasHidden && !panel.hidden) await navigate(close);
     focus?.focus();
   }
   return { pages, modelConnectionFields, resetCancelledWithoutChanges, generationDisclosureOperated, searchGroupTransparent,

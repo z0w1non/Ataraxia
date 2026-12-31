@@ -64,8 +64,6 @@ test('exposes the same injected path grammar to Application and Domain path cont
   assert.equal(posixPaths.pathApi.isAbsolute('C:\\models\\main.gguf'), false);
   assert.equal(windowsPaths.pathApi.resolve('C:\\models', 'nested\\main.gguf'), 'C:\\models\\nested\\main.gguf');
   assert.equal(posixPaths.pathApi.resolve('/models', 'nested/main.gguf'), '/models/nested/main.gguf');
-  assert.equal(windowsPaths.resolveProjectMigrationMarkerPath('C:\\data\\projects\\Alpha', '.marker'),
-    'C:\\data\\projects\\Alpha\\.marker');
   assert.equal(windowsPaths.resolveSnapshotBlobEntryPath('C:\\session\\turn-snapshots\\blobs', 'a'.repeat(64) + '.blob'),
     `C:\\session\\turn-snapshots\\blobs\\${'a'.repeat(64)}.blob`);
 });
@@ -89,37 +87,10 @@ test('classifies a single path segment with the injected platform separators', (
   }
 });
 
-test('joins migration inventory keys with portable separators on every platform', () => {
-  const windowsPaths = createNodePathAdapter({ platform: 'win32' });
-  const macPaths = createNodePathAdapter({ platform: 'darwin' });
-  const linuxPaths = createNodePathAdapter({ platform: 'linux' });
 
-  for (const paths of [windowsPaths, macPaths, linuxPaths]) {
-    assert.equal(paths.joinPortableRelativePath('', 'project.json'), 'project.json');
-    assert.equal(paths.joinPortableRelativePath('sessions/session-a', 'plan.md'), 'sessions/session-a/plan.md');
-    assert.throws(() => paths.joinPortableRelativePath('sessions', '../outside'), /single path segment/u);
-    assert.throws(() => paths.joinPortableRelativePath('sessions', 'nested/file.md'), /single path segment/u);
-  }
-
-  assert.equal(linuxPaths.joinPortableRelativePath('', 'notes\\..'), 'notes\\..');
-  assert.throws(() => windowsPaths.joinPortableRelativePath('', 'notes\\..'), /single path segment/u);
-});
 
 test('compares normalized paths with the injected platform case semantics', () => {
   assert.equal(arePathsEqualForPlatform('C:\\Models\\..\\Models\\Main.gguf', 'c:\\models\\main.GGUF', 'win32'), true);
   assert.equal(arePathsEqualForPlatform('/models/../models/Main.gguf', '/models/main.GGUF', 'linux'), false);
   assert.throws(() => arePathsEqualForPlatform('/a', '/a', 'freebsd'), /Unsupported platform/u);
-});
-
-test('normalizes relocated legacy Session workspace paths through the Node path adapter', () => {
-  const paths = createNodePathAdapter({ platform: 'linux' });
-  const sessionId = 'session-a';
-  assert.equal(paths.normalizeLegacySessionWorkspace('F:\\old-root\\projects\\Renamed\\sessions\\session-a\\workspace', sessionId), 'workspace');
-  assert.equal(paths.normalizeLegacySessionWorkspace('/old-root/projects/Renamed/sessions/session-a/workspace', sessionId), 'workspace');
-  assert.equal(paths.normalizeLegacySessionWorkspace('\\\\server\\share\\projects\\Renamed\\sessions\\session-a\\workspace', sessionId), 'workspace');
-  assert.equal(paths.normalizeLegacySessionWorkspace('C:\\old-root\\projects\\Renamed\\sessions\\SESSION-A\\workspace', sessionId), 'workspace');
-  for (const value of ['../outside', '\\projects\\x\\sessions\\session-a\\workspace', 'C:\\outside', '/outside', '/projects/x/sessions/session-b/workspace',
-    '/projects/x/sessions/session-a/task.json', 'C:\\projects\\x\\sessions\\session-a\\workspace\0escape']) {
-    assert.equal(paths.normalizeLegacySessionWorkspace(value, sessionId), null, value);
-  }
 });

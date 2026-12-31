@@ -15,6 +15,7 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
     const image = request.image == null ? null : validateMediaCheckpoint('reference', request.image);
     const endImage = request.endImage == null ? null : validateMediaCheckpoint('end-reference', request.endImage);
     const continuation = request.continueVideo == null ? null : validateMediaCheckpoint('continuation', request.continueVideo);
+    if (settings.wanA14b && (settings.wanA14b.mode === 'i2v') !== Boolean(image)) throw new TypeError('Wan A14B image mode mismatch.');
     if ([image, endImage].some(ref => ref && ref.kind !== 'image')) throw new TypeError('An image reference is required.');
     if (continuation && (continuation.kind !== 'video' || typeof readVideoFrame !== 'function')) throw new TypeError('A video reference is required.');
     if (transform && (typeof readVideoGuide !== 'function' || typeof readVideoFrame !== 'function')) throw new TypeError('Video transformation is unavailable.');
@@ -44,12 +45,13 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
         audioBytes = trimLipSyncAudio(audio.bytes, settings.frames);
         audioStage = await stageReference(audioBytes, { signal, kind: 'audio' });
       }
-      return await withBackend({ ...settings, ...(transform ? { videoGuide: true } : {}), ...(lipSync ? { lipSync: true } : {}) }, async ({ backend, connection, checkpoint, textEncoder, vae, model, loras }) => {
+      return await withBackend({ ...settings, ...(transform ? { videoGuide: true } : {}), ...(lipSync ? { lipSync: true } : {}) }, async ({ backend, connection, checkpoint, textEncoder, vae, model, loras, wanA14b }) => {
         const prefix = 'ataraxia-' + createId();
         let promptId, finished = false;
         try {
           await reportStage('generating');
           promptId = await backend.submitVideo(connection, settings, { checkpoint, textEncoder, prefix, ...(loras?.length ? { loras } : {}), ...(vae ? { vae } : {}),
+            ...(wanA14b ? { wanA14b: { ...wanA14b, prefix, ...(staged[0] ? { referenceName: staged[0].name } : {}) } } : {}),
             ...(staged[0] ? { referenceName: staged[0].name } : {}),
             ...(staged[1] ? { endReferenceName: staged[1].name } : {}),
             ...(transform ? { videoReferenceNames: guide.map(ref => ref.name), guideStrength: transform.strength } : {}),
@@ -75,6 +77,7 @@ export function createComfyVideoGeneration({ withBackend, stageReference, readIm
             modelId: model.id, modelSha256: model.sha256, ...(model.version ? { modelVersion: model.version } : {}),
             encoderSha256: model.encoderSha256, ...(model.vaeSha256 ? { vaeSha256: model.vaeSha256 } : {}), settings,
             ...(model.loraSha256 ? { loraSha256: model.loraSha256 } : {}),
+            ...(model.lowModelSha256 ? { lowModelSha256: model.lowModelSha256, pairSha256: model.pairSha256 } : {}),
             ...(transform ? { transform: { start: transform.start, strength: transform.strength } } : {}),
             ...(lipSync ? { lipSync } : {}),
             ...(image ? { image } : {}), ...(endImage ? { endImage } : {})

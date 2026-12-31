@@ -1,6 +1,7 @@
 
 import { modelDirectoryKinds, getModelDirectoryKind, validateModelDirectories, isModelInsideDirectory,
   resolveConfiguredModelPath } from '../domain/koboldcpp-model-directories.js';
+import { effectiveDirectories } from '../domain/effective-directories.js';
 import { validateModelRequestParameters } from '../domain/model-request-parameters.js';
 import { includeMissingBackendProfiles, resolveLocalBackend, resolveProfileBackend, resolveEmbeddingProfile } from '../domain/default-connection-profiles.js';
 
@@ -102,6 +103,7 @@ function normalizeProfile(profile) {
 
 export function createModelSettingsApplication({ settings, resolveCompletionConfig, saveSettings, createId, diagnoseProfile, probeAvailability, chooseModelFile,
   inspectModelFile, listModelFiles, chooseModelDirectory, inspectModelDirectory,
+  getStandardModelDirectory = () => null,
   pathApi, pathsEqual, onEmbeddingProfileChanged, beforeBackendChange, defaultConnectionProfiles = [], includeBackendDefaults = false } = {}) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || typeof resolveCompletionConfig !== 'function'
@@ -114,6 +116,10 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     throw new TypeError('Model settings application requires current settings and validation/save ports.');
   }
   const arePathsEqual = pathsEqual ?? ((left, right) => pathApi.resolve(left) === pathApi.resolve(right));
+  const effectiveRoots = roots => effectiveDirectories([getStandardModelDirectory()], roots, pathApi);
+  const effectiveSettings = candidate => ({ ...candidate, paths: { ...candidate.paths,
+    ...Object.fromEntries(Object.values(modelDirectoryKinds).map(({ directories }) =>
+      [directories, effectiveRoots(candidate.paths?.[directories] ?? [])])) } });
   let current = includeBackendDefaults ? includeMissingBackendProfiles(structuredClone(settings), defaultConnectionProfiles) : structuredClone(settings);
   let queue = Promise.resolve();
 
@@ -125,7 +131,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     }
     for (const profile of profiles) {
       resolveCompletionConfig({
-        ...candidate, connection_profiles: profiles, active_connection_profile_id: profile.id,
+        ...effectiveSettings(candidate), connection_profiles: profiles, active_connection_profile_id: profile.id,
       });
     }
     if (typeof candidate.thinking_enabled !== 'boolean') {
@@ -152,6 +158,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       embedding_path, input_media_types,
     }));
     return structuredClone({
+      ...(getStandardModelDirectory() ? { standard_model_directory: getStandardModelDirectory() } : {}),
       active_connection_profile_id: state.activeId,
       connection_profiles: visibleProfiles,
       default_connection_profiles: defaultConnectionProfiles,
@@ -161,7 +168,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       transcription_model_file: current.paths?.transcription_model_file ?? '',
       embedding_model_file: current.paths?.embedding_model_file ?? '',
       ...Object.fromEntries(Object.values(modelDirectoryKinds).filter(({ directories }) => Object.hasOwn(current.paths ?? {}, directories))
-        .map(({ directories }) => [directories, validateModelDirectories(current.paths[directories], pathApi)])),
+        .map(({ directories }) => [directories, effectiveRoots(validateModelDirectories(current.paths[directories], pathApi))])),
     });
   }
 
@@ -170,7 +177,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     if (getActiveProfile()?.local_backend === 'unconfigured') {
       throw Object.assign(new Error('Select a model connection before generating.'), { code: 'MODEL_CONNECTION_UNCONFIGURED' });
     }
-    return resolveCompletionConfig(current);
+    return resolveCompletionConfig(effectiveSettings(current));
   }
 
   async function isModelAvailable() {
@@ -209,6 +216,12 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       };
       const previous = embeddingIdentity(resolveState(current));
       const candidate = update(structuredClone(current));
+      const standard = getStandardModelDirectory();
+      if (standard) for (const { directories } of Object.values(modelDirectoryKinds)) {
+        if (Array.isArray(candidate.paths?.[directories])) {
+          candidate.paths[directories] = candidate.paths[directories].filter(root => !arePathsEqual(root, standard));
+        }
+      }
       const state = resolveState(candidate);
       const next = embeddingIdentity(state);
       const previousState = resolveState(current);
@@ -245,7 +258,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     if (typeof inspectModelFile !== 'function') throw new TypeError('KoboldCpp model file inspection port is unavailable.');
     const contract = getModelDirectoryKind(kind);
     if (Object.hasOwn(current.paths ?? {}, contract.directories)) {
-      const absolutePath = resolveConfiguredModelPath(selectedPath, current.paths[contract.directories], pathApi);
+      const absolutePath = resolveConfiguredModelPath(selectedPath, effectiveRoots(current.paths[contract.directories]), pathApi);
       if (!contract.extensions.includes(pathApi.extname(absolutePath).toLowerCase())) throw new TypeError('Unsupported model extension.');
       const info = await inspectModelFile(absolutePath);
       if (!info?.regularFile || info.symbolicLink || info.reparsePoint) throw new TypeError('Selected model must be a regular file.');
@@ -287,7 +300,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     if (!extensions) throw new TypeError('KoboldCpp model inventory kind is invalid.');
     const contract = getModelDirectoryKind(kind);
     if (Object.hasOwn(current.paths ?? {}, contract.directories)) {
-      const directories = validateModelDirectories(current.paths[contract.directories], pathApi);
+      const directories = effectiveRoots(validateModelDirectories(current.paths[contract.directories], pathApi));
       const results = [];
       for (const directory of directories) {
         const entries = await listModelFiles(directory, extensions, kind);
@@ -317,6 +330,7 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
     const { directories, file } = getModelDirectoryKind(kind);
     if (typeof inspectModelDirectory !== 'function') throw new TypeError('Model directory ports are unavailable.');
     const [directory] = validateModelDirectories([selected], pathApi);
+    if (getStandardModelDirectory() && arePathsEqual(directory, getStandardModelDirectory())) return { status: 'added' };
     const info = await inspectModelDirectory(directory);
     if (!info?.directory || info.symbolicLink || info.reparsePoint) throw new TypeError('Selected model directory must be a regular directory.');
     await commit((candidate) => {
@@ -333,6 +347,9 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
   }
 
   async function removeModelDirectory(kind, requested) {
+    if (getStandardModelDirectory() && typeof requested === 'string' && arePathsEqual(requested, getStandardModelDirectory())) {
+      throw new Error('Standard model directory cannot be removed.');
+    }
     const { directories, file } = getModelDirectoryKind(kind);
     await commit((candidate) => {
       const existing = validateModelDirectories(candidate.paths[directories], pathApi);
@@ -341,8 +358,8 @@ export function createModelSettingsApplication({ settings, resolveCompletionConf
       candidate.paths[directories] = remaining;
       if (candidate.paths[file]) {
         let selected;
-        try { selected = resolveConfiguredModelPath(candidate.paths[file], existing, pathApi); } catch { selected = null; }
-        if (!selected || !remaining.some((root) => isModelInsideDirectory(selected, root, pathApi))) candidate.paths[file] = '';
+        try { selected = resolveConfiguredModelPath(candidate.paths[file], effectiveRoots(existing), pathApi); } catch { selected = null; }
+        if (!selected || !effectiveRoots(remaining).some((root) => isModelInsideDirectory(selected, root, pathApi))) candidate.paths[file] = '';
       }
       return candidate;
     });

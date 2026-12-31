@@ -18,6 +18,14 @@ async function digestFile(file) {
   return hash.digest('hex');
 }
 
+export async function isInstalledTextModel(model, directory) {
+  const file = path.resolve(directory, model.file);
+  try {
+    const info = await regularFile(file);
+    return info.size === model.bytes && await digestFile(file) === model.sha256;
+  } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+}
+
 async function acquireLock(folder) {
   const file = path.join(folder, 'active.lock');
   const create = async () => {

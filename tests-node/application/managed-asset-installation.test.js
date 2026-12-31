@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createManagedAssetRuntime } from '../../src/composition/managed-asset-runtime.js';
 import { createTestUserDataEnvironment } from '../test-infrastructure/test-user-data-environment.js';
@@ -164,10 +164,33 @@ test('7z の展開台帳を検証し、改変された版は再取得して切�
       } });
     const first = await install('sample');
     assert.deepEqual(await install('sample'), first);
+    // 表示用は必須ファイルと台帳を確認し、完全検証は余分なファイルも検出する。
+    const extra = path.join(first.directory, 'unexpected.txt');
+    await writeFile(extra, 'synthetic extra');
+    assert.deepEqual(await install.inspect('sample', { statusOnly: true }), first);
+    await assert.rejects(install.inspect('sample', { reportIntegrity: true }), { code: 'ASSET_INTEGRITY_FAILED' });
+    await rm(extra);
     await writeFile(path.join(first.directory, 'main.py'), 'modified');
     const repaired = await install('sample');
     assert.notEqual(first.directory, repaired.directory);
     assert.equal(extracts, 2);
     assert.equal(await readFile(path.join(repaired.directory, 'main.py'), 'utf8'), 'synthetic source');
   } finally { isolated.cleanup(); }
+});
+import { createSerializedAssetExtraction } from '../../src/composition/managed-asset-runtime.js';
+
+test('展開だけを直列化し失敗後も次の展開を進める', async () => {
+  const serialize = createSerializedAssetExtraction();
+  let release;
+  const first = new Promise(resolve => { release = resolve; });
+  const events = [];
+  const gate = async ({ phase, operation }) => { events.push(phase); return operation(); };
+  const a = serialize(gate, { phase: 'extraction', operation: async () => { await first; throw new Error('failed'); } });
+  const rejected = assert.rejects(a);
+  const b = serialize(gate, { phase: 'extraction', operation: async () => 'done' });
+  await serialize(gate, { phase: 'acquisition', operation: async () => {} });
+  assert.deepEqual(events, ['acquisition', 'extraction']);
+  release(); await rejected;
+  assert.equal(await b, 'done');
+  assert.deepEqual(events, ['acquisition', 'extraction', 'extraction']);
 });

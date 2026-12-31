@@ -596,7 +596,7 @@ export async function inspectScopedModelSettings() {
     composer.value = 'PCのスペックに合わせてモデルのパラメータを調整して';
     composer.dispatchEvent(new Event('input', { bubbles: true }));
     find('conversation-submit').click();
-    await wait(() => Boolean(find('model-diagnostic-status').textContent) && !find('model-diagnostic-run').disabled
+    await wait(() => Boolean(find('model-diagnostic-status')?.textContent) && find('model-diagnostic-run')?.disabled === false
       && document.activeElement === find('model-diagnostic-objective') && composer.value === '', 'diagnostic', 'conversation');
   } finally {
     find('settings-close').click();

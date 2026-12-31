@@ -75,7 +75,7 @@ export function findUnmappedUiSmokeGateCandidates(contracts, smokeChecks) {
 }
 
 export async function readUiOperationContractAudit(root) {
-  const contracts = JSON.parse(await readFile(path.join(root, 'docs/UI_OPERATION_CONTRACTS.json'), 'utf8'));
+  const contracts = JSON.parse(await readFile(path.join(root, 'tests-node/contracts/ui-operation-contracts.json'), 'utf8'));
   const testFiles = new Set();
   for (const directory of ['electron', 'application']) {
     for (const entry of await readdir(path.join(root, 'tests-node', directory), { withFileTypes: true })) {

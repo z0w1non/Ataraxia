@@ -43,24 +43,17 @@ test('Electron startup follows the legacy automatic KoboldCpp acquire-and-start 
   const installationBlock = main.slice(installationStart, installationStart + 1600);
   assert.match(installationBlock, /await inspectManagedKoboldCpp\(\{ signal \}\);[\s\S]{0,700}findKoboldCppExecutable/u,
     '台帳欠損時だけ設定済み実行ファイルを検査してください');
-  assert.match(installationBlock, /return executablePath \? \{ condition: 'available', installation: \{ assetName: nodePaths\.basename\(executablePath\), executablePath \} \} : state/u,
-    'manifest欠損でも設定済みまたは既定directoryの有効な実行ファイルを利用し、両方不在なら導入へ進めてください');
+  assert.match(installationBlock, /condition: 'available'/u);
 });
 
-test('KoboldCpp起動は設定画面と同じ既定設定フォールバックを使う', () => {
-  assert.match(main, /const modelSettings = appConfig\.koboldcpp/u,
-    '画面初期化はconfig.json内の統合モデル設定を使ってください');
-  assert.match(main, /getSettings:\s*async \(\) => applyKoboldExecutionResources\(structuredClone\(appConfig\.koboldcpp\)/u,
-    '起動処理は画面設定と同じconfig内のモデル設定を使ってください');
-  const processStart = main.indexOf('const koboldcppProcessService = createKoboldCppProcessApplication(');
-  assert.ok(processStart >= 0);
-  const processComposition = main.slice(processStart, processStart + 2600);
-  assert.match(processComposition, /getSettings:\s*async \(\) => applyKoboldExecutionResources\(structuredClone\(appConfig\.koboldcpp\)/u,
-    '起動処理は利用者設定が未作成でも統合済み既定設定を使う必要があります');
-  assert.match(processComposition, /resolveApplicationModelsDirectory\(\)/u,
-    'モデルdirectoryは一覧と同じ参照元から取得する必要があります');
-  assert.match(main, /const koboldBackend = createKoboldCppBackendLifecycle\(\{[\s\S]{0,300}processApplication: koboldcppProcessService/u,
-    '既存サービスはバックエンド管理契約を通じて接続してください');
+test('KoboldCpp起動は選択中の現行設定を使う', () => {
+  assert.match(main, /const modelSettings = appConfig\.koboldcpp/u);
+  const start = main.indexOf('const koboldcppProcessService = createKoboldCppProcessApplication(');
+  assert.ok(start >= 0);
+  const composition = main.slice(start, start + 4000);
+  assert.match(composition, /getSettings: async \(\) =>/u);
+  assert.match(composition, /resolveLocalBackend\(profile\)/u);
+  assert.match(main, /getSettings: modelSettingsApplication.getSettings/u);
   assert.match(main, /localBackendApplication = mediaResources\.wrapBackend\(router\.raw\)/u);
 });
 

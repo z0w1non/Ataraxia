@@ -1071,7 +1071,7 @@ function fixture() {
   };
 }
 
-test('旧タスクだけはメディアを収集し、明示的な空選択では収集しない', async () => {
+test('添付未指定のタスクと空選択ではメディアを探索しない', async () => {
   let discoveries = 0;
   const observed = [];
   const media = [{ path: 'a.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12, data_base64: 'synthetic' }];
@@ -1085,11 +1085,9 @@ test('旧タスクだけはメディアを収集し、明示的な空選択で�
   const legacy = fixture();
   delete legacy.request_media_paths;
   await app({ ...base, task: legacy });
-  assert.equal(discoveries, 1);
-  assert.deepEqual(observed[1].input, [{ path: 'a.png', mime_type: 'image/png', sha256: 'a'.repeat(64), byte_length: 12 }]);
-  assert.deepEqual(observed[1].workspaceMedia, media);
+  assert.equal(discoveries, 0);
   await app({ ...base, task: legacy, mediaAttachments: [] });
-  assert.equal(discoveries, 1);
+  assert.equal(discoveries, 0);
 });
 
 test('新しい依頼には前回の添付を送らず、再開時は保存済み添付を使う', async () => {
@@ -1373,7 +1371,7 @@ test('Reporterの再試行上限後は同じ実行のVerifier証拠だけを保�
       if (prompt.includes('Prompt core')) result = { result: 'plan', role_text: 'plan', interpretation: { modes: ['work'], generation_style: 'precise', output_language: 'English' }, workflow: { roles: [
         { role: 'verifier', display_name: '検証' }] } };
       else if (prompt.includes('Prompt verifier')) result = { result: 'checked', role_text: 'checked', verified: true,
-        evidence: ['[request-criterion-1] report.md contains the Scope heading.', '[request-criterion-2] The heading was inspected.'] };
+        evidence: { 'request-criterion-1': 'report.md contains the Scope heading.', 'request-criterion-2': 'The heading was inspected.' } };
       else { reporterCalls++; result = { result: 'All criteria met.', role_text: 'All criteria met.', response_text: 'All requirements have been satisfied.' }; }
       return { choices: [{ message: { content: serializeRoleFixture(result) } }] };
     } });
@@ -1433,9 +1431,7 @@ test('Verifierが否定した成果物をReporterの完了主張として保存�
         { role: 'executor', display_name: 'Execute' }, { role: 'verifier', display_name: 'Verify' }] } }
         : prompt.includes('Prompt executor') ? { result: 'created', role_text: 'created',
           file_changes: [{ path: 'brief.md', action: 'create' }], commands: [] } : prompt.includes('Prompt verifier')
-        ? { result: 'checked', role_text: 'checked', verified: true, evidence: [
-          '[request-criterion-1] brief.md was inspected.', '[request-criterion-2] The answer language is English.',
-        ] }
+        ? { result: 'checked', role_text: 'checked', verified: true, evidence: { 'request-criterion-1': 'brief.md was inspected.', 'request-criterion-2': 'The answer language is English.' } }
         : { result: 'Done', role_text: 'Done', response_text: 'The work is done.' };
       return { choices: [{ message: { content: serializeRoleFixture(result) } }] };
     } });

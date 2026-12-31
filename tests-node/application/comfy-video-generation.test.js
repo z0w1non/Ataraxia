@@ -9,6 +9,29 @@ const settings = { prompt: 'Synthetic', width: 512, height: 320, frames: 9, step
 const image = { kind: 'image', id: '12345678-1234-4234-8234-123456789abc', sha256: 'a'.repeat(64) };
 const video = { ...image, kind: 'video' };
 
+test('A14B は指定した高低モデルと LoRA を用途別に照合して配置する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd()), selected = [], staged = [];
+  try {
+    const runtime = createManagedVideoGeneration({ directory: isolated.root,
+      installer: { inspect: async () => assert.fail('unexpected fixed model') },
+      catalog: { select: async ({ modelId, capability }) => {
+        selected.push([modelId, capability]);
+        return { model: { id: modelId, sha256: 'a'.repeat(64), bytes: 1, ram_bytes: 1, vram_bytes: 1,
+          locations: [{ ref: modelId }] } };
+      } },
+      backendManager: { acquire: async () => { throw new Error('stop before backend'); } },
+      resourceCoordinator: { acquireMedia: async () => ({ release: async () => {} }) },
+      checkCapacity: async () => ({ status: 'available', gpu_ids: ['GPU-123'] }),
+      stageCheckpoint: async ({ ref, kind }) => { staged.push([ref, kind]); return 'a'.repeat(64) + '.safetensors'; },
+      ffmpeg: process.execPath, ffprobe: process.execPath, canReadImage: () => false });
+    const wanA14b = { mode: 't2v', highId: 'high', lowId: 'low', encoderId: 'encoder', vaeId: 'vae', splitStep: 4,
+      pairs: [{ highId: 'high-lora', lowId: 'low-lora', highStrength: 1, lowStrength: 0.5 }] };
+    await assert.rejects(runtime.generate({ ...settings, modelId: 'wan22-a14b', wanA14b }), /stop before backend/u);
+    assert.deepEqual(selected.map(item => item[1]), ['wan-high', 'wan-low', 'wan-encoder', 'wan-vae', 'video-lora', 'video-lora']);
+    assert.deepEqual(staged.map(item => item[1]), ['diffusion_model', 'diffusion_model', 'text_encoder', 'vae', 'lora', 'lora']);
+  } finally { isolated.cleanup(); }
+});
+
 test('動画LoRAは全資産の照合後に配置し未検証資産があれば起動しない', async () => {
   const isolated = createTestUserDataEnvironment(process.cwd()), selected = [], staged = [];
   try {

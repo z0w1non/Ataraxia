@@ -54,6 +54,14 @@ test('手動配置は信頼済みハッシュを照合して登録し、元フ�
     assert.deepEqual(await readFile(path.join(result.directory, asset.entry)), bytes);
     assert.deepEqual(await readFile(path.join(source, asset.entry)), bytes);
     assert.deepEqual(await storage.inspect(asset), result);
+    // 表示用は容量と構成を確認し、完全検証は同じ容量の改変も検出する。
+    const installedFile = path.join(result.directory, asset.entry);
+    await writeFile(installedFile, Buffer.alloc(bytes.length, 0x41));
+    assert.deepEqual(await storage.inspect(asset, { statusOnly: true }), result);
+    await assert.rejects(storage.inspect(asset, { reportIntegrity: true }), { code: 'ASSET_INTEGRITY_FAILED' });
+    await writeFile(installedFile, bytes.subarray(0, 4));
+    await assert.rejects(storage.inspect(asset, { statusOnly: true, reportIntegrity: true }), { code: 'ASSET_INTEGRITY_FAILED' });
+    await writeFile(installedFile, bytes);
     const bad = { ...asset, id: 'bad-model', sha256: 'a'.repeat(64) };
     const badSource = path.join(root + '-manual', bad.id);
     await mkdir(badSource, { recursive: true });
@@ -223,3 +231,72 @@ test('GPU照会は固定の実行物と読み取り引数だけを明示呼出�
     assert.equal(calls, 1);
   } finally { isolated.cleanup(); }
 });
+
+import { createPublicModelInspector } from '../../src/platform/public-model-inspector.js';
+import { applyModelRedeployment, configureRedeployedModels } from '../../scripts/redeploy-model-assets.js';
+
+test('再配備は照合済みファイルを上書きせず元ファイルを保持する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const source = path.join(isolated.root, 'source.gguf');
+    const destination = path.join(isolated.root, 'models', 'llm', 'checkpoints', 'sample.gguf');
+    const bytes = Buffer.from('GGUFsynthetic');
+    await writeFile(source, bytes);
+    const job = { source, destination, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    await applyModelRedeployment([job], isolated.root);
+    assert.deepEqual(await readFile(source), bytes);
+    assert.deepEqual(await readFile(destination), bytes);
+    await assert.rejects(applyModelRedeployment([job], isolated.root), { code: 'EEXIST' });
+    await assert.rejects(applyModelRedeployment([{ ...job, destination: destination + '.bad', sha256: '0'.repeat(64) }], isolated.root), /指紋/u);
+  } finally { isolated.cleanup(); }
+});
+
+test('再配備設定は原本を保存し確認済みの選択だけを更新する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const destination = path.join(isolated.root, 'models'), configFile = path.join(isolated.root, 'config.json');
+    const original = JSON.stringify({ model_storage_directory: '', koboldcpp: { paths: {
+      model_file: 'missing.gguf', transcription_model_file: 'missing.bin', embedding_model_file: 'missing.gguf',
+      model_directories: [], transcription_model_directories: [], embedding_model_directories: [] },
+      connection_profiles: [{ embedding_model_id: 'missing.gguf' }] } });
+    await writeFile(configFile, original);
+    const source = path.join(isolated.root, 'sample');
+    const bytes = Buffer.from('synthetic'); await writeFile(source, bytes);
+    const jobs = ['llm/checkpoints/Phi-4-mini-instruct-Q4_K_M.gguf', 'transcription/whisper-small-q5_1.bin'].map(name => ({
+      source, destination: path.join(destination, ...name.split('/')), bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') }));
+    await applyModelRedeployment(jobs, isolated.root);
+    const result = await configureRedeployedModels(jobs, destination, configFile);
+    assert.equal(await readFile(result.backup, 'utf8'), original);
+    const saved = JSON.parse(await readFile(configFile, 'utf8'));
+    assert.equal(saved.koboldcpp.paths.model_file, jobs[0].destination);
+    assert.equal(saved.koboldcpp.paths.transcription_model_file, jobs[1].destination);
+    assert.equal(saved.koboldcpp.paths.embedding_model_file, '');
+  } finally { isolated.cleanup(); }
+});
+test('公開配置モデルは指紋を照合し元ファイルを保持する', async () => {
+  const isolated = createTestUserDataEnvironment(process.cwd());
+  try {
+    const directory = path.join(isolated.root, 'video');
+    await mkdir(directory);
+    const bytes = Buffer.from('synthetic-model');
+    const file = path.join(directory, 'sample.safetensors');
+    await writeFile(file, bytes);
+    const asset = { format: 'file', entry: 'sample.safetensors', bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'), version: '1' };
+    const inspect = createPublicModelInspector({ resolveAsset: () => asset });
+    assert.deepEqual(await inspect('sample', directory), { id: 'sample', version: '1', directory });
+    assert.deepEqual(await readFile(file), bytes);
+    await writeFile(file, Buffer.alloc(bytes.length));
+    assert.equal(await inspect('sample', directory), null);
+    assert.equal(await inspect('sample', path.join(directory, 'missing')), null);
+  } finally { isolated.cleanup(); }
+});
+
+function store(name, installed = {}, partial = {}) {
+  const install = async (id, options) => ({ name, id, options });
+  install.inspect = async id => installed[id] ?? null;
+  install.partial = async id => partial[id] ?? null;
+  return install;
+}
+

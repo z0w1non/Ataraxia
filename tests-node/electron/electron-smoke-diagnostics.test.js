@@ -70,6 +70,17 @@ test('配布GUI失敗の不明な出力を診断本文に転記しない', () =>
   assert.doesNotMatch(JSON.stringify(injected), /privateSecret/u);
 });
 
+test('配布GUIのキーボード診断には検査の真偽値だけを残す', () => {
+  const result = summarizePackagedGuiFailure({ code: 1,
+    stderr: 'GUI smoke failed checks: nativeKeyboardFocusWorks, skipNavigationWorks\n'
+      + 'GUI smoke native keyboard focus: {"passed":false,"first":{"focusVisible":true,"accessibleName":"private"},'
+      + '"skipNavigation":{"passed":false,"enterReceived":false}}' });
+  assert.deepEqual(result.failed_checks, ['nativeKeyboardFocusWorks', 'skipNavigationWorks']);
+  assert.equal(result.keyboard_audit.skip.enterReceived, false);
+  assert.equal(result.keyboard_audit.first.focusVisible, true);
+  assert.doesNotMatch(JSON.stringify(result), /private/u);
+});
+
 test('通常の起動ログを失敗原因と誤認せずGUI例外を報告する', () => {
   const result = summarizePackagedGuiFailure({ code: 1,
     stdout: 'startup ready\nGUI smoke stage: キーボード操作 (minimized=false)\n',

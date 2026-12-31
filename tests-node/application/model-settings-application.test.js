@@ -35,6 +35,25 @@ test('不足するバックエンドの既定プロファイルだけを補い�
 import os from 'node:os';
 import path from 'node:path';
 
+test('標準探索先は登録なしで選択でき、設定へ重複保存せず除外できない', async () => {
+  const standard = path.join(os.tmpdir(), 'synthetic-standard');
+  const extra = path.join(os.tmpdir(), 'synthetic-extra');
+  const saves = [];
+  const app = createModelSettingsApplication({
+    settings: { ...structuredClone(settings), paths: { model_directories: [extra], transcription_model_directories: [], embedding_model_directories: [], model_file: '' } },
+    pathApi: path, getStandardModelDirectory: () => standard, createId: () => 'unused',
+    resolveCompletionConfig: candidate => createModelCompletionConfig({}, candidate),
+    listModelFiles: async directory => [{ name: 'model.gguf', path: path.join(directory, 'model.gguf') }],
+    inspectModelFile: async () => ({ regularFile: true }), saveSettings: async value => saves.push(value)
+  });
+  assert.deepEqual(app.getSettings().model_directories, [standard, extra]);
+  await app.selectInstalledModelFile('main', path.join(standard, 'model.gguf'));
+  assert.deepEqual(saves[0].paths.model_directories, [extra]);
+  await assert.rejects(app.removeModelDirectory('main', standard));
+  await app.removeModelDirectory('main', extra);
+  assert.equal(app.getSettings().model_file, path.join(standard, 'model.gguf'));
+});
+
 test('manages independent model search directories without deleting files or crossing kinds', async () => {
   const main = path.join(os.tmpdir(), 'synthetic-main');
   const extra = path.join(os.tmpdir(), 'synthetic-extra');
@@ -119,6 +138,7 @@ test('管理種別のない接続を拒否し、外部接続と不整合を区�
   const initial = structuredClone(settings);
   initial.connection_profiles[1].local_backend = 'llama-cpp'; initial.connection_profiles[1].host = '127.0.0.1';
   initial.connection_profiles[1].local_backend = 'llama-cpp'; initial.connection_profiles[1].host = '127.0.0.1';
+  initial.connection_profiles[1].local_backend = 'llama-cpp';
   initial.connection_profiles[1].token_count_request_format = 'llama-cpp';
   initial.connection_profiles[1].token_count_response_field = 'tokens';
   delete initial.connection_profiles[1].local_backend;
@@ -159,6 +179,10 @@ test('接続プロファイル群の初期化で停止または保存に失敗�
 
 test('バックエンド変更は停止完了後に保存し、停止失敗時は選択を維持する', async () => {
   const initial = structuredClone(settings);
+  initial.connection_profiles[1].local_backend = 'llama-cpp';
+  initial.connection_profiles[1].host = '127.0.0.1';
+  initial.connection_profiles[1].local_backend = 'llama-cpp';
+  initial.connection_profiles[1].host = '127.0.0.1';
   initial.connection_profiles[1].token_count_request_format = 'llama-cpp';
   initial.connection_profiles[1].token_count_response_field = 'tokens';
   const events = [];

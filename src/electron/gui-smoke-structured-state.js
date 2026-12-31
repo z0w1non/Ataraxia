@@ -46,7 +46,16 @@ export async function inspectStructuredStateSmoke(project, session) {
     };
     fill('規則ID', 'form_check'); fill('名前', '合成フォーム検証');
     const type = [...group.querySelectorAll('select')][0];
+    type.focus();
     type.value = 'integer'; type.dispatchEvent(new Event('change', { bubbles: true }));
+    const updatedGroup = [...catalogEditor.querySelectorAll('.structured-definition-row')].at(-1);
+    const updatedDetails = updatedGroup?.querySelector('.structured-definition-details');
+    const handleRect = updatedGroup?.querySelector('.settings-reorder-handle')?.getBoundingClientRect();
+    const summaryRect = updatedDetails?.querySelector('summary')?.getBoundingClientRect();
+    if (!updatedDetails?.open || !handleRect || !summaryRect
+        || Math.abs((handleRect.top + handleRect.bottom) - (summaryRect.top + summaryRect.bottom)) > 4) {
+      throw new Error('Structured definition disclosure or reorder alignment changed.');
+    }
     catalogEditor.querySelector('#structured-state-save').click();
     await wait(() => !catalogEditor.querySelector('#structured-state-save').disabled);
     const formCatalog = await api.catalog();

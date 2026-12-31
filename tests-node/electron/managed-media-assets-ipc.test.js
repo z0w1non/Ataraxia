@@ -2,6 +2,52 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from '../../src/electron/managed-media-assets-ipc.js';
 
+test('異なる取得元を並行実行し同一取得元を拒否して取消を分離する', async () => {
+  const handlers = new Map();
+  const window = { isDestroyed: () => false, webContents: { id: 1, getURL: () => 'file:///app', send() {} } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const finish = new Map();
+  const dispose = registerManagedMediaAssetsIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window,
+    createInstaller: () => async (id, { signal }) => new Promise((resolve, reject) => {
+      finish.set(id, () => resolve({ version: '1' }));
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  const handle = name => handlers.get('ataraxia:media-assets:' + name);
+  const first = handle('install')(event, undefined, 'comfyui-nvidia');
+  const second = handle('install')(event, undefined, 'sdxl-base-1');
+  try {
+    assert.equal((await handle('install')(event, undefined, 'voicevox-cpu')).code, 'ASSET_BUSY');
+    await handle('cancel-asset')(event, 'comfyui-nvidia');
+    assert.equal((await first).code, 'CANCELLED');
+    assert.equal((await handle('status')(event, 'sdxl-base-1')).busy, true);
+    finish.get('sdxl-base-1')();
+    assert.equal((await second).ok, true);
+  } finally { dispose(); }
+});
+
+test('明示的な取得だけを許可し確認ダイアログを呼ばない', async () => {
+  const handlers = new Map();
+  const window = { isDestroyed: () => false, webContents: { id: 1, getURL: () => 'file:///app', send() {} } };
+  const event = { sender: { id: 1 }, senderFrame: { parent: null, url: 'file:///app' } };
+  const dispose = registerManagedMediaAssetsIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name) },
+    getMainWindow: () => window,
+    createInstaller: ({ authorize }) => async id => {
+      assert.equal(await authorize({ id: 'ffmpeg-windows' }), false);
+      if (!await authorize({ id })) throw new Error('denied');
+      return { version: '1' };
+    }
+  });
+  const handle = name => handlers.get('ataraxia:media-assets:' + name);
+  try {
+    assert.equal((await handle('install')(event, undefined, 'comfyui-nvidia')).ok, true);
+    assert.equal(handle('approve-batch'), undefined);
+  } finally { dispose(); }
+});
+
 test('取得状態の進捗と取消は対象資産と信頼済み画面に限定する', async () => {
   const handlers = new Map();
   const window = { isDestroyed: () => false, webContents: { id: 1, getURL: () => 'file:///app', send() {} } };

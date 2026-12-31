@@ -1,12 +1,13 @@
 import { resolveConfiguredModelPath } from './koboldcpp-model-directories.js';
 import { isValidLlamaCppStartupParameters } from './llama-cpp-startup-parameters.js';
 import { fitExecutionBatches, planLocalExecutionResources } from './local-execution-resources.js';
+import { resolveLlmAuxiliaryParameter, listLlmAuxiliaryFiles } from './llm-auxiliary-model-paths.js';
 
 function invalidSetting(code, message) {
   return Object.assign(new TypeError(message), { code });
 }
 
-export function createLlamaCppLaunchPlan({ settings, executablePath, pathApi, resourceObservation, automaticResources = false } = {}) {
+export function createLlamaCppLaunchPlan({ settings, executablePath, pathApi, resourceObservation, automaticResources = false, modelStorageRoot } = {}) {
   if (!pathApi || typeof pathApi.isAbsolute !== 'function' || !pathApi.isAbsolute(executablePath)) {
     throw new TypeError('llama.cpp executable must be an absolute path.');
   }
@@ -36,9 +37,14 @@ export function createLlamaCppLaunchPlan({ settings, executablePath, pathApi, re
   for (const [name, value] of [['threads', tuning.threads], ['batch-size', tuning.batch], ['ubatch-size', tuning.microbatch]]) {
     if (value !== undefined && !configured.has(name)) args.push('--' + name, String(value));
   }
-  for (const parameter of parameters) {
+  const auxiliary = [];
+  for (const raw of parameters) {
+    const parameter = resolveLlmAuxiliaryParameter(raw, { root: modelStorageRoot, pathApi, backend: 'llama-cpp' });
+    auxiliary.push(parameter);
     args.push('--' + parameter.name);
     if (Object.hasOwn(parameter, 'value')) args.push(String(parameter.value));
   }
-  return Object.freeze({ executablePath, args: Object.freeze(args), cwd: pathApi.dirname(executablePath), host: '127.0.0.1', port: profile.port });
+  const auxiliaryFiles = listLlmAuxiliaryFiles(auxiliary, 'llama-cpp');
+  return Object.freeze({ executablePath, args: Object.freeze(args), cwd: pathApi.dirname(executablePath), host: '127.0.0.1', port: profile.port,
+    ...(auxiliaryFiles.length ? { auxiliaryFiles } : {}) });
 }

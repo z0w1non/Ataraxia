@@ -9,9 +9,15 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
   const workflowDiagnostics = [];
   const lockCalls = [];
   let persisted;
+  const roleSchema = { type: 'object', required: ['result'], properties: { result: { type: 'string' } } };
+  const inputSchema = { type: 'object', properties: {} };
   const task = { name: 'session-a', goal: '', request_media_paths: [], context: '', constraints: [],
-    roles: [{ id: 'researcher', purpose: 'Research' }, { id: 'reporter', purpose: 'Report' }],
+    roles: [{ id: 'core', output_schema: { type: 'object', properties: {
+      workflow: { type: 'object', properties: { roles: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' } } } } } }
+    } } }, { id: 'researcher', purpose: 'Research', input_schema: inputSchema, output_schema: roleSchema },
+      { id: 'reporter', purpose: 'Report', input_schema: inputSchema, output_schema: roleSchema }],
     workflow: { terminal_state: 'Complete', stages: [
+      { id: 'Core', role: 'core', default_next: 'Core', transitions: [{ next: 'Core' }], allowed_next_stages: ['Core'] },
       { id: 'Research', role: 'researcher', default_next: 'Report', transitions: [{ next: 'Report' }], allowed_next_stages: ['Report'] },
       { id: 'Report', role: 'reporter', default_next: 'Complete', transitions: [{ next: 'Complete' }], allowed_next_stages: ['Complete'] },
     ] } };
@@ -34,11 +40,14 @@ test('composes the shared Session workflow with stored prompts, model preset, wo
     agentProfileApplication: { async promptForSession() { return 'profile prompt'; } },
     executeRole: async (input) => {
       calls.push(input);
-      return input.role.id === 'reporter'
+      if (input.role.id === 'core') return { result: 'plan', role_text: '計画',
+        interpretation: { modes: ['work'], generation_style: 'precise', output_language: 'Japanese' },
+        workflow: { roles: [{ role: 'researcher', display_name: '調査' }] } };
+      return input.role.id === 'answer'
         ? { result: 'summary', role_text: '報告', response_text: '完了' }
         : { result: 'findings', role_text: '調査結果' };
     }, maxWorkflowRoles: 5,
-    createRequestId: () => 'request-id', createWorkflowRunId: () => 'run-id',
+    createRequestId: () => 'a'.repeat(32), createWorkflowRunId: () => 'run-id',
     hashText: hashUtf8Sha256,
     acquireSessionExecutionLock: async (identity) => {
       lockCalls.push(['acquire', identity]);

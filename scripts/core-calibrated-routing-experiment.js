@@ -10,8 +10,8 @@ export function selectExperimentalRoute({ calibration, roleId, modes, baselineId
   const candidates = [
     { id: baselineId, revision: calibration.baselineRevision, evidence: group.baseline },
     { id: candidateId, revision: calibration.candidateRevision, evidence: group.candidate,
-      ready: true, additionalBytes: 0, switchMs: 0 },
+      ready: true, additionalBytes: 0, additionalVramBytes: 0, switchMs: 0 },
   ];
   return selectCalibratedModel({ currentId: baselineId, scope, candidates, caseIds: group.caseIds,
-    seeds: calibration.seeds, availableBytes: 0, maxLatencyMs: 150000 });
+    seeds: calibration.seeds, availableBytes: 0, availableVramBytes: 0, maxLatencyMs: 150000 });
 }

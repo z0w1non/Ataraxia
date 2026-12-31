@@ -4,7 +4,7 @@ const linkOperationTests = Object.freeze([
   Object.freeze({ file: 'application/session-snapshot-store.test.js',
     title: 'persists base and completed manifests with verified task, state, and workspace blob references' }),
   Object.freeze({ file: 'application/session-snapshot-store.test.js',
-    title: 'restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path' }),
+    title: 'rejects a legacy absolute Windows workspace path in a verified snapshot without changing the task' }),
   Object.freeze({ file: 'platform/model-file-system-adapter.test.js',
     title: 'model inventory skips a real directory symlink or junction without traversing it' }),
   Object.freeze({ file: 'platform/node-file-system-adapter.test.js',

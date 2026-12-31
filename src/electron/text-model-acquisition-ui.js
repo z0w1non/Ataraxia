@@ -125,7 +125,7 @@ export function connectTextModelAcquisition({ document, api, format, onInstalled
     if (!disposed) c.details.textContent = t('failed');
   });
   state();
-  return { dispose() { disposed = true; generation++; if (downloading) void api.cancel(); unsubscribe();
+  return { dispose() { disposed = true; generation++; unsubscribe();
     for (const [id, event, handler] of listeners) c[id].removeEventListener(event, handler);
   } };
 }

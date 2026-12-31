@@ -53,11 +53,12 @@ function SettingsProposal({ proposal, review, translate }) {
       : status === 'error' ? translate('設定が変更されたか、保存できませんでした。') : ''));
 }
 
-export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia, countTokens }) {
+export function ConversationRow({ model, translate, mountQuote, reviewSettingsProposal, openSettingsHistory, reviewPermissionProposal, openMenu, previewMedia, countTokens, streamFadeMs = 0 }) {
   const { index, kind, label, avatar, workflow, quote, actions, navigation, timestamp, duration, attachments } = model;
   const message = kind === 'user_query' || kind === 'assistant_report';
   const content = [
-    quote ? element(Quote, { key: 'quote', quote, mountQuote, translate }) : element('p', { key: 'body' }, model.body),
+    quote ? element(Quote, { key: 'quote', quote, mountQuote, translate }) : element('p', { key: 'body' },
+      streamFadeMs > 0 ? element('span', { className: 'streaming-new-text', style: { animationDuration: streamFadeMs + 'ms' } }, model.body) : model.body),
     model.permissionProposal && reviewPermissionProposal ? element('button', { key: 'permission-proposal',
       type: 'button', className: 'ui-button', onClick: event => reviewPermissionProposal(model.permissionProposal, event.currentTarget) },
     translate('権限変更案を確認')) : null,

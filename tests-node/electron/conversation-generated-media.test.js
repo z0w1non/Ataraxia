@@ -33,9 +33,9 @@ test('読み込み中のセッション切替は古い媒体を表示せず新�
   document.createElement = () => new Element();
   let context = { project: 'p', session: 'session-a' }, resolve;
   let reads = 0;
-  const images = { list: async () => ++reads === 1 ? new Promise(done => { resolve = done; })
-    : [{ id: 'new', originSession: { project: 'p', session: 'session-b' } }] };
-  const empty = { list: async () => [] };
+  const images = { list: async (...args) => ({ records: await (async () => ++reads === 1 ? new Promise(done => { resolve = done; })
+    : [{ id: 'new', originSession: { project: 'p', session: 'session-b' } }])(...args), nextOffset: null }) };
+  const empty = { list: async (...args) => ({ records: await (async () => [])(...args), nextOffset: null }) };
   const dispose = connectConversationGeneratedMedia({ document, getContext: () => context, images, videos: empty, audio: empty, format: String });
   context = { project: 'p', session: 'session-b' };
   document.events.get('gui-background-context-changed')();

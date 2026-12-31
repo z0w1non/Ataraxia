@@ -240,7 +240,9 @@ try {
     ATARAXIA_STREAM_GUI_SMOKE_TRACE: '1',
     // 大量の Chromium 中間出力で最終結果行が捕捉上限から落ちるのを防ぐ。
     ATARAXIA_SUPPRESS_GUI_TRACE_OUTPUT: '1',
-  }, { captureOutput: true, timeoutMs: PACKAGED_GUI_TIMEOUT_MS, label: 'Packaged Electron GUI smoke' });
+  }, { captureOutput: true,
+    timeoutMs: PACKAGED_GUI_TIMEOUT_MS * (process.env.ATARAXIA_GUI_SANDBOX_GUEST === '1' ? 7 / 6 : 1),
+    label: 'Packaged Electron GUI smoke' });
   guiProcessEnded = true;
   const failedStages = guiResult.stdout.split(/\r?\n/u)
     .filter((line) => /^GUI (?:smoke|locale) stage:/u.test(line)).slice(-12);

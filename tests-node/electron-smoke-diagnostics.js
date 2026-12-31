@@ -43,7 +43,8 @@ export function summarizePackagedGuiFailure({ code, signal, stdout = '', stderr 
     'processStoppedVisible', 'processStartupStopEnabled', 'processStartupStoppedVisible',
     'processUnexpectedExitVisible', 'processStartupFailureVisible', 'mcpResourcePrompt',
     'mcpToolApproval', 'openApiCredentialDeleteFocusReturned', 'openApiCredentialDeleteDialogLayoutValid',
-    'conversationMarkdownRendering', 'sessionHoverPreviewPassed', 'conversationQuotePassed']);
+    'conversationMarkdownRendering', 'sessionHoverPreviewPassed', 'conversationQuotePassed',
+    'nativeKeyboardFocusWorks', 'skipNavigationWorks']);
   const reportedChecks = checks ? [...new Set(checks.split(', '))].slice(0, 80) : [];
   const failedChecks = reportedChecks.filter((name) => knownChecks.has(name));
   const joined = lines.join('\n');
@@ -51,10 +52,22 @@ export function summarizePackagedGuiFailure({ code, signal, stdout = '', stderr 
     : /before creating|startup (?:failed|failure)|failed to (?:start|launch)|準備前/iu.test(joined) ? 'startup'
       : lines.some((line) => line.startsWith('Electron GUI smoke failed:')) ? 'exception'
         : /focus|フォーカス/u.test(joined) ? 'focus' : 'unknown';
+  let keyboardAudit;
+  const keyboardLine = lines.find((line) => line.startsWith('GUI smoke native keyboard focus: '));
+  if (keyboardLine) {
+    try {
+      const focus = JSON.parse(keyboardLine.slice('GUI smoke native keyboard focus: '.length));
+      const booleans = (value, keys) => Object.fromEntries(keys
+        .filter((key) => typeof value?.[key] === 'boolean').map((key) => [key, value[key]]));
+      keyboardAudit = { ...booleans(focus, ['passed', 'firstTargetReachable', 'secondTargetReachable', 'reverseTargetReachable']),
+        skip: booleans(focus.skipNavigation, ['passed', 'tabFocusVisible', 'enterReceived', 'activated', 'targetFocused', 'targetReachable']),
+        first: booleans(focus.first, ['focusVisible']), second: booleans(focus.second, ['focusVisible']) };
+    } catch { /* 不完全な診断は記録しない。 */ }
+  }
   return { exit_code: Number.isSafeInteger(code) ? code : null,
     signal: typeof signal === 'string' && /^SIG[A-Z0-9]{1,12}$/u.test(signal) ? signal : null,
     category, failed_checks: failedChecks, unknown_check_count: reportedChecks.length - failedChecks.length,
-    last_known_stage: lastKnownStage };
+    last_known_stage: lastKnownStage, ...(keyboardAudit ? { keyboard_audit: keyboardAudit } : {}) };
 }
 
 export function summarizeGuiSmokeFailure(stderr) {

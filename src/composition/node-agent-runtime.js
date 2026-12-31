@@ -18,6 +18,7 @@ import { createSessionSnapshotManagementApplication } from '../application/sessi
 import { createSessionRecoveryManagementApplication } from '../application/session-recovery-management.js';
 import { createModelSettingsApplication, validateModelRequestParameters } from '../application/model-settings-application.js';
 import { resolveModelsDirectory } from '../platform/models-directory.js';
+import { resolveModelStoragePath } from '../domain/model-storage-layout.js';
 import { mergeApplicationConfig } from '../application/configuration-settings.js';
 import { getRoleContracts } from './role-contract-loader.js';
 import { createModelParameterPresetApplication } from '../application/model-parameter-preset-application.js';
@@ -146,8 +147,9 @@ export async function createNodeAgentRuntime({ userDataRoot, repositoryRoot, con
 
   const initialModelsDirectory = resolveModelsDirectory({ pathApi, defaultDirectory: pathApi.join(userDataRoot, 'models') });
   if (initialModelsDirectory) {
-    for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
-      defaults.koboldcpp.paths[key] = [initialModelsDirectory];
+    for (const [key, kind] of [['model_directories', 'main'], ['transcription_model_directories', 'transcription'],
+      ['embedding_model_directories', 'embedding']]) {
+      defaults.koboldcpp.paths[key] = [resolveModelStoragePath(initialModelsDirectory, kind, pathApi)];
     }
   }
   const currentConfiguration = mergeApplicationConfig(defaults, applicationConfig);

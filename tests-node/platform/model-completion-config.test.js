@@ -24,7 +24,6 @@ test('所有先が一致する場合だけ生成方針に起動モデルを渡�
 });
 
 test('Core専用生成方針を検証してモデル実行設定へ渡す', () => {
-  const settings = { server: { host: '127.0.0.1', port: 5001, protocol: 'koboldcpp', generate_path: '/v1/chat/completions' } };
   assert.equal(createModelCompletionConfig({ core_generation_policy: 'structured' }, settings).core_generation_policy, 'structured');
   assert.equal(createModelCompletionConfig({ core_generation_policy: 'configured' }, settings).core_generation_policy, 'configured');
   assert.throws(() => createModelCompletionConfig({ core_generation_policy: 'unknown' }, settings), /Core/u);
@@ -33,7 +32,7 @@ test('Core専用生成方針を検証してモデル実行設定へ渡す', () =
 const appConfig = { json_retry_limit: 3, llm_input_format: 'json', user_output_language: 'Japanese' };
 const settings = {
   server: { host: '127.0.0.1', port: 5001, generate_path: '/v1/chat/completions', protocol: 'koboldcpp' },
-  connection_profiles: [{ id: 'local', host: 'localhost', port: 5002, generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'model-a', input_media_types: ['image', 'audio'] }],
+  connection_profiles: [{ id: 'local', local_backend: 'koboldcpp', host: 'localhost', port: 5002, generate_path: '/v1/chat/completions', protocol: 'koboldcpp', model_id: 'model-a', input_media_types: ['image', 'audio'] }],
   active_connection_profile_id: 'local',
   request_parameters: { max_tokens: 512, temperature: 0.4 },
 };
@@ -49,7 +48,7 @@ test('依頼予算は有効時だけワークフローへ渡す', () => {
 test('resolves the selected completion profile and existing request settings', () => {
   assert.deepEqual(createModelCompletionConfig(appConfig, settings), {
     api_server: 'http://localhost:5002', generate_path: '/v1/chat/completions', protocol: 'koboldcpp',
-    model_id: 'model-a', override: { max_tokens: 512, temperature: 0.4 },
+    local_backend: 'koboldcpp', model_id: 'model-a', override: { max_tokens: 512, temperature: 0.4 },
     token_count_path: '/api/extra/tokencount', token_count_request_format: 'messages',
     token_count_response_field: 'value', context_compression: { enabled: false }, thinking_enabled: false,
     json_retry_limit: 3, streaming_enabled: true, llm_input_format: 'json', json_pretty: true, json_indent: 2,
@@ -69,7 +68,7 @@ test('rejects malformed ports, unsupported protocols, credentials, and an unreso
 });
 
 test('formats IPv6 hosts and applies application defaults when settings are missing', () => {
-  const result = createModelCompletionConfig({}, { server: { host: '::1', port: 80, protocol: 'koboldcpp', generate_path: '/v1' } });
+  const result = createModelCompletionConfig({}, { ...settings, connection_profiles: [{ ...settings.connection_profiles[0], host: '::1', port: 80, generate_path: '/v1' }] });
   assert.equal(result.api_server, 'http://[::1]');
   assert.equal(result.json_retry_limit, 0);
   assert.equal(result.user_output_language, 'Japanese');

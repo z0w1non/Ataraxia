@@ -831,14 +831,7 @@
           <h3>表示設定</h3>
           <section id="display-settings-preview" class="display-settings-preview" aria-labelledby="display-preview-title">
             <h4 id="display-preview-title">表示サンプル</h4>
-            <div class="display-preview-stage">
-              <aside class="display-preview-project"><strong>サンプルプロジェクト</strong><div>サンプルセッション</div></aside>
-              <div class="display-preview-conversation" tabindex="0" aria-label="会話の表示サンプル">
-                <div class="display-preview-message" data-kind="request" role="group" aria-label="依頼のサンプル" tabindex="0"><span class="display-preview-avatar" aria-hidden="true">人</span><div>作業の進め方を教えてください。</div><small class="display-preview-time">10:24</small></div>
-                <div class="display-preview-message" data-kind="answer" role="group" aria-label="回答のサンプル" tabindex="0"><span class="display-preview-avatar" aria-hidden="true">A</span><div><span class="display-preview-answer">目的を確認し、作業を分けて順に進めます。</span>
-                  <small class="display-preview-workflow">ワークフロー　計画 → 実行 → 確認</small></div><small class="display-preview-time">10:25</small><small class="display-preview-duration">生成時間 1.2 秒</small></div>
-              </div>
-            </div>
+            <div id="display-preview-host" class="display-preview-stage"></div>
             <button id="display-preview-replay" type="button" class="ui-button" data-icon="play">応答の表示を再生</button>
           </section>
           <div class="ui-field">
@@ -1055,30 +1048,26 @@
         </dialog>
       </section>
       <section id="settings-page-features" role="tabpanel" aria-labelledby="settings-tab-features" data-settings-content="features" hidden>
-        <fieldset class="settings-group ui-group" id="initial-setup">
-          <legend data-i18n="setup_title">初期セットアップ・機能追加</legend>
+        <div id="initial-setup" class="ui-stack">
           <p data-i18n="setup_description">実行環境とモデルの導入状態を確認し、必要な項目をまとめて取得できます。</p>
           <div class="ui-stack">
-            <fieldset class="settings-group ui-group"><legend data-i18n="setup_features">追加する機能</legend>
-              <button type="button" class="ui-button" id="initial-setup-refresh" data-icon="installation-check" data-i18n="setup_refresh">導入状態を再確認</button>
-              <p data-i18n="setup_registration_note"></p>
-              <p data-i18n="setup_size_note">サイズは配布時の容量です。取得済みの資産は再利用します。複数の機能で使う資産は重複して取得しません。</p>
-              <div class="ui-stack" id="initial-setup-features"></div>
-              <div class="ui-stack">
-                <label class="ui-label"><input type="checkbox" class="ui-input" id="initial-setup-launch"> <span data-i18n="setup_launch">完了後にLLMを起動する</span></label>
-              </div></fieldset>
+            <button type="button" class="ui-button" id="initial-setup-refresh" data-icon="installation-check" data-i18n="setup_refresh">導入状態を再確認</button>
+            <p data-i18n="setup_registration_note"></p>
+            <p data-i18n="setup_size_note">サイズは配布時の容量です。取得済みの資産は再利用します。複数の機能で使う資産は重複して取得しません。</p>
+            <div class="ui-stack" id="initial-setup-features"></div>
+            <label class="ui-label"><input type="checkbox" class="ui-input" id="initial-setup-launch"> <span data-i18n="setup_launch">完了後にLLMを起動する</span></label>
             <div class="ui-inline">
               <button type="button" class="ui-button" id="initial-setup-preview" data-icon="parameters-review" data-i18n="setup_preview">取得内容を確認</button>
               <button type="button" class="ui-button" id="initial-setup-start" data-icon="download" data-i18n="setup_start">取得して設定</button>
               <button type="button" class="ui-button" id="initial-setup-cancel" data-icon="stop" data-i18n="setup_cancel" disabled>取消</button>
             </div>
-            <pre id="initial-setup-details" class="text-model-details"></pre>
+            <div id="initial-setup-details" class="ui-stack" aria-live="polite"></div>
             <div id="initial-setup-progress" hidden>
-              <label for="initial-setup-progress-bar" id="initial-setup-progress-label"></label>
-              <progress id="initial-setup-progress-bar"></progress>
+              <p id="initial-setup-progress-label" role="status"></p>
+              <div id="initial-setup-progress-list" class="ui-stack"></div>
             </div>
           </div>
-        </fieldset>
+        </div>
       </section>
       <section id="settings-page-media-generation" role="tabpanel" aria-labelledby="settings-tab-media-generation" data-settings-content="media-generation" hidden>
         <div class="ui-disclosure" data-static-group>
@@ -1166,6 +1155,10 @@
                 <select id="media-model-kind" class="ui-select"><option value="image" data-i18n="gui_media_catalog_kind_image">画像モデル</option>
                   <option value="lora" data-i18n="gui_media_catalog_kind_lora">画像LoRA</option>
                   <option value="video-lora" data-i18n="gui_media_catalog_kind_video_lora">動画LoRA</option>
+                  <option value="wan-high" data-i18n="gui_media_catalog_kind_wan_high">Wan 高ノイズ動画生成モデル</option>
+                  <option value="wan-low" data-i18n="gui_media_catalog_kind_wan_low">Wan 低ノイズ動画生成モデル</option>
+                  <option value="wan-encoder" data-i18n="gui_media_catalog_kind_wan_encoder">Wan テキストエンコーダー</option>
+                  <option value="wan-vae" data-i18n="gui_media_catalog_kind_wan_vae">Wan VAE</option>
                   <option value="controlnet" data-i18n="gui_media_catalog_kind_controlnet">ControlNet</option>
                   <option value="upscale" data-i18n="gui_media_catalog_kind_upscale">超解像モデル</option></select></div>
               <div class="ui-field"><label for="media-model-label" class="ui-label" data-i18n="gui_media_catalog_name">名前</label>
@@ -1377,7 +1370,20 @@
                 <select id="video-generation-model" class="ui-select">
                   <option value="">LTX Video 0.9.8</option>
                   <option value="wan22-ti2v-5b">Wan 2.2 TI2V 5B</option>
+                  <option value="wan22-a14b">Wan 2.2 A14B</option>
                 </select></div>
+              <fieldset id="video-generation-a14b" class="ui-group" hidden>
+                <legend>Wan 2.2 A14B</legend>
+                <div class="ui-field"><label class="ui-label" for="video-a14b-mode" data-i18n="gui_wan_mode">生成方式</label>
+                  <select id="video-a14b-mode" class="ui-select"><option value="t2v" data-i18n="gui_wan_text_video">テキストから動画</option><option value="i2v" data-i18n="gui_wan_image_video">画像から動画</option></select></div>
+                <div class="ui-field"><label class="ui-label" for="video-a14b-high" data-i18n="gui_media_catalog_kind_wan_high">Wan 高ノイズ動画生成モデル</label><select id="video-a14b-high" class="ui-select"></select></div>
+                <div class="ui-field"><label class="ui-label" for="video-a14b-low" data-i18n="gui_media_catalog_kind_wan_low">Wan 低ノイズ動画生成モデル</label><select id="video-a14b-low" class="ui-select"></select></div>
+                <div class="ui-field"><label class="ui-label" for="video-a14b-encoder" data-i18n="gui_media_catalog_kind_wan_encoder">Wan テキストエンコーダー</label><select id="video-a14b-encoder" class="ui-select"></select></div>
+                <div class="ui-field"><label class="ui-label" for="video-a14b-vae" data-i18n="gui_media_catalog_kind_wan_vae">Wan VAE</label><select id="video-a14b-vae" class="ui-select"></select></div>
+                <div class="ui-field"><label class="ui-label" for="video-a14b-split" data-i18n="gui_wan_split">低ノイズへの切替ステップ</label><input id="video-a14b-split" class="ui-input" type="number" min="1" max="39" value="4"></div>
+                <div id="video-a14b-pairs"></div>
+                <button id="video-a14b-add-pair" class="ui-button" type="button" data-i18n="gui_wan_add_pair">H/L LoRA を追加</button>
+              </fieldset>
               <div hidden><select id="video-generation-lora" class="ui-select"></select>
                 <input id="video-generation-lora-strength" class="ui-input" type="number" min="-2" max="2" step="0.05" value="1"></div>
               <div id="video-generation-lora-list"></div>

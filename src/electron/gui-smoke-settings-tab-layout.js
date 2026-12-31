@@ -170,7 +170,11 @@ export async function inspectSettingsTabLayout(overlaps) {
         const range = document.createRange();
         range.setStart(node, value.length - value.trimStart().length);
         range.setEnd(node, value.trimEnd().length);
-        return { owner: node.parentElement.id || node.parentElement.tagName.toLowerCase(), rects: [...range.getClientRects()] };
+        const parent = node.parentElement;
+        const cell = parent.closest('.setup-feature-table :is(td, th)');
+        const owner = cell ? `setup:${cell.parentElement.dataset.kind ?? 'header'}:${cell.cellIndex}:${parent.className || parent.tagName.toLowerCase()}`
+          : parent.id || parent.tagName.toLowerCase();
+        return { owner, rects: [...range.getClientRects()] };
       });
       const textOverlaps = [];
       for (let first = 0; first < textRects.length; first++) {

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { connectDisplaySettingsPreview } from '../../src/electron/display-settings-preview.js';
+import { readDisplayPreviewOptions } from '../../src/electron/display-settings-preview.js';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { DisplaySettingsScene } from '../../src/electron/react-display-settings-scene.js';
 import { connectMediaDirectoryEditor } from '../../src/electron/media-directory-editor.js';
 import { mediaInputSchemas } from '../../src/electron/media-input-schemas.js';
 import { connectStructuredJsonForm, refreshStructuredJsonForm } from '../../src/electron/structured-json-form.js';
@@ -28,35 +31,32 @@ test('メディア導入とサービス操作は意味に対応する異なる�
   assert.equal(drawings.size, Object.keys(expected).length);
 });
 
-test('表示サンプルは設定値を反映し、動きの抑制時は全文を表示する', () => {
+test('表示サンプルは編集中の設定と実画面の行・ワークフロー部品を使用する', () => {
   const controls = new Map();
-  const properties = new Map(), events = new Map();
-  const node = () => ({ dataset: {}, style: { setProperty: (key, value) => properties.set(key, value) },
-    classList: { remove() {}, add() {} }, textContent: 'Sample answer',
-    getAttribute() { return 'Preview'; }, setAttribute() {},
-    addEventListener(name, callback) { events.set(name, callback); } });
-  const root = node(), answer = node(), conversation = node(), button = node();
-  const local = new Map([['.display-preview-answer', answer], ['.display-preview-conversation', conversation], ['button', button]]);
-  root.querySelector = selector => {
-    if (!local.has(selector)) local.set(selector, node());
-    return local.get(selector);
-  };
-  root.querySelectorAll = () => [];
   const doc = { querySelector: selector => {
-    if (selector === '#display-settings-preview') return root;
     if (!controls.has(selector)) controls.set(selector, { value: '100', checked: false });
     return controls.get(selector);
-  }, addEventListener(name, callback) { events.set(name, callback); } };
-  const preview = connectDisplaySettingsPreview({ document: doc, translate: value => value });
+  } };
+  readDisplayPreviewOptions(doc);
   controls.get('#gui-font-scale').value = '120';
   controls.get('#gui-conversation-width').value = '75';
   controls.get('#gui-reduce-motion').checked = true;
-  preview.update();
-  assert.equal(properties.get('--preview-font-size'), '16.8px');
-  assert.equal(properties.get('--preview-max-width'), '54ch');
-  assert.equal(root.dataset.reduceMotion, 'true');
-  events.get('click')();
-  assert.equal(answer.textContent, 'Sample answer');
+  controls.get('#gui-show-workflow-details').checked = true;
+  controls.get('#core-workflow-enabled').checked = true;
+  const options = readDisplayPreviewOptions(doc);
+  assert.equal(options.layout.fontSizePx, 16.8);
+  assert.equal(options.layout.maxWidthCh, 54);
+  assert.equal(options.reduceMotion, true);
+  const render = workflow => renderToStaticMarkup(createElement(DisplaySettingsScene, {
+    options: { ...options, workflow, answer: 'Sample answer', recent: 2 }, translate: value => value,
+  }));
+  const enabled = render(true), disabled = render(false);
+  for (const selector of ['project-accordion-trigger', 'session-row project-panel-list-row',
+    'data-entry-kind="user_query"', 'conversation-answer-layout', 'conversation-workflow-details']) {
+    assert.ok(enabled.includes(selector), selector);
+  }
+  assert.doesNotMatch(disabled, /conversation-workflow-details/u);
+  assert.match(enabled, /aria-pressed="true"/u);
 });
 
 test('保存先編集は選択と保存を分け、重複したパスを送信しない', async () => {

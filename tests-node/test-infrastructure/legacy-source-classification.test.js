@@ -53,6 +53,14 @@ const auditInventory = createAuditInventory((includeUntracked) =>
   execFileSync('git', ['ls-files', ...(includeUntracked ? ['--cached', '--others', '--exclude-standard'] : [])],
     { cwd: repositoryRoot, encoding: 'utf8' }).split(/\r?\n/u).filter(Boolean));
 
+test('評価スナップショットは所有マーカーと専用領域を検査する', async () => {
+  const source = await readAuditSource(path.join(repositoryRoot, 'scripts/core-evaluation-snapshot.js'));
+  assert.match(source, /runtime', 'evaluation-snapshots'/u);
+  assert.match(source, /Snapshot ownership mismatch/u);
+  assert.match(source, /await regularTree\(target/u);
+  assert.match(source, /path.relative\(await realpath\(root\), await realpath\(target\)\) !== id/u);
+});
+
 test('配布依存の監査は静的・動的importとrequireのパッケージ名を識別する', () => {
   const source = `import x from 'proper-lockfile';\nexport { x } from '@scope/pkg/subpath';\nawait import('pdfjs-dist/legacy/build/pdf.mjs');\nrequire('node:fs'); require('./local.cjs');`;
   assert.deepEqual(collectExternalModuleSpecifiers(source), ['@scope/pkg/subpath', 'node:fs', 'pdfjs-dist/legacy/build/pdf.mjs', 'proper-lockfile']);
@@ -236,6 +244,12 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
   assert.deepEqual(found.filter((file) => /^src\/(?:domain|application)\//u.test(file)), [],
     'DomainとApplicationはファイルシステムをPort経由で利用する');
   const owners = [
+    ['scripts/render-test-execution-boundaries.js', 'test-infrastructure/side-effect-lanes', '検証コマンドの副作用分類をすべて実行契約に対応付ける'],
+    ['src/platform/setup-file-revisions.js', 'platform/setup-file-revisions', '表示用の変更検出は配置、台帳、モデル一覧の変更を区別する'],
+    ['scripts/core-evaluation-snapshot.js', 'test-infrastructure/legacy-source-classification', '評価スナップショットは所有マーカーと専用領域を検査する'],
+    ['scripts/calibrate-model-routing.js', 'domain/calibrate-model-routing', '開発集合の単一ロール置換だけを校正し、欠測ケースを除外する'],
+    ['scripts/compare-mixed-model-workflows.js', 'domain/compare-mixed-model-workflows', '実行経路と全シードの結果を対比較する'],
+    ['scripts/review-mixed-model-workflows.js', 'domain/review-mixed-model-workflows', 'モデル名を隠した採点を対応表で復元し、改変と根拠不足を拒否する'],
     ['scripts/evaluate-model-routing-policy.js', 'domain/model-routing-evaluation', '開発集合だけで選択し保留集合では結果を独立集計する'],
     ['scripts/update-development-plan.js', 'test-infrastructure/update-development-plan', '完了時は詳細・進捗・選択条件を履歴へ移し、入力を検査する'],
     ['src/platform/local-execution-resource-observation.js', 'platform/local-execution-resource-observation', 'GPU observation excludes software devices and tolerates unavailable loaders'],
@@ -370,6 +384,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['scripts/check-hypothesis-source-cost.js', 'domain/hypothesis-source-cost', '仮説比較の取得費用と結論差を同じ資料で記録する'],
     ['scripts/check-observed-source-actions.js', 'domain/observed-source-actions', '観測結果で追加読取を選び書込みは承認へ戻す'],
     ['scripts/profile-test-resources.js', 'test-infrastructure/test-performance-observation', 'Windows資源計測は固定suiteを所有領域のネイティブ補助から実行して清掃する'],
+    ['scripts/redeploy-model-assets.js', 'platform/media-runtime-adapters', '再配備は照合済みファイルを上書きせず元ファイルを保持する'],
     ['scripts/summarize-role-prompt-revision.js', 'domain/role-prompt-revision-summary', 'プロンプト比較は全反復を集計し候補を自動有効化しない'],
     ['src/composition/node-agent-runtime.js', 'composition/agent-workflow-runtime', 'composes the shared Session workflow with stored prompts, model preset, workspace and diagnostics'],
     ['src/electron/bootstrap.js', 'electron/bootstrap-runtime', 'records an uncaught Main exception without installing a handler that suppresses Node termination'],
@@ -382,9 +397,6 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/early-startup-failure-log.js', 'platform/early-startup-failure-log', 'writes bounded bootstrap failure details beneath the Windows local application data root'],
     ['src/platform/gui-smoke-directory.js', 'platform/gui-smoke-directory', '短縮領域は外側の所有マーカーと実パスを照合する'],
     ['src/platform/koboldcpp-download-port.js', 'platform/koboldcpp-download-port', 'streams an official release response into a staging writer, hashes it, applies executable mode and atomically installs'],
-    ['src/platform/legacy-project-copy.js', 'platform/legacy-project-scanner', 'preserves POSIX filenames containing backslashes during scan and copy'],
-    ['src/platform/legacy-project-scanner.js', 'platform/legacy-project-scanner', 'scans legacy project trees without changing them and produces deterministic aggregate hashes'],
-    ['src/platform/migrate-desktop-data.js', 'platform/migrate-desktop-data', '旧保存先を一度だけ移行し、既存データとリンクを保護する'],
     ['src/platform/model-structure-inspection.js', 'platform/safetensors-inspection', '静的解析は形式とヘッダーを確認し破損・変更時は候補を返さない'],
     ['src/platform/model-file-system-adapter.js', 'platform/model-file-system-adapter', 'model filesystem adapter lists supported files recursively, sorts paths, and skips symbolic links'],
     ['src/platform/node-file-system-adapter.js', 'platform/node-file-system-adapter', 'session directory deletion is restricted to valid direct children and refuses active markers'],
@@ -392,6 +404,7 @@ test('ファイルシステム境界はAdapterと入口に限定し検証先を�
     ['src/platform/media-model-catalog-storage.js', 'application/media-model-catalog-application', '実ファイルの登録・共有・移動と所有外の削除拒否を検証する'],
     ['src/platform/node-project-mutation-lock.js', 'platform/node-project-mutation-lock', 'リンクまたは通常ファイルのProjectルートにはロックを作成しない'],
     ['src/platform/node-workflow-preflight-adapter.js', 'platform/node-workflow-preflight-adapter', '実行前の容量は指定領域の利用可能ブロックから判定する'],
+    ['src/platform/public-model-inspector.js', 'platform/media-runtime-adapters', '公開配置モデルは指紋を照合し元ファイルを保持する'],
     ['src/platform/windows-speech-build.js', 'platform/windows-speech-port', 'Windows音声のビルドは相対出力先を拒否する'],
   ];
   assert.deepEqual(found.sort(), owners.map(([file]) => file).sort(), '新しいI/O境界は責務と検証先を分類する');

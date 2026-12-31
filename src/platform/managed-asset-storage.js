@@ -99,7 +99,7 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
     if (Buffer.byteLength(data) > 32 * 1024 ** 2) throw integrity();
     await writeFile(path.join(content, inventoryName), data, { flag: 'wx' });
   }
-  async function verifyInventory(content, asset, signal, expectedHash) {
+  async function verifyInventory(content, asset, signal, expectedHash, statusOnly = false) {
     const file = path.join(content, inventoryName);
     const info = await regularFile(file);
     if (info.size > 32 * 1024 ** 2) throw integrity();
@@ -112,6 +112,15 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
         || new Set(files.map(item => item.path.toLowerCase())).size !== files.length
         || files.reduce((sum, item) => sum + item.bytes, 0) > asset.expandedBytes
         || asset.requiredFiles.some(file => !files.some(item => item.path === file))) throw integrity();
+    // 表示では検証済み台帳と必須ファイルを確認する。全ファイルの検証は実行時に行う。
+    if (statusOnly) {
+      await realDirectory(content);
+      for (const name of asset.requiredFiles) {
+        const item = files.find(file => file.path === name);
+        if ((await regularFile(path.join(content, ...name.split('/')))).size !== item.bytes) throw integrity();
+      }
+      return;
+    }
     await noLinks(content);
     const expected = new Map(files.map(item => [item.path, item]));
     async function visit(directory, prefix = '') {
@@ -121,15 +130,19 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
         if (entry.isDirectory()) { await visit(target, relative + '/'); continue; }
         const item = expected.get(relative);
         if (!item) throw integrity();
-        const actual = await hashFile(target, signal);
-        if (actual.bytes !== item.bytes || actual.sha256 !== item.sha256) throw integrity();
+        if (statusOnly) {
+          if ((await regularFile(target)).size !== item.bytes) throw integrity();
+        } else {
+          const actual = await hashFile(target, signal);
+          if (actual.bytes !== item.bytes || actual.sha256 !== item.sha256) throw integrity();
+        }
         expected.delete(relative);
       }
     }
     await visit(content);
     if (expected.size) throw integrity();
   }
-  async function verifyContent(content, asset, signal) {
+  async function verifyContent(content, asset, signal, statusOnly = false) {
     await noLinks(content);
     const expected = new Map(filesFor(asset).map(file => [file.path, file]));
     async function visit(directory, prefix = '') {
@@ -139,8 +152,12 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
         const file = expected.get(relative);
         if (!file) throw integrity();
         await regularFile(target);
-        const actual = await hashFile(target, signal);
-        if (actual.bytes !== file.bytes || actual.sha256 !== file.sha256) throw integrity();
+        if (statusOnly) {
+          if ((await regularFile(target)).size !== file.bytes) throw integrity();
+        } else {
+          const actual = await hashFile(target, signal);
+          if (actual.bytes !== file.bytes || actual.sha256 !== file.sha256) throw integrity();
+        }
         expected.delete(relative);
       }
     }
@@ -172,8 +189,8 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
   }
   return Object.freeze({
     // 手動配置は管理領域の隣に置く。入力を変更せず、検証済みの内容だけを管理領域へ登録する。
-    async reconcile(asset, { signal, executeExtraction = operation => operation() } = {}) {
-      const installed = await this.inspect(asset, { signal });
+    async reconcile(asset, { signal, statusOnly = false, executeExtraction = operation => operation() } = {}) {
+      const installed = await this.inspect(asset, { signal, statusOnly });
       if (installed) return installed;
       const manual = root + '-manual';
       const source = path.join(manual, asset.id);
@@ -232,8 +249,10 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
           const record = JSON.parse(await readFile(marker, 'utf8'));
           if (record.owner !== owner || record.id !== id || record.sha256 !== asset.sha256) continue;
           const names = await readdir(directory);
-          if (names.some(name => !['.owner', 'payload'].includes(name))) continue;
+          if (names.some(name => !['.owner', 'payload', 'content', 'pointer'].includes(name))) continue;
           if (names.includes('payload') && (await regularFile(path.join(directory, 'payload'))).size > asset.bytes) continue;
+          if (names.includes('content')) await noLinks(path.join(directory, 'content'));
+          if (names.includes('pointer')) await regularFile(path.join(directory, 'pointer'));
           candidates.push({ id, time: info.mtimeMs });
         } catch (error) {
           if (!absent(error) && error.code !== 'ASSET_INTEGRITY_FAILED' && !(error instanceof SyntaxError)) throw error;
@@ -242,7 +261,7 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
       candidates.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id, 'en'));
       return candidates[0]?.id ?? null;
     },
-    async inspect(asset, { signal, reportIntegrity = false } = {}) {
+    async inspect(asset, { signal, reportIntegrity = false, statusOnly = false } = {}) {
       filesFor(asset); trustedUrl(asset.url, asset.hosts);
       if (!asset.platforms.includes(process.platform) || (asset.architectures && !asset.architectures.includes(process.arch))
           || (asset.format === 'file' && !asset.magic && asset.signature !== 'safetensors')
@@ -267,8 +286,8 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
       try {
         if (['7z', 'zip-inventory'].includes(asset.format)) {
           if (!/^[a-f0-9]{64}$/u.test(current.inventorySha256)) throw integrity();
-          await verifyInventory(directory, asset, signal, current.inventorySha256);
-        } else await verifyContent(directory, asset, signal);
+          await verifyInventory(directory, asset, signal, current.inventorySha256, statusOnly);
+        } else await verifyContent(directory, asset, signal, statusOnly);
       }
       catch (error) {
         signal?.throwIfAborted();
@@ -306,6 +325,19 @@ export function createManagedAssetStorage({ root, createParent = false, fetchImp
       const stage = Object.freeze({ id, directory, sha256: asset.sha256 });
       stages.add(stage);
       await checkStage(stage);
+      if (resumeId !== undefined) {
+        // 中断した展開だけを取り除き、検証対象の取得済みペイロードは保持する。
+        const names = await readdir(directory);
+        if (names.some(name => !['.owner', 'payload', 'content', 'pointer'].includes(name))) throw integrity();
+        if (names.includes('content')) {
+          const content = path.join(directory, 'content');
+          await noLinks(content); await rm(content, { recursive: true });
+        }
+        if (names.includes('pointer')) {
+          const pointer = path.join(directory, 'pointer');
+          await regularFile(pointer); await rm(pointer);
+        }
+      }
       return stage;
     },
     async download(stage, asset, { signal, onProgress } = {}) {

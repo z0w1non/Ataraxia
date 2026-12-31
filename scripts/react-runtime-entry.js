@@ -28,8 +28,9 @@ import { CandidateNavigationControls } from '../src/electron/react-conversation-
 import { WorkflowDetailsContents, PendingWorkspaceChangeReview } from '../src/electron/react-conversation-workflow.js';
 import { PendingWorkflowFields, WorkflowProgress } from '../src/electron/react-workflow-progress.js';
 import { ProjectMenuItems, ProjectRowHeader, ProjectRenameFields, ProjectProfileFields, ProjectArchiveFields, QuickRequestFields, projectMenuGroups } from '../src/electron/react-project-menu.js';
+import { DisplaySettingsScene } from '../src/electron/react-display-settings-scene.js';
 
 Object.defineProperty(globalThis, 'ataraxiaReact', {
-  value: Object.freeze({ createRoot, createElement, flushSync, mountInitialControls, mountSettingsControls, mountSettingsPages, mountComposer, createAttachmentListRows, createDraftInputSourceRows, createSessionBranchMap,
+  value: Object.freeze({ createRoot, createElement, flushSync, DisplaySettingsScene, mountInitialControls, mountSettingsControls, mountSettingsPages, mountComposer, createAttachmentListRows, createDraftInputSourceRows, createSessionBranchMap,
     createTemporaryMessageRows, createRelatedResultRows, createArtifactRows, createReactSessionRow, ProjectMenuItems, ProjectRowHeader, ProjectRenameFields, ProjectProfileFields, ProjectArchiveFields, QuickRequestFields, projectMenuGroups, ConversationEditFields, ConversationDeleteFields, ConversationImportChoices, ConversationMenuItems, datasetAttributes, PendingWorkflowFields, WorkflowProgress, WorkflowDetailsContents, PendingWorkspaceChangeReview, CandidateNavigationControls, ConversationActions, ConversationRow, PendingConversationRequestContents, ModelParameterInputs, QuickRequestVariableFields, CheckboxRows, EmojiCategories, FollowUpChoices, RequestQueueRows, SnapshotRows, RagSettingsFields, RagSearchResults, RagDialogControls, ragFields, WorkflowClarificationForm, McpResourceFields, TextComparisonColumn, ModelDirectoryRows, RoleplayProfilePanel, RoleplaySelectionOptions, RoleplayEditorFields, RoleplayDialogHeader, RoleplayDialogActions, BackgroundImages, BackgroundFolders }),
 });

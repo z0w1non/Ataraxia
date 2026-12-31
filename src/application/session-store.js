@@ -83,10 +83,6 @@ function normalizeSessionMetadata(metadata, directoryName, pathApi) {
   if (typeof taskFile !== 'string' || !taskFile || pathApi.basename(taskFile) !== taskFile) return null;
   const title = typeof metadata.title === 'string' && metadata.title.trim()
     ? metadata.title : taskFile.replace(/\.task\.json$/i, '');
-  if (typeof metadata.pinned === 'boolean' && typeof metadata.archived === 'boolean'
-      && typeof metadata.unread === 'boolean') {
-    // Keep legacy metadata values and unknown fields in storage; expose only the session-list contract.
-  }
   const normalized = {
     id: directoryName,
     title,

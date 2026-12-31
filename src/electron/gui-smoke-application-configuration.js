@@ -324,6 +324,18 @@ export async function inspectRecentSessionLimit(waitForState) {
     if (document.querySelector('#settings-panel').hidden) toggle.click();
     document.querySelector('#settings-tab-display').click();
   };
+  const closeSettings = async () => {
+    const panel = document.querySelector('#settings-panel');
+    const dialog = document.querySelector('#settings-unsaved-dialog');
+    if (!panel.hidden) close.click();
+    if (dialog.open) {
+      const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+      document.querySelector('#settings-unsaved-discard').click();
+      await closed;
+    }
+    if (!panel.hidden) close.click();
+    await waitFor(() => panel.hidden && !dialog.open);
+  };
   const expected = before.filter(({ session }) => session.pinned || session.unread)
     .map((entry) => [entry.projectName, entry.session.id]);
   let limited = false;
@@ -344,7 +356,7 @@ export async function inspectRecentSessionLimit(waitForState) {
     rejected = (await window.ataraxia.configuration.get()).gui.recent_sessions_max === 0
       && list.children.length === expected.length;
     action(1);
-    close.click();
+    await closeSettings();
     limited = !document.querySelector('#secondary-view').hidden && details.hidden === (expected.length === 0);
   } finally {
     openSettings();
@@ -355,7 +367,7 @@ export async function inspectRecentSessionLimit(waitForState) {
       await waitFor(async () => !input.disabled && (await window.ataraxia.configuration.get()).gui.recent_sessions_max === original
         && list.children.length === before.length && !details.hidden);
     }
-    close.click();
+    await closeSettings();
     const after = await window.ataraxia.sessions.recent();
     restored = JSON.stringify(after.map((entry) => [entry.projectName, entry.session.id]))
       === JSON.stringify(before.map((entry) => [entry.projectName, entry.session.id]))
@@ -369,12 +381,20 @@ export async function inspectInitialSetup(waitForDom) {
   const previousTab = document.querySelector('#settings-navigation [role="tab"][aria-selected="true"]');
   const preview = document.querySelector('#initial-setup-preview'), start = document.querySelector('#initial-setup-start');
   const details = document.querySelector('#initial-setup-details'), table = document.querySelector('#initial-setup-features table');
-  let tableVisible = false, featureReview = false, reviewed = false, invalidated = false, stableProgressColumns = false;
+  let tableVisible = false, featureReview = false, reviewed = false, invalidated = false, stableProgressColumns = false, previousStatesRetained = false;
   const changed = [];
   try {
     if (!wasOpen) document.querySelector('#settings-view-toggle').click();
     document.querySelector('#settings-tab-features').click();
-    await waitForDom(() => Boolean(table.querySelector('tbody tr[data-kind="asset"]')), { timeoutMs: 10000 });
+    await waitForDom(() => Boolean(table.querySelector('tbody tr[data-kind="asset"] input:not(:disabled)')
+      && !start.disabled), { timeoutMs: 10000 });
+    const knownStates = [...table.querySelectorAll('.setup-feature-state')]
+      .filter(state => state.dataset.state && state.dataset.state !== 'checking');
+    const refresh = document.querySelector('#initial-setup-refresh');
+    refresh.click();
+    previousStatesRetained = knownStates.length > 0 && knownStates.every(state => state.dataset.state !== 'checking');
+    await waitForDom(() => !refresh.disabled && !start.disabled, { timeoutMs: 10000 });
+    if (!previousStatesRetained) throw new Error('再確認中に機能追加の前回結果が失われました。');
     const rows = [...table.querySelectorAll('tbody tr')];
     tableVisible = table.getBoundingClientRect().height > 0 && table.querySelectorAll('thead th').length === 5
       && rows.every(r => r.cells.length === 5 && !r.querySelector('[rowspan]')) && !table.querySelector('details, summary');
@@ -405,6 +425,6 @@ export async function inspectInitialSetup(waitForDom) {
     for (const i of changed) if (i.checked) i.click();
     if (wasOpen) previousTab?.click(); else document.querySelector('#settings-close').click();
   }
-  return { reviewed, invalidated, featureReview, tableVisible, stableProgressColumns,
-    passed: reviewed && invalidated && featureReview && tableVisible && stableProgressColumns };
+  return { reviewed, invalidated, featureReview, tableVisible, stableProgressColumns, previousStatesRetained,
+    passed: reviewed && invalidated && featureReview && tableVisible && stableProgressColumns && previousStatesRetained };
 }

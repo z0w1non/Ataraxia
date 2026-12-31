@@ -118,8 +118,8 @@ async function runSandbox() {
     sandboxId = parseSandboxId(start.stdout);
     launchUncertain = false;
     const mode = sandboxExecutionMode(name);
-    {
-      // 全実行方式で入力デスクトップと分離した接続を使い、最小化の確認後に進む。
+    if (mode === 'minimized') {
+      // 対話操作が必要な場合だけビューアーに接続する。System 実行では接続しない。
       const diagnosticPath = path.join(directory, 'viewer-diagnostic.log');
       const diagnostic = openSync(diagnosticPath, 'wx');
       let connection;

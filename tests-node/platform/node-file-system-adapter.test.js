@@ -865,7 +865,7 @@ test('lists, hashes, reads, and atomically writes only regular workspace files',
     await writeFile(path.join(workspace, 'sample.wav'), Buffer.from('RIFF0000WAVE'));
     const mediaPort = createWorkspaceMediaFilePort({ paths: createNodePathAdapter(), showOpenDialog: async () => null,
       fileSystem: { realpath, lstat, readFile, listEntries: (directoryPath) => adapter.listEntries(directoryPath) } });
-    const media = await mediaPort.discoverLegacy({ workspaceRoot: workspace, maxFileBytes: 12, maxTotalBytes: 24 });
+    const media = await mediaPort.readSelected({ workspaceRoot: workspace, paths: ['sample.png', 'sample.wav'], maxFileBytes: 12, maxTotalBytes: 24 });
     assert.deepEqual(media.map(({ path: relativePath, mime_type }) => [relativePath, mime_type]),
       [['sample.png', 'image/png'], ['sample.wav', 'audio/wav']]);
   } finally {

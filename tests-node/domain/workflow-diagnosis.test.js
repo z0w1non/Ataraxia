@@ -44,19 +44,7 @@ test('selects the chronologically latest ISO timestamp across timezone offsets',
   assert.equal(result.gui_process_id, 90);
 });
 
-test('summarizes the latest legacy PowerShell runner process without exposing exception messages', () => {
-  const records = [
-    { timestamp_utc: '2026-12-07T12:00:00.000Z', process_id: 80, event: 'agent_runner_started', data: {} },
-    { timestamp_utc: '2026-12-07T12:00:01.000Z', process_id: 80, event: 'agent_role_invocation_started', data: { role: 'researcher' } },
-    { timestamp_utc: '2026-12-07T12:00:02.000Z', process_id: 80, event: 'agent_role_invocation_completed', data: { role: 'researcher' } },
-    { timestamp_utc: '2026-12-07T12:00:03.000Z', process_id: 80, event: 'agent_runner_finished', data: { final_phase: 'Complete' } },
-  ];
-  const result = diagnoseWorkflowLog(records.map((record) => JSON.stringify(record)).join('\n'));
-  assert.equal(result.agent_process_id, 80);
-  assert.deepEqual(result.roles_started, ['researcher']);
-  assert.deepEqual(result.roles_completed, ['researcher']);
-  assert.equal(result.summary, '実行は終了しました。最終フェーズ: Complete');
-});
+
 
 test('rejects missing or unusable workflow logs', () => {
   assert.throws(() => diagnoseWorkflowLog('not json'), { code: 'WORKFLOW_DIAGNOSIS_NO_EVENTS' });

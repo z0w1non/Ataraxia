@@ -519,15 +519,14 @@ try {
   const unifiedLogPath = path.join(workflowLogDirectory, 'ataraxia-startup.jsonl');
   await writeFile(unifiedLogPath,
     `${JSON.stringify({ timestamp: new Date().toISOString(), event: 'application-bootstrap-start' })}\n`, { encoding: 'utf8' });
-  const legacyWorkflowEvents = [
-    { timestamp_utc: '2026-12-07T00:00:00.000Z', process_id: 1200, event: 'gui_request_received', data: {} },
-    { timestamp_utc: '2026-12-07T00:00:01.000Z', process_id: 1200, event: 'gui_agent_process_started', data: { process_id: 4242 } },
-    { timestamp_utc: '2026-12-07T00:00:02.000Z', process_id: 4242, event: 'agent_runner_started', data: {} },
-    { timestamp_utc: '2026-12-07T00:00:03.000Z', process_id: 4242, event: 'agent_role_invocation_started', data: { role: 'researcher' } },
-    { timestamp_utc: '2026-12-07T00:00:04.000Z', process_id: 4242, event: 'agent_role_invocation_completed', data: { role: 'researcher' } },
-    { timestamp_utc: '2026-12-07T00:00:05.000Z', process_id: 4242, event: 'agent_runner_finished', data: { final_phase: 'Complete' } },
-  ];
-  await writeFile(unifiedLogPath, `${legacyWorkflowEvents.map((event) => JSON.stringify(event)).join('\n')}\n`,
+  const workflowEvents = [
+    { event: 'workflow-run-started' },
+    { event: 'workflow-role-started', role: 'researcher' },
+    { event: 'workflow-role-completed', role: 'researcher' },
+    { event: 'workflow-run-completed', final_phase: 'Complete' },
+  ].map((event, index) => ({ ...event, timestamp: new Date(Date.UTC(2026, 11, 7, 0, 0, index)).toISOString(),
+    process_id: 4242, workflow_run_id: 'synthetic-packaged-run' }));
+  await writeFile(unifiedLogPath, `${workflowEvents.map((event) => JSON.stringify(event)).join('\n')}\n`,
     { encoding: 'utf8', flag: 'a' });
   const workflowDiagnosisProcess = await new Promise((resolve, reject) => {
     const processHandle = spawn(electronExecutable, workflowDiagnosisArguments, {

@@ -37,7 +37,9 @@ export function createKoboldCppReleaseHttpPort({ fetchImpl = globalThis.fetch, t
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'Ataraxia' }, redirect: 'error',
       credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
     if (!response || typeof response.status !== 'number' || typeof response.headers?.get !== 'function') throw new TypeError('GitHub returned an invalid response.');
-    if (!response.ok) throw new Error(`GitHub release lookup returned HTTP ${response.status}.`);
+    if (!response.ok) throw Object.assign(new Error(`GitHub release lookup returned HTTP ${response.status}.`), {
+      code: response.status === 429 || response.status >= 500 ? 'ASSET_HTTP_UNAVAILABLE' : undefined,
+    });
     if (!/^application\/json(?:\s*;|\s*$)/iu.test(response.headers.get('content-type') ?? '')) throw new TypeError('GitHub release lookup did not return JSON.');
     let release;
     try { release = JSON.parse(await readBounded(response, maxResponseBytes)); }

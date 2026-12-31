@@ -814,19 +814,7 @@ test('creates a branch session from the selected latest request without changing
   assert.equal([...dependencies.directories.keys()].some((entry) => entry.includes('.pending-')), false);
 });
 
-test('branches a legacy absolute workspace task after project relocation without rewriting the source task', async () => {
-  const legacyWorkspace = 'F:\\ChatGPT\\Ataraxia\\projects\\OldProject\\sessions\\session-source-20261206\\workspace';
-  const dependencies = createSessionDependencies();
-  const source = addBranchSource(dependencies, legacyWorkspace);
-  const store = createTestStore(dependencies, { snapshotStore: { getTurnSnapshot: async () => null } });
 
-  const branch = await store.createSessionBranch('Alpha', source.sourceId, 0, 'legacy-workspace-branch');
-
-  const branchPath = `/data/projects/Alpha/sessions/${branch.id}`;
-  assert.equal(dependencies.files.get(`${branchPath}/${branch.id}.task.json`).working_directory, 'workspace');
-  assert.equal(dependencies.files.get(`${source.sourcePath}/source.task.json`).working_directory, legacyWorkspace);
-  assert.equal(dependencies.files.get(`${branchPath}/workspace/notes.txt`), 'source workspace');
-});
 
 test('rejects a POSIX workspace path that differs only by case before writing a branch', async () => {
   const dependencies = createSessionDependencies();

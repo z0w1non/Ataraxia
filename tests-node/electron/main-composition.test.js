@@ -25,7 +25,7 @@ test('Main composition shares the Node Path Adapter with filesystem, model, and 
   const modelInjectedPath = source.indexOf('pathApi: paths.pathApi', modelFileSystemCreation);
   const mcpProcessCreation = source.indexOf('createMcpStdioProcessPort({', fileSystemCreation);
   const mcpInjectedPath = source.indexOf('pathApi: paths.pathApi', mcpProcessCreation);
-  const koboldDownloadCreation = source.indexOf('createKoboldCppDownloadPort({', fileSystemCreation);
+  const koboldDownloadCreation = source.indexOf('createResumableKoboldCppDownload({', fileSystemCreation);
   const koboldInjectedPath = source.indexOf('pathApi: paths.pathApi', koboldDownloadCreation);
   const mcpVaultCreation = source.indexOf('createMcpCredentialVault({', fileSystemCreation);
   const mcpVaultPath = source.indexOf('pathApi: nodePaths', mcpVaultCreation);

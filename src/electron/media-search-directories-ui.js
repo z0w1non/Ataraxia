@@ -1,7 +1,7 @@
 import { isValidMediaModelDirectories } from '../domain/media-model-directories.js';
 import { createSettingsListReordering, moveSettingsListItem } from './settings-list-reordering.js';
 
-export function connectMediaSearchDirectories({ input, choose, translate }) {
+export function connectMediaSearchDirectories({ input, choose, translate, standardDirectories = [] }) {
   const doc = input.ownerDocument, host = doc.createElement('fieldset');
   host.className = 'settings-group ui-group model-directory-group';
   const legend = doc.createElement('legend'); legend.textContent = translate('探索ディレクトリ');
@@ -29,6 +29,9 @@ export function connectMediaSearchDirectories({ input, choose, translate }) {
   });
   function sync() {
     const paths = read(); list.replaceChildren();
+    for (const path of standardDirectories) {
+      const item = doc.createElement('li'); item.textContent = translate('標準') + ' · ' + path; list.append(item);
+    }
     for (const path of paths) {
       const item = doc.createElement('li'), label = doc.createElement('span'); label.textContent = path;
       const remove = button('探索ディレクトリを除外', 'remove-directory-reference', () => { if (!input.disabled) save(paths.filter(p => p !== path)); });
@@ -40,5 +43,5 @@ export function connectMediaSearchDirectories({ input, choose, translate }) {
   input.before(host); input.hidden = true; host.append(legend, add, list, status);
   new MutationObserver(() => { host.inert = input.disabled; }).observe(input, { attributes: true, attributeFilter: ['disabled'] });
   sync();
-  return { sync };
+  return { sync, setStandardDirectories(paths) { standardDirectories = paths; sync(); } };
 }

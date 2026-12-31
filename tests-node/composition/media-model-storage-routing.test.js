@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createMediaModelStorageRouting, filterManagedModelInventory } from '../../src/composition/media-model-storage-routing.js';
+import { resolveManagedModelPath } from '../../src/domain/model-storage-layout.js';
 
 function store(name, installed = {}, partial = {}) {
   const install = async (id, options) => ({ name, id, options });
@@ -14,7 +15,8 @@ test('モデルは現在の保存先だけを使い、実行資産は専用保�
   const old = store('old', { birefnet: { directory: 'old' } }, { 'sdxl-base-1': 'old-partial' });
   const next = store('models', { 'ltxv-2b-098-fp8': { directory: 'new' } });
   let root = '/models';
-  const router = createMediaModelStorageRouting({ assets: old, createModels: () => next, resolveDirectory: () => root });
+  const router = createMediaModelStorageRouting({ assets: old, createModels: () => next, resolveDirectory: () => root,
+    resolveModelDirectory: (directory, id) => resolveManagedModelPath(directory, id, path), inspectPublicModel: async () => null });
   assert.equal((await router('sdxl-base-1')).name, 'models');
   assert.equal((await router('sdxl-base-1', { resumeId: 'old-partial' })).name, 'models');
   assert.equal(await router.inspect('birefnet'), null);
@@ -26,9 +28,25 @@ test('モデルは現在の保存先だけを使い、実行資産は専用保�
   await assert.rejects(router('birefnet'), { code: 'MODEL_STORAGE_DIRECTORY_UNSET' });
 });
 
+test('公開配置が検証済みなら取得せず同じ資産を実行へ渡す', async () => {
+  const old = store('backend'), managed = store('managed');
+  const root = path.resolve('models');
+  const publicDirectory = path.join(root, 'shared', 'vae');
+  const installed = { id: 'wan22-vae', version: '1', directory: publicDirectory };
+  const router = createMediaModelStorageRouting({ assets: old, createModels: () => managed, resolveDirectory: () => root,
+    resolveModelDirectory: (directory, id) => resolveManagedModelPath(directory, id, path),
+    inspectPublicModel: async (id, directory) => {
+      assert.equal(directory, path.join(publicDirectory, '.ataraxia-managed'));
+      return id === installed.id ? installed : null;
+    } });
+  assert.deepEqual(await router.inspect(installed.id), installed);
+  assert.deepEqual(await router(installed.id), installed);
+  assert.deepEqual(await router.reconcile(installed.id), installed);
+});
+
 test('取得済み埋め込みモデルと音声認識モデルを用途別に分ける', () => {
   const root = path.resolve('models');
-  const managed = path.join(root, 'ataraxia-managed-media', 'version-test');
+  const managed = path.join(root, 'embedding', '.ataraxia-managed', 'version-test');
   const entries = ['nomic-embed-text-v1.5.Q8_0.gguf', 'whisper-small-q5_1.bin', 'other.gguf']
     .map(name => ({ path: path.join(managed, name) }));
   entries.push({ path: path.join(root, 'other', 'nomic-embed-text-v1.5.Q8_0.gguf') });

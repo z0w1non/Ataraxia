@@ -333,7 +333,7 @@ test('管理画像生成は容量確認後に検証済みモデルを使い所�
     assert.equal(stopped, 3);
     outputWidth = 64;
     const withLora = await runtime.generate({ ...request, loras: [{ id: lora.id, strength: 0.7 }] });
-    assert.deepEqual((await runtime.read(withLora.id)).metadata.lora, { id: lora.id, sha256: lora.sha256, strength: 0.7 });
+    assert.deepEqual((await runtime.read(withLora.id)).metadata.loras, [{ id: lora.id, sha256: lora.sha256, strength: 0.7 }]);
     assert.equal(stopped, 4); assert.equal(marked, 5);
     const reference = await runtime.importReference(png(64, 64));
     const selection = { id: control.id, imageId: reference.id, strength: 0.8, start: 0, end: 0.9 };
@@ -505,7 +505,7 @@ test('追加モデル付き工程は指定条件と一致するときだけ選�
     { checkpoint: 'model.safetensors', outputPrefix: 'ataraxia-1234567890123456', loras: [lora], control });
   const input = { name: 'Sample', modelId: 'sample', automatic: true, graph };
   const inspection = await catalog.inspect(input);
-  assert.equal(inspection.assets.lora.status, 'available'); assert.equal(inspection.assets.control.status, 'unavailable');
+  assert.equal(inspection.assets.loras[0].status, 'available'); assert.equal(inspection.assets.control.status, 'unavailable');
   await catalog.save(input);
   assert.equal(await catalog.resolve({ modelId: 'sample' }), null);
   assert.equal((await catalog.resolve({ modelId: 'sample', loras: [lora], control })).id, id);

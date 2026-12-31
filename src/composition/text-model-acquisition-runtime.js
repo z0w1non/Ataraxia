@@ -4,11 +4,13 @@ import { createTextModelAcquisition } from '../application/text-model-acquisitio
 import { curatedTextModels } from '../domain/curated-text-models.js';
 import { createHuggingFaceTextModelMetadata } from '../platform/huggingface-text-model-metadata.js';
 import { createDefaultModelDownloadPort } from '../platform/default-model-download.js';
-import { prepareResumableTextModelStage } from '../platform/resumable-text-model-stage.js';
+import { prepareResumableTextModelStage, isInstalledTextModel } from '../platform/resumable-text-model-stage.js';
 import { checkTextModelStorageCapacity } from '../platform/text-model-storage-capacity.js';
 
-export function createTextModelAcquisitionRuntime({ getDirectory, readGpuInventory }) {
+export function createTextModelAcquisitionRuntime({ getDirectory, readGpuInventory, recovery, onRecoveredInstalled }) {
   return createTextModelAcquisition({ getDirectory, createId: randomUUID, catalog: curatedTextModels,
+    recovery, onRecoveredInstalled,
+    isInstalled: isInstalledTextModel,
     inspect: createHuggingFaceTextModelMetadata(), download: createDefaultModelDownloadPort({ prepareStage: prepareResumableTextModelStage }),
     checkSpace: checkTextModelStorageCapacity,
     async observeResources() {

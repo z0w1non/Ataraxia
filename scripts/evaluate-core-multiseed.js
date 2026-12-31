@@ -14,6 +14,7 @@ import { createKoboldCppProcessPort } from '../src/platform/koboldcpp-process-po
 import { createKoboldCppPortOwnershipInspector } from '../src/platform/koboldcpp-port-ownership.js';
 import { createKoboldCppChatTemplatePreparation } from '../src/platform/koboldcpp-chat-template.js';
 import { createKoboldCppLaunchPlan } from '../src/domain/koboldcpp-launch.js';
+import { createLlamaCppLaunchPlan } from '../src/domain/llama-cpp-launch.js';
 import { createRoleExecutionApplication, coreGenerationConfig, resolveConfiguredCoreGeneration } from '../src/application/role-execution-application.js';
 import { createWorkflowExecutionApplication } from '../src/application/workflow-execution-application.js';
 import { createSessionTaskTemplate } from '../src/application/session-task-template.js';
@@ -112,6 +113,10 @@ const maxCalls = process.env.CORE_EVALUATION_MAX_CALLS ? Number(process.env.CORE
 const gpuLayers = process.env.CORE_EVALUATION_GPU_LAYERS === undefined ? -1 : Number(process.env.CORE_EVALUATION_GPU_LAYERS);
 if (!Number.isSafeInteger(gpuLayers) || gpuLayers < -1 || gpuLayers > 999) throw new Error('Invalid GPU layer count.');
 const secondaryName = process.env.CORE_EVALUATION_SECONDARY_MODEL ?? null;
+const backend = process.env.CORE_EVALUATION_BACKEND ?? 'koboldcpp';
+if (!['koboldcpp', 'llama-cpp'].includes(backend) || (backend === 'llama-cpp' && secondaryName)) {
+  throw new Error('Unsupported evaluation backend combination.');
+}
 const calibrationPath = process.env.CORE_EVALUATION_ROUTING_CALIBRATION ?? null;
 const secondaryRoles = (process.env.CORE_EVALUATION_SECONDARY_ROLES ?? '').split(',').filter(Boolean);
 const secondaryModes = (process.env.CORE_EVALUATION_SECONDARY_MODES ?? '').split(',').filter(Boolean);
@@ -210,7 +215,7 @@ const evaluatorFiles = ['scripts/evaluate-core-multiseed.js', 'scripts/core-mult
     'tests-node/test-infrastructure/source-dependency-audit.js', 'scripts/core-synthetic-workspace.js'];
 evaluatorFiles.push('scripts/core-evaluation-seeds.js', 'scripts/core-position-plan-experiment.js', 'scripts/core-legacy-catalog-experiment.js', 'scripts/core-consensus-experiment.js', 'scripts/core-mode-consistency-experiment.js', 'scripts/core-staged-outcomes-experiment.js', 'scripts/core-split-contract-experiment.js', 'scripts/core-reliability-cases.js', 'scripts/core-grounded-roles-experiment.js', 'scripts/core-primary-cases.js', 'scripts/core-outcome-map-experiment.js', 'scripts/score-roleplay-format.js');
 evaluatorFiles.push('scripts/core-evidence-boundary-experiment.js');
-evaluatorFiles.push('scripts/core-calibrated-routing-experiment.js', 'src/domain/model-routing-policy.js');
+evaluatorFiles.push('scripts/core-calibrated-routing-experiment.js', 'src/domain/model-routing-policy.js', 'src/domain/llama-cpp-launch.js');
 async function sourceFingerprints() {
   const fingerprintFiles = async files => sha256(JSON.stringify(await Promise.all(files.map(async name => [name, sha256(await readFile(name))]))));
   const product = await fingerprintCoreSources({ roots: productRoots, readSource: readFile, collectSpecifiers: collectRelativeModuleSpecifiers });
@@ -255,6 +260,7 @@ async function verifySources() {
   if (calibrationFile && sha256(await readFile(calibrationFile)) !== calibrationHash) throw new Error('Calibration changed during evaluation.');
 }
 await record({ phase: 'start', suite, names, seeds, secondary_model: secondaryName, secondary_roles: secondaryRoles,
+    backend,
     routing_calibration_sha256: calibrationHash,
   secondary_modes: secondaryModes,
   secondary_gpu_layers: secondaryName ? secondaryGpuLayers : null,
@@ -263,7 +269,7 @@ await record({ phase: 'start', suite, names, seeds, secondary_model: secondaryNa
   max_workflow_roles: config.workflow_settings.max_workflow_roles,
   corpus_sha256: sha256(JSON.stringify(cases)), contracts_sha256: sha256(JSON.stringify(config.role_contracts)) });
 const inspect = createKoboldCppPortOwnershipInspector();
-const portApi = createKoboldCppProcessPort({ spawnImpl: createPlatformBackgroundSpawn({ platform: 'win32', reportChildPid: true,
+  const portApi = createKoboldCppProcessPort({ backend, spawnImpl: createPlatformBackgroundSpawn({ platform: 'win32', reportChildPid: true,
   resolveWindowsLauncher: () => buildWindowsHiddenConsoleLauncher({ outputPath: path.resolve('runtime/windows/hidden-console-launcher.exe') }) }) });
 let child, port, secondaryChild, secondaryPort, activeSecondary = false;
 const currentPort = () => activeSecondary ? secondaryPort : port;
@@ -317,11 +323,14 @@ async function hardware() {
 const stopAfterDesign = new Error('Design captured.');
 const trials = [];
 try {
-  const configuredExecutable = process.env.CORE_EVALUATION_KOBOLDCPP_EXECUTABLE ?? path.resolve('runtime/koboldcpp/koboldcpp.exe');
+  const configuredExecutable = backend === 'llama-cpp' ? process.env.CORE_EVALUATION_LLAMA_EXECUTABLE
+    : process.env.CORE_EVALUATION_KOBOLDCPP_EXECUTABLE ?? path.resolve('runtime/koboldcpp/koboldcpp.exe');
   if (!path.isAbsolute(configuredExecutable)) throw new Error('KoboldCpp executable path must be absolute.');
   const executablePath = await realpath(configuredExecutable);
   const executableHash = await fingerprint(executablePath);
-  if (executableHash !== '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9') throw new Error('KoboldCpp fingerprint changed.');
+  const expectedExecutable = backend === 'llama-cpp' ? 'fd312169d2c8e477bfee1ee09a9ded4f925e2caee513e1d9bdbd0e94dcaca48e'
+    : '7c5b28ef064a8e3671884947bb6814215b6b78d77ac41ee5e44caa71f3d7d5a9';
+  if (executableHash !== expectedExecutable) throw new Error('Backend fingerprint changed.');
   const modelRoot = await realpath(root);
   for (const name of names) {
     await verifySources();
@@ -333,7 +342,15 @@ try {
     await record({ phase: 'model_start', name, model_sha256: expectedHash, executable_sha256: executableHash, resources, gpu_layers: gpuLayers });
     port = await freePort();
     if (await inspect({ port }) !== 'unbound') throw new Error('Port unavailable.');
-    const plan = createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(model), pathApi: path,
+    const plan = backend === 'llama-cpp' ? (() => {
+      const llama = createLlamaCppLaunchPlan({ executablePath, pathApi: path, settings: {
+        active_connection_profile_id: 'evaluation', connection_profiles: [{ id: 'evaluation', local_backend: 'llama-cpp',
+          protocol: 'openai-chat-completions', host: '127.0.0.1', port, model_id: 'evaluation' }],
+        paths: { model_file: model, model_directories: [path.dirname(model)] }, request_parameters: { context_size: 8192 },
+        llama_cpp: { build: 'cpu', startup_parameters: [] } } });
+      const args = [...llama.args]; args[args.indexOf('--n-gpu-layers') + 1] = String(gpuLayers < 0 ? 999 : gpuLayers);
+      return { ...llama, args };
+    })() : createKoboldCppLaunchPlan({ executablePath, modelDirectory: path.dirname(model), pathApi: path,
       settings: { server: { host: '127.0.0.1', port }, paths: { model_file: model, model_directories: [path.dirname(model)] }, request_parameters: { context_size: 8192 },
         startup_parameters: [{ name: 'threads', value: 0 }, { name: 'gpulayers', value: gpuLayers },
           { name: 'batchsize', value: 256 }, { name: 'ubatchsize', value: 128 }, { name: 'quantkv', value: 'q8_0' }] } });
@@ -397,11 +414,13 @@ try {
             await owned();
             const prompt = typeof messages === 'string' ? messages : messages.map(m => m.role + ': ' + m.content).join('\n');
             await record({ phase: 'transport', operation: 'token_count_start', model: name, case_id: item.key, seed });
-            const response = await fetch(`http://127.0.0.1:${currentPort()}/api/extra/tokencount`, { method: 'POST', redirect: 'error',
-              headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }),
+            const response = await fetch(`http://127.0.0.1:${currentPort()}${backend === 'llama-cpp' ? '/tokenize' : '/api/extra/tokencount'}`, { method: 'POST', redirect: 'error',
+                headers: { 'content-type': 'application/json' }, body: JSON.stringify(backend === 'llama-cpp'
+                  ? { content: prompt, add_special: true, parse_special: true } : { prompt }),
               signal: AbortSignal.any([trialSignal, AbortSignal.timeout(45000)]) });
             if (!response.ok) { await response.body?.cancel(); throw new Error('Token count failed.'); }
-            const { value } = await response.json();
+              const counted = await response.json();
+              const value = backend === 'llama-cpp' && Array.isArray(counted.tokens) ? counted.tokens.length : counted.value;
             await record({ phase: 'transport', operation: 'token_count_complete', model: name, case_id: item.key, seed });
             if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid token count.');
             return value + (Array.isArray(messages) ? messages.length * 16 : 0);
@@ -487,7 +506,7 @@ try {
               const transportStarted = performance.now(), transportModel = activeSecondary ? secondaryName : name;
               await record({ phase: 'transport', operation: 'completion_start', model: transportModel, case_id: item.key, seed,
               requested_seed: requestedSeed, effective_seed: request.seed, temperature: request.temperature });
-            const prepared = await prepareChat({ protocol: 'koboldcpp', api_server: `http://127.0.0.1:${currentPort()}`,
+              const prepared = backend === 'llama-cpp' ? request : await prepareChat({ protocol: 'koboldcpp', api_server: `http://127.0.0.1:${currentPort()}`,
               generate_path: '/v1/chat/completions' }, request, { signal: trialSignal });
             await owned();
             const response = await fetch(`http://127.0.0.1:${currentPort()}/v1/chat/completions`, { method: 'POST', redirect: 'error', credentials: 'omit',
@@ -807,7 +826,10 @@ try {
           const execution = await app({ sessionId: 'session-evaluation', task, request: item.goal, signal: trialSignal,
             conversationMessages: suite.startsWith('history_') || suite.startsWith('primary_') || suite.startsWith('reliability_') ? item.conversationMessages
               : suite.startsWith('scenario_') ? (item.config.conversationMessages ?? []) : [],
-            config: { protocol: 'koboldcpp', model_id: useModelProfile ? path.basename(relative) : 'local', streaming_enabled: false, json_retry_limit: config.json_retry_limit ?? 0,
+            config: { protocol: backend === 'llama-cpp' ? 'openai-chat-completions' : 'koboldcpp',
+              ...(backend === 'llama-cpp' ? { local_backend: 'llama-cpp' } : {}),
+              model_id: backend === 'llama-cpp' ? 'evaluation' : useModelProfile ? path.basename(relative) : 'local',
+              streaming_enabled: false, json_retry_limit: config.json_retry_limit ?? 0,
               ...((suite.startsWith('scenario_') || suite.startsWith('primary_') || suite.startsWith('history_')) ? structuredClone(item.config) : {}),
               core_generation_policy: generationPolicy === 'product' ? (config.core_generation_policy ?? 'configured')
                 : generationPolicy === 'candidate' || generationPolicy === 'greedy' ? 'structured' : 'configured',

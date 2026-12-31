@@ -4,6 +4,7 @@ import { createComfyUpscaleWorkflow } from '../domain/image-upscale.js';
 import { createComfyBackgroundWorkflow } from '../domain/image-background-removal.js';
 import { createComfyLtxWorkflow } from '../domain/comfy-video-workflow.js';
 import { createComfyWanVideoWorkflow } from '../domain/comfy-wan-video-workflow.js';
+import { createComfyWanA14BWorkflow } from '../domain/comfy-wan-a14b-workflow.js';
 import { createComfyLipSyncWorkflow } from '../domain/comfy-lip-sync-workflow.js';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -108,6 +109,7 @@ export function createComfyImageHttpPort({ ensure, verifyConnection, fetchImpl =
     },
     async submitVideo(connection, request, assets, { signal } = {}) {
       return submitGraph(connection, assets.audioName ? createComfyLipSyncWorkflow(request, assets)
+        : request.modelId === 'wan22-a14b' ? createComfyWanA14BWorkflow(request, assets.wanA14b)
         : request.modelId === 'wan22-ti2v-5b' ? createComfyWanVideoWorkflow(request, assets)
           : createComfyLtxWorkflow(request, assets), signal);
     },

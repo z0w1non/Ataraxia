@@ -3,7 +3,7 @@
 
 ## 目的と適用範囲
 
-この資料は、Ataraxia の現行ソースに繰り返し現れる設計判断を抽象化し、実装・変更時に用いる方針として固定する。製品が利用者へ約束する成果は [`REQUIREMENTS.md`](REQUIREMENTS.md)、具体的な動作は [`SPECIFICATION.md`](SPECIFICATION.md) を正本とする。本資料は要求を追加せず、要求の優先順位も変更しない。
+この資料は、Ataraxia の現行ソースに繰り返し現れる設計判断を抽象化し、実装・変更時に用いる方針として固定する。製品が利用者へ約束する成果は [`REQUIREMENTS.md`](REQUIREMENTS.md)、具体的な動作はソースコードを正本とする。[`SPECIFICATION.md`](SPECIFICATION.md) は現行実装を説明する人間向けのビューである。本資料は要求を追加せず、要求の優先順位も変更しない。
 
 原則の識別子は `POL-NNN` とし、削除・改題後も再利用しない。コード参照は設計の根拠を示す例であり、現行実装すべてが原則を完全に満たすという宣言ではない。既存コードの不一致は修正対象の候補として扱い、個々の変更範囲と検証を別途定める。
 
@@ -17,7 +17,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 一つのモジュールは、まとまりのある責務と変更理由を持つ。Domainの判断はUI、ファイルシステム、HTTP、プロセス実行などの基盤へ依存させない。ApplicationはユースケースとPortを所有し、Adapterは外部の形式・I/OをPort契約へ変換する。実行入口のComposition rootで設定を読み、Adapterとユースケースを組み立てる。
 
-**根拠:** `AgentWorkflow.ps1`、`AgentRoleExecution.ps1`、`AgentValidation.ps1`、`AgentHarness.ps1` が処理責務を分け、GUIでは `GuiApplication.ps1` と `GuiPresentationPort.ps1`、WPF Adapterを分離している。
+**根拠:** [ワークフローの状態遷移](../src/domain/workflow-model.js)、[実行ユースケース](../src/application/session-workflow-application.js)、[Node構成](../src/composition/node-agent-runtime.js) が判断・実行・依存の組み立てを分ける。
 
 **レビュー:** 依存矢印がUI・外部I/Oから判断ロジックへ逆流していないか、Composition root以外で実装選択を隠していないか確認する。
 
@@ -25,7 +25,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 時刻、識別子、乱数、ストレージ、ネットワーク、プロセス、表示、スケジューリングなど、環境差や副作用を伴う依存は呼び出し単位または不変の依存コンテキストで渡す。実装選択を可変なグローバルサービスロケーターや暗黙のコマンド探索へ隠さない。注入可能なPortを設けるのは、外部境界、複数の利用者、または具体的なテスト差し替え点がある場合とする。
 
-**根拠:** `ConversationStore.ps1`、`SessionStore.ps1`、`WorkspaceFileStorePort.ps1`、`ProcessRunnerPort.ps1`、`GuiPresentationPort.ps1` は依存を引数・Portとして受け取る。
+**根拠:** [セッションストア](../src/application/session-store.js) と [ワークスペース実行](../src/application/workspace-execution-application.js) は保存・パス・プロセスなどの依存を受け取る。
 
 **レビュー:** 依存が一度の呼び出しで追跡できるか、Fakeへ置き換える契約が本番Adapterと同じ意味を持つか、抽象層が具体的な境界を表しているか確認する。
 
@@ -33,7 +33,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 意味、曖昧さ、優先順位など文脈に依存する判断は適切なモデルまたはアプリケーション上の判断担当へ委ねる。型、必須項目、範囲、識別子、パス境界、許可操作、配列順など機械的に判定できる不変条件は決定的なコードで検証する。モデル出力やAdapter応答は提案データとして扱い、契約検証と必要な正規化を通過した値だけを状態変更や後続処理へ渡す。機械検査で意味判断全体を重複実装しない。
 
-**根拠:** `AgentValidation.ps1`、`RoleContracts.ps1`、`StructuredData.ps1` と、Core出力のローカル検証・正規化を行う `AgentWorkflow.ps1`。
+**根拠:** [ロール契約](../src/domain/role-contract.js)、[JSONスキーマ検証](../src/domain/json-schema-validation.js)、[ロール実行](../src/application/role-execution-application.js)。
 
 **レビュー:** どの判断をモデルへ委ね、どの不変条件をコードで保証するかを説明できるか。不正・欠落・上限超過を副作用前に拒否し、再試行可能な検証エラーと恒久的失敗を区別しているか確認する。
 
@@ -41,7 +41,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 変更を複数まとめて適用する場合は、全対象のパス、基準状態、操作、制約を先に検証する。有効な先行項目だけを適用して部分状態を残さない。永続化は検証済みデータを一時領域へ書き、可能な範囲で原子的に置換する。複数資源の更新にはジャーナル、補償処理、または復元経路を用意し、失敗時に無関係な変更を上書きしない。
 
-**根拠:** `AgentHarness.ps1` の変更計画・適用前検査・実行ジャーナル・復元、`JsonFileStore.ps1` の一時ファイル検証と置換、会話・セッション保存のトランザクション処理。
+**根拠:** [ワークスペース実行](../src/application/workspace-execution-application.js)、[変更の根拠](../src/domain/workspace-change-evidence.js)、[ファイルシステムAdapter](../src/platform/node-file-system-adapter.js)、[セッションストア](../src/application/session-store.js)。
 
 **レビュー:** 拒否・途中失敗・競合の各ケースで、禁止された書込みやプロセス起動が発生しないか、復元対象が所有する変更だけに限定されるか確認する。
 
@@ -49,7 +49,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 ロール、ユースケース、Adapter間では、目的に応じた構造化データを渡す。後続の責務に不要な作業データや会話本文を広く複製しない。拡張可能な箇所と固定必須項目を区別し、ID、バージョン、ハッシュ、発生元など必要な由来情報を一貫して運ぶ。正本となる値を一つ定め、同じ意味の順序・状態・結果キーを複数の層で重複定義しない。
 
-**根拠:** `role-contracts.json` と `StructuredData.ps1` の契約検査、`AgentRoleExecution.ps1` のロール別入力射影、`WorkspaceReferenceRetrieval.ps1` の出典付き参照、会話・セッションデータの識別子とスキーマ版。
+**根拠:** [ロール契約](../src/domain/role-contract.js)、[ロール実行](../src/application/role-execution-application.js)、[参照検索と出典](../src/domain/workspace-reference-retrieval.js)、[セッションストア](../src/application/session-store.js)。
 
 **レビュー:** 送受信する各フィールドの所有者と用途が明確か、正本が一つか、ログ・保存データへ不要な本文や秘密情報を漏らしていないか確認する。
 
@@ -65,7 +65,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 画面の状態、判断、ユースケースはUI framework型から独立させ、画面更新・イベント・OS機能はPresentation PortとAdapterへ置く。Rendererは標準HTML操作要素の意味、keyboard操作、アクセシビリティを保ち、製品外観は共有Style、template、名前付きdesign tokenで定義する。同じ種類の操作要素へ画面ごとの別実装を増やさない。レイアウト関係は領域と揃え規則で表す。Electron MainとPreloadだけが必要なOS APIを扱い、RendererへNode権限を直接公開しない。
 
-**根拠:** `GuiNavigationState.ps1`、`GuiScreenState.ps1`、`GuiPresentationPort.ps1`、旧WPF Adapter群、およびユーザーが明示したElectron/Node.js/Chromiumへの移行方針。
+**根拠:** [画面遷移方針](../src/electron/navigation-policy.js)、[ウィンドウ状態](../src/electron/window-state.js)、[Preload](../src/electron/preload.cjs)、[Main](../src/electron/main.js)。
 
 **レビュー:** UIの無いテストで判断と状態を確認できるか、実DOM操作と最終表示・アクセシビリティ状態を統合テストで確認したか、OS APIがAdapter内に限られるか、座標値で配置していないか確認する。
 
@@ -81,7 +81,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 ユーザー入力、モデル出力、参照資料、保存データは信頼されていないものとして扱う。パスは割当済み作業領域に正規化して境界を検証し、リンク・基準ハッシュ・ファイル種別・サイズなどの条件を確認する。外部コマンドは事前設定された許可範囲とタスク単位の承認に従う。ローカルサービス接続は明示されたローカル境界に限定し、モデル出力が安全設定を変更できないようにする。
 
-**根拠:** `AgentHarness.ps1`、`WorkspaceFileSystem.ps1`、`ProcessRunnerPort.ps1`、`PowerShellProcessRunner.ps1`、接続プロファイルの検証処理。
+**根拠:** [ワークスペース実行](../src/application/workspace-execution-application.js)、[コマンド方針](../src/domain/command-policy.js)、[権限判断](../src/domain/agent-permission.js)、[プロセス実行](../src/platform/node-process-runner.js)。
 
 **レビュー:** 不正入力が許可判定を迂回できないか、拒否時にファイル変更・外部通信・プロセス起動が起きないか確認する。過去の許可やログを新しい操作の許可として使わない。
 
@@ -89,7 +89,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 失敗の原因を調べられるだけのイベント、状態、時刻、識別子、エラー分類を記録する。診断に不要なユーザー本文、モデル応答全文、秘密情報はログへ保存しない。実験や性能評価ではモデル・版・ハッシュ、設定、seed、ケース集合、開始条件を記録し、モデル提案、決定的な補正後の結果、全工程完了を別々に報告する。限られた合成例の結果を一般的な成功保証へ拡張しない。
 
-**根拠:** 旧実行経路の`WorkflowDebugLogging.ps1`、Node.jsの`workflow-diagnosis.js`、`scripts/measure-core-workflow-benchmark.js` とCore測定資料。`Measure-AgentCoreWorkflowBenchmark.ps1` は移行前実装の参照として残る。
+**根拠:** [診断ログ](../src/platform/diagnostic-logger.js)、[ワークフロー診断](../src/domain/workflow-diagnosis.js)、[Core測定](../scripts/measure-core-workflow-benchmark.js) とCore測定資料。
 
 **レビュー:** 記録内容が診断に必要な最小範囲か、再現条件と結果指標が区別されているか、証拠の範囲を越える結論になっていないか確認する。
 
@@ -119,7 +119,7 @@ Electron、Node.js、Chromiumを現行基盤とする。旧PowerShell/WPF実装�
 
 製品アイコンの形状は `assets/ui-icons/` のSVGを正本とし、共有Adapterと共通テンプレートを通じて描画する。絵文字、フォントグリフ、WPF既定外観、画面ごとの複製Geometryを製品アイコンの代替にしない。追加時は既存アイコンとの意味の重複、縮小時の視認性、テーマ上のコントラスト、ローカライズされた名前、操作状態を確認し、資産と利用者の対応をヘッドレステストで検証する。
 
-**根拠:** `assets/ui-icons/` の共通SVG資産、`WpfIconAssetAdapter.ps1` と `WpfSharedPresentationAdapter.ps1`、アイコン操作の名前・ツールチップを検証するテスト。
+**根拠:** [共通SVG資産](../assets/ui-icons/)、[共有スタイル](../src/electron/styles.css)、[画面操作の検証](GUI_OPERATION_VERIFICATION.md)。
 
 **レビュー:** アイコン採用が意味の識別または情報密度の改善に結び付くか、文字ラベルを残すべき重大・曖昧な操作ではないか、視覚表示とUI Automationの両方で目的・状態を認識できるか確認する。新しい図柄を既存資産で表せない理由と、同じ意味で一貫して使われる範囲も確認する。
 
@@ -141,7 +141,7 @@ GUI操作はFake Portを使うDOMテストと非表示Electronスモークで検
 
 GUI要素と操作契約の棚卸しに未登録・未検証・担当不明の項目が残る場合、その範囲の受け入れを停止し、項目、影響、検証制約、具体的な残作業を記録する。未確認を合格へ読み替えたり、GUI表示が必要という理由でヘッドレス検証を省略したりしない。GUI変更の受け入れゲートは、依存から選ばれた`npm run test:ui` のDOMテストと非表示Electron検証の成功である。実OS描画が必要な統合確認は別途明示実行し、その実行結果を独立して報告する。
 
-**根拠:** [GUI操作のヘッドレス検証計画の履歴](DEVELOPMENT_EXECUTION_HISTORY.md#gui-headless-validation-plan) と、名前付きXAMLコントロールの名前スコープ解決および非表示STA操作を確認するテスト。
+**根拠:** [UI操作契約](../tests-node/contracts/ui-operation-contracts.json)、[操作契約の検査](../tests-node/test-infrastructure/ui-operation-contracts.test.js)、[GUI操作の検証記録](GUI_OPERATION_VERIFICATION.md)。旧WPFの経緯は [ヘッドレス検証計画の履歴](DEVELOPMENT_EXECUTION_HISTORY.md#gui-headless-validation-plan) を参照する。
 
 **レビュー:** 報告経路を再現する失敗テストが修正前に存在するか、検出漏れの理由と同種要素への拡張が説明されているか、既知の未検証項目が受け入れを停止しているか確認する。
 
@@ -247,7 +247,7 @@ Node.jsの依存物、コンパイル・実行キャッシュ、coverage、テ�
 <a id="ui-design-guidelines--ui設計ガイドライン"></a>
 ### UI設計ガイドライン
 
-Electron GUIを設計・変更・レビューするときの実務指針。設計方針の正本は [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md)、操作契約は [GUI_OPERATION_VERIFICATION.md](GUI_OPERATION_VERIFICATION.md) を参照する。実装上の共有スタイルは [styles.css](../src/electron/styles.css)、アイコンは [assets/ui-icons/](../assets/ui-icons/) を正本とする。
+Electron GUIを設計・変更・レビューするときの実務指針。設計方針は本資料、操作検査の契約は [UI操作契約](../tests-node/contracts/ui-operation-contracts.json)、検証結果は [GUI操作の検証記録](GUI_OPERATION_VERIFICATION.md) を参照する。実装上の共有スタイルは [styles.css](../src/electron/styles.css)、アイコンは [assets/ui-icons/](../assets/ui-icons/) を正本とする。
 
 <a id="ui-design-guidelines--共通部品の選択と保守"></a>
 #### 共通部品の選択と保守
@@ -256,7 +256,7 @@ Electron GUIを設計・変更・レビューするときの実務指針。設�
 
 - 色、寸法、余白、角丸は名前付きデザイントークンを参照する。外観と状態別の表示は共有CSS、部品間の配置は利用画面が担う。画面固有の上書きが機能上必要なら、理由と影響範囲を記録する。
 - 共通部品が内部のHTML構造、アクセシブルな名前の反映、フォーカス、キーボード操作を管理する。利用画面は公開された引数とイベントを通じて表示値、操作可否、実行処理を渡す。内部DOMや内部クラスを直接操作しない。業務上の判断と実行制御はDomain・Applicationに保つ。
-- 部品の追加・変更時はカタログの種類、用途、公開引数、使用例、実装への参照を更新する。操作の意味が変わる場合は [操作契約](UI_OPERATION_CONTRACTS.json) と利用先のテストも照合する。
+- 部品の追加・変更時はカタログの種類、用途、公開引数、使用例、実装への参照を更新する。操作の意味が変わる場合は [操作契約](../tests-node/contracts/ui-operation-contracts.json) と利用先のテストも照合する。
 - 部品単独の実DOMテストでは、名前、表示、キーボード操作、無効時の無反応、操作ごとの通知回数を確認する。利用画面では実際の組み合わせで配置、フォーカス復帰、保存や取消の結果を確認する。共通部品の変更時は同じ部品を使う他画面にも検証を広げる。
 
 <a id="ui-design-guidelines--配置と操作"></a>
@@ -280,30 +280,8 @@ Electron GUIを設計・変更・レビューするときの実務指針。設�
 <a id="ui-design-guidelines--監査の実施"></a>
 #### 監査の実施
 
-共有スタイル、テーマ、画面、操作契約の変更時に影響範囲を確認する。定期監査では前回からの変更と未確認項目を対象に加え、実施日と次回確認日を記録する。
+監査では対象画面の配置・配色・操作・アクセシビリティを証拠に対応付ける。実行方法と証拠の扱いは [UI監査の検証手順](../.agents/skills/ataraxia-verify/references/ui-audit.md) を参照する。
 
-| 確認対象 | 確認方法 | 証拠 |
-|---|---|---|
-| 共有スタイル・アイコン・翻訳 | Nodeテストで適用先と参照を確認する | テスト名、結果、対象ファイル |
-| 操作・保存・取消 | 非表示GUIで操作し、最終状態と依存先への配送を確認する | 操作契約、実行結果 |
-| 色・配置・描画 | ライト／ダーク、広幅／狭幅、拡大表示で確認する | 表示スモーク結果、必要に応じ画像 |
-| フォーカス・ポインター・OS連携 | 実画面でキーボードとポインターを操作する | 実行環境、結果、未確認理由 |
-
-自動検査で確認できない外観を成功と推定しない。共有部品の変更では、その部品を使う隣接画面にも確認を広げる。
-
-`npm run audit:ui` は共有CSSのアイコン枠、設定検索の固定、プロジェクト行のホバーと操作ボタンの表示、入力の意味色の宣言を検査する。併せて [UI_DESIGN_AUDIT.json](UI_DESIGN_AUDIT.json) の必須規則、証拠、残作業、次回確認日を検査する。終了コード1は宣言または記録形式の不正、2は未確認・不適合・期限超過を表す。CSSの宣言と記録の検査だけでは画面の適合を証明できないため、証拠は実行結果と照合して更新する。共有資源を変更した際は関連する記録を再評価する。
-
-GitHub Actionsの `ui-design-audit` は対象変更のプルリクエストと毎月18日、手動実行で監査する。プルリクエストでは未確認を警告として表示し、定期・手動実行では未完了として失敗を通知する。記録形式やCSS宣言の不正はすべての実行で失敗にする。
-
-Windowsの非表示GUI suiteも同じ実行で検証する。実ポインターやOSフォーカス、表示版固有の確認には対話可能なWindows環境での表示スモークを使う。公開CIの成功は実行結果で確認する。
-
-監査は `src/electron/`、`assets/ui-icons/`、`locales/`、本ガイドラインの内容指紋を照合します。変更後は `stale: true` として未完了を通知します。影響画面を再確認し、証拠と残作業を更新した後に、出力の `source_fingerprint` を監査記録へ転記します。指紋の一致だけで適合を認定しません。
-
-画面別監査ではプロジェクト、会話、設定、ダイアログ、メニューについて、配置・配色・共有コントロール・アクセシビリティ・操作を個別に記録します。代表操作の成功だけでは画面全体を適合としません。未確認・不適合には理由と次の確認または修正を記します。全体の規則が適合でも、画面別に残作業があれば監査は未完了です。
-
-表示スモークの証拠を再検査するときは、許可された対話環境で `ATARAXIA_KEEP_TEST_EVIDENCE=1` を設定して `npm run smoke:electron` を実行し、出力された報告パスを `npm run audit:ui:render -- <報告パス>` に渡す。実行前後と現在のUIソース指紋の一致、ソース版の成功、配置・ダイアログ測定を照合する。結果は測定した代表配置の証拠に限り、画面全体の適合は別途確認する。保持された証跡の清掃は既存の所有範囲の規則に従う。
-
-画面別に適合を記録するときは、配置の通常幅・狭幅・拡大、配色の両テーマと各操作状態など、規則ごとの必須観測項目に証拠を付けます。対象外の項目には理由を記し、すべてを対象外として適合にすることはできません。
 
 <a id="ui-design-guidelines--改善の追跡"></a>
 #### 改善の追跡
@@ -320,7 +298,7 @@ Windowsの非表示GUI suiteも同じ実行で検証する。実ポインター�
 <a id="ui-design-guidelines--操作契約と監査"></a>
 ##### 操作契約と監査
 
-[操作契約一覧](UI_OPERATION_CONTRACTS.json) は代表経路の操作、期待状態、副作用、テスト、GUIスモーク項目を対応付ける。操作追加時は一覧と実行テストを更新する。参照の存在だけでは操作成功や全画面の網羅を証明しない。
+[操作契約一覧](../tests-node/contracts/ui-operation-contracts.json) は代表経路の操作、期待状態、副作用、テスト、GUIスモーク項目を対応付ける。操作追加時は一覧と実行テストを更新する。参照の存在だけでは操作成功や全画面の網羅を証明しない。
 
 `npm run audit:ui` は対応表と監査記録を検査する。Windowsで過去の監査記録と比較する場合は `npm.cmd run audit:ui -- --compare <過去の監査JSON>` を使う。解消判定には現行指紋と有効期限が必要である。静的宣言、DOM操作、計算済み描画、実OS操作を証拠の種類として区別する。共有部品や翻訳の変更で影響先が不明な場合は全体を再検証する。
 

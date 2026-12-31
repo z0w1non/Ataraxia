@@ -323,7 +323,7 @@ test('英語localeの作業プロフィール操作は設定画面の表示中�
   assert.match(profileFlow, /const openWebUiImportClosed = await waitFor\(\(\) => !agentProfileImportDialog\?\.open\)/u);
   assert.match(profileFlow, /openWebUiImportFocusDiagnostics/u,
     '取込dialog close後のfocus先とtrigger到達状態を安全な分類で残してください');
-  assert.match(profileFlow, /localeSettingsPanel\.hidden\) document\.querySelector\('#settings-close'\)\.click\(\)[\s\S]{0,180}await waitFor\(\(\) => localeSettingsPanel\.hidden\)/u,
+  assert.match(profileFlow, /localeSettingsPanel\.hidden\) document\.querySelector\('#settings-close'\)\.click\(\)[\s\S]{0,500}await waitFor\(\(\) => localeSettingsPanel\.hidden && !document\.querySelector\('#conversation-panel'\)\.hidden\)/u,
     '会話画面の一時チャットを設定画面を閉じた可視状態で操作してください');
   assert.match(localeFlow, /const temporaryChatClosed = await waitFor\(\(\) => temporarySessionControls\?\.hidden\)/u);
   assert.match(localeFlow, /temporaryChatFocusDiagnostics/u,
@@ -338,7 +338,7 @@ test('英語localeの作業プロフィール操作は設定画面の表示中�
   const projectSmoke = await readFile(path.join(repositoryRoot, 'src', 'electron', 'gui-smoke-project-accordion.js'), 'utf8');
   assert.match(projectSmoke, /invalidProjectCreateRejected[\s\S]{0,320}cancel\.click\(\)[\s\S]{0,500}projectCreateDialogClosed/u,
     '必須項目拒否を検証した後は作成dialogを利用者のcancel操作で閉じてから別dialogへ進んでください');
-  assert.match(localeFlow, /duplicateProfileRemovedWithoutChanges[\s\S]{0,500}await waitFor\(\(\) => localeSettingsPanel\.hidden\)[\s\S]{0,120}const englishProfileProjectRow/u,
+  assert.match(localeFlow, /duplicateProfileRemovedWithoutChanges[\s\S]{0,500}await closeLocaleSettings\(\)[\s\S]{0,120}const englishProfileProjectRow/u,
     '作業プロフィールのSession選択前に設定画面を閉じてください');
   assert.match(localeFlow, /englishSessionProfileMenuOperations[\s\S]{0,1000}const sidebar/u,
     'Project sidebarの配置確認より前に英語プロフィール操作を閉じてください');

@@ -134,6 +134,15 @@ contextBridge.exposeInMainWorld(
         cancelJob: id => ipcRenderer.invoke('ataraxia:generated-images:cancel-job', id),
       }),
     initialSetup: Object.freeze({
+      stageQueue: items => ipcRenderer.invoke('ataraxia:setup-queue:stage', items),
+      finishQueueJob: (token, job) => ipcRenderer.invoke('ataraxia:setup-queue:finish', token, job),
+      releaseQueue: (token, cancelled) => ipcRenderer.invoke('ataraxia:setup-queue:release', token, cancelled),
+      revisions: () => ipcRenderer.invoke('ataraxia:initial-setup:revisions'),
+      installBackend: (backend, token) => ipcRenderer.invoke('ataraxia:initial-setup:install', backend, token),
+      cancelBackend: token => ipcRenderer.invoke('ataraxia:initial-setup:cancel-install', token),
+      standardMediaDirectories: () => ipcRenderer.invoke('ataraxia:initial-setup:standard-media-directories'),
+      listStoredModels: () => ipcRenderer.invoke('ataraxia:initial-setup:stored-models'),
+      selectTextModel: file => ipcRenderer.invoke('ataraxia:initial-setup:select-text', file),
       inspect: backend => ipcRenderer.invoke('ataraxia:initial-setup:inspect', backend),
       quote: backend => ipcRenderer.invoke('ataraxia:initial-setup:quote', backend),
       select: (backend, profileId) => profileId === undefined
@@ -172,13 +181,20 @@ contextBridge.exposeInMainWorld(
         ? ipcRenderer.invoke('ataraxia:media-assets:register', id, true)
         : ipcRenderer.invoke('ataraxia:media-assets:register', id),
       repair: id => ipcRenderer.invoke('ataraxia:media-assets:repair', id),
-      install: (resumeId, id, token) => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId, id, token),
+      install: (resumeId, id, token, setup = false) => ipcRenderer.invoke('ataraxia:media-assets:install', resumeId, id, token, setup),
       cancel: token => ipcRenderer.invoke('ataraxia:media-assets:cancel', token),
       cancelAsset: id => ipcRenderer.invoke('ataraxia:media-assets:cancel-asset', id),
       onProgress: listener => {
         const handler = (_event, progress) => listener(progress);
         ipcRenderer.on('ataraxia:media-assets:progress', handler);
         return () => ipcRenderer.removeListener('ataraxia:media-assets:progress', handler);
+      },
+    }),
+    acquisitionRecovery: Object.freeze({
+      onEvent: listener => {
+        const handler = (_event, value) => listener(value);
+        ipcRenderer.on('ataraxia:acquisition-recovery:event', handler);
+        return () => ipcRenderer.removeListener('ataraxia:acquisition-recovery:event', handler);
       },
     }),
     agentPermissions: Object.freeze({

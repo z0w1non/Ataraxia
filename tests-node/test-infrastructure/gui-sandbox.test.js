@@ -20,7 +20,7 @@ test('可視実行器は登録済みの入口だけを検証先へ渡す', () =>
   assert.throws(() => resolveGuiSandboxCommand('integration:native-picker', ['--unexpected']));
 });
 
-test('全Sandbox実行は分離デスクトップで接続し最小化を確認してから開始する', () => {
+test('対話Sandboxだけ分離デスクトップで接続し最小化を確認してから開始する', () => {
   const connector = readFileSync(new URL('../../scripts/connect-gui-sandbox-minimized.ps1', import.meta.url), 'utf8');
   const native = readFileSync(new URL('../../scripts/gui-sandbox-window.cs', import.meta.url), 'utf8');
   const runner = readFileSync(new URL('../../scripts/run-gui-sandbox.js', import.meta.url), 'utf8');
@@ -40,6 +40,8 @@ test('全Sandbox実行は分離デスクトップで接続し最小化を確認�
   assert.doesNotMatch(native, /SwitchDesktop|SetForegroundWindow/u);
   assert.doesNotMatch(runner, /if \(mode === 'minimized'\)\s*\{\s*\/\/ 接続先/u);
   assert.ok(runner.indexOf('connect-gui-sandbox-minimized.ps1') < runner.indexOf('const execute ='));
+  assert.match(runner, /if \(mode === 'minimized'\)\s*\{[\s\S]*?connect-gui-sandbox-minimized\.ps1/u);
+  assert.doesNotMatch(runner, /if \(mode === 'hidden'\)\s*\{[\s\S]*?connect-gui-sandbox-minimized\.ps1/u);
   assert.equal((runner.match(/connect-gui-sandbox-minimized\.ps1/gu) ?? []).length, 1);
   assert.match(runner, /openSync\(diagnosticPath, 'wx'\)/u);
   assert.match(runner, /stdio: \['ignore', 'ignore', diagnostic\]/u);

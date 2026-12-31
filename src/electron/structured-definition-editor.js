@@ -50,6 +50,7 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
   let catalog;
   let supported = true;
   const valueReaders = new Map();
+  const disclosures = new Map();
   function node(tag, text, className = '') {
     const item = document.createElement(tag);
     if (text) item.textContent = translate(text);
@@ -78,10 +79,15 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
     field(parent, label, input);
   }
   function changeSchema(definition, update) {
+    const row = disclosures.get(definition);
+    const active = document.activeElement;
+    const selectIndex = active?.tagName === 'SELECT' && row?.details.contains(active)
+      ? [...row.details.querySelectorAll('select')].indexOf(active) : -1;
     write();
     update();
     definition.initial_value = valueForChangedStructuredSchema(definition.schema, definition.initial_value);
     render(); write();
+    if (selectIndex >= 0) disclosures.get(definition)?.details.querySelectorAll('select')[selectIndex]?.focus({ preventScroll: true });
   }
   function schemaFields(parent, schema, replace, definition, depth = 0) {
     if (depth > 8) { parent.append(node('p', 'この形式はフォームで編集できません。詳細編集を使用してください。')); return; }
@@ -135,6 +141,9 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
     }
   }
   function render() {
+    const expanded = new Map([...disclosures].map(([definition, row]) => [definition,
+      { open: row.details.open, valueOpen: row.valueDetails.open }]));
+    disclosures.clear();
     container.replaceChildren(); valueReaders.clear(); container.hidden = false;
     const order = createSettingsListReordering({ rows: container, document, translate, move(from, to) {
       if (moveSettingsListItem(catalog.definitions, from, to)) { render(); write(); }
@@ -154,6 +163,9 @@ export function connectStructuredDefinitionEditor({ container, json, translate }
       const schemaGroup = node('fieldset', '', 'ui-group'); schemaGroup.append(node('legend', '項目の型と制約')); body.append(schemaGroup);
       schemaFields(schemaGroup, definition.schema, next => { definition.schema = next; }, definition);
       const valueDetails = node('details', '', 'ui-disclosure'); valueDetails.append(node('summary', '初期値', 'ui-disclosure-trigger'));
+      const previous = expanded.get(definition);
+      details.open = previous?.open ?? false; valueDetails.open = previous?.valueOpen ?? false;
+      disclosures.set(definition, { details, valueDetails });
       const input = node('textarea', '', 'ui-textarea'); input.setAttribute('aria-label', translate('初期値'));
       valueDetails.append(input); body.append(valueDetails);
       const reader = connectSchemaArgumentEditor({ input, translate });

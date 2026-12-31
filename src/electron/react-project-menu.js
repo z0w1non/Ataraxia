@@ -3,19 +3,20 @@ import { UiButton } from './react-ui-components.js';
 import { createMenuOperation } from './ui-menu-operation.js';
 import { MenuSubmenu } from './react-session-menu.js';
 
-export function ProjectRowHeader({ name, moreLabel, createLabel, createAccessible, accessible }) {
+export function ProjectRowHeader({ name, moreLabel, createLabel, createAccessible, accessible,
+  expanded = true, onToggle, showActions = true }) {
   const menuId = `project-actions-${name}`;
   return [
     element(UiButton, { key: 'accordion', className: 'ui-button project-accordion-trigger',
-      'data-project-accordion': '', 'data-tooltip': name, 'aria-expanded': 'true',
+      'data-project-accordion': '', 'data-tooltip': name, 'aria-expanded': String(expanded), onClick: onToggle,
       'aria-controls': `project-sessions-${name}` }, element('span', { 'data-project-label': '' }, name)),
-    element('div', { key: 'actions', className: 'project-actions' },
+    showActions ? element('div', { key: 'actions', className: 'project-actions' },
       element(UiButton, { className: 'ui-button icon-button project-quick-create-session', icon: 'new-session',
         tooltip: createLabel, label: createAccessible, 'data-project-quick-create-session': '' }),
       element(UiButton, { className: 'ui-button icon-button project-actions-trigger', icon: 'more',
         tooltip: moreLabel, label: accessible, 'data-project-actions-trigger': '', 'aria-haspopup': 'true',
         'aria-expanded': 'false', popoverTarget: menuId }),
-      element('div', { id: menuId, className: 'project-context-menu', popover: 'auto', role: 'group', 'aria-label': accessible })),
+      element('div', { id: menuId, className: 'project-context-menu', popover: 'auto', role: 'group', 'aria-label': accessible })) : null,
   ];
 }
 

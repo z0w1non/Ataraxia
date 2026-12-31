@@ -5,53 +5,68 @@
     {
       "path": ".agents/skills/ataraxia-docs/references/document-rules.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:15:19.436Z",
-      "changed": false,
-      "sha256": "6b62df645d0527cd56756347f65f6bab9a1776597cf4f0ae7686067086224cf2",
+      "modifiedAt": "2026-12-31T02:08:58.774Z",
+      "changed": true,
+      "sha256": "2e064b7739c1ad6edbf7505f8242026a1a75d005dd17d3b6c41ccdb8d4b6568a",
       "responsibility": "スキル参照",
       "canonical": ".agents/skills/ataraxia-docs/SKILL.md",
       "machineReadable": false,
       "referencedBy": [
-        ".agents/skills/ataraxia-docs/SKILL.md"
+        ".agents/skills/ataraxia-docs/SKILL.md",
+        "AGENTS.md",
+        "docs/README.md"
+      ],
+      "duplicateCandidates": []
+    },
+    {
+      "path": ".agents/skills/ataraxia-docs/references/requirements-management.md",
+      "tracked": false,
+      "modifiedAt": "2026-12-31T02:05:05.697Z",
+      "changed": true,
+      "sha256": "3e525d657f397244e2d03e638b368a27841a28d6d14f9b63b172d83d2d8a8fd7",
+      "responsibility": "スキル参照",
+      "canonical": ".agents/skills/ataraxia-docs/SKILL.md",
+      "machineReadable": false,
+      "referencedBy": [
+        ".agents/skills/ataraxia-docs/SKILL.md",
+        "docs/REQUIREMENTS.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": ".agents/skills/ataraxia-docs/SKILL.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:15:19.436Z",
-      "changed": false,
-      "sha256": "ef28850be5a1830fa8759a738a1fea56313b6558d3133c3b487b2691a6b29a0e",
+      "modifiedAt": "2026-12-31T02:05:48.640Z",
+      "changed": true,
+      "sha256": "99b0b6e1ce196c4ac1221574332f6f07d2c27f7bdcf3b2f00eafbefc56c77d73",
       "responsibility": "スキル指示",
       "canonical": ".agents/skills/ataraxia-docs/SKILL.md",
       "machineReadable": false,
       "referencedBy": [
-        "AGENTS.md",
-        "docs/AGENTS.md"
+        "AGENTS.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": ".agents/skills/ataraxia-gui/references/gui-rules.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:28:39.269Z",
+      "modifiedAt": "2026-12-30T09:20:48.695Z",
       "changed": false,
-      "sha256": "0fb80ffb76f295ceedab64fac7a7db1b471ed36e132842f40bf80a80671f6198",
+      "sha256": "db7d8ff46a4382245597fbc454d13c1c9e4e37b14dd5173d9bf73c6052e1bcee",
       "responsibility": "スキル参照",
       "canonical": ".agents/skills/ataraxia-gui/SKILL.md",
       "machineReadable": false,
       "referencedBy": [
-        ".agents/skills/ataraxia-gui/SKILL.md",
-        "AGENTS.md"
+        ".agents/skills/ataraxia-gui/SKILL.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": ".agents/skills/ataraxia-gui/SKILL.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:20:47.539Z",
+      "modifiedAt": "2026-12-21T23:34:15.302Z",
       "changed": false,
-      "sha256": "9c7200539affce5a308d5361165508e4e66ba19ed4cb2d9c8e365ff1ce5f4190",
+      "sha256": "9b6b1d6c61f0c78205f5693ebc27871f6de048d0696c4be1ca7c4e95d932e124",
       "responsibility": "スキル指示",
       "canonical": ".agents/skills/ataraxia-gui/SKILL.md",
       "machineReadable": false,
@@ -63,9 +78,9 @@
     {
       "path": ".agents/skills/ataraxia-resume/references/resume-checks.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:38:31.699Z",
+      "modifiedAt": "2026-12-24T21:17:26.515Z",
       "changed": false,
-      "sha256": "7c105bdbc5f9f00e7f3efe560288c358c804e87bfb5288a84887b2da94bfa4c2",
+      "sha256": "5ef2a386fe9658e2469129074f37a7804587d719a4851d1aa917f692ae410048",
       "responsibility": "スキル参照",
       "canonical": ".agents/skills/ataraxia-resume/SKILL.md",
       "machineReadable": false,
@@ -77,9 +92,9 @@
     {
       "path": ".agents/skills/ataraxia-resume/SKILL.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:28:39.271Z",
+      "modifiedAt": "2026-12-24T21:13:26.250Z",
       "changed": false,
-      "sha256": "c5ac1ac1ba974074fff466f0e172655220e6008df0e49520d537564214417ed8",
+      "sha256": "784d5483f6cc64e802f330d4f26f981dce6637ffa2386e066f72cfd6f1c81143",
       "responsibility": "スキル指示",
       "canonical": ".agents/skills/ataraxia-resume/SKILL.md",
       "machineReadable": false,
@@ -99,6 +114,21 @@
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-verify/SKILL.md"
+      ],
+      "duplicateCandidates": []
+    },
+    {
+      "path": ".agents/skills/ataraxia-verify/references/development-quality.md",
+      "tracked": false,
+      "modifiedAt": "2026-12-31T02:04:43.642Z",
+      "changed": true,
+      "sha256": "be4fef1faf09b54f5b957f1739e771bb93f9e425d1e766a3d8d0811c484e3c67",
+      "responsibility": "スキル参照",
+      "canonical": ".agents/skills/ataraxia-verify/SKILL.md",
+      "machineReadable": false,
+      "referencedBy": [
+        ".agents/skills/ataraxia-verify/SKILL.md",
+        "docs/SPECIFICATION.md"
       ],
       "duplicateCandidates": []
     },
@@ -131,47 +161,67 @@
       "duplicateCandidates": []
     },
     {
-      "path": ".agents/skills/ataraxia-verify/references/verification.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-20T06:40:22.898Z",
-      "changed": false,
-      "sha256": "a3bfaa9d4f7413dab003faae7e7d9afc5fbb445f41e103467eeab60c696336d2",
+      "path": ".agents/skills/ataraxia-verify/references/ui-audit.md",
+      "tracked": false,
+      "modifiedAt": "2026-12-31T02:11:44.109Z",
+      "changed": true,
+      "sha256": "cd5b7a3cc2b522e76ef6a1fac2795b39042432fa5028746acf213b459d21978c",
       "responsibility": "スキル参照",
       "canonical": ".agents/skills/ataraxia-verify/SKILL.md",
       "machineReadable": false,
       "referencedBy": [
-        ".agents/skills/ataraxia-verify/SKILL.md"
+        ".agents/skills/ataraxia-verify/SKILL.md",
+        "docs/DESIGN_PRINCIPLES.md"
+      ],
+      "duplicateCandidates": []
+    },
+    {
+      "path": ".agents/skills/ataraxia-verify/references/verification.md",
+      "tracked": true,
+      "modifiedAt": "2026-12-26T05:37:10.453Z",
+      "changed": false,
+      "sha256": "2c7f36269718fc390618835b476ad6cb26738cbc824b4cea8d7ef1555aa65f93",
+      "responsibility": "スキル参照",
+      "canonical": ".agents/skills/ataraxia-verify/SKILL.md",
+      "machineReadable": false,
+      "referencedBy": [
+        ".agents/skills/ataraxia-gui/references/gui-rules.md",
+        ".agents/skills/ataraxia-verify/SKILL.md",
+        "AGENTS.md",
+        "docs/VISIBLE_TEST_PERMISSIONS.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": ".agents/skills/ataraxia-verify/SKILL.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T06:40:22.898Z",
-      "changed": false,
-      "sha256": "9f46d09e79dcd556734a51c3c6313fb55733ca9cdd178382c542965235819408",
+      "modifiedAt": "2026-12-31T02:05:48.854Z",
+      "changed": true,
+      "sha256": "aae5ddcc82323e58ee0ee673def9ef554ea2eaf8050a461e695bdb09d1f44251",
       "responsibility": "スキル指示",
       "canonical": ".agents/skills/ataraxia-verify/SKILL.md",
       "machineReadable": false,
       "referencedBy": [
-        "AGENTS.md"
+        "AGENTS.md",
+        "docs/ENGINEERING_KNOWLEDGE.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": ".github/workflows/node-platform-tests.yml",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:49:27.417Z",
-      "changed": false,
-      "sha256": "0305571a32343445cbd9916cd5139e7534567d626e29aa7f1b155d52bbd4ccfb",
+      "modifiedAt": "2026-12-30T23:35:28.103Z",
+      "changed": true,
+      "sha256": "15436a636440201513a0cfde67a649713f0cc52662964ff57857e10de7880977",
       "responsibility": "実行設定",
       "canonical": ".github/workflows/node-platform-tests.yml",
       "machineReadable": true,
       "referencedBy": [
+        ".agents/skills/ataraxia-verify/references/development-quality.md",
         "docs/ARCHITECTURE_REDESIGN.md",
+        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/NODEJS_MIGRATION_HISTORY.md",
-        "docs/NODEJS_MIGRATION_TRACEABILITY.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md"
+        "docs/NODEJS_MIGRATION_TRACEABILITY.md"
       ],
       "duplicateCandidates": []
     },
@@ -190,120 +240,21 @@
     {
       "path": "AGENTS.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T14:54:42.574Z",
+      "modifiedAt": "2026-12-31T02:08:58.573Z",
       "changed": true,
-      "sha256": "b0b7c70ad389a6c5283b7fbf82193b474f6396c0beff90c0066ae911bc919f0b",
+      "sha256": "d847c0293e986c5d6cab049b138d21e24ca72b057b27f2fbd9d8ef7c00bb12a5",
       "responsibility": "指示",
       "canonical": "AGENTS.md",
       "machineReadable": false,
       "referencedBy": [
-        "docs/AGENTS.md",
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/ENGINEERING_KNOWLEDGE.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/AGENTS.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-20T06:16:38.272Z",
-      "changed": false,
-      "sha256": "40edbe5260e48ced0f7c70ed34a101ac25baba1f5327804d106b90cbee892a3c",
-      "responsibility": "指示",
-      "canonical": "docs/AGENTS.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/ENGINEERING_KNOWLEDGE.md",
-        "docs/README.md",
-        "docs/REQUIREMENTS.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/ARCHITECTURE_REDESIGN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.455Z",
-      "changed": false,
-      "sha256": "2c0f43b39d5b2da3956dea93cb9fc71aeb5c818e69862f29367369cc118a7775",
-      "responsibility": "設計資料",
-      "canonical": "docs/ARCHITECTURE_REDESIGN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "AGENTS.md",
-        "README.md",
-        "docs/DESIGN_PRINCIPLES.md",
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
-        "docs/ENGINEERING_KNOWLEDGE.md",
-        "docs/NODEJS_MIGRATION_HISTORY.md",
-        "docs/README.md",
-        "docs/SPECIFICATION.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/COMMAND_EXECUTION_BLOCKS.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-20T06:22:12.979Z",
-      "changed": false,
-      "sha256": "b2f7b18561196ad89e94745292c94b9e36f14a5e396d261659a6083b1f5bb26e",
-      "responsibility": "課題記録",
-      "canonical": "docs/COMMAND_EXECUTION_BLOCKS.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/AGENTS.md",
-        "docs/ENGINEERING_KNOWLEDGE.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/CORE_COMPLEX_QUERY_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:17:48.653Z",
-      "changed": false,
-      "sha256": "f4207b17a531910413c356ed421adf3c520178a7c62a0a3789f4941ed95e89bd",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/CORE_RELIABILITY_HISTORY.md",
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/ENGINEERING_KNOWLEDGE.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/CORE_RELIABILITY_HISTORY.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.526Z",
-      "changed": false,
-      "sha256": "66bbf85f029e246f5df626d900fd199a4a6addfd73b76a17c962c864127f34fd",
-      "responsibility": "実施履歴",
-      "canonical": "docs/CORE_RELIABILITY_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/CORE_COMPLEX_QUERY_PLAN.md",
-        "docs/CORE_RELIABILITY_PLAN.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/CORE_RELIABILITY_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:17:48.646Z",
-      "changed": false,
-      "sha256": "eeb78dcd7f70245e9406db6d9ed9be78c81786db25d53cfd3610533cb2d0b4ad",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "README.md",
-        "docs/CORE_COMPLEX_QUERY_PLAN.md",
-        "docs/CORE_RELIABILITY_HISTORY.md",
+        ".agents/skills/ataraxia-docs/SKILL.md",
+        ".agents/skills/ataraxia-docs/references/document-rules.md",
+        ".agents/skills/ataraxia-gui/SKILL.md",
+        ".agents/skills/ataraxia-gui/references/gui-rules.md",
+        ".agents/skills/ataraxia-resume/SKILL.md",
+        ".agents/skills/ataraxia-resume/references/resume-checks.md",
+        ".agents/skills/ataraxia-verify/references/development-quality.md",
+        ".agents/skills/ataraxia-verify/references/verification.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/ENGINEERING_KNOWLEDGE.md",
         "docs/README.md",
@@ -312,127 +263,132 @@
       "duplicateCandidates": []
     },
     {
-      "path": "docs/CORE_WORKFLOW_VALIDATION_PLAN.md",
+      "path": "docs/ARCHITECTURE_REDESIGN.md",
       "tracked": true,
-      "modifiedAt": "2026-12-14T07:34:18.533Z",
+      "modifiedAt": "2026-12-31T01:27:53.661Z",
+      "changed": true,
+      "sha256": "be1deba552dd51d701fd83bcb30ed3b855e833ff806dd353dc568951afe87a46",
+      "responsibility": "設計資料",
+      "canonical": "docs/ARCHITECTURE_REDESIGN.md",
+      "machineReadable": false,
+      "referencedBy": [
+        "AGENTS.md",
+        "docs/DESIGN_PRINCIPLES.md",
+        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
+        "docs/ENGINEERING_KNOWLEDGE.md",
+        "docs/NODEJS_MIGRATION_HISTORY.md",
+        "docs/README.md",
+        "docs/SPECIFICATION.md"
+      ],
+      "duplicateCandidates": []
+    },
+    {
+      "path": "docs/COMMAND_EXECUTION_BLOCKS.md",
+      "tracked": true,
+      "modifiedAt": "2026-12-26T05:36:51.890Z",
       "changed": false,
-      "sha256": "a693ee7b8e95e93ed89671a7c877d1973bd50d50a2a6f2eac02c864a5b37534f",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
+      "sha256": "8f21c13e418a3f6a54107c3a3f1893f2d493853ee2ea4b4a92966df2038ab7ac",
+      "responsibility": "課題記録",
+      "canonical": "docs/COMMAND_EXECUTION_BLOCKS.md",
+      "machineReadable": false,
+      "referencedBy": [
+        "docs/ENGINEERING_KNOWLEDGE.md",
+        "docs/README.md",
+        "docs/VISIBLE_TEST_PERMISSIONS.md"
+      ],
+      "duplicateCandidates": []
+    },
+    {
+      "path": "docs/CORE_RELIABILITY_HISTORY.md",
+      "tracked": true,
+      "modifiedAt": "2026-12-31T02:08:25.812Z",
+      "changed": true,
+      "sha256": "77515f685e0ce5d72e8c5616fc1cbcfb54b6511998e4f43273fcc16498453b39",
+      "responsibility": "実施履歴",
+      "canonical": "docs/CORE_RELIABILITY_HISTORY.md",
       "machineReadable": false,
       "referencedBy": [
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/README.md"
+        "docs/README.md",
+        "docs/SPECIFICATION.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/DESIGN_PRINCIPLES.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T02:09:26.909Z",
-      "changed": false,
-      "sha256": "58a76e93b800714dfd7da44d4e3bf0ba6d08004e8839048cddb042f199888889",
+      "modifiedAt": "2026-12-31T02:05:36.797Z",
+      "changed": true,
+      "sha256": "c3df43896008a7fd57090355977b5814b991bd8bdbe7242702d9588f4bd0021d",
       "responsibility": "設計方針",
       "canonical": "docs/DESIGN_PRINCIPLES.md",
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-docs/SKILL.md",
-        ".agents/skills/ataraxia-gui/references/gui-rules.md",
         "AGENTS.md",
-        "README.md",
         "docs/ARCHITECTURE_REDESIGN.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
+        "docs/DEVELOPMENT_PLAN.md",
         "docs/README.md",
-        "docs/SPECIFICATION.md",
-        "docs/UI_DESIGN_GUIDELINES.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md",
-        "docs/tasks/2026-12-14-quality-improvements.md"
+        "docs/SPECIFICATION.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.534Z",
-      "changed": false,
-      "sha256": "7ad5f84ca5a91271660194254ab97632e69907c17fbced4f5b40e9fa34ac347e",
+      "modifiedAt": "2026-12-31T02:15:22.226Z",
+      "changed": true,
+      "sha256": "a2d7532f0dc52a1cb327a6441ac8705d4b0de2c69f8efcc54c09d39dbab6d1db",
       "responsibility": "実施履歴",
       "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
       "machineReadable": false,
       "referencedBy": [
+        "docs/CORE_RELIABILITY_HISTORY.md",
+        "docs/DESIGN_PRINCIPLES.md",
         "docs/DEVELOPMENT_PLAN.md",
-        "docs/README.md"
+        "docs/ENGINEERING_KNOWLEDGE.md",
+        "docs/README.md",
+        "docs/REQUIREMENTS.md",
+        "docs/SPECIFICATION.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/DEVELOPMENT_PLAN.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T15:04:40.715Z",
+      "modifiedAt": "2026-12-31T02:15:22.207Z",
       "changed": true,
-      "sha256": "2984ecba0e8fe4f13dfb448237e1f6bbae8564ad020472eca1369fb98a84b7e6",
+      "sha256": "b623e1c5268f1bdaa05bb8e435f36aac0370a45c23b39d9f1437c8769c15f82c",
       "responsibility": "開発計画",
       "canonical": "docs/DEVELOPMENT_PLAN.md",
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-docs/SKILL.md",
-        ".agents/skills/ataraxia-resume/SKILL.md",
         "AGENTS.md",
         "docs/ARCHITECTURE_REDESIGN.md",
-        "docs/CORE_COMPLEX_QUERY_PLAN.md",
         "docs/CORE_RELIABILITY_HISTORY.md",
-        "docs/CORE_RELIABILITY_PLAN.md",
-        "docs/CORE_WORKFLOW_VALIDATION_PLAN.md",
+        "docs/DESIGN_PRINCIPLES.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md",
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
-        "docs/GUI_HEADLESS_VALIDATION_PLAN.md",
         "docs/ISSUES.md",
         "docs/LOCAL_AGENT_FRONTEND_HISTORY.md",
         "docs/LOCAL_AGENT_FRONTEND_RESEARCH.md",
         "docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md",
         "docs/LOCAL_AGENT_RUNTIME_RESEARCH.md",
-        "docs/MCP_STDIO_PLAN.md",
-        "docs/MODEL_PARAMETER_PRESETS_PLAN.md",
-        "docs/NODEJS_MARKDOWN_MIGRATION_PLAN.md",
-        "docs/README.md",
-        "docs/UI_DESIGN_GUIDELINES.md",
-        "docs/tasks/2026-12-12-electron-settings-navigation.md",
-        "docs/tasks/2026-12-12-electron-ui-polish.md",
-        "docs/tasks/2026-12-13-config-gui-defaults-logs.md",
-        "docs/tasks/2026-12-13-conversation-presentation-adjustments.md",
-        "docs/tasks/2026-12-13-electron-ui-control-catalog.md",
-        "docs/tasks/2026-12-13-koboldcpp-config-unification.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md",
-        "docs/tasks/2026-12-14-quality-improvements.md",
-        "docs/tasks/README.md"
+        "docs/NODEJS_MIGRATION_TRACEABILITY.md",
+        "docs/README.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.471Z",
+      "modifiedAt": "2026-12-29T14:08:50.026Z",
       "changed": false,
-      "sha256": "24a5976098c5cb78988b68733dd673dc2475c55c89d4ae7f2285fb99ec8e3e58",
+      "sha256": "8d2703572cbaefb01a180919aac5a251f59508450d746d5dbfed9a35380d67d2",
       "responsibility": "実施履歴",
       "canonical": "docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.467Z",
-      "changed": false,
-      "sha256": "ae379462638585b0cc2e1e53cafd76a710b90a8545ce54fa1c865b1535913afa",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
       "machineReadable": false,
       "referencedBy": [
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
@@ -443,48 +399,17 @@
     {
       "path": "docs/ENGINEERING_KNOWLEDGE.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.541Z",
-      "changed": false,
-      "sha256": "ca4b46835e8a8a7d25bfa42eb36b875aedd6246a8e5f3e347e51cbb5829cd3ba",
+      "modifiedAt": "2026-12-31T02:08:29.065Z",
+      "changed": true,
+      "sha256": "d601484c9b87eb4fde885beb6b646a1be5ac2cc20fca66daa137d7dcd9b7fd07",
       "responsibility": "開発知見",
       "canonical": "docs/ENGINEERING_KNOWLEDGE.md",
       "machineReadable": false,
       "referencedBy": [
+        ".agents/skills/ataraxia-verify/references/development-quality.md",
         "AGENTS.md",
         "docs/NODEJS_MIGRATION_HISTORY.md",
         "docs/NODEJS_MIGRATION_TRACEABILITY.md",
-        "docs/README.md",
-        "docs/SPECIFICATION.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/GUI_CONTROL_HIERARCHY.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-13T19:41:24.559Z",
-      "changed": false,
-      "sha256": "ec829b31c256ee3efdfb0cbdd5fae00ad68514909727498e8610261321d2171d",
-      "responsibility": "設計資料",
-      "canonical": "docs/GUI_CONTROL_HIERARCHY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/README.md",
-        "docs/SPECIFICATION.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/GUI_HEADLESS_VALIDATION_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.472Z",
-      "changed": false,
-      "sha256": "f25cf9355640f544a79372907869c151fce9994e4d474e01821adcddcb6e1cb5",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/DESIGN_PRINCIPLES.md",
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/README.md"
       ],
       "duplicateCandidates": []
@@ -492,9 +417,9 @@
     {
       "path": "docs/GUI_OPERATION_VERIFICATION_HISTORY.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.466Z",
+      "modifiedAt": "2026-12-29T14:08:50.021Z",
       "changed": false,
-      "sha256": "e85d4947685928009ea5ac43deea299f873dd5e264e4aa0c9af7d93e6339a6b3",
+      "sha256": "a40fc802bcd43b4b1d2c6ee75d6d1758cf7c02b183e113ea10c0dda1a7fe34a1",
       "responsibility": "実施履歴",
       "canonical": "docs/GUI_OPERATION_VERIFICATION_HISTORY.md",
       "machineReadable": false,
@@ -507,60 +432,44 @@
     {
       "path": "docs/GUI_OPERATION_VERIFICATION.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.463Z",
-      "changed": false,
-      "sha256": "96fb799b3023accc929243a929aa5879176dc92e14151433b3bf217374a794b0",
-      "responsibility": "検証契約",
+      "modifiedAt": "2026-12-31T02:03:23.361Z",
+      "changed": true,
+      "sha256": "f474f3786820e58b5693a8ffeda9cbd4a737b4a0af14c21c05a0754a96674050",
+      "responsibility": "検証説明",
       "canonical": "docs/GUI_OPERATION_VERIFICATION.md",
       "machineReadable": false,
       "referencedBy": [
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
+        "docs/DESIGN_PRINCIPLES.md",
+        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/ENGINEERING_KNOWLEDGE.md",
         "docs/GUI_OPERATION_VERIFICATION_HISTORY.md",
         "docs/NODEJS_MIGRATION_HISTORY.md",
         "docs/NODEJS_MIGRATION_TRACEABILITY.md",
-        "docs/README.md",
-        "docs/UI_DESIGN_GUIDELINES.md",
-        "docs/tasks/2026-12-14-quality-improvements.md"
+        "docs/README.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/ISSUES.md",
       "tracked": true,
-      "modifiedAt": "2026-12-18T22:11:16.279Z",
-      "changed": false,
-      "sha256": "3e3d4ae3af134319265654b2802eb322710b7219b4c778e150da53231a85e21f",
+      "modifiedAt": "2026-12-31T02:03:23.122Z",
+      "changed": true,
+      "sha256": "9fc5abe4d74a11d7b57d3ebb5cd0754d8e3e7ed26d32de1be150cc037419bb76",
       "responsibility": "課題記録",
       "canonical": "docs/ISSUES.md",
       "machineReadable": false,
       "referencedBy": [
+        "README.md",
         "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/JSON_CONTRACTS.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:31:46.546Z",
-      "changed": false,
-      "sha256": "d26da9be27ab99cf067a1880e7a7079f6e136392149f3d9ac7e835d680393125",
-      "responsibility": "動作仕様",
-      "canonical": "docs/JSON_CONTRACTS.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/README.md",
-        "docs/SPECIFICATION.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/LOCAL_AGENT_FRONTEND_HISTORY.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.487Z",
+      "modifiedAt": "2026-12-25T23:27:53.370Z",
       "changed": false,
-      "sha256": "23cef50a6467de7ac3affbd4e1b47c69d93cb1509f8b668821119fcecc215829",
+      "sha256": "41cfe3831aadf243afbcd4ef5562f446d5518c408116618d525043f323373e05",
       "responsibility": "実施履歴",
       "canonical": "docs/LOCAL_AGENT_FRONTEND_HISTORY.md",
       "machineReadable": false,
@@ -574,9 +483,9 @@
     {
       "path": "docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.520Z",
-      "changed": false,
-      "sha256": "e51f0b3974ebc7ef5514582c039a982ef00350259efa8894fd7816082b4eadb0",
+      "modifiedAt": "2026-12-31T02:08:28.644Z",
+      "changed": true,
+      "sha256": "3895fbb9af2b8807342b6bbad52239f9f63ee1c1aa186bf3a5ef20d01dfa4cce",
       "responsibility": "調査資料",
       "canonical": "docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md",
       "machineReadable": false,
@@ -590,14 +499,13 @@
     {
       "path": "docs/LOCAL_AGENT_FRONTEND_RESEARCH.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.498Z",
-      "changed": false,
-      "sha256": "bb5065ce3a6a3fa4aff4b33666796b1fd5cc908008013e01e361dc6e650dd9ba",
+      "modifiedAt": "2026-12-31T02:08:28.435Z",
+      "changed": true,
+      "sha256": "d21b67848daeab7072254e0fe0ff84fb5af4ec66c0106a095192174545a1e97e",
       "responsibility": "調査資料",
       "canonical": "docs/LOCAL_AGENT_FRONTEND_RESEARCH.md",
       "machineReadable": false,
       "referencedBy": [
-        "README.md",
         "docs/LOCAL_AGENT_FRONTEND_HISTORY.md",
         "docs/README.md"
       ],
@@ -606,9 +514,9 @@
     {
       "path": "docs/LOCAL_AGENT_RUNTIME_RESEARCH.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T16:20:05.521Z",
-      "changed": false,
-      "sha256": "d5369e67f1bbdadb1a280c575c5530579b496cce33af7156dd70ce714edfc7af",
+      "modifiedAt": "2026-12-31T02:08:28.848Z",
+      "changed": true,
+      "sha256": "4d6ce43b614498effa58cd6e99c3693f3f7e066671fbb007cdf063883ed19a2f",
       "responsibility": "調査資料",
       "canonical": "docs/LOCAL_AGENT_RUNTIME_RESEARCH.md",
       "machineReadable": false,
@@ -618,56 +526,11 @@
       "duplicateCandidates": []
     },
     {
-      "path": "docs/MCP_STDIO_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-14T07:34:50.770Z",
-      "changed": false,
-      "sha256": "050b0c4f9fde4ce83ba4bdcf422eb9c1bf80c68c4e75be6ae35dfb579562944d",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/MODEL_PARAMETER_PRESETS_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.543Z",
-      "changed": false,
-      "sha256": "4a6b4fd8f2867df1e3a423b63ebe4caeed4a99d5972d1b5b6c3600702a464b70",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/NODEJS_MARKDOWN_MIGRATION_PLAN.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.544Z",
-      "changed": false,
-      "sha256": "debf02bac13e166877daf81c67126676f2abd58eb12ee8c398057fa1871937b8",
-      "responsibility": "履歴計画",
-      "canonical": "docs/DEVELOPMENT_PLAN.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
       "path": "docs/NODEJS_MIGRATION_HISTORY.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.483Z",
+      "modifiedAt": "2026-12-29T14:08:50.017Z",
       "changed": false,
-      "sha256": "69d9b9f079ac7c47fd59e463cd8f1c78051b5a6a8810840ef86c7562f14ffb93",
+      "sha256": "b0bc47e5a7f3b6e5187a69e56a14b76f9633c9425a2438857d994859a946b71f",
       "responsibility": "実施履歴",
       "canonical": "docs/NODEJS_MIGRATION_HISTORY.md",
       "machineReadable": false,
@@ -680,22 +543,19 @@
     {
       "path": "docs/NODEJS_MIGRATION_TRACEABILITY.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.473Z",
-      "changed": false,
-      "sha256": "954ca62af899ec2d68ab9e512025a6a3493d78c0994f378e8cad0ecaff159ee7",
+      "modifiedAt": "2026-12-31T02:08:28.231Z",
+      "changed": true,
+      "sha256": "1484b5adc1ea8bc834865af42897cbde43fd1fd1ecab6756c56dca23f354dc30",
       "responsibility": "移行台帳",
       "canonical": "docs/NODEJS_MIGRATION_TRACEABILITY.md",
       "machineReadable": false,
       "referencedBy": [
-        "README.md",
         "docs/ARCHITECTURE_REDESIGN.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
         "docs/ENGINEERING_KNOWLEDGE.md",
         "docs/NODEJS_MIGRATION_HISTORY.md",
         "docs/README.md",
-        "docs/SPECIFICATION.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md"
+        "docs/SPECIFICATION.md"
       ],
       "duplicateCandidates": []
     },
@@ -717,49 +577,39 @@
     {
       "path": "docs/README.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T07:09:10.878Z",
+      "modifiedAt": "2026-12-31T02:02:05.732Z",
       "changed": true,
-      "sha256": "db4efa6669931dbdee4c3dfe9d4cfa61ea9ef01a5e75af34935864c13ccd8abe",
+      "sha256": "11952db06879c28f449290abef1044a16fba9c843f7c86bbb50197a128132fa7",
       "responsibility": "資料索引",
       "canonical": "docs/README.md",
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-docs/SKILL.md",
         "README.md",
-        "docs/AGENTS.md",
-        "docs/tasks/2026-12-14-quality-improvements.md"
+        "docs/DEVELOPMENT_EXECUTION_HISTORY.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "docs/REQUIREMENTS.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T12:18:05.422Z",
-      "changed": false,
-      "sha256": "f5a43130b0adcd24118769311e507ed7455b3197edc3c318f2806996614f0914",
+      "modifiedAt": "2026-12-31T02:05:05.506Z",
+      "changed": true,
+      "sha256": "221bbd270e126930251c162986efd4075070cb4b95fa9c389cb01409f684803e",
       "responsibility": "製品要求",
       "canonical": "docs/REQUIREMENTS.md",
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-docs/SKILL.md",
+        ".agents/skills/ataraxia-verify/references/development-quality.md",
         "AGENTS.md",
-        "README.md",
         "docs/ARCHITECTURE_REDESIGN.md",
-        "docs/CORE_COMPLEX_QUERY_PLAN.md",
         "docs/CORE_RELIABILITY_HISTORY.md",
-        "docs/CORE_WORKFLOW_VALIDATION_PLAN.md",
         "docs/DESIGN_PRINCIPLES.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/ELECTRON_GUI_IMPROVEMENT_PLAN.md",
-        "docs/GUI_CONTROL_HIERARCHY.md",
-        "docs/JSON_CONTRACTS.md",
         "docs/LOCAL_AGENT_FRONTEND_RESEARCH_NON_ST.md",
         "docs/README.md",
         "docs/SPECIFICATION.md",
-        "docs/tasks/2026-12-12-electron-settings-navigation.md",
-        "docs/tasks/2026-12-12-electron-ui-polish.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md",
-        "docs/tasks/2026-12-14-quality-improvements.md",
         "tests-node/test-infrastructure/document-inventory.test.js"
       ],
       "duplicateCandidates": []
@@ -767,31 +617,25 @@
     {
       "path": "docs/SPECIFICATION.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T15:02:45.938Z",
+      "modifiedAt": "2026-12-31T02:06:07.738Z",
       "changed": true,
-      "sha256": "c4e4cb3e34783f2e2fdd3628f562ce74e430c6f93cca4eb94034d6e0f41e6668",
-      "responsibility": "動作仕様",
+      "sha256": "d537b337d66fcb89f67171d226d3d388c8a4946a648f3b8fbb862135a61c284e",
+      "responsibility": "機能説明",
       "canonical": "docs/SPECIFICATION.md",
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-docs/SKILL.md",
+        ".agents/skills/ataraxia-verify/references/development-quality.md",
         "AGENTS.md",
         "README.md",
         "docs/ARCHITECTURE_REDESIGN.md",
-        "docs/CORE_WORKFLOW_VALIDATION_PLAN.md",
         "docs/DESIGN_PRINCIPLES.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/DEVELOPMENT_PLAN.md",
         "docs/ENGINEERING_KNOWLEDGE.md",
-        "docs/GUI_CONTROL_HIERARCHY.md",
-        "docs/JSON_CONTRACTS.md",
         "docs/LOCAL_AGENT_RUNTIME_RESEARCH.md",
         "docs/NODEJS_MIGRATION_HISTORY.md",
-        "docs/README.md",
-        "docs/tasks/2026-12-13-conversation-presentation-adjustments.md",
-        "docs/tasks/2026-12-13-electron-ui-control-catalog.md",
-        "docs/tasks/2026-12-14-electron-migration-completion.md",
-        "docs/tasks/2026-12-14-quality-improvements.md"
+        "docs/README.md"
       ],
       "duplicateCandidates": []
     },
@@ -806,132 +650,22 @@
       "machineReadable": false,
       "referencedBy": [
         "docs/ELECTRON_GUI_IMPROVEMENT_HISTORY.md",
-        "docs/README.md"
+        "docs/README.md",
+        "docs/VISIBLE_TEST_PERMISSIONS.md"
       ],
       "duplicateCandidates": []
     },
     {
-      "path": "docs/tasks/2026-12-12-electron-settings-navigation.md",
+      "path": "docs/TEST_BOUNDARY_COVERAGE.md",
       "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.546Z",
-      "changed": false,
-      "sha256": "56a251f1dfe76b893b52fa987dd94df1bd613ce59b61f612e21a484a5d910834",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
+      "modifiedAt": "2026-12-31T02:10:32.401Z",
+      "changed": true,
+      "sha256": "577476f0570c1d169206e6043a8bc8acde7b5ebb9ee3b303d3f129afcc6061ba",
+      "responsibility": "検証対応表",
+      "canonical": "docs/TEST_BOUNDARY_COVERAGE.md",
       "machineReadable": false,
       "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-12-electron-ui-polish.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:24:13.034Z",
-      "changed": false,
-      "sha256": "154a0e07f9a370461b404a20af5e78be90dd8c37ae232d3139eaf35518155223",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-13-config-gui-defaults-logs.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.546Z",
-      "changed": false,
-      "sha256": "82beaebcdaa12153b1328bb72eaa5034d89461a309036803b32b872ae202df07",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-13-conversation-presentation-adjustments.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:24:13.035Z",
-      "changed": false,
-      "sha256": "a1cba6a24fa9a5e405508f89fa372e5746381a75b65a20ea5319af9ee8215f88",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-13-electron-ui-control-catalog.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.547Z",
-      "changed": false,
-      "sha256": "6c1b639feb834c34201695f03a9f8239a17ac1ca23456a45a5682a1f20618c77",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-13-koboldcpp-config-unification.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:24:13.035Z",
-      "changed": false,
-      "sha256": "e9e1af2c458c23ac4c1afcdd2e62e1d8e86504f924f76305f968c7cf3cd289a1",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-14-electron-migration-completion.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T15:23:28.547Z",
-      "changed": false,
-      "sha256": "e34ec67ecf00bf59b6d49de91e7ade7a49ead9df383254db4157ac8eb7a3d167",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/2026-12-14-quality-improvements.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-19T02:24:13.037Z",
-      "changed": false,
-      "sha256": "e42e85bca76bedb9a691b023276af80f8969b5d62b071d8c6eb46d9ace7c7cc1",
-      "responsibility": "作業履歴",
-      "canonical": "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/tasks/README.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/tasks/README.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-18T21:54:44.735Z",
-      "changed": false,
-      "sha256": "635e33b3252d75b3908c266d20d34b8c1f26d0241e3aff7b55a3419d0f986b9d",
-      "responsibility": "資料索引",
-      "canonical": "docs/tasks/README.md",
-      "machineReadable": false,
-      "referencedBy": [
+        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/README.md"
       ],
       "duplicateCandidates": []
@@ -939,9 +673,9 @@
     {
       "path": "docs/THIRD_PARTY_NOTICES.md",
       "tracked": true,
-      "modifiedAt": "2026-12-11T08:53:57.874Z",
+      "modifiedAt": "2026-12-26T22:15:11.410Z",
       "changed": false,
-      "sha256": "82757cd5e476d754f7abb443c30be2921279a8edb77885f5eb83d0ddfc762254",
+      "sha256": "b36ae409d5dc7a7a668310ee45256ad91418ae6856b65631fb64cf770cf18f97",
       "responsibility": "権利表示",
       "canonical": "docs/THIRD_PARTY_NOTICES.md",
       "machineReadable": false,
@@ -950,20 +684,6 @@
         "docs/NODEJS_MIGRATION_HISTORY.md",
         "docs/README.md",
         "docs/SPECIFICATION.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/UI_AUDIT_REVIEW_GUIDE.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-18T11:10:30.169Z",
-      "changed": false,
-      "sha256": "debd7df2be930176e6e38ca990127e705e31878cb35c5b26ceaf33b64d2defb0",
-      "responsibility": "検証契約",
-      "canonical": "docs/UI_AUDIT_REVIEW_GUIDE.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/README.md"
       ],
       "duplicateCandidates": []
     },
@@ -977,48 +697,47 @@
       "canonical": "docs/UI_DESIGN_AUDIT.json",
       "machineReadable": true,
       "referencedBy": [
+        ".agents/skills/ataraxia-verify/references/ui-audit.md",
         "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/README.md",
-        "docs/UI_DESIGN_GUIDELINES.md"
-      ],
-      "duplicateCandidates": []
-    },
-    {
-      "path": "docs/UI_DESIGN_GUIDELINES.md",
-      "tracked": true,
-      "modifiedAt": "2026-12-20T02:43:21.819Z",
-      "changed": false,
-      "sha256": "5572296978002f6bf759ffd7f6921e345384f76bd5541332f49e1bcc95945415",
-      "responsibility": "実務指針",
-      "canonical": "docs/UI_DESIGN_GUIDELINES.md",
-      "machineReadable": false,
-      "referencedBy": [
-        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
-        "docs/DEVELOPMENT_PLAN.md",
         "docs/README.md"
       ],
       "duplicateCandidates": []
     },
     {
-      "path": "docs/UI_OPERATION_CONTRACTS.json",
+      "path": "docs/UI_DYNAMIC_MENU_CONTRACTS.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T02:01:10.471Z",
-      "changed": false,
-      "sha256": "ec496f2eaf5fe15a507c8f6943baf7e6d38ac09fda4ee066ec7f6e9bb0d494f6",
-      "responsibility": "検証契約",
-      "canonical": "docs/UI_OPERATION_CONTRACTS.json",
-      "machineReadable": true,
+      "modifiedAt": "2026-12-31T02:03:16.576Z",
+      "changed": true,
+      "sha256": "2daedfaa35160f00f3e9f486465bdfc1da7225d86318bcae6bfd5c4d7fdd8c70",
+      "responsibility": "GUI設計説明",
+      "canonical": "docs/UI_DYNAMIC_MENU_CONTRACTS.md",
+      "machineReadable": false,
       "referencedBy": [
-        "docs/UI_DESIGN_GUIDELINES.md"
+        "docs/README.md"
+      ],
+      "duplicateCandidates": []
+    },
+    {
+      "path": "docs/VISIBLE_TEST_PERMISSIONS.md",
+      "tracked": true,
+      "modifiedAt": "2026-12-26T21:54:04.085Z",
+      "changed": false,
+      "sha256": "fb96ca91ad457ec844c0fbe74aaba254d2b4dc3242ea44dc22f7a5574b73e637",
+      "responsibility": "調査資料",
+      "canonical": "docs/VISIBLE_TEST_PERMISSIONS.md",
+      "machineReadable": false,
+      "referencedBy": [
+        "docs/README.md",
+        "tests-node/EVIDENCE_RETENTION.md"
       ],
       "duplicateCandidates": []
     },
     {
       "path": "README.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T00:00:04.009Z",
+      "modifiedAt": "2026-12-30T22:49:41.253Z",
       "changed": false,
-      "sha256": "9a3b5d5c929d24cbdbe6b95452932949d0b947d8697eb5e96bc7f0b898c1b2a4",
+      "sha256": "fe89de772b7fb2c46bd6689bc0257407780ad3a4a0a1efabb91e2e5a4a0e25a6",
       "responsibility": "利用案内",
       "canonical": "README.md",
       "machineReadable": false,
@@ -1030,16 +749,17 @@
     {
       "path": "tests-node/EVIDENCE_RETENTION.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T13:49:08.515Z",
-      "changed": true,
-      "sha256": "fae1f037c832b29f4c5edf028ce0a3cb3038f7c776b9cc854844170777cb0d78",
+      "modifiedAt": "2026-12-30T22:34:43.661Z",
+      "changed": false,
+      "sha256": "08d9e3f226350531255a49f47943734f1f6db6c573d9f70256e95807424d2c40",
       "responsibility": "利用案内",
       "canonical": "tests-node/EVIDENCE_RETENTION.md",
       "machineReadable": false,
       "referencedBy": [
         ".agents/skills/ataraxia-verify/references/verification.md",
         "AGENTS.md",
-        "docs/DEVELOPMENT_PLAN.md",
+        "docs/COMMAND_EXECUTION_BLOCKS.md",
+        "docs/DEVELOPMENT_EXECUTION_HISTORY.md",
         "docs/NODEJS_MIGRATION_HISTORY.md",
         "tests/README.md"
       ],
@@ -1060,9 +780,9 @@
     {
       "path": "tests/README.md",
       "tracked": true,
-      "modifiedAt": "2026-12-20T13:53:28.163Z",
-      "changed": true,
-      "sha256": "c59369cd6970e777d7ebc9401f6b375ebf42cde75243d5c5e83887fc861c7205",
+      "modifiedAt": "2026-12-25T23:18:15.362Z",
+      "changed": false,
+      "sha256": "d46abc958a222e2cf84158b64a0badc5a452f1b897615428369e489925efd924",
       "responsibility": "利用案内",
       "canonical": "tests/README.md",
       "machineReadable": false,

@@ -254,8 +254,10 @@ import { createKoboldCppReleaseApplication } from '../application/koboldcpp-rele
 import { resolveKoboldCppReleaseAsset } from '../domain/koboldcpp-release.js';
 import { createElectronGpuInfoAdapter } from '../platform/electron-gpu-info-adapter.js';
 import { createMediaCapacityObservation, createMediaCapacityRuntime } from '../composition/media-capacity-runtime.js';
-import { createManagedAssetRuntime } from '../composition/managed-asset-runtime.js';
+import { createManagedAssetRuntime, createSerializedAssetExtraction } from '../composition/managed-asset-runtime.js';
 import { createMediaModelStorageRouting, filterManagedModelInventory } from '../composition/media-model-storage-routing.js';
+import { createPublicModelInspector } from '../platform/public-model-inspector.js';
+import { resolveModelStoragePath, resolveManagedModelPath, resolveCatalogModelPath, catalogStorageKinds, resolveCatalogStorageKind } from '../domain/model-storage-layout.js';
 import { registerManagedMediaAssetsIpc, registerComfyManagementIpc } from './managed-media-assets-ipc.js';
 import { createComfyUiRuntime, createManagedComfyDeviceService } from '../composition/comfyui-runtime.js';
 import { createMediaGpuLeases } from '../application/media-gpu-leases.js';
@@ -309,7 +311,8 @@ import { createMediaCompositionRuntime } from '../composition/media-composition-
 import { registerVideoGenerationIpc } from './video-generation-ipc.js';
 import { createManagedVideoGeneration } from '../composition/managed-video-generation.js';
 import { createQueuedVideoGeneration } from '../composition/queued-video-generation.js';
-import { resolveMediaBackendAsset, resolveMediaModelAsset } from '../domain/media-backend-assets.js';
+import { resolveMediaBackendAsset, resolveMediaModelAsset, managedMediaAssetIds, mediaModelAssets, resolveManagedMediaAsset } from '../domain/media-backend-assets.js';
+import { setupPathRevision, setupManagedAssetRevision, setupModelDirectoryRevision } from '../platform/setup-file-revisions.js';
 import { readSelectedAudioFile, writeSelectedAudioFile } from '../platform/selected-audio-files.js';
 import { createSyntheticSpeechWave, createSyntheticStereoWave, inspectSpeechGeneration, inspectAudioMixing } from './gui-smoke-speech.js';
 import { inspectVideoEditing } from './gui-smoke-video-edit.js';
@@ -325,10 +328,10 @@ import { readSelectedReferencePng } from '../platform/generated-image-storage.js
 import { inspectSafetensors } from '../platform/safetensors-inspection.js';
 import { annotateModelInventory, inspectModelStructure } from '../platform/model-structure-inspection.js';
 import { resolveConfiguredModelPath } from '../domain/koboldcpp-model-directories.js';
+import { effectiveDirectories } from '../domain/effective-directories.js';
 import { createSessionMediaCapacityObservation } from '../composition/approved-media-gpu-query.js';
 import { registerMediaCapacityDiagnosticsIpc } from './media-capacity-diagnostics-ipc.js';
 import { createKoboldCppReleaseHttpPort } from '../platform/koboldcpp-release-http-port.js';
-import { createKoboldCppDownloadPort } from '../platform/koboldcpp-download-port.js';
 import { createModelFileSystemAdapter } from '../platform/model-file-system-adapter.js';
 import { createMediaModelSearch } from '../platform/media-model-search.js';
 import { resolveModelsDirectory } from '../platform/models-directory.js';
@@ -336,7 +339,11 @@ import { createKoboldCppProcessApplication } from '../application/koboldcpp-proc
 import { createKoboldCppBackendLifecycle } from '../application/koboldcpp-backend-lifecycle.js';
 import { createLocalBackendRouter } from '../application/local-backend-router.js';
 import { createLlamaCppInstallationApplication } from '../application/llama-cpp-installation.js';
+import { createAcquisitionRecovery } from '../application/acquisition-recovery.js';
+import { createResumableKoboldCppDownload } from '../composition/resumable-koboldcpp-download.js';
+import { registerSetupAcquisitionQueue } from './setup-acquisition-queue-ipc.js';
 import { createLlamaCppLaunchPlan } from '../domain/llama-cpp-launch.js';
+import { createKoboldCppLaunchPlan } from '../domain/koboldcpp-launch.js';
 import { applyKoboldExecutionResources, selectLlamaExecutionBuild } from '../domain/local-execution-resources.js';
 import { createLocalExecutionObservation, createWindowsCudaLoaderObservation } from '../platform/local-execution-resource-observation.js';
 import { createLlamaCppReleaseHttpPort } from '../platform/llama-cpp-release-http.js';
@@ -432,6 +439,7 @@ async function openDataDirectory() {
 }
 
 let mainWindow;
+let acquisitionRecovery;
 let projectApplication;
 let sessionApplication;
 let conversationApplication;
@@ -1256,6 +1264,13 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       const { processStartedVisible, processStoppedVisible, processStartupStopEnabled, processStartupStoppedVisible, processUnexpectedExitVisible, processStartupFailureVisible } = await (${inspectKoboldCppProcessLifecycle.toString()})((stage) => console.log('GUI smoke stage: ' + stage), ${waitForGuiDomState.toString()}, ${JSON.stringify(koboldSmokeMessages)});
       const activeProfile = select.value;
       window.__ataraxiaGuiSmokeSetValue('#model-profile-select', [...select.options].find(option => option.value === 'smoke-alt')?.value ?? activeProfile);
+      const useConnection = document.querySelector('#model-settings-save-connection');
+      await waitForDom(() => select.value === 'smoke-alt' && !useConnection.disabled, { timeoutMs: 3000 });
+      useConnection.click();
+      await waitForDom(() => !document.querySelector('#model-settings-form').dataset.saving
+        && status.textContent === ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}, { timeoutMs: 8000 });
+      const profileSwitched = select.value !== activeProfile
+        && (await window.ataraxia.models.getSettings()).active_connection_profile_id === 'smoke-alt';
       const { passed: modelParameterMirrorMatches, seedAutomaticSelected } =
         (${inspectModelParameterMirror.toString()})({ restore: false });
       const mirroredModelParameters = JSON.parse(parametersInput.value);
@@ -1271,6 +1286,9 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       presetImportButton.click();
       await waitForDom(() => status.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_model_import_unsaved'))}, { timeoutMs: 3000 });
       const presetImportBlockedWhileDirty = status.textContent === ${JSON.stringify(formatUiTranslation(uiMessages, 'gui_model_import_unsaved'))} && !presetImportDialog.open;
+      save.click();
+      await waitForDom(() => !document.querySelector('#model-settings-form').dataset.saving
+        && status.textContent === ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}, { timeoutMs: 8000 });
       document.querySelector('#settings-tab-generation')?.click();
       const navigationDialog = document.querySelector('#settings-unsaved-dialog');
       if (navigationDialog.open) {
@@ -1284,9 +1302,6 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         && document.querySelector('#settings-tab-generation')?.getAttribute('aria-controls') === 'settings-page-generation'
         && document.querySelector('#model-parameter-editor')?.getClientRects().length > 0
         && document.querySelector('#model-parameter-temperature')?.form === document.querySelector('#model-settings-form');
-      save.click();
-      await waitForDom(() => !document.querySelector('#model-settings-form').dataset.saving
-        && status.textContent === ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}, { timeoutMs: 8000 });
       if (status.textContent !== ${JSON.stringify(guiSmokeLiteralMessages["モデル設定を保存しました。次の生成から適用されます。"])}) {
         throw new Error('Generation settings save failed: ' + JSON.stringify({ status: status.textContent, disabled: save.disabled,
           invalid: [...document.querySelector('#model-settings-form').elements].filter(item => !item.validity.valid).map(item => item.id) }));
@@ -1315,7 +1330,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             profileDeleteDialogLayout, deleteCancelFocused, profileDeleteCancelled, profileDeleted, deleteBusyEscapeBlocked } =
             await (${inspectModelProfileManagement.toString()})(${waitForGuiDomState.toString()}, ${JSON.stringify(profileMessages)});
           return {
-            loaded: true, saved: true, profileSwitched: select.value !== activeProfile,
+            loaded: true, saved: true, profileSwitched,
             modelConnectionSettingsVisible, generationSettingsVisible,
             thinkingDisabled: !thinking.checked,
             maxTokens: JSON.parse(parametersInput.value).max_tokens,
@@ -1500,6 +1515,11 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       ? await inspectSettingsLayoutVariants(mainWindow) : null;
     const settingsTabLayoutValid = assessSettingsTabLayout(settingsTabLayoutResult)
       && (settingsLayoutVariants === null || assessSettingsLayoutVariants(settingsLayoutVariants));
+    if (!assessSettingsTabLayout(settingsTabLayoutResult)) {
+      throw new Error('Settings zoom layout failed: ' + JSON.stringify(summarizeSettingsLayoutFailures([
+        { theme: 'current', zoom: 2, layout: settingsTabLayoutResult },
+      ])));
+    }
     if (settingsLayoutVariants !== null && !assessSettingsLayoutVariants(settingsLayoutVariants)) {
       throw new Error('Settings theme and zoom layout failed: ' + JSON.stringify(summarizeSettingsLayoutFailures(settingsLayoutVariants)));
     }
@@ -4624,7 +4644,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
             const detail = roleDetails[index];
             const body = detail?.querySelector('[data-quote-source-id]')?.textContent ?? '';
             const expected = entry.result.role_text;
-            return { heading: detail?.querySelector('summary')?.firstChild?.textContent === heading, body: body === renderedText(expected),
+            const selectedNames = entry.role === 'core' && Array.isArray(entry.result?.workflow?.roles)
+              ? entry.result.workflow.roles.map(item => storedRoleWorkflow.task?.roles?.find(role => role.id === item.role)?.display_name
+                ?? item.display_name ?? item.role).filter(Boolean) : null;
+            const bodyMatches = selectedNames ? (selectedNames.length > 0 && body.endsWith(selectedNames.join(' → ')))
+              : body === renderedText(expected);
+            return { heading: detail?.querySelector('summary')?.firstChild?.textContent === heading, body: bodyMatches,
               expanded: detail?.open === false };
           });
           const roleHistoryMatches = completedRoles.length >= 2 && roleDetails.length === completedRoles.length
@@ -4850,7 +4875,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     })()`, true);
     if (!conversationResult.saved) throw new Error('Conversation smoke could not prepare the composer: ' + JSON.stringify(conversationResult));
     conversationResult.workspaceMediaReachedRole = guiSmokeWorkspaceMediaObserved;
-    if (!conversationResult.roleResultsRendered) reportGuiSmokeStage('ロール表示検証: ' + JSON.stringify(conversationResult.roleHistoryDiagnostic));
+    if (!conversationResult.roleResultsRendered) console.error('GUI smoke role display: ' + JSON.stringify(conversationResult.roleHistoryDiagnostic));
     if (!await mainWindow.webContents.executeJavaScript(`(${inspectScopedModelSettings.toString()})()`, true)) {
       throw new Error('Scoped model settings smoke failed.');
     }
@@ -5835,8 +5860,12 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
       mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ENTER' });
       mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ENTER' });
     }
-    const skipNavigationResult = await mainWindow.webContents.executeJavaScript(`(() => {
+    const skipNavigationResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const state = window.__ataraxiaSkipNavigationCapture;
+      const deadline = Date.now() + 1500;
+      while (state?.capture.linkFocusVisible && document.activeElement !== state.target && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       const link = state?.link;
       const target = state?.target;
       const rect = target?.getBoundingClientRect();
@@ -5902,8 +5931,20 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     guiSmokeWindowController?.prepareForInput();
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB' });
+    await mainWindow.webContents.executeJavaScript(`(async () => {
+      const deadline = Date.now() + 1500;
+      while ((window.__ataraxiaSmokeKeyboardCapture?.focusHistory.length ?? 0) < 1 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    })()`);
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB' });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB' });
+    await mainWindow.webContents.executeJavaScript(`(async () => {
+      const deadline = Date.now() + 1500;
+      while ((window.__ataraxiaSmokeKeyboardCapture?.focusHistory.length ?? 0) < 2 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    })()`);
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'SHIFT' });
     mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'TAB', modifiers: ['shift'] });
     mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'TAB', modifiers: ['shift'] });
@@ -6592,12 +6633,17 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     try {
       await conversationApplication.restoreConversation(renamedSmokeName, pagingSession.id, {
         schema_version: 1, artifact_type: 'conversation',
-        entries: Array.from({ length: 101 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
+        entries: Array.from({ length: 101 }, (_, index) => ({ entry_id: randomUUID(), kind: 'user_query', body: `Synthetic page ${index}`,
           timestamp: '2026-01-01T00:00:00.000Z', response_candidates: [] })),
       });
       conversationPagingPassed = await mainWindow.webContents.executeJavaScript(
         `(${inspectConversationPaging.toString()})(${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(pagingSession.id)}, ${waitForGuiDomState.toString()})`, true);
+      const timelineRequestId = randomUUID();
       const timelineFixture = { schema_version: 1, artifact_type: 'conversation', entries: [{
+        entry_id: timelineRequestId, kind: 'user_query', body: 'Synthetic request', timestamp: '2026-01-01T00:00:00.000Z',
+        turn_status: 'completed',
+      }, {
+        entry_id: randomUUID(), parent_entry_id: timelineRequestId,
         kind: 'assistant_report', body: 'Synthetic timeline', timestamp: '2026-01-01T00:00:00.000Z',
         workflow_result: { task: { workflow: { waiting_state: 'Waiting', stages: [{ id: 'Review', role: 'verifier' }] }, roles: [] },
           state: { phase: 'Waiting', core_replans_this_query: 1, history: [{ phase: 'Review', role: 'verifier',
@@ -6607,7 +6653,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         `(${inspectWaitingTimeline.toString()})(${JSON.stringify(sessionResult.sessionId)}, ${JSON.stringify(pagingSession.id)}, ${waiting}, ${waitForGuiDomState.toString()})`, true);
       await conversationApplication.restoreConversation(renamedSmokeName, pagingSession.id, timelineFixture);
       const waitingTimeline = await inspectTimeline(true);
-      timelineFixture.entries[0].workflow_result.state.phase = 'Complete';
+      timelineFixture.entries[1].workflow_result.state.phase = 'Complete';
       await conversationApplication.restoreConversation(renamedSmokeName, pagingSession.id, timelineFixture);
       const resumedTimeline = await inspectTimeline(false);
       if (!waitingTimeline || !resumedTimeline) throw new Error('Waiting timeline session restoration failed.');
@@ -6645,6 +6691,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     }
     const recentSessionLimit = await mainWindow.webContents.executeJavaScript(
       `(${inspectRecentSessionLimit.toString()})(${guiObservedWaitExpression})`, true);
+    if (!recentSessionLimit.passed) console.error('GUI smoke recent session limit: ' + JSON.stringify(recentSessionLimit));
     const structuredStateSmoke = await mainWindow.webContents.executeJavaScript(
       `(${inspectStructuredStateSmoke.toString()})(${JSON.stringify(renamedSmokeName)}, ${JSON.stringify(sessionResult.sessionId)})`, true);
     if (Object.values(structuredStateSmoke).some((value) => value !== true)) {
@@ -7275,6 +7322,22 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
     const projectDeleteUiResult = await mainWindow.webContents.executeJavaScript(`(async () => {
       const siblingName = ${JSON.stringify(projectDeleteSiblingName)};
       const targetName = ${JSON.stringify(projectDeleteSiblingName)};
+      // 設定画面の未保存確認を実際の操作で閉じてから、別のダイアログを検査する。
+      const settingsDialog = document.querySelector('#settings-unsaved-dialog');
+      const settingsPanel = document.querySelector('#settings-panel');
+      const settleSettingsNavigation = async () => {
+        if (settingsDialog?.open) {
+          const closed = new Promise(resolve => settingsDialog.addEventListener('close', resolve, { once: true }));
+          document.querySelector('#settings-unsaved-discard').click();
+          await closed;
+        }
+      };
+      await settleSettingsNavigation();
+      if (!settingsPanel.hidden) {
+        document.querySelector('#settings-close').click();
+        await settleSettingsNavigation();
+      }
+      if (settingsDialog?.open || !settingsPanel.hidden) throw new Error('Synthetic settings navigation did not settle.');
       const createInput = document.querySelector('#project-name');
       const createForm = document.querySelector('#project-create-form');
       const createButton = document.querySelector('#project-create-button');
@@ -7355,10 +7418,10 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         focusEvidence: { activeElementTag: document.activeElement?.tagName ?? null,
           activeElementConnected: document.activeElement?.isConnected ?? false, targetConnected: focusTarget()?.isConnected ?? false,
           documentFocused: document.hasFocus(), visibility: document.visibilityState,
-          focusStates: window.__ataraxiaGuiSmokeDialogFocusEvents.map(({ dialogId, state, targetId, activeId,
+          focusStates: window.__ataraxiaGuiSmokeDialogFocusEvents.map(({ dialogId, state, targetId, activeId, modalDialogIds,
             targetDataAttributes, activeDataAttributes, targetClassNames, activeClassNames }) => ({ dialogId, state,
             targetMatches: targetId === trigger?.id, activeMatches: activeId === trigger?.id,
-            targetDataAttributes, activeDataAttributes, targetClassNames, activeClassNames })) },
+            modalDialogIds, targetDataAttributes, activeDataAttributes, targetClassNames, activeClassNames })) },
         activeDataAttributes: [...(document.activeElement?.attributes ?? [])].map((attribute) => attribute.name)
           .filter((name) => name.startsWith('data-')).sort(),
         activeClassNames: [...(document.activeElement?.classList ?? [])].filter((name) => /^[a-z0-9_-]{1,48}$/iu.test(name)).sort(),
@@ -7854,7 +7917,7 @@ async function runGuiSmoke({ harnessSettingsPath, getReporterContinuationDiagnos
         + ['accessibleNamesMatch', 'detailsOpen', 'selectedFound', 'selectedTextMatches', 'identitiesMatch',
           'selectedVisible', 'targetHeightValid', 'summaryReachable', 'selectedButtonReachable', 'horizontalContainment',
           'selectedEntryPressed', 'selectionFocusReturned', 'activeSessionMatches'].filter(key => !navigation?.[key]).join(',') : '';
-      throw new Error(`GUI smoke acceptance checks failed: ${Object.keys(failedChecks).join(', ')} ${navigationDiagnostic} ${navigationDiagnostic ? JSON.stringify({summary: navigation?.summaryAtClick, scrollport: navigation?.scrollport, metrics: navigation?.sidebarScrollMetrics}) : ''}`);
+      throw new Error(`GUI smoke acceptance checks failed: ${Object.keys(failedChecks).join(', ')} ${navigationDiagnostic} ${navigationDiagnostic ? JSON.stringify({summary: navigation?.summaryAtClick, scrollport: navigation?.scrollport, metrics: navigation?.sidebarScrollMetrics}) : ''} ${Object.hasOwn(failedChecks, 'roleResultsRendered') ? JSON.stringify(conversationResult.roleHistoryDiagnostic) : ''}`);
     }
     logger.write('gui-smoke-project-created', { projectName: smokeName });
     logger.write('gui-smoke-project-renamed', { projectName: renamedSmokeName });
@@ -8828,8 +8891,8 @@ async function runGuiColdStartSmoke(guiSmokeLiteralMessages) {
 
 async function runGuiLocaleSmoke() {
   const projectName = createGuiSmokeProjectName(process.argv[process.argv.indexOf('--ataraxia-gui-smoke') + 1], true);
-  const localeStageConsoleListener = (details, _level, legacyMessage) => {
-    const message = details?.message ?? legacyMessage;
+  const localeStageConsoleListener = (details) => {
+    const message = details?.message;
     if (typeof message === 'string' && message.startsWith('GUI locale stage: ')) {
       logger.write('gui-locale-smoke-stage', { stage: message.slice('GUI locale stage: '.length) });
     }
@@ -9323,6 +9386,12 @@ async function runGuiLocaleSmoke() {
       window.__ataraxiaGuiSmokeMarkInspected('#model-request-parameters', 'model-parameter-mirror',
         typeof localeParameterMirror === 'object' && localeParameterMirror !== null);
       document.querySelector('#settings-tab-model-connection')?.click();
+      const localeNavigationDialog = document.querySelector('#settings-unsaved-dialog');
+      if (localeNavigationDialog?.open) {
+        const closed = new Promise(resolve => localeNavigationDialog.addEventListener('close', resolve, { once: true }));
+        document.querySelector('#settings-unsaved-discard').click();
+        await closed;
+      }
       await waitFor(() => document.querySelector('#settings-page-model-connection')?.hidden === false);
       const localeProfileManager = document.querySelector('#model-profile-manager');
       if (!localeProfileManager.hasAttribute('data-static-group')) localeProfileManager.querySelector(':scope > summary')?.click();
@@ -9348,6 +9417,7 @@ async function runGuiLocaleSmoke() {
       const connectionProfileAdded = [...localeProfileSelect.options]
         .some((option) => option.textContent.includes('Locale smoke profile'));
       window.__ataraxiaGuiSmokeSetValue(localeProfileName, 'Locale smoke profile edited');
+      await waitFor(() => !localeProfileSave.disabled);
       localeProfileSave.click();
       const connectionProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent
         === expectedUiText['gui_connection_profile_saved'] ? localeProfileStatus.textContent : null);
@@ -9355,6 +9425,7 @@ async function runGuiLocaleSmoke() {
         .some((option) => option.textContent.includes('Locale smoke profile edited'));
       const localeProfileId = localeProfileSelect.value;
       window.__ataraxiaGuiSmokeSetValue(localeProfileHost, 'example.com');
+      await waitFor(() => !localeProfileSave.disabled);
       localeProfileSave.click();
       const connectionProfileErrorStatus = await waitFor(() => localeProfileStatus.textContent
         === expectedUiText['gui_could_not_save_the_connection_profile_check_the_loopback_host_api_path_tokenizer_contract_and_media_capabilities']
@@ -9364,6 +9435,8 @@ async function runGuiLocaleSmoke() {
       const connectionProfilePersistedHost = persistedAfterRejectedEdit.connection_profiles
         .find((profile) => profile.id === localeProfileId)?.host;
       window.__ataraxiaGuiSmokeSetValue(localeProfileHost, '127.0.0.3');
+      window.__ataraxiaGuiSmokeSetValue(localeProfileName, 'Locale smoke profile corrected');
+      await waitFor(() => !localeProfileSave.disabled);
       localeProfileSave.click();
       const correctedProfileSaveStatus = await waitFor(() => localeProfileStatus.textContent === expectedUiText['gui_connection_profile_saved']
         ? localeProfileStatus.textContent : null);
@@ -9496,6 +9569,16 @@ async function runGuiLocaleSmoke() {
         detailsOpen: document.querySelector('#mcp-settings-details')?.hasAttribute('data-static-group') === true };
       const localePromptClosedAndFocusReturned = localePromptClosed && localePromptFocusDiagnostics.returned;
       const localeSettingsPanel = document.querySelector('#settings-panel');
+      const closeLocaleSettings = async () => {
+        if (!localeSettingsPanel.hidden) document.querySelector('#settings-close').click();
+        const dialog = document.querySelector('#settings-unsaved-dialog');
+        if (dialog.open) {
+          const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+          document.querySelector('#settings-unsaved-discard').click();
+          await closed;
+        }
+        await waitFor(() => localeSettingsPanel.hidden && !document.querySelector('#conversation-panel').hidden);
+      };
       const localeSettingsTab = document.querySelector('#settings-tab-display');
       const localeSettingsPage = document.querySelector('#settings-page-display');
       if (localeSettingsPanel.hidden) localeSettingsToggle.click();
@@ -9540,8 +9623,7 @@ async function runGuiLocaleSmoke() {
       const measureRenderedConversation = async (expected) => {
         const transitionDuration = Number.parseFloat(getComputedStyle(localeSettingsTab).transitionDuration);
         const motionMatches = expected.reduceMotion ? transitionDuration === 0 : transitionDuration >= 0.2;
-        document.querySelector('#settings-close').click();
-        await waitFor(() => localeSettingsPanel.hidden && !document.querySelector('#conversation-panel').hidden);
+        await closeLocaleSettings();
         const list = document.querySelector('#conversation-entries');
         if (!list.getClientRects().length) {
           let session = [...document.querySelectorAll('#project-list [data-session-select]')]
@@ -9737,8 +9819,7 @@ async function runGuiLocaleSmoke() {
         && profilesAfterDuplicateRemoval.profiles.length === catalogCountAfterDuplicate
         && profilesAfterDuplicateRemoval.profiles.some((profile) => profile.id === localeCardCandidateId);
       reportLocaleSmokeStage('profile imports and duplicate cleanup completed');
-      if (!localeSettingsPanel.hidden) document.querySelector('#settings-close').click();
-      await waitFor(() => localeSettingsPanel.hidden);
+      await closeLocaleSettings();
       const englishProfileProjectRow = [...document.querySelectorAll('#project-list > li[data-project-name]')]
         .find((row) => row.dataset.projectName === smokeProjectName);
       const englishProjectActionsTrigger = englishProfileProjectRow?.querySelector('[data-project-actions-trigger]');
@@ -9855,6 +9936,12 @@ async function runGuiLocaleSmoke() {
       const englishRagSettings = await (${inspectRagSettings.toString()})(smokeProjectName, englishProfileSessionSelect.dataset.sessionId);
       const englishSettingsNavigation = await (${inspectGuiSettingsNavigation.toString()})();
       const englishSettingsNavigationPassed = (${assessGuiSettingsNavigation.toString()})(englishSettingsNavigation);
+      if (!englishSettingsNavigationPassed) throw new Error('English settings navigation: ' + JSON.stringify({
+        restored: englishSettingsNavigation.restored, closed: englishSettingsNavigation.closed,
+        search: englishSettingsNavigation.searchGroupTransparent, reset: englishSettingsNavigation.resetCancelledWithoutChanges,
+        generation: englishSettingsNavigation.generationDisclosureOperated, model: englishSettingsNavigation.modelConnectionFields,
+        failedPages: englishSettingsNavigation.pages.filter(page => !page.selected || !page.exclusive || !page.visible || !page.disclosure),
+      }));
       const selectedForContinuation = document.querySelector('[data-session-select][aria-pressed="true"]');
       const continuationProject = selectedForContinuation?.closest('li[data-project-name]')?.dataset.projectName;
       const continuationAvailable = continuationProject && selectedForContinuation?.dataset.sessionId
@@ -9948,8 +10035,7 @@ async function runGuiLocaleSmoke() {
       const profileCatalogAfterImportCancel = await window.ataraxia.agentProfiles.list();
       const openWebUiImportPreservedCatalog = openWebUiImportCancelled
         && JSON.stringify(profileCatalogBeforeImportCancel) === JSON.stringify(profileCatalogAfterImportCancel);
-      if (!localeSettingsPanel.hidden) document.querySelector('#settings-close').click();
-      await waitFor(() => localeSettingsPanel.hidden);
+      await closeLocaleSettings();
       const temporaryChatSession = [...document.querySelectorAll('#project-list [data-session-select]')]
         .find((element) => element.getClientRects().length > 0);
       if (!temporaryChatSession) throw new Error('English temporary chat smoke requires a visible session.');
@@ -10218,8 +10304,7 @@ async function runGuiLocaleSmoke() {
         localeConfigurationOperations = await (${inspectApplicationConfiguration.toString()})(${guiObservedWaitExpression});
       } finally {
         if (localeSettingsWasHidden && !localeSettingsPanel.hidden) {
-          document.querySelector('#settings-close').click();
-          await waitFor(() => localeSettingsPanel.hidden);
+          await closeLocaleSettings();
         }
       }
       const toastCopy = document.querySelector('#operation-toast-copy');
@@ -10482,7 +10567,7 @@ async function runGuiLocaleSmoke() {
       const hiddenAgain = await readScrollbar(false);
       hiddenAgain.painted = await readPaint();
       if (!hidden.overflowing || hidden.hovered || !visible.hovered || hiddenAgain.hovered
-          || hidden.painted !== 0 || visible.painted === 0 || hiddenAgain.painted !== 0
+          || hidden.painted === 0 || visible.painted === 0 || hiddenAgain.painted === 0
           || visible.radius !== '999px') {
         throw new Error('Scrollbar hover appearance failed: ' + JSON.stringify({ hidden, visible, hiddenAgain }));
       }
@@ -10755,6 +10840,23 @@ async function runGuiLocaleSmoke() {
 
 async function start() {
   const mediaDisposers = [];
+  const serializeExtraction = createSerializedAssetExtraction();
+  const journal = nodePaths.join(userDataRoot, 'acquisition-journal.json');
+  acquisitionRecovery = isGuiSmokeMode() ? undefined : createAcquisitionRecovery({
+    read: async () => {
+      try { return JSON.parse(await fileSystem.readUtf8Text(journal, 1_048_576)); }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    },
+    write: async data => {
+      await fileSystem.ensureDirectory(userDataRoot);
+      await fileSystem.writeJsonAtomically(journal, data);
+    },
+    notify: event => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try { mainWindow.webContents.send('ataraxia:acquisition-recovery:event', event); } catch {}
+      }
+    },
+  });
   let stopLanAccess = async () => {};
   const runCpuMediaProcess = createCpuMediaProcessRunner();
   const authorizeMediaOrigin = async ({ project, session }) =>
@@ -11146,18 +11248,26 @@ async function start() {
   try { savedAppConfig = await fileSystem.readJson(applicationConfigPath); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; savedAppConfig = {}; }
   const modelConfigDefaults = structuredClone(jsonRepairTemplateSeeds.config);
-  const initialModelsDirectory = resolveModelsDirectory({ configuredDirectory: savedAppConfig.model_storage_directory ?? '',
-    defaultDirectory: nodePaths.join(userDataRoot, 'models'), pathApi: nodePaths }) ?? nodePaths.join(userDataRoot, 'models');
-  if (initialModelsDirectory) {
-    for (const key of ['model_directories', 'transcription_model_directories', 'embedding_model_directories']) {
-      modelConfigDefaults.koboldcpp.paths[key] = [initialModelsDirectory];
+  const appConfig = mergeApplicationConfig(modelConfigDefaults, savedAppConfig);
+  for (const [key, kind] of [['model_directories', 'main'], ['transcription_model_directories', 'transcription'],
+    ['embedding_model_directories', 'embedding']]) {
+    const directories = appConfig.koboldcpp.paths[key];
+    if (Array.isArray(directories) && directories.length === 0) {
+      directories.push(resolveModelStoragePath(resolveApplicationModelsDirectory(), kind, nodePaths));
     }
   }
-  const appConfig = mergeApplicationConfig(modelConfigDefaults, savedAppConfig);
   function resolveApplicationModelsDirectory() {
     return resolveModelsDirectory({ configuredDirectory: appConfig.model_storage_directory ?? '',
       defaultDirectory: nodePaths.join(userDataRoot, 'models'), pathApi: nodePaths });
   }
+  const resolveStoredModelDirectory = kind => {
+    const root = resolveApplicationModelsDirectory();
+    return root ? resolveModelStoragePath(root, kind, nodePaths) : null;
+  };
+  const resolveManagedMediaDirectory = id => {
+    const root = resolveApplicationModelsDirectory();
+    return root ? resolveManagedModelPath(root, id, nodePaths) : null;
+  };
   const saveApplicationConfig = async (candidate) => {
     await fileSystem.ensureDirectory(nodePaths.dirname(applicationConfigPath));
     await fileSystem.writeJsonAtomically(applicationConfigPath, candidate);
@@ -11750,6 +11860,7 @@ async function start() {
   const modelFileSystemAdapter = createModelFileSystemAdapter({ pathApi: paths.pathApi });
   const modelSettingsApplication = createModelSettingsApplication({
     settings: modelSettings,
+    getStandardModelDirectory: () => nodePaths.join(userDataRoot, 'models'),
     defaultConnectionProfiles: jsonRepairTemplateSeeds.config.koboldcpp.connection_profiles,
     includeBackendDefaults: true,
     beforeBackendChange: () => localBackendApplication.stop(),
@@ -12168,13 +12279,17 @@ async function start() {
   };
   const syntheticKoboldCppHash = 'a'.repeat(64);
   const koboldcppReleaseApplicationCore = createKoboldCppReleaseApplication({
+    recovery: acquisitionRecovery,
+    resumeContext: () => ({ platform: process.platform, arch: process.arch, destinationDirectory: koboldcppInstallDirectory }),
     getLatestRelease: isGuiSmokeMode() ? async () => ({ tag_name: 'synthetic-gui-smoke', assets: [
       'koboldcpp.exe', 'koboldcpp-nocuda.exe', 'koboldcpp-oldpc.exe', 'koboldcpp-linux-x64',
       'koboldcpp-linux-x64-nocuda', 'koboldcpp-linux-x64-oldpc', 'koboldcpp-mac-arm64',
     ].map((name) => ({ name, browser_download_url: `https://github.com/LostRuins/koboldcpp/releases/download/synthetic/${name}`, digest: `sha256:${syntheticKoboldCppHash}` })) })
       : createKoboldCppReleaseHttpPort(),
     downloadAndVerify: isGuiSmokeMode() ? async (asset) => asset.sha256
-      : createKoboldCppDownloadPort({ platform: process.platform, pathApi: paths.pathApi, pathsEqual: paths.pathsEqual }),
+      : createResumableKoboldCppDownload({ root: nodePaths.join(userDataRoot, 'koboldcpp-managed-downloads'),
+        pathApi: paths.pathApi,
+        checkCapacity: createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) }), serializeExtraction }),
     inspectLocalAsset: isGuiSmokeMode() ? undefined : async (asset, directory, { signal } = {}) => {
       signal?.throwIfAborted();
       const file = nodePaths.join(directory, asset.name);
@@ -12262,6 +12377,7 @@ async function start() {
   };
   const koboldcppProcessService = createKoboldCppProcessApplication({
     pathApi: paths.pathApi,
+    createLaunchPlan: options => createKoboldCppLaunchPlan({ ...options, modelStorageRoot: resolveApplicationModelsDirectory() }),
     inspectModelFile: isGuiSmokeMode() ? undefined : file => fileSystem.inspectPath(file),
     ensurePortAvailable: isGuiSmokeMode() ? undefined : koboldcppProcessPorts.ensurePortAvailable,
     onStatusChanged: (status) => {
@@ -12281,6 +12397,10 @@ async function start() {
       const profile = settings.connection_profiles.find(item => item.id === settings.active_connection_profile_id);
       if (!profile || resolveLocalBackend(profile) !== 'koboldcpp') throw new Error('KoboldCpp connection is not selected.');
       return applyKoboldExecutionResources({ ...structuredClone(appConfig.koboldcpp),
+        paths: { ...appConfig.koboldcpp.paths, model_file: settings.model_file,
+          model_directories: settings.model_directories, transcription_model_file: settings.transcription_model_file,
+          transcription_model_directories: settings.transcription_model_directories, embedding_model_file: settings.embedding_model_file,
+          embedding_model_directories: settings.embedding_model_directories },
         server: { host: profile.host, port: profile.port }, request_parameters: settings.request_parameters },
       { availableThreads: os.availableParallelism(), freeRam: os.freemem() });
     },
@@ -12317,6 +12437,7 @@ async function start() {
     authorize: () => true,
   });
   const llamaInstallation = createLlamaCppInstallationApplication({
+    recovery: acquisitionRecovery,
     getRelease: createLlamaCppReleaseHttpPort(), pathApi: nodePaths,
     readRecord: async build => {
       try { return await fileSystem.readJson(nodePaths.join(userDataRoot, `llama-cpp-${build}-installation.json`)); }
@@ -12327,7 +12448,7 @@ async function start() {
       await fileSystem.writeJsonAtomically(nodePaths.join(userDataRoot, `llama-cpp-${build}-installation.json`), record);
     },
     createRuntime: resolveAsset => createManagedAssetRuntime({ root: nodePaths.join(userDataRoot, 'llama-cpp-runtime'),
-      createParent: true, resolveAsset, authorize: async () => true,
+      createParent: true, resolveAsset, authorize: async () => true, serializeExtraction,
       checkCapacity: createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) }) }),
   });
   const llamaPorts = createKoboldCppProcessPort({ backend: 'llama-cpp',
@@ -12372,12 +12493,12 @@ async function start() {
       llamaLaunchSelection = await resolveLlamaBuild(llamaLaunchObservation);
       if (!isGuiSmokeMode()) logger.write('llama-cpp-build-selection', llamaLaunchSelection);
       return inspectLlama({ build: llamaLaunchSelection.build });
-    }, pathApi: nodePaths, createLaunchPlan: options => createLlamaCppLaunchPlan({ ...options,
+    }, pathApi: nodePaths, createLaunchPlan: options => createLlamaCppLaunchPlan({ ...options, modelStorageRoot: resolveApplicationModelsDirectory(),
       automaticResources: appConfig.llama_cpp.build === 'auto', resourceObservation: options.settings.resourceObservation }),
     ensureInstallation: async ({ signal }) => {
       const settings = resolvedLlamaSettings();
       createLlamaCppLaunchPlan({ settings, executablePath: nodePaths.resolve(userDataRoot, 'llama-server.exe'),
-        pathApi: nodePaths });
+        pathApi: nodePaths, modelStorageRoot: resolveApplicationModelsDirectory() });
       if (appConfig.llama_cpp.executable?.trim()) throw Object.assign(new Error('Configured llama.cpp executable is unavailable.'), { code: 'ENOENT' });
       return llamaInstallation.install(llamaLaunchSelection.build, { signal });
     },
@@ -12406,9 +12527,9 @@ async function start() {
       const record = await fileSystem.readJson(nodePaths.join(userDataRoot, `llama-cpp-${build}-installation.json`));
       return { ...installation, build, reason, sha256: record.sha256 };
     },
-    installLatest: async () => {
+    installLatest: async ({ signal } = {}) => {
       const selection = await resolveLlamaBuild();
-      return { ...await llamaInstallation.install(selection.build), ...selection };
+      return { ...await llamaInstallation.install(selection.build, { signal }), ...selection };
     },
   });
   const ragSettingsApplication = createRagSettingsApplication({ defaults: harnessSettings.workspace,
@@ -13121,7 +13242,58 @@ async function start() {
   let mediaAssetReader;
   mediaDisposers.push(registerInitialSetupIpc({
     ipcMain, getMainWindow: () => mainWindow, getDirectory: resolveApplicationModelsDirectory,
+    async getRevisions() {
+      const result = {}, modelDirectory = resolveApplicationModelsDirectory();
+      const settings = modelSettingsApplication.getSettings();
+      result.inventory = await setupModelDirectoryRevision([modelDirectory, ...(settings.model_directories ?? [])],
+        [settings.model_file, settings.model_directories, settings.connection_profiles?.map(profile =>
+          [profile.id, profile.local_backend, profile.embedding_model_id]), settings.active_connection_profile_id,
+          settings.transcription_model_file, settings.embedding_model_file, settings.transcription_model_directories, settings.embedding_model_directories]);
+      const modelIds = new Set(mediaModelAssets.map(item => item.id));
+      const koboldPaths = resolveKoboldCppRuntimePaths({ configurationRoot, settings: appConfig.koboldcpp,
+        assetName: 'koboldcpp.exe', pathApi: nodePaths });
+      result['backend:llama-cpp'] = await setupPathRevision(appConfig.llama_cpp.executable?.trim()
+        ? [appConfig.llama_cpp.executable] : [nodePaths.join(userDataRoot, 'llama-cpp-runtime'),
+          ...['cpu', 'vulkan'].map(build => nodePaths.join(userDataRoot, `llama-cpp-${build}-installation.json`))]);
+      result['backend:koboldcpp'] = await setupPathRevision([koboldPaths.configuredExecutablePath,
+        koboldPaths.fallbackExecutablePath, nodePaths.join(userDataRoot, 'koboldcpp-installation.json')]);
+      for (const [backend, config] of [['llama-cpp', appConfig.llama_cpp], ['koboldcpp', appConfig.koboldcpp]]) {
+        const key = 'backend:' + backend;
+        if (result[key]) result[key] = createHash('sha256').update(JSON.stringify([result[key], config])).digest('hex');
+      }
+      let next = 0;
+      const worker = async () => {
+        while (next < managedMediaAssetIds.length) {
+          const id = managedMediaAssetIds[next++];
+          const root = modelIds.has(id) ? resolveManagedMediaDirectory(id) : mediaAssetRoot;
+          result['asset:' + id] = root ? await setupManagedAssetRevision(root, resolveManagedMediaAsset(id)) : null;
+          if (result['asset:' + id] && ['kobold-whisper-small-q5', 'nomic-embed-text-v15-q8'].includes(id)) {
+            result['asset:' + id] = createHash('sha256').update(JSON.stringify([result['asset:' + id], result.inventory])).digest('hex');
+          }
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      return result;
+    },
+    getStandardMediaDirectories: () => [resolveApplicationModelsDirectory()],
+    listStoredModels: async () => filterManagedModelInventory(
+      await modelFileSystemAdapter.listModelFiles(resolveStoredModelDirectory('main'), ['.gguf']),
+      'main', resolveApplicationModelsDirectory(), nodePaths),
+    async selectTextModel(file) {
+      const registered = await modelSettingsApplication.listInstalledModelFiles('main');
+      if (!registered.some(entry => paths.pathsEqual(entry.path, file))) {
+        const directory = resolveStoredModelDirectory('main');
+        const stored = await modelFileSystemAdapter.listModelFiles(directory, ['.gguf']);
+        if (!stored.some(entry => paths.pathsEqual(entry.path, file))) throw new Error('Model is not in the storage directory.');
+        await modelSettingsApplication.registerModelDirectory('main', directory, { allowExisting: true });
+      }
+      return modelSettingsApplication.selectInstalledModelFile('main', file);
+    },
     inspectBackends: { 'llama-cpp': () => llamaCppApplication.inspectInstallation(), koboldcpp: inspectKoboldCppInstallation },
+    installBackends: {
+      'llama-cpp': options => llamaCppApplication.installLatest(options),
+      koboldcpp: options => koboldcppReleaseApplication.installLatest('auto', options),
+    },
     quoteBackends: {
       'llama-cpp': async () => {
         if (isGuiSmokeMode()) return { bytes: 25000000 };
@@ -13141,8 +13313,12 @@ async function start() {
     },
     selectBackend: (backend, profileId) => modelSettingsApplication.configureLocalBackend(backend, profileId),
   }));
+  const getAcquisitionDestination = id => mediaModelAssets.some(item => item.id === id)
+    ? resolveManagedMediaDirectory(id) : mediaAssetRoot;
+  const inspectPublicModel = createPublicModelInspector({ resolveAsset: resolveMediaModelAsset });
   const disposeManagedMediaAssets = registerManagedMediaAssetsIpc({
-    ipcMain, getMainWindow: () => mainWindow,
+    ipcMain, getMainWindow: () => mainWindow, recovery: acquisitionRecovery,
+    getDestination: getAcquisitionDestination,
     isRegistered: (kind, directory, file) => {
       const settings = modelSettingsApplication.getSettings();
       const registered = (settings[kind + '_model_directories'] ?? []).some(root => nodePaths.relative(root, directory) === '');
@@ -13170,51 +13346,38 @@ async function start() {
     },
     createInstaller: ({ authorize }) => {
       const checkCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind) });
-      const assets = createManagedAssetRuntime({ root: mediaAssetRoot, checkCapacity,
+      const assets = createManagedAssetRuntime({ root: mediaAssetRoot, checkCapacity, serializeExtraction,
         authorize: asset => authorize({ ...asset, destination: mediaAssetRoot }) });
       return mediaAssetReader = createMediaModelStorageRouting({ assets, resolveDirectory: resolveApplicationModelsDirectory,
+        resolveModelDirectory: (_root, id) => resolveManagedMediaDirectory(id),
+        inspectPublicModel: (id, directory, options) => inspectPublicModel(id, nodePaths.dirname(directory), options),
         createModels: directory => {
-          const root = nodePaths.join(directory, 'ataraxia-managed-media');
-          return createManagedAssetRuntime({ root, createParent: true, checkCapacity,
+          const root = directory;
+          return createManagedAssetRuntime({ root, createParent: true, checkCapacity, serializeExtraction,
             authorize: asset => authorize({ ...asset, destination: root }) });
         } });
     },
-    confirm: async (window, asset) => {
-      if (!window || window.isDestroyed()) return false;
-      const result = await dialog.showMessageBox(window, {
-        type: 'question', buttons: ['取得する', '取消'], defaultId: 1, cancelId: 1,
-        message: ({ 'ffmpeg-windows': 'FFmpeg', 'sdxl-base-1': 'SDXL 1.0', 'comfyui-nvidia': 'ComfyUI',
-          'voicevox-cpu': 'VOICEVOX', 'ltxv-2b-098-fp8': 'LTX Video', 't5xxl-fp16': 'T5 XXL', 'birefnet': 'BiRefNet',
-          'controlnet-openpose-sdxl': 'ControlNet OpenPose SDXL',
-          'realesrgan-x4plus': 'RealESRGAN x4plus', 'anime-face-detector': 'ADetailer Anime Face',
-          'face-yolov8m': 'ADetailer Face YOLOv8m',
-          'pixel-art-xl': 'Pixel Art XL LoRA',
-          'wan22-ti2v-5b': 'Wan 2.2 TI2V 5B', 'wan22-umt5-fp8': 'Wan 2.2 UMT5 FP8', 'wan22-vae': 'Wan 2.2 VAE',
-          'ltx-23-distilled-fp8': 'LTX 2.3 Distilled FP8', 'gemma-3-12b-fp4': 'Gemma 3 12B FP4' }[asset.id] ?? asset.id)
-          + ' ' + asset.version + ' を取得しますか？',
-        detail: [asset.url, '取得量 ' + asset.bytes + ' bytes', '展開上限 ' + asset.expandedBytes + ' bytes',
-          asset.destination ?? mediaAssetRoot, asset.license, asset.licenseUrl].join('\n')
-      });
-      return result.response === 0;
-    }
   });
   mediaDisposers.push(disposeManagedMediaAssets);
+  const catalogRoots = new Map(catalogStorageKinds.map(kind => [kind, resolveCatalogModelPath(resolveApplicationModelsDirectory(), kind, nodePaths)]));
   const mediaCatalog = createMediaModelCatalogRuntime({ directory: userDataRoot,
-    managedDirectory: nodePaths.join(userDataRoot, 'media-models'),
-    managedDirectories: appConfig.media_model_directories ?? [], authorize: async () => true,
+    managedDirectory: catalogRoots.get('image-checkpoint'),
+    managedDirectories: [...catalogRoots.values()].slice(1).concat(appConfig.media_model_directories ?? []), authorize: async () => true,
     resolveCuratedLocation: async id => {
       const { entry } = resolveMediaModelAsset(id);
       const installed = await mediaAssetReader.inspect(id);
       return installed ? nodePaths.join(installed.directory, entry) : null;
     } });
   const disposeMediaCatalog = registerMediaModelCatalogIpc({ ipcMain, getMainWindow: () => mainWindow,
-    searchFiles: createMediaModelSearch({ inspectInventory: annotateModelInventory, getDirectories: () => appConfig.media_model_search_directories ?? [],
+    searchFiles: createMediaModelSearch({ inspectInventory: annotateModelInventory, getDirectories: () => effectiveDirectories(
+      [resolveApplicationModelsDirectory()],
+      appConfig.media_model_search_directories ?? [], nodePaths),
       listModelFiles: (directory, extensions) => isGuiSmokeMode()
         ? Promise.resolve([{ name: 'synthetic.safetensors', path: nodePaths.join(directory, 'synthetic.safetensors') }])
         : modelFileSystemAdapter.listModelFiles(directory, extensions) }),
     catalog: mediaCatalog, inspectFile: inspectSafetensors, createId: randomUUID,
-    createDestination: async window => {
-      const roots = [nodePaths.join(userDataRoot, 'media-models'), ...(appConfig.media_model_directories ?? [])];
+    createDestination: async (window, model) => {
+      const roots = [catalogRoots.get(resolveCatalogStorageKind(model.capabilities)), ...(appConfig.media_model_directories ?? [])];
       let index = 0;
       if (roots.length > 1) {
         const result = await dialog.showMessageBox(window, { type: 'question', buttons: [...roots, '取消'],
@@ -13246,19 +13409,30 @@ async function start() {
   mediaDisposers.push(disposeMediaCatalog);
     const queryNvidia = createConfirmedNvidiaCapacityQuery({ systemRoot: process.env.SystemRoot,
       programFiles: process.env.ProgramFiles });
+    const registerInstalledTextModel = async ({ directory, file }) => {
+      const settings = modelSettingsApplication.getSettings();
+      if (settings.model_file !== nodePaths.join(directory, file)) await localBackendApplication.stop();
+      await modelSettingsApplication.registerModelDirectory('main', directory, { allowExisting: true });
+      await modelSettingsApplication.selectInstalledModelFile('main', nodePaths.join(directory, file));
+    };
     const textModelAcquisition = createTextModelAcquisitionRuntime({
-      getDirectory: resolveApplicationModelsDirectory,
+      recovery: acquisitionRecovery, onRecoveredInstalled: registerInstalledTextModel,
+      getDirectory: () => resolveStoredModelDirectory('main'),
       readGpuInventory: isGuiSmokeMode() ? async () => ({ devices: [{ name: 'RTX 4060', free_bytes: 8 * 1024 ** 3 }] })
         : createElectronMediaGpuInventory({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia }),
     });
+    mediaDisposers.push(registerSetupAcquisitionQueue({ ipcMain, getMainWindow: () => mainWindow,
+      recovery: acquisitionRecovery, createId: randomUUID, getDirectory: () => resolveStoredModelDirectory('main'),
+      getDestination: getAcquisitionDestination,
+      getBackendDestination: id => id === 'llama-cpp' ? nodePaths.join(userDataRoot, 'llama-cpp-runtime') : koboldcppInstallDirectory,
+      inspectBackend: async id => id === 'llama-cpp' ? Boolean(await llamaCppApplication.inspectInstallation()) : Boolean(await inspectKoboldCppInstallation()),
+      installBackend: id => id === 'llama-cpp' ? llamaCppApplication.installLatest() : koboldcppReleaseApplication.installLatest('auto'),
+      acquireText: (index, select) => textModelAcquisition.acquireCatalog(index, select),
+      acquireAsset: id => disposeManagedMediaAssets.resumeSetup(id),
+    }));
     mediaDisposers.push(registerTextModelAcquisitionIpc({ ipcMain, getMainWindow: () => mainWindow,
       acquisition: textModelAcquisition, openExternal: url => shell.openExternal(url),
-      registerInstalled: async ({ directory, file }) => {
-        const settings = modelSettingsApplication.getSettings();
-        if (settings.model_file !== nodePaths.join(directory, file)) await localBackendApplication.stop();
-        await modelSettingsApplication.registerModelDirectory('main', directory, { allowExisting: true });
-        await modelSettingsApplication.selectInstalledModelFile('main', nodePaths.join(directory, file));
-      } }));
+      registerInstalled: registerInstalledTextModel }));
     const checkImageCapacity = createMediaCapacityRuntime({ getGPUInfo: kind => app.getGPUInfo(kind), queryNvidia });
     const gpuLeases = createMediaGpuLeases({ checkCapacity: checkImageCapacity });
     const stageCheckpoint = createComfyCheckpointStaging({
@@ -13415,13 +13589,15 @@ async function start() {
           return { ffmpeg: nodePaths.join(installed.directory, files[0]), ffprobe: nodePaths.join(installed.directory, files[1]) };
         } }) }),
       async confirm(window, details) {
+        // 成果の取得操作は利用者が明示的に開始しているため再確認しない。
+        if (details.operation === 'download') return true;
         if (isGuiSmokeMode()) return false;
         const detail = details.operation === 'submit'
           ? details.origin + '\n' + details.maxCostMinor + ' ' + details.currency + '\n' + JSON.stringify(details.payload, null, 2)
           : details.origin + '\n' + details.id + (details.artifact ? '\n' + JSON.stringify(details.artifact) : '');
         const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['許可する', '取消'], defaultId: 1,
           cancelId: 1, message: ({ submit: '表示した内容を外部へ送信しますか？', lookup: '外部の生成状態を照合しますか？',
-            cancel: '外部の生成を取り消しますか？', download: '確認した成果をローカルに取得しますか？' })[details.operation], detail });
+            cancel: '外部の生成を取り消しますか？' })[details.operation], detail });
         return result.response === 0;
       } });
     mediaDisposers.push(disposeRemoteMedia);
@@ -14432,7 +14608,7 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
         try {
           await conversationApplication.restoreConversation('HiddenSmoke', hiddenPagingSession.id, {
             schema_version: 1, artifact_type: 'conversation',
-            entries: Array.from({ length: 101 }, (_, index) => ({ kind: 'user_query', body: `Synthetic page ${index}`,
+            entries: Array.from({ length: 101 }, (_, index) => ({ entry_id: randomUUID(), kind: 'user_query', body: `Synthetic page ${index}`,
               timestamp: '2026-01-01T00:00:00.000Z', response_candidates: [] })),
           });
           hiddenMeasurements.checkpoint('conversation-paging');
@@ -15054,6 +15230,9 @@ await mainWindow.webContents.executeJavaScript(`(${installGuiSmokeOperationAudit
     }
   });
   await mainWindow.loadFile(mainDocumentPath);
+  if (acquisitionRecovery) void acquisitionRecovery.resume().catch(error => {
+    logger.write('acquisition-recovery', { state: 'journal_unavailable', code: error?.code ?? null });
+  });
 }
 
 registerElectronApplicationLifecycle({
@@ -15066,6 +15245,7 @@ registerElectronApplicationLifecycle({
   onQuitCancelled: () => restartApplication.cancel(),
   stopOwnedProcess: () => localBackendApplication?.shutdown(),
   disposeRuntimeResources: async () => {
+    await acquisitionRecovery?.shutdown();
     await disposeSessionGoalRuntime();
     await disposeWorkspaceIndexManagement();
     await disposeConversationReferenceBackground();

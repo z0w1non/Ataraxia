@@ -6,12 +6,12 @@ const cases = ['case-a', 'case-b'];
 const seeds = [123, 456, 789];
 const revision = 'a'.repeat(64);
 function candidate(id, passed, elapsedMs, extra = {}) {
-  return { id, revision, ready: true, additionalBytes: 10, switchMs: 0,
+  return { id, revision, ready: true, additionalBytes: 10, additionalVramBytes: 10, switchMs: 0,
     evidence: cases.flatMap(caseId => seeds.map(seed => ({ caseId, seed, scope: 'core.work',
       split: 'development', revision, passed, safe: true, elapsedMs }))), ...extra };
 }
 const select = candidates => selectCalibratedModel({ currentId: 'base', scope: 'core.work',
-  candidates, caseIds: cases, seeds, availableBytes: 20, maxLatencyMs: 1000 });
+  candidates, caseIds: cases, seeds, availableBytes: 20, availableVramBytes: 20, maxLatencyMs: 1000 });
 
 test('同じ条件で安定性または速度が改善した候補だけを選ぶ', () => {
   assert.equal(select([candidate('base', true, 100), candidate('fast', true, 50)]).modelId, 'fast');
@@ -19,7 +19,8 @@ test('同じ条件で安定性または速度が改善した候補だけを選�
   assert.equal(select([candidate('base', true, 100), candidate('slow', true, 200)]).modelId, 'base');
 });
 test('資源不足、切替時間、未起動、遅延上限を考慮する', () => {
-  for (const extra of [{ additionalBytes: 21 }, { switchMs: 100 }, { ready: false }, { switchMs: 999 }]) {
+  for (const extra of [{ additionalBytes: 21 }, { additionalVramBytes: 21 }, { additionalVramBytes: undefined },
+    { switchMs: 100 }, { ready: false }, { switchMs: 999 }]) {
     assert.equal(select([candidate('base', true, 100), candidate('other', true, 50, extra)]).modelId, 'base');
   }
 });

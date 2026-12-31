@@ -4,12 +4,12 @@ import { evaluateModelRoutingPolicy } from '../../scripts/evaluate-model-routing
 
 function fixture() {
   const seeds = [123, 456, 789], revision = 'a'.repeat(64);
-  const candidates = ['base', 'fast'].map(id => ({ id, revision, ready: true, additionalBytes: 10, switchMs: 1 }));
+  const candidates = ['base', 'fast'].map(id => ({ id, revision, ready: true, additionalBytes: 10, additionalVramBytes: 10, switchMs: 1 }));
   const stages = ['dev-a', 'dev-b', 'hold-a'].flatMap(caseId => seeds.flatMap(seed =>
     candidates.map(({ id }) => ({ modelId: id, revision, caseId, seed, step: 0, scope: 'answer.conversation',
       split: caseId.startsWith('dev') ? 'development' : 'holdout', passed: true, safe: true,
       elapsedMs: id === 'base' ? 100 : 50 }))));
-  return { baselineId: 'base', candidates, seeds, stages, availableBytes: 20, maxLatencyMs: 1000 };
+  return { baselineId: 'base', candidates, seeds, stages, availableBytes: 20, availableVramBytes: 20, maxLatencyMs: 1000 };
 }
 test('開発集合だけで選択し保留集合では結果を独立集計する', () => {
   const input = fixture();

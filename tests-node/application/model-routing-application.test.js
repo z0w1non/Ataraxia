@@ -10,9 +10,9 @@ function fixture() {
     seeds.map(seed => ({ caseId, seed, revision, scope: 'answer.work', split: 'development',
       passed: true, safe: true, elapsedMs: id === 'base' ? 100 : 20 }))) }));
   const snapshot = { enabled: true, currentId: 'base', candidates, seeds, caseIds: ['case-a', 'case-b'],
-    availableBytes: 20, maxLatencyMs: 1000 };
+    availableBytes: 20, availableVramBytes: 20, maxLatencyMs: 1000 };
   const profiles = Object.fromEntries(['base', 'other'].map((id, index) => [id, { revision, ready: true,
-    additionalBytes: 10, switchMs: 1, config: { ...config, model_id: id, api_server: 'http://127.0.0.1:' + (5001 + index) } }]));
+    additionalBytes: 10, additionalVramBytes: 10, switchMs: 1, config: { ...config, model_id: id, api_server: 'http://127.0.0.1:' + (5001 + index) } }]));
   const route = createModelRoutingApplication({ getSnapshot: async () => snapshot,
     resolveOwnedProfile: async id => profiles[id] });
   return { route, config, snapshot, profiles, input: { role: { id: 'answer' }, input: { interpretation: { modes: ['work'] } }, config } };

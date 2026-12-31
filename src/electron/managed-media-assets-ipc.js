@@ -1,4 +1,5 @@
 import { managedMediaAssetIds, mediaModelAssets, resolveManagedMediaAsset } from '../domain/media-backend-assets.js';
+import { setupCompanionAssets } from '../domain/initial-setup-plan.js';
 
 const id = 'comfyui-nvidia';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -9,12 +10,15 @@ function assetId(value = id) {
 }
 
 // 配布元と保存先は Main が固定し、画面からの URL やコマンドを受け取らない。
-export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, confirm, registerModel, isRegistered }) {
-  if (![getMainWindow, createInstaller, confirm].every(port => typeof port === 'function')) {
+export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createInstaller, registerModel, isRegistered, recovery, getDestination }) {
+  if (![getMainWindow, createInstaller].every(port => typeof port === 'function')) {
     throw new TypeError('Managed media IPC ports are required.');
   }
-  let active = null;
-  const installer = createInstaller({ authorize: asset => confirm(getMainWindow(), asset) });
+  const active = new Map();
+  const origin = id => new URL(resolveManagedMediaAsset(id).url).origin;
+  // 明示的な取得・修復操作の対象だけを許可する。生成処理からの暗黙の取得は許可しない。
+  const installer = createInstaller({ authorize: asset => active.has(asset.id) });
+  const identityOf = asset => JSON.stringify([asset.version, asset.sha256, asset.url, getDestination?.(asset.id) ?? null]);
   function trusted(event) {
     const window = getMainWindow();
     if (!window || event?.sender?.id !== window.webContents.id || event?.senderFrame?.parent !== null
@@ -26,10 +30,10 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
     const selected = assetId(requestedId);
     const asset = resolveManagedMediaAsset(selected);
     const metadata = { availableVersion: asset.version, bytes: asset.bytes, expandedBytes: asset.expandedBytes, license: asset.license };
-    if (active?.selected === selected) return { ...metadata, busy: true, progress: active.progress ?? null };
+    if (active.has(selected)) return { ...metadata, busy: true, progress: active.get(selected).progress ?? null };
     try {
-      const result = await installer.reconcile?.(selected)
-        ?? await installer.inspect(selected, { reportIntegrity: true });
+      const result = await installer.reconcile?.(selected, { statusOnly: true })
+        ?? await installer.inspect(selected, { reportIntegrity: true, statusOnly: true });
       const model = mediaModelAssets.find(item => item.id === selected && ['transcription', 'embedding'].includes(item.kind));
       const registered = result && model && isRegistered ? await isRegistered(model.kind, result.directory, asset.entry) : null;
       const resumeId = result ? null : await installer.partial?.(selected) ?? null;
@@ -39,14 +43,15 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
         ...(error?.code === 'ASSET_INTEGRITY_FAILED' || error instanceof SyntaxError ? { needsRepair: true } : { unavailable: true }) };
     }
   });
-  const installAsset = async (event, resumeId, requestedId, token, repair = false) => {
-    const window = trusted(event);
+  const installAsset = async (event, resumeId, requestedId, token, repair = false, restoring = false, registerCompanion = false) => {
+    const window = restoring ? getMainWindow() : trusted(event);
     const selected = assetId(requestedId);
     if (resumeId !== undefined && (typeof resumeId !== 'string' || !uuid.test(resumeId))) throw new TypeError('Invalid resume ID.');
     if (token !== undefined && (typeof token !== 'string' || !uuid.test(token))) throw new TypeError('Invalid operation token.');
-    if (active) return { ok: false, code: 'ASSET_BUSY' };
+    if (active.has(selected) || (!restoring && (active.size >= 3 || [...active.keys()].some(id => origin(id) === origin(selected))))) return { ok: false, code: 'ASSET_BUSY' };
     const controller = new AbortController();
-    active = { controller, token, selected, progress: null };
+    const entry = { controller, token, selected, progress: null };
+    active.set(selected, entry);
     const sendProgress = progress => {
       if (!window.isDestroyed()) {
         try { window.webContents.send('ataraxia:media-assets:progress', { ...progress, assetId: selected }); }
@@ -54,48 +59,72 @@ export function registerManagedMediaAssetsIpc({ ipcMain, getMainWindow, createIn
       }
     };
     try {
-      const result = await installer(selected, { signal: controller.signal, resumeId, repair, keepPartial: !repair, onProgress: progress => {
-        if (active?.controller === controller) active.progress = progress;
+      const asset = resolveManagedMediaAsset(selected);
+      const perform = async signal => {
+        const result = await installer(selected, { signal, resumeId, repair, keepPartial: true, onProgress: progress => {
+        entry.progress = progress;
         if (progress.phase !== 'complete') sendProgress(progress);
-      } });
-      if (active?.controller === controller) active = null;
+        } });
+        const model = mediaModelAssets.find(item => item.id === selected && ['transcription', 'embedding'].includes(item.kind));
+        if (registerCompanion && setupCompanionAssets.includes(selected) && model && registerModel) {
+          await registerModel(model.kind, result.directory, { select: true, companion: true, file: asset.entry });
+        }
+        return result;
+      };
+      const result = recovery ? await recovery.run({ key: 'media:' + selected, kind: 'media',
+        identity: identityOf(asset), origin: new URL(asset.url).origin, payload: { id: selected, repair, registerCompanion }
+      }, perform, { signal: controller.signal }) : await perform(controller.signal);
       sendProgress({ phase: 'complete' });
       return { ok: true, version: result.version };
     } catch (error) {
-      if (active?.controller === controller) active = null;
       sendProgress({ phase: 'failed' });
       return { ok: false, code: controller.signal.aborted ? 'CANCELLED' : error?.code ?? 'ASSET_INSTALL_FAILED',
         resumeId: typeof error?.resumeId === 'string' && uuid.test(error.resumeId) ? error.resumeId : undefined };
-    } finally { if (active?.controller === controller) active = null; }
+    } finally { active.delete(selected); }
   };
-  ipcMain.handle('ataraxia:media-assets:install', (event, resumeId, requestedId, token) => installAsset(event, resumeId, requestedId, token));
+  ipcMain.handle('ataraxia:media-assets:install', (event, resumeId, requestedId, token, setup = false) =>
+    installAsset(event, resumeId, requestedId, token, false, false, setup === true));
   ipcMain.handle('ataraxia:media-assets:repair', (event, requestedId) => installAsset(event, undefined, requestedId, undefined, true));
   ipcMain.handle('ataraxia:media-assets:cancel', async (event, token) => {
     trusted(event);
-    if (active && active.token === token) active.controller.abort();
+    for (const entry of active.values()) if (entry.token === token) {
+      await recovery?.cancel('media:' + entry.selected); entry.controller.abort();
+    }
   });
   ipcMain.handle('ataraxia:media-assets:cancel-asset', async (event, requestedId) => {
     trusted(event);
     const selected = assetId(requestedId);
-    if (active?.selected !== selected) return false;
-    active.controller.abort();
+    if (!active.has(selected)) return false;
+    await recovery?.cancel('media:' + selected); active.get(selected)?.controller.abort();
     return true;
   });
   ipcMain.handle('ataraxia:media-assets:register', async (event, requestedId, select = false) => {
     trusted(event);
     const model = mediaModelAssets.find(item => item.id === requestedId && ['transcription', 'embedding'].includes(item.kind));
     if (!model || typeof registerModel !== 'function') throw new TypeError('Unsupported model registration.');
-    if (active) throw new Error('Media asset installation is active.');
+    if (active.has(requestedId)) throw new Error('Media asset installation is active.');
     const installed = await installer.inspect(model.id);
     if (!installed) throw new Error('Model is not installed.');
     return select === true || select === 'companion'
       ? registerModel(model.kind, installed.directory, { select: true, companion: select === 'companion', file: resolveManagedMediaAsset(model.id).entry })
       : registerModel(model.kind, installed.directory);
   });
-  return () => {
-    active?.controller.abort();
+  recovery?.register('media', async record => {
+    const selected = assetId(record.payload?.id), asset = resolveManagedMediaAsset(selected);
+    if (record.key !== 'media:' + selected || record.identity !== identityOf(asset)
+        || record.origin !== new URL(asset.url).origin) throw new Error('Acquisition identity changed.');
+    const resumeId = await installer.partial?.(selected) ?? undefined;
+    return installAsset(null, resumeId, selected, undefined, record.payload?.repair === true, true, record.payload?.registerCompanion === true);
+  });
+  const dispose = () => {
+    for (const entry of active.values()) entry.controller.abort();
     for (const channel of channels) ipcMain.removeHandler('ataraxia:media-assets:' + channel);
   };
+  dispose.resumeSetup = async id => {
+    const result = await installAsset(null, await installer.partial?.(assetId(id)) ?? undefined, id, undefined, false, true, true);
+    if (!result.ok) throw Object.assign(new Error('Setup asset installation failed.'), { code: result.code });
+  };
+  return dispose;
 }
 
 export function registerComfyManagementIpc({ ipcMain, getMainWindow, manager, confirm }) {

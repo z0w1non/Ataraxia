@@ -43,7 +43,8 @@ export function createModelRoutingApplication({ getSnapshot, resolveOwnedProfile
       const mediaCompatible = Array.isArray(media) && Array.isArray(supported) && media.every(item => typeof item?.mime_type === 'string'
         && supported.includes(item.mime_type));
       profiles.push({ ...candidate, ready: owned.ready === true && mediaCompatible,
-        additionalBytes: owned.additionalBytes, switchMs: owned.switchMs, config: owned.config });
+        additionalBytes: owned.additionalBytes, additionalVramBytes: owned.additionalVramBytes,
+        switchMs: owned.switchMs, config: owned.config });
     }
     const current = profiles.find(profile => profile.id === snapshot.currentId);
     if (!current?.ready || !sameConnection(current.config, config)) return fallback('current_unverified');

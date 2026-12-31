@@ -13,11 +13,6 @@ test('platform path grammar is selected centrally by the Node Path Adapter', asy
   assert.deepEqual(selectors.sort(), ['node-path-adapter.js'],
     'OS path semantics and portable relative keys belong in the shared adapter');
 
-  const scanner = await readFile(new URL('../../src/platform/legacy-project-scanner.js', import.meta.url), 'utf8');
-  assert.match(scanner, /paths\.joinPortableRelativePath\(relativeDirectory, entry\.name\)/u,
-    'migration inventory keys must use the shared portable path contract');
-  assert.doesNotMatch(scanner, /from 'node:path'/u,
-    'the migration scanner must not choose path grammar or format directly');
 });
 
 test('filesystem adapters use the shared Node Path Adapter as their default path API', async () => {

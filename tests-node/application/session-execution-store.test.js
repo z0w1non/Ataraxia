@@ -48,9 +48,9 @@ test('確認待ちと回答はセッション保存を往復し未回答時に�
       required: ['result', 'role_text', 'response_text'], properties: {
         result: { type: 'string' }, role_text: { type: 'string' }, response_text: { type: 'string' },
       } } };
-  files.set(taskPath, { name: 'session-a', goal: '', request_media_paths: [], roles: [reporter], workflow: {
+  files.set(taskPath, { name: 'session-a', goal: '', request_media_paths: [], roles: [reporter, { id: 'core' }], workflow: {
     terminal_state: 'Complete', waiting_state: 'AwaitUser', replan_state: 'ReplanCore',
-    stages: [{ id: 'DirectReport', role: 'reporter', default_next: 'Complete', transitions: [{ next: 'Complete' }] }],
+    stages: [{ id: 'Core', role: 'core', default_next: 'Core', transitions: [{ next: 'Core' }] }, { id: 'DirectReport', role: 'reporter', default_next: 'Complete', transitions: [{ next: 'Complete' }] }],
   } });
   const calls = [];
   const run = createSessionWorkflowApplication({ sessionExecutionStore: store, maxWorkflowRoles: 4,

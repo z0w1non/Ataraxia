@@ -32,7 +32,6 @@ test('validates every explicitly repairable user document kind and rejects malfo
     ['session', createJsonRepairSeed('session', { identity: 'session-a', now: () => new Date('2026-12-04T00:00:00Z') }), sessionPath],
     ['project', createJsonRepairSeed('project'), ''],
     ['config', config, 'C:/user/config.json'],
-    ['kobold_settings', settings, 'C:/user/koboldcpp-settings.json'],
     ['model_parameter_presets', createJsonRepairSeed('model_parameter_presets'), ''],
     ['task', createJsonRepairSeed('task', { identity: 'session-a.task.json' }), taskPath],
     ['state', createJsonRepairSeed('state'), ''],

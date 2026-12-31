@@ -2,6 +2,129 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectTextModelAcquisition } from '../../src/electron/text-model-acquisition-ui.js';
 import { connectMediaModelAcquisition } from '../../src/electron/media-model-acquisition-ui.js';
+import { createSetupInspectionCache } from '../../src/electron/setup-inspection-cache.js';
+import { managedMediaAssetIds } from '../../src/domain/media-backend-assets.js';
+import { withSetupInspectionTimeout } from '../../src/electron/initial-setup-ui.js';
+
+test('応答しない導入確認は期限で失敗し、他の確認結果を待たせない', async () => {
+  const pending = withSetupInspectionTimeout(() => new Promise(() => {}), 10);
+  assert.equal(await withSetupInspectionTimeout(() => 'installed', 100), 'installed');
+  await assert.rejects(pending, /timed out/u);
+});
+
+test('表示監視が通知しなくても機能追加タブを開くと導入確認を開始する', async () => {
+  const original = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class { observe() {} disconnect() {} };
+  const make = () => ({ children: [], dataset: {}, parentElement: {}, listeners: new Map(),
+    append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; },
+    setAttribute() {}, removeAttribute() {}, addEventListener(k, f) { this.listeners.set(k, f); },
+    removeEventListener(k) { this.listeners.delete(k); } });
+  const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-list','launch','refresh'].map(k => [k, make()]));
+  const tab = make(); let inspected = 0, ui;
+  try {
+    ui = connectInitialSetup({ document: { querySelector: k => k === '#settings-tab-features' ? tab
+      : k === '#initial-setup' ? {} : controls.get(k.replace('#initial-setup-', '')), createElement: make },
+    translate: k => k, notify() {}, onConfigured: async () => {}, api: {
+      models: { getSettings: async () => ({}), listKoboldCppModelFiles: async () => [] },
+      textModels: { list: async () => curatedTextModels },
+      initialSetup: { listStoredModels: async () => [], inspect: async () => { inspected++; return { installed: false }; }, quote: async () => ({}) },
+      managedMediaAssets: { status: async () => ({ installed: false }) }
+    } });
+    tab.listeners.get('click')();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(inspected, 2);
+    const rows = controls.get('features').children[0].children[2].children;
+    assert.equal(rows[0].children[4].children.find(node => node.className === 'setup-feature-state').dataset.state, 'missing');
+  } finally { ui?.dispose(); globalThis.IntersectionObserver = original; }
+});
+
+test('機能追加は保存済み結果を表示し変更した資産だけ再検証する', async () => {
+  const backing = new Map();
+  const storage = { getItem: key => backing.get(key), setItem: (key, value) => backing.set(key, value) };
+  let time = 1000, revision = 'a', failInventory = false;
+  const calls = [], quotes = [], notices = [];
+  const element = () => ({ children: [], dataset: {}, listeners: new Map(), parentElement: {},
+    setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; },
+    append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },
+    addEventListener(k, f) { this.listeners.set(k, f); }, removeEventListener(k) { this.listeners.delete(k); } });
+  const open = () => {
+    const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-bar','progress-list','launch','refresh'].map(k => [k, element()]));
+    const ui = connectInitialSetup({ document: { querySelector: key => controls.get(key.replace('#initial-setup-', '')), createElement: element },
+      inspectionCache: createSetupInspectionCache(storage, () => time), translate: key => key, notify: key => notices.push(key), onConfigured: async () => {}, api: {
+        models: { getSettings: async () => { if (failInventory) throw new Error('offline'); return { connection_profiles: [] }; }, listKoboldCppModelFiles: async () => [] },
+        textModels: { list: async () => curatedTextModels },
+        initialSetup: { listStoredModels: async () => [], inspect: async id => { calls.push(id); return { installed: true }; },
+          quote: async id => { quotes.push(id); return { bytes: 1000000 }; },
+          revisions: async () => Object.fromEntries(['inventory','backend:llama-cpp','backend:koboldcpp',
+            ...managedMediaAssetIds.map(id => 'asset:' + id)].map(key => [key, key === 'asset:sdxl-base-1' ? revision : 'fixed'])) },
+        managedMediaAssets: { status: async id => { calls.push(id); return { installed: true }; } }
+      } });
+    return { ui, controls };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const first = open(); await settle(); first.ui.dispose();
+  assert.ok(calls.length > 2); assert.equal(quotes.length, 2);
+  calls.length = 0; quotes.length = 0;
+  revision = 'b'; time += 10 * 60_000;
+  const second = open();
+  const rows = second.controls.get('features').children[0].children[2].children;
+  assert.equal(rows[0].children[4].children.find(c => c.className === 'setup-feature-state').dataset.state, 'installed');
+  await settle();
+  assert.deepEqual(calls, ['sdxl-base-1']);
+  assert.deepEqual(quotes, []);
+  second.controls.get('refresh').listeners.get('click')(); await settle();
+  assert.ok(calls.length > 2); assert.equal(quotes.length, 2);
+  second.ui.dispose();
+  failInventory = true;
+  const third = open(); await settle();
+  assert.ok(notices.includes('setup_recheck_failed'));
+  const retained = third.controls.get('features').children[0].children[2].children[0];
+  assert.equal(retained.children[4].children.find(c => c.className === 'setup-feature-state').dataset.state, 'installed');
+  third.ui.dispose();
+});
+
+test('機能追加は判定中の行を表示し、個別の結果で選択状態を更新する', async () => {
+  function element(tag = '') {
+    return { tag, value: '', children: [], dataset: {}, listeners: new Map(), parentElement: {},
+      setAttribute(k, v) { this[k] = v; }, append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; }, addEventListener(k, f) { this.listeners.set(k, f); },
+      removeEventListener(k) { this.listeners.delete(k); }, removeAttribute(k) { delete this[k]; } };
+  }
+  const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-bar','progress-list','launch','refresh'].map(k => [k, element()]));
+  let finishKobold;
+  const kobold = new Promise(resolve => { finishKobold = resolve; });
+  const quotes = new Map();
+  const ui = connectInitialSetup({ document: { querySelector: key => controls.get(key.replace('#initial-setup-', '')), createElement: element },
+    translate: key => key, notify() {}, onConfigured: async () => {}, api: {
+      models: { getSettings: async () => ({ connection_profiles: [] }), listKoboldCppModelFiles: async () => [] },
+      textModels: { list: async () => curatedTextModels },
+      initialSetup: { listStoredModels: async () => [], inspect: async id => id === 'koboldcpp' ? kobold : { installed: true },
+        quote: id => new Promise(resolve => quotes.set(id, resolve)) },
+      managedMediaAssets: { status: async () => ({ installed: true }) }
+    } });
+  const rows = () => controls.get('features').children[0].children[2].children;
+  const state = row => row.children[4].children.find(child => child.className === 'setup-feature-state');
+  try {
+    assert.equal(state(rows()[0]).dataset.state, 'checking');
+    await new Promise(resolve => setImmediate(resolve));
+    const llama = rows().find(row => row.dataset.id === 'llama-default');
+    const pending = rows().find(row => row.dataset.id === 'local-default');
+    assert.equal(state(llama).dataset.state, 'installed');
+    assert.equal(state(pending).dataset.state, 'checking');
+    assert.equal(pending.children[0].children[0].disabled, true);
+    quotes.get('llama-cpp')({ bytes: 32000000 });
+    quotes.get('koboldcpp')({ bytes: 700000000 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pending.children[3].textContent, '700 MB');
+    finishKobold({ installed: false });
+    await new Promise(resolve => setImmediate(resolve));
+    const resolved = rows().find(row => row.dataset.id === 'local-default');
+    assert.equal(state(resolved).dataset.state, 'missing');
+    assert.equal(resolved.children[0].children[0].disabled, false);
+    assert.equal(rows().find(row => row.dataset.id === 'llama-default').children[3].textContent, '32 MB');
+    assert.equal(rows().find(row => row.dataset.id === 'local-default').children[3].textContent, '700 MB');
+  } finally { finishKobold({ installed: false }); ui.dispose(); }
+});
 
 test('メディアモデルは確認後に取得し音声認識と埋め込みだけを明示登録する', async () => {
   const controls = new Map(['select', 'preview', 'details', 'install', 'cancel', 'status', 'register'].map(id => [id, {
@@ -90,6 +213,30 @@ test('GPU 系列と容量見込みの絞り込みは取得候補の元の番号�
 import { curatedTextModels } from '../../src/domain/curated-text-models.js';
 import { connectInitialSetup } from '../../src/electron/initial-setup-ui.js';
 
+test('導入状態の検査が応答しなくても初期セットアップの一覧を表示する', async () => {
+  function element(tag = '') {
+    return { tag, children: [], dataset: {}, listeners: new Map(), parentElement: {},
+      setAttribute(k, v) { this[k] = v; }, append(...c) { this.children.push(...c); },
+      replaceChildren(...c) { this.children = c; }, addEventListener(k, f) { this.listeners.set(k, f); },
+      removeEventListener(k) { this.listeners.delete(k); }, removeAttribute(k) { delete this[k]; } };
+  }
+  const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-bar','progress-list','launch','refresh'].map(k => [k, element()]));
+  const ui = connectInitialSetup({ document: { querySelector: k => controls.get(k.replace('#initial-setup-', '')), createElement: element },
+    translate: k => k, notify() {}, onConfigured: async () => {}, api: {
+      textModels: { list: async () => curatedTextModels },
+      models: { getSettings: async () => ({}), listKoboldCppModelFiles: async () => [] },
+      initialSetup: { inspect: async () => ({ installed: true }), quote: async () => ({}), listStoredModels: async () => [] },
+      managedMediaAssets: { status: () => new Promise(() => {}) }
+    } });
+  try {
+    const table = controls.get('features').children[0];
+    assert.ok(table.children[2].children.length > 3);
+    await new Promise(r => setImmediate(r));
+    assert.ok(table.children[2].children.some(row => row.dataset.kind === 'feature'));
+    assert.equal(controls.get('start').disabled, true);
+  } finally { ui.dispose(); }
+});
+
 test('初期セットアップの表は独立した5列を表示する', async () => {
   function element(tag = '') {
     return { tag, value: '', checked: false, children: [], dataset: {}, listeners: new Map(), parentElement: {},
@@ -97,16 +244,19 @@ test('初期セットアップの表は独立した5列を表示する', async (
       replaceChildren(...c) { this.children = c; }, addEventListener(k,f) { this.listeners.set(k,f); },
       removeEventListener(k) { this.listeners.delete(k); }, removeAttribute(k) { delete this[k]; } };
   }
-  const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-bar','launch','refresh'].map(k => [k, element()]));
+  const controls = new Map(['features','preview','start','cancel','details','progress','progress-label','progress-bar','progress-list','launch','refresh'].map(k => [k, element()]));
   const calls = [];
   let reportProgress;
   const ui = connectInitialSetup({ document: { querySelector: k => controls.get(k.replace('#initial-setup-', '')), createElement: element },
     translate: k => k, notify() {}, onConfigured: async () => {}, api: {
     textModels: { list: async () => curatedTextModels,
-      catalogPreview: async () => ({ id: 'preview', sha256: 'hash' }), install: async () => calls.push('model') },
-    initialSetup: { inspect: async () => ({ installed: true }), select: async id => calls.push(id) },
+      catalogPreview: async () => ({ id: 'preview', sha256: 'hash' }), install: async () => assert.fail('取得済みモデルを再取得しない') },
+    initialSetup: { inspect: async () => ({ installed: true }), select: async id => calls.push(id),
+      listStoredModels: async () => [{ name: 'nested/gemma-4-12b-it-Q4_K_M.gguf', path: '/models/nested/gemma-4-12b-it-Q4_K_M.gguf' }],
+      selectTextModel: async file => { assert.equal(file, '/models/nested/gemma-4-12b-it-Q4_K_M.gguf'); calls.push('model'); } },
     models: { getSettings: async () => ({ connection_profiles: [] }), listKoboldCppModelFiles: async () => [] },
-    managedMediaAssets: { status: async () => ({ installed: true }), onProgress: listener => { reportProgress = listener; return () => {}; } }
+      managedMediaAssets: { status: async () => ({ installed: true }),
+        onProgress: listener => { reportProgress = listener; return () => {}; } }
   } });
   await new Promise(r => setImmediate(r));
   const table = controls.get('features').children[0], headings = table.children[1].children[0].children;
@@ -120,8 +270,11 @@ test('初期セットアップの表は独立した5列を表示する', async (
   assert.equal(input(initial[1]).disabled, false);
   assert.deepEqual(initial.map(r => r.children[1].textContent), ['llama.cpp', 'KoboldCpp', 'gemma-4-12b-it-Q4_K_M.gguf']);
   assert.equal(controls.get('start').disabled, false);
+  assert.equal(initial[2].children[4].children.find(c => c.className === 'setup-feature-state').textContent, 'setup_state_installed');
   await controls.get('preview').listeners.get('click')();
-  assert.match(controls.get('details').textContent, /SHA-256/);
+  const previewNodes = controls.get('details').children;
+  assert.ok(previewNodes.some(node => node.tag === 'p' && node.textContent === 'setup_already_installed'));
+  assert.ok(!previewNodes.some(node => node.tag === 'table'));
   await controls.get('start').listeners.get('click')();
   assert.deepEqual(calls, ['model', 'llama-cpp']);
   const all = headings[0].children[0]; all.checked = true; all.listeners.get('change')();

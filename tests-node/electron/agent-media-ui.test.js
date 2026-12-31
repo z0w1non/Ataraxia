@@ -75,11 +75,11 @@ test('管理 LoRA の選択と強度を画像の提案と生成に反映し解�
   controls.get('lora').value = 'ink'; controls.get('lora').listeners.get('change')();
   assert.equal(controls.get('lora-strength').disabled, false);
   controls.get('lora-strength').value = '0.6'; controls.get('lora-strength').listeners.get('input')();
-  assert.deepEqual(JSON.parse(controls.get('proposal').value).settings.lora, { id: 'ink', strength: 0.6 });
+  assert.deepEqual(JSON.parse(controls.get('proposal').value).settings.loras, [{ id: 'ink', strength: 0.6 }]);
   controls.get('lora').value = ''; controls.get('lora').listeners.get('change')();
-  assert.deepEqual(JSON.parse(controls.get('proposal').value).settings.lora, image.settings.lora);
+  assert.deepEqual(JSON.parse(controls.get('proposal').value).settings.loras, image.settings.loras);
   controls.get('lora').value = 'ink'; controls.get('lora').listeners.get('change')();
   await controls.get('run').listeners.get('click')();
-  assert.deepEqual(received.settings.lora, { id: 'ink', strength: 0.6 });
+  assert.deepEqual(received.settings.loras, [{ id: 'ink', strength: 0.6 }]);
   dispose();
 });

@@ -77,11 +77,11 @@ test('conversation application delegates reads and writes without exposing stora
   await application.setCandidateSnapshot('Demo', 'session-a', 'request-id', 'candidate-id', 'snapshot-completed-00000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', 1);
   assert.deepEqual(calls.at(-1), ['snapshot', 'Demo', 'session-a', 'request-id', 'candidate-id', 'snapshot-completed-00000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', 1]);
   assert.deepEqual(await application.setEntryVisibility('Demo', 'session-a', 0, 'user_query', 'Please help', false), {
-    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '8b9ef33d-e4f1-449c-8b3f-4a7867cee486', kind: 'user_query', body: 'Please help', included_in_context: false }],
+    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: 'e4d84ac6-25a4-42ea-8fe5-c6490c292315', kind: 'user_query', body: 'Please help', included_in_context: false }],
   });
   assert.deepEqual(calls.at(-1), ['visibility', 'Demo', 'session-a', 0, 'user_query', 'Please help', false]);
   assert.deepEqual(await application.setUserQuery('Demo', 'session-a', 0, 'Please help', 'Corrected'), {
-    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '026806a0-b07e-4d44-8dea-fe97684b1dd9', kind: 'user_query', body: 'Corrected' }],
+    schema_version: 1, artifact_type: 'conversation', entries: [{ entry_id: '516cb313-fde5-4980-8c43-51c4fc8a6075', kind: 'user_query', body: 'Corrected' }],
   });
   assert.deepEqual(calls.at(-1), ['edit-query', 'Demo', 'session-a', 0, 'Please help', 'Corrected']);
   const previous = { schema_version: 1, artifact_type: 'conversation', entries: [] };

@@ -425,8 +425,14 @@ test('preload bridge exposes only typed project, session, conversation, profile,
     ['ataraxia:agent-profiles:set-project', 'Research', 'writer'],
     ['ataraxia:agent-profiles:resolve', 'Research', 'session-a'],
   ]);
-  assert.equal(Object.keys(bridge).join(','), 'conversationMedia,lanWeb,agentMedia,videoGeneration,mixedMediaGoal,remoteMedia,mediaComposition,audioGallery,videoEdit,music,audioMix,speech,generatedImages,initialSetup,textModels,mediaModels,managedMediaAssets,agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporarySession,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
-  assert.deepEqual(Object.keys(bridge.initialSetup), ['inspect', 'quote', 'select']);
+  assert.equal(Object.keys(bridge).join(','), 'conversationMedia,lanWeb,agentMedia,videoGeneration,mixedMediaGoal,remoteMedia,mediaComposition,audioGallery,videoEdit,music,audioMix,speech,generatedImages,initialSetup,textModels,mediaModels,managedMediaAssets,acquisitionRecovery,agentPermissions,structuredState,roleplay,projects,sessions,conversation,workspaceReferences,temporarySession,temporaryChat,commands,models,mcpServers,openApi,webResearch,media,guiTheme,guiBackground,configuration,ui,diagnostics,promptAutocomplete,followUpSuggestions,responseRefinements,quickRequests,promptComponents,promptVersions,mstyPrompts,knowledgeNotes,personalMemories,ragSettings,agentProfiles,jsonRepair');
+  assert.deepEqual(Object.keys(bridge.initialSetup), ['stageQueue', 'finishQueueJob', 'releaseQueue', 'revisions', 'installBackend', 'cancelBackend', 'standardMediaDirectories', 'listStoredModels', 'selectTextModel', 'inspect', 'quote', 'select']);
+  await bridge.initialSetup.standardMediaDirectories();
+  assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:standard-media-directories']);
+  await bridge.initialSetup.listStoredModels();
+  assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:stored-models']);
+  await bridge.initialSetup.selectTextModel('synthetic.gguf');
+  assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:select-text', 'synthetic.gguf']);
   await bridge.initialSetup.inspect('llama-cpp');
   assert.deepEqual(calls.at(-1), ['ataraxia:initial-setup:inspect', 'llama-cpp']);
   await bridge.initialSetup.quote('llama-cpp');

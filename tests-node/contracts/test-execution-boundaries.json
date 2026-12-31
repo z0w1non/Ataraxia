@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "lanes": [
+    {
+      "commands": [
+        "test:all"
+      ],
+      "effects": "子プロセス、合成ファイル",
+      "conditions": "通常権限。隔離したホームとアプリデータを使用し、所有マーカーを確認して終了時に清掃する。"
+    },
+    {
+      "commands": [
+        "test:all:links"
+      ],
+      "effects": "実リンク、合成ファイル",
+      "conditions": "所有領域内だけにリンクを作る。専用実行で必要な権限を確保し、リンク先を保持して清掃する。"
+    },
+    {
+      "commands": [
+        "test:ui",
+        "test:ui:changed"
+      ],
+      "effects": "子プロセス、非表示Electron、合成データ",
+      "conditions": "共有の隔離領域を使う。影響不明時は全GUIを実行し、終了時に所有領域を清掃する。"
+    },
+    {
+      "commands": [
+        "smoke:electron",
+        "smoke:electron:hidden",
+        "smoke:packaged-electron"
+      ],
+      "effects": "Electron、表示または非表示、配布物",
+      "conditions": "表示操作は対話環境の許可を確認する。専用の合成データと一時配布物を清掃する。"
+    },
+    {
+      "commands": [
+        "smoke:electron-runtime",
+        "smoke:electron-safe-storage"
+      ],
+      "effects": "Electron、OSの保存機能",
+      "conditions": "実行環境固有の起動・保存境界を確認する。合成資格情報だけを使用し、所有領域を清掃する。"
+    },
+    {
+      "commands": [
+        "smoke:command",
+        "smoke:node-cli",
+        "smoke:session-lock",
+        "smoke:executor-process",
+        "smoke:mcp-stdio"
+      ],
+      "effects": "子プロセス、合成ファイル、排他",
+      "conditions": "許可された合成プロセスだけを起動する。異常終了時も所有範囲とプロセス終了を確認して清掃する。"
+    },
+    {
+      "commands": [
+        "smoke:node-cli-workflow-loopback",
+        "smoke:workspace-embedding-loopback",
+        "smoke:mcp-http-loopback",
+        "smoke:mcp-oauth-loopback"
+      ],
+      "effects": "loopback通信、子プロセス",
+      "conditions": "待受先・接続先を確認し、許可されたloopbackだけを使用する。リスナーを閉じて所有領域を清掃する。"
+    },
+    {
+      "commands": [
+        "smoke:web-research-loopback",
+        "smoke:audio-transcription-loopback",
+        "smoke:prompt-autocomplete-loopback",
+        "smoke:model-comparison-loopback",
+        "smoke:koboldcpp-completion-loopback"
+      ],
+      "effects": "合成HTTP応答、loopback通信",
+      "conditions": "接続先と待受先を検査する。外部サービスへの接続は許可に含めず、終了時にリスナーを閉じる。"
+    },
+    {
+      "commands": [
+        "smoke:koboldcpp-process",
+        "integration:koboldcpp-local-model",
+        "integration:koboldcpp-workflow-e2e"
+      ],
+      "effects": "プロセス、loopback、実モデルを使う経路",
+      "conditions": "合成実行と実モデル実行を区別する。実モデル・外部資源の許可と対象を確認し、所有プロセス・領域だけを清掃する。"
+    },
+    {
+      "commands": [
+        "integration:native-picker",
+        "integration:native-confirmation"
+      ],
+      "effects": "ネイティブUI、子プロセス",
+      "conditions": "対話操作の許可を確認する。隔離環境を子へ渡し、終了時に所有領域を清掃する。"
+    },
+    {
+      "commands": [
+        "integration:windows-hidden-console",
+        "integration:posix-background-terminal"
+      ],
+      "effects": "OSの端末・子プロセス",
+      "conditions": "対応OSで専用実行する。生成したプロセスの終了と所有領域の清掃を確認する。"
+    },
+    {
+      "commands": [
+        "integration:backend-lifecycle-process"
+      ],
+      "effects": "合成子プロセス、IPC",
+      "conditions": "固定の合成プロセスだけを起動し、準備と停止の期限および所有プロセスの終了を確認する。通信は行わない。"
+    },
+    {
+      "commands": [
+        "integration:whisper-local"
+      ],
+      "effects": "OS音声合成、ローカル音声認識、プロセス",
+      "conditions": "合成音声を使い、実行対象と接続先を確認する。外部送信は別途許可を要する。"
+    },
+    {
+      "commands": [
+        "integration:local-web"
+      ],
+      "effects": "Windows Edge・Electron、IPv4ループバック、合成ファイル",
+      "conditions": "所有マーカー付き領域だけを使用し、127.0.0.1限定の待受と認証拒否を確認する。ブラウザを順に実行し、終了確認後に所有領域を清掃する。"
+    },
+    {
+      "commands": [
+        "integration:lan-web-loopback"
+      ],
+      "effects": "Windows PowerShellのメモリ内証明書、IPv4ループバックHTTPS",
+      "conditions": "127.0.0.1のみで要求処理を実測する。証明書ストアとLAN設定は変更せず、所有listenerを終了する。"
+    }
+  ]
+}

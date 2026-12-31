@@ -345,8 +345,8 @@ test('宣言的要求と機能仕様は要求IDを介して成果と手順を分
     .filter((line) => /^\| REQ-00[89] \||^\| REQ-010 \|/u.test(line));
   assert.equal(developmentRequirements.length, 3);
   assert.doesNotMatch(developmentRequirements.join('\n'), /Pimpl/u);
-  assert.match(specification, /^### 開発要求の適用手順\r?$/mu);
-  const section = specification.split('### 開発要求の適用手順')[1].split(/\r?\n###? /u)[0];
+  assert.match(specification, /development-quality\.md/u);
+  const section = await read('.agents/skills/ataraxia-verify/references/development-quality.md');
   for (const id of ['REQ-008', 'REQ-009', 'REQ-010']) assert.ok(section.includes(id), id);
   assert.match(section, /Pimpl/u);
 });
@@ -414,7 +414,7 @@ test('UI設計ガイドラインは共有資源と監査結果の改善経路を
     read('docs/DESIGN_PRINCIPLES.md'), read('docs/DEVELOPMENT_PLAN.md'),
   ]);
   const section = guideline.split('### UI設計ガイドライン')[1]?.split('\n### ')[0] ?? '';
-  for (const reference of ['DESIGN_PRINCIPLES.md', 'styles.css', 'assets/ui-icons/', 'GUI_OPERATION_VERIFICATION.md']) {
+  for (const reference of ['ui-operation-contracts.json', 'styles.css', 'assets/ui-icons/', 'GUI_OPERATION_VERIFICATION.md']) {
     assert.ok(section.includes(reference), reference);
   }
   for (const heading of ['状態と配色', '配置と操作', '監査の実施', '改善の追跡']) {
@@ -450,7 +450,7 @@ test('READMEのブランド画像参照は既存アセットに結び付き、�
   ]);
 });
 
-test('仕様書はワークフローとロール結果の受け入れ済み動作を定義する', async () => {
+test('仕様書はワークフローとロール結果の要求に対応する実装を説明する', async () => {
   const [requirements, specification] = await Promise.all([
     read('docs/REQUIREMENTS.md'), read('docs/SPECIFICATION.md'),
   ]);

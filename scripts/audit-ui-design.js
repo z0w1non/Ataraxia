@@ -3,17 +3,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readUiOperationContractAudit } from './ui-operation-contracts.js';
-
-export const UI_DESIGN_RULES = Object.freeze(['layout', 'theme', 'controls', 'accessibility', 'interaction']);
-export const UI_AUDIT_SURFACES = Object.freeze(['projects', 'conversation', 'settings', 'dialogs', 'menus']);
-export const UI_RULE_OBSERVATIONS = Object.freeze({
-  layout: Object.freeze(['通常幅', '狭幅', '拡大']),
-  theme: Object.freeze(['ライト', 'ダーク'].flatMap((theme) =>
-    ['通常', 'ホバー', '選択', '無効', '押下'].map((state) => theme + '/' + state))),
-  controls: Object.freeze(['共有外観', '操作状態', '例外']),
-  accessibility: Object.freeze(['名前', 'キーボード移動', 'フォーカス復帰']),
-  interaction: Object.freeze(['正常', '取消', '失敗', '再表示']),
-});
+import { UI_DESIGN_RULES, UI_AUDIT_SURFACES, UI_RULE_OBSERVATIONS } from './ui-design-rules.js';
+export { UI_DESIGN_RULES, UI_AUDIT_SURFACES, UI_RULE_OBSERVATIONS };
 
 export function parseUiAuditArguments(args) {
   const result = {};
@@ -82,23 +73,19 @@ export function computeUiSourceFingerprint(files) {
   return hash.digest('hex');
 }
 
-export async function readUiSourceFingerprint(root) {
+export async function readUiSourceFingerprint(root, { readFile: read = readFile, readdir: list = readdir } = {}) {
   const files = [];
   async function visit(relative) {
-    for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
+    for (const entry of await list(path.join(root, relative), { withFileTypes: true })) {
       const name = `${relative}/${entry.name}`;
       if (entry.isDirectory()) await visit(name);
-      else if (entry.isFile()) files.push({ path: name, content: await readFile(path.join(root, name), 'utf8') });
+      else if (entry.isFile()) files.push({ path: name, content: await read(path.join(root, name), 'utf8') });
       else throw new Error(`監査対象に通常ファイル以外が含まれます。 ${name}`);
     }
   }
   for (const directory of ['src/electron', 'assets/ui-icons', 'locales']) await visit(directory);
-  const design = await readFile(path.join(root, 'docs/DESIGN_PRINCIPLES.md'), 'utf8');
-  const start = design.indexOf('<a id="ui-design-guidelines"></a>');
-  const end = design.indexOf('<a id="gui-control-hierarchy"></a>', start);
-  if (start < 0 || end < 0) throw new Error('GUI設計指針の範囲が見つかりません。');
-  files.push({ path: 'docs/DESIGN_PRINCIPLES.md#ui-design-guidelines', content: design.slice(start, end) });
-  files.push({ path: 'docs/UI_OPERATION_CONTRACTS.json', content: await readFile(path.join(root, 'docs/UI_OPERATION_CONTRACTS.json'), 'utf8') });
+  files.push({ path: 'scripts/ui-design-rules.js', content: await read(path.join(root, 'scripts/ui-design-rules.js'), 'utf8') });
+  files.push({ path: 'tests-node/contracts/ui-operation-contracts.json', content: await read(path.join(root, 'tests-node/contracts/ui-operation-contracts.json'), 'utf8') });
   return computeUiSourceFingerprint(files);
 }
 

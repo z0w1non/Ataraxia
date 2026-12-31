@@ -1,7 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { readUiSourceFingerprint } from '../../scripts/audit-ui-design.js';
 import { evaluateUiDesignAudit, evaluateUiSurfaceAudit, inspectUiStyleContracts, UI_DESIGN_RULES, UI_AUDIT_SURFACES, UI_RULE_OBSERVATIONS, computeUiSourceFingerprint, parseUiAuditArguments } from '../../scripts/audit-ui-design.js';
+
+test('UI監査指紋は実装と機械契約を対象とし説明資料を読み取らない', async () => {
+  const root = path.resolve('synthetic-ui-root');
+  const files = new Map([
+    ['src/electron/view.js', 'view'], ['assets/ui-icons/icon.svg', 'icon'], ['locales/ja.json', 'locale'],
+    ['scripts/ui-design-rules.js', 'rules'], ['tests-node/contracts/ui-operation-contracts.json', 'contract'],
+  ]);
+  const directories = new Map([['src/electron', 'view.js'], ['assets/ui-icons', 'icon.svg'], ['locales', 'ja.json']]);
+  const relative = file => path.relative(root, file).replaceAll('\\', '/');
+  const io = {
+    readdir: async dir => {
+      const name = directories.get(relative(dir));
+      assert.ok(name, relative(dir));
+      return [{ name, isDirectory: () => false, isFile: () => true }];
+    },
+    readFile: async file => {
+      const name = relative(file);
+      assert.ok(files.has(name), name);
+      return files.get(name);
+    },
+  };
+  const first = await readUiSourceFingerprint(root, io);
+  files.set('scripts/ui-design-rules.js', 'changed rules');
+  assert.notEqual(await readUiSourceFingerprint(root, io), first);
+  files.set('scripts/ui-design-rules.js', 'rules');
+  files.set('src/electron/view.js', 'changed view');
+  assert.notEqual(await readUiSourceFingerprint(root, io), first);
+});
 
 test('共有CSSの合成変異を代表規則と全規則の両方で検出する', async () => {
   const css = await readFile(new URL('../../src/electron/styles.css', import.meta.url), 'utf8');

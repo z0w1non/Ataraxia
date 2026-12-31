@@ -51,7 +51,7 @@
   font-display: swap;
 }
 
-:root[data-font-family="system"] {
+:is(:root, [data-display-preview-root])[data-font-family="system"] {
   --font-text: system-ui, sans-serif;
   --font-monospace: ui-monospace, monospace;
 }
@@ -60,7 +60,7 @@ pre, code, kbd, samp, #image-workflow-graph, #agent-profile-catalog-json {
   font-family: var(--font-monospace);
 }
 
-:root[data-density="compact"] {
+:is(:root, [data-display-preview-root])[data-density="compact"] {
   --control-height: 2.25rem;
   --control-padding-inline: 0.8rem;
   --control-padding-block: 0.3rem;
@@ -69,7 +69,7 @@ pre, code, kbd, samp, #image-workflow-graph, #agent-profile-catalog-json {
   --field-padding-block: 0.1rem;
 }
 
-:root[data-density="comfortable"] {
+:is(:root, [data-display-preview-root])[data-density="comfortable"] {
   --control-height: 3.1rem;
   --control-padding-inline: 1.35rem;
   --control-padding-block: 0.6rem;
@@ -259,68 +259,85 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
   border: 1px solid var(--border, #666);
   border-radius: var(--panel-radius);
 }
-.display-settings-preview[data-density="compact"] { --preview-gap: 0.35rem; --preview-padding: 0.4rem; }
-.display-settings-preview[data-density="comfortable"] { --preview-gap: 1.1rem; --preview-padding: 1.1rem; }
-.display-settings-preview[data-font-family="system"] { font-family: system-ui, sans-serif; }
-.display-settings-preview[data-font-family="accessible"] { font-family: 'Ataraxia BIZ UD', 'Yu Gothic UI', Meiryo, system-ui, sans-serif; }
-.display-preview-stage {
-  display: grid;
-  grid-template-columns: minmax(7rem, 1fr) minmax(0, 3fr);
-  gap: var(--preview-gap);
-  padding: var(--preview-padding);
-  border-radius: var(--control-radius);
-  background: linear-gradient(135deg, var(--accent, #777), var(--app-background, #171717) 75%);
+/* サンプルの実画面部品は Shadow DOM 内に置き、実画面の識別子と操作を分離する。 */
+.display-preview-stage { min-width: 0; }
+.display-preview-video, .display-preview-video-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
-.display-preview-project, .display-preview-conversation {
+.display-preview-video-overlay { background: color-mix(in srgb, var(--app-background) var(--gui-background-overlay, 65%), transparent); }
+.display-preview-mount { position: relative; }
+.display-preview-video[hidden], .display-preview-video-overlay[hidden],
+[data-display-preview-root] [hidden] { display: none !important; }
+:host {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  color: var(--primary-text, #f5f5f5);
+  background-color: var(--app-background, #171717);
+  font-family: var(--font-text);
+  font-size: var(--font-size-body);
+}
+:host([data-preview-background="true"]) {
+  background-image: linear-gradient(color-mix(in srgb, var(--app-background) var(--gui-background-overlay, 65%), transparent),
+    color-mix(in srgb, var(--app-background) var(--gui-background-overlay, 65%), transparent)), var(--gui-background-image);
+  background-position: center, var(--preview-background-position, center);
+  background-size: cover, var(--preview-background-size, cover);
+}
+[data-display-preview-root] {
   min-width: 0;
-  background: color-mix(in srgb, var(--surface, #303030) var(--gui-panel-opacity, 80%), transparent);
-  backdrop-filter: blur(var(--gui-panel-blur, 0px));
-  border: 1px solid var(--border, #666);
-  border-radius: var(--control-radius);
-  padding: var(--preview-padding);
+  container-type: inline-size;
+  font-family: var(--font-text);
+  color: var(--primary-text);
+  --control-height: 2.75rem;
+  --control-padding-inline: 1.125rem;
+  --control-padding-block: 0.45rem;
+  --control-group-padding: 0.9rem;
+  --field-gap: 0.2rem;
+  --field-padding-block: 0.2rem;
 }
-.display-preview-conversation {
-  display: flex;
-  flex-direction: column;
-  gap: var(--preview-gap);
-  font-size: var(--preview-font-size, 14px);
-  max-height: 18rem;
-  overflow: auto;
+[data-display-preview-root][data-font-family="accessible"] {
+  --font-text: 'Ataraxia BIZ UD', 'Yu Gothic UI', Meiryo, system-ui, sans-serif;
+  --font-monospace: 'Ataraxia UDEV', ui-monospace, monospace;
 }
-.display-preview-message {
-  box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
+[data-display-preview-root] #secondary-view {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 3fr);
+  gap: 0;
+  min-width: 0;
   align-items: start;
-  gap: 0.35rem;
+  padding: var(--control-group-padding);
+}
+[data-display-preview-root] #secondary-view > :is(#project-panel, #conversation-panel) {
+  grid-area: auto;
+  position: static;
+  width: auto;
   min-width: 0;
-  padding: var(--preview-padding);
-  border: 1px solid var(--border, #666);
-  border-radius: var(--control-radius);
-  background: var(--panel, #303030);
-  overflow-wrap: anywhere;
+  max-width: none;
+  max-height: 25rem;
+  overflow: auto;
+  margin: 0;
 }
-.display-preview-message[data-kind="request"] {
-  align-self: end;
-  max-width: min(75%, var(--preview-width, 100%), var(--preview-max-width, 72ch));
+[data-display-preview-root] #conversation-panel { padding: 0 0 0 var(--control-group-padding); }
+[data-display-preview-root][data-gui-background="true"][data-gui-panel-blur="true"] :is(#conversation-panel, #project-panel) {
+  backdrop-filter: blur(var(--gui-panel-blur, 0px));
 }
-.display-preview-avatar {
-  display: grid;
-  place-items: center;
-  width: var(--roleplay-icon-size, 32px);
-  height: var(--roleplay-icon-size, 32px);
-  flex: none;
-  border-radius: var(--control-radius);
-  background: var(--surface, #444);
+[data-display-preview-root] :is(#project-list, .project-sessions ul, .session-group-spacing ul) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.display-preview-message small { color: var(--secondary-text, inherit); }
-.display-preview-workflow { display: block; margin-block-start: 0.35em; }
-.display-settings-preview [hidden] { display: none !important; }
-.display-settings-preview[data-time-on-hover="true"] .display-preview-message:not(:hover):not(:focus-within) :is(.display-preview-time, .display-preview-duration) { visibility: hidden; }
-.preview-fading { animation: display-preview-fade var(--preview-fade, 120ms) ease-out; }
-@keyframes display-preview-fade { from { opacity: 0; } to { opacity: 1; } }
-.display-settings-preview[data-reduce-motion="true"] .preview-fading { animation: none; }
-@media (max-width: 600px) { .display-preview-stage { grid-template-columns: minmax(0, 1fr); } }
+[data-display-preview-root] #conversation-entries[data-time-on-hover="true"] > li:not(:hover):not(:focus-within) .conversation-entry-times {
+  visibility: hidden;
+}
+@container (max-width: 600px) {
+  [data-display-preview-root] #secondary-view { grid-template-columns: minmax(0, 1fr); }
+  [data-display-preview-root] #conversation-panel { padding: var(--control-group-padding) 0 0; }
+}
+
 .structured-json-editor, .structured-json-form, .structured-json-row, .structured-json-item {
   display: grid; gap: var(--field-gap, 0.2rem); min-width: 0;
 }
@@ -425,7 +442,13 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
 .command-policy-header[hidden] { display: none; }
 .command-policy-row > input { min-width: 0; width: 100%; }
 .structured-definition-row { padding-inline-start: 3.25rem; }
-.structured-definition-row > .settings-reorder-handle { top: 1.2rem; transform: none; }
+.structured-definition-row.settings-reorder-item {
+  display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: start;
+  padding-inline-start: 0.5rem;
+}
+.structured-definition-row > .settings-reorder-handle {
+  position: static; transform: none; min-block-size: 2.75rem; align-self: start;
+}
 .structured-definition-details > summary { cursor: pointer; overflow-wrap: anywhere; }
 .structured-definition-details > .structured-json-form { margin-block-start: var(--field-gap, 0.2rem); }
 .structured-definition-details { container-type: inline-size; }
@@ -453,7 +476,7 @@ body:has(#gui-background-video-layer:not([hidden])) > main { position: relative;
 }
 .schema-array-complex > .settings-reorder-handle { top: 1.2rem; transform: none; }
 .schema-array-complex.settings-reorder-item,
-.structured-definition-row.settings-reorder-item { min-block-size: 4rem; padding-inline-start: 3.5rem; }
+.structured-definition-row.settings-reorder-item { min-block-size: 4rem; }
 .schema-array-complex > details > summary { cursor: pointer; }
 .roleplay-icon-preview { width: 5rem; height: 5rem; object-fit: contain; }
 .roleplay-standing-preview { display: block; max-width: 100%; max-height: 45vh; object-fit: contain; }
@@ -726,7 +749,7 @@ header { display: flex; justify-content: flex-end; }
 :root[data-theme-changing] *, :root[data-theme-changing] *::before, :root[data-theme-changing] *::after {
   transition: none !important;
 }
-#settings-navigation [role="tablist"] { display: grid; align-content: start; gap: 0.25rem; }
+#settings-navigation [role="tablist"] { display: grid; align-content: start; gap: 0; }
 .settings-subpages {
   display: grid;
   grid-column: 1 / -1;
@@ -809,6 +832,10 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
   gap: var(--settings-nav-icon-gap);
   min-width: 0;
   text-align: left;
+}
+#settings-navigation [role="tab"]:focus-visible {
+  outline: 0;
+  background: color-mix(in srgb, var(--primary-text) 28%, transparent);
 }
 #settings-navigation [role="tab"][data-icon]::before {
   background-color: currentColor;
@@ -1353,7 +1380,7 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
 #secondary-view > #conversation-panel { grid-area: 1 / 2; }
 .icon-button[data-icon="shield"]::before { mask-image: url("../../assets/ui-icons/shield.svg"); }
 .icon-button[data-icon="model"]::before { mask-image: url("../../assets/ui-icons/model.svg"); }
-:root #conversation-panel {
+:is(:root, [data-display-preview-root]) #conversation-panel {
   background: transparent;
   border: 0;
   border-radius: unset;
@@ -1398,6 +1425,7 @@ button[data-icon="reorder"] { --ui-action-mask: url("../../assets/ui-icons/reord
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  gap: 0;
   padding-block-end: 0.5rem;
   max-height: min(40vh, 28rem);
   overflow-x: hidden;
@@ -4018,7 +4046,7 @@ dialog.ui-dialog .dialog-actions {
 }
 @keyframes streaming-text-appear { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .streaming-new-text, .workflow-streaming :is(summary, [role="status"], .workflow-stream-label, details, pre, small, [data-workflow-timeline] p) { animation: none; } }
-:root[data-reduce-motion="true"] :is(.streaming-new-text, .workflow-streaming *) { animation: none; }
+:is(:root, [data-display-preview-root])[data-reduce-motion="true"] :is(.streaming-new-text, .workflow-streaming *) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .workflow-running-spinner::before { animation: none; }
 }
@@ -4284,6 +4312,17 @@ button[data-icon="media-review"] { --ui-action-mask: url("../../assets/ui-icons/
   text-align: left;
 }
 .setup-column-select { width: 3.5rem; }
+.setup-preview-table { width: 100%; border-collapse: collapse; text-align: left; }
+.setup-preview-table :is(th, td) { padding: 0.5rem; vertical-align: top; overflow-wrap: anywhere; }
+.setup-preview-table tbody tr { border-top: 1px solid var(--border, #666); }
+.setup-preview-table th[scope="row"] { font-weight: normal; }
+.setup-job-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, auto);
+  gap: 0.35rem 0.75rem; align-items: center; padding-block: 0.5rem;
+  border-bottom: 1px solid var(--border, #666); overflow-wrap: anywhere;
+}
+.setup-job-row progress { grid-column: 1 / -1; width: 100%; }
+.setup-job-row progress[hidden] { display: none; }
 .setup-column-name { width: 34%; }
 .setup-column-size { width: 7rem; }
 .setup-column-status { width: 15rem; }
@@ -4318,7 +4357,8 @@ button[data-icon="media-review"] { --ui-action-mask: url("../../assets/ui-icons/
 .setup-feature-table :is(th, td):last-child { white-space: nowrap; }
 .setup-feature-table th[scope="rowgroup"] { font-weight: normal; }
 .setup-feature-table thead th { font-weight: 600; }
-.setup-feature-state { display: inline-flex; align-items: baseline; gap: 0.4em; }
+.setup-feature-required { display: block; }
+.setup-feature-state { display: flex; align-items: center; gap: 0.4em; }
 .setup-feature-state::before {
   content: "";
   display: inline-block;
@@ -4334,3 +4374,27 @@ button[data-icon="media-review"] { --ui-action-mask: url("../../assets/ui-icons/
 }
 .setup-feature-state[data-state="busy"]::before { background: #59a7e8; }
 .setup-feature-state[data-state="repair"]::before { background: var(--danger-text, #e85c62); }
+.setup-feature-state[data-state="checking"]::before {
+  box-sizing: border-box;
+  background: transparent;
+  border: 0.12em solid currentColor;
+  border-inline-end-color: transparent;
+  animation: workflow-spin 0.9s linear infinite;
+}
+.setup-feature-state:is([data-state="unknown"], [data-state="failed"])::before {
+  content: "!";
+  box-sizing: border-box;
+  flex-basis: 1em;
+  width: 1em;
+  height: 1em;
+  background: transparent;
+  border: 1px solid currentColor;
+  color: var(--warning-text, #e7b74e);
+  font-size: 0.85em;
+  line-height: 1;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-feature-state[data-state="checking"]::before { animation: none; }
+}
+html[data-reduce-motion="true"] .setup-feature-state[data-state="checking"]::before { animation: none; }

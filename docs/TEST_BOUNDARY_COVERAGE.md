@@ -11,7 +11,7 @@ DEV-200 の検証段階を選ぶための対応表である。各ファイルの
 | 保存中の取消 | `tests-node/electron/prompt-component-save-cancellation.test.js`、`tests-node/electron/catalog-save-cancellation.test.js` | `npm run test:ui` | 保存中の二重操作と取消を防ぎ、失敗後に再操作できる。描画と入力の確認はGUI検証で行う。 |
 | CLIの入力 | `tests-node/application/cli-commands.test.js` | `tests-node/platform/node-cli-workflow-loopback-smoke-contract.test.js` | 不正なコマンド、引数不足、重複指定、プロジェクト未設定で副作用を起こさない。実通信は専用スモークの許可条件に従う。 |
 | 外部応答と通信 | `tests-node/platform/openapi-http-port.test.js`、`tests-node/platform/mcp-http-fetch-port.test.js` | `tests-node/platform/koboldcpp-process-port.test.js` | 不正入力と中止済み要求は送信前に拒否する。起動待ちの取消は進行中の要求を中止する。実プロセスの確認は専用実行とする。 |
-| 取得の取消と清掃 | `tests-node/platform/koboldcpp-release-http-port.test.js`、`tests-node/platform/legacy-project-scanner.test.js` | 実通信を伴う取得と移行は専用スモークの対象 | 不正応答を拒否し、取消時に所有する一時データを清掃する。移行開始前の取消では保存先を作らない。 |
+| 取得の取消と清掃 | `tests-node/platform/koboldcpp-release-http-port.test.js`、`tests-node/application/text-model-acquisition.test.js` | 実通信を伴う取得は専用スモークの対象 | 不正応答と取消時の保持・清掃を確認する。対象外の移行検証は現行の対応テストを特定してから登録する。 |
 
 表のGUI・通信関連ファイルには接続契約の検査が含まれる。実描画、IPC、実通信、配布環境の成功は対応する専用検証の証拠で確認する。未対応の境界は検査名だけで充足と判断せず、計画に残す。
 
@@ -103,7 +103,6 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 | `smoke:node-cli-workflow-loopback` | 合成ファイル・子プロセス・loopback | 合成応答の待受けだけを許可する。 |
 | `smoke:executor-process` | 合成ファイル・子プロセス | 検証が起動した合成プロセスだけを対象にする。 |
 | `smoke:workspace-embedding-loopback` | 合成ファイル・loopback | 合成埋め込み応答に限定する。 |
-| `smoke:legacy-project-migration` | 合成ファイル・子プロセス | 合成旧形式の領域だけを移行する。 |
 | `smoke:mcp-stdio` | 合成ファイル・子プロセス | 合成MCPプロセスと標準入出力を使用する。 |
 | `smoke:mcp-http-loopback` | 合成ファイル・loopback | 合成MCP待受けに限定する。 |
 | `smoke:mcp-oauth-loopback` | 合成ファイル・loopback | OAuthコールバックを合成待受けに限定する。 |
@@ -122,6 +121,8 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 
 以下はコマンドの起動境界の分類である。通常テスト内の依存先や動的呼び出しまで無副作用と保証するものではない。実通信、実プロセス、実表示は専用実行の対象とし、許可条件を実行前に確認する。
 
+機械処理用の正本は [実行境界契約](../tests-node/contracts/test-execution-boundaries.json) に置く。表は `node scripts/render-test-execution-boundaries.js --write` で更新し、`--check` で一致を確認する。
+
 | コマンド | 副作用の境界 | 実行条件と清掃 |
 |---|---|---|
 | `test:all` | 子プロセス、合成ファイル | 通常権限。隔離したホームとアプリデータを使用し、所有マーカーを確認して終了時に清掃する。 |
@@ -130,7 +131,6 @@ DEV-177 の照合では、同じ式でも入力状態や実行対象が異なる
 | `smoke:electron`、`smoke:electron:hidden`、`smoke:packaged-electron` | Electron、表示または非表示、配布物 | 表示操作は対話環境の許可を確認する。専用の合成データと一時配布物を清掃する。 |
 | `smoke:electron-runtime`、`smoke:electron-safe-storage` | Electron、OSの保存機能 | 実行環境固有の起動・保存境界を確認する。合成資格情報だけを使用し、所有領域を清掃する。 |
 | `smoke:command`、`smoke:node-cli`、`smoke:session-lock`、`smoke:executor-process`、`smoke:mcp-stdio` | 子プロセス、合成ファイル、排他 | 許可された合成プロセスだけを起動する。異常終了時も所有範囲とプロセス終了を確認して清掃する。 |
-| `smoke:legacy-project-migration` | 合成ファイルの移行・保存 | 合成移行元と専用保存先を使い、既存の利用者データを移行対象にしない。 |
 | `smoke:node-cli-workflow-loopback`、`smoke:workspace-embedding-loopback`、`smoke:mcp-http-loopback`、`smoke:mcp-oauth-loopback` | loopback通信、子プロセス | 待受先・接続先を確認し、許可されたloopbackだけを使用する。リスナーを閉じて所有領域を清掃する。 |
 | `smoke:web-research-loopback`、`smoke:audio-transcription-loopback`、`smoke:prompt-autocomplete-loopback`、`smoke:model-comparison-loopback`、`smoke:koboldcpp-completion-loopback` | 合成HTTP応答、loopback通信 | 接続先と待受先を検査する。外部サービスへの接続は許可に含めず、終了時にリスナーを閉じる。 |
 | `smoke:koboldcpp-process`、`integration:koboldcpp-local-model`、`integration:koboldcpp-workflow-e2e` | プロセス、loopback、実モデルを使う経路 | 合成実行と実モデル実行を区別する。実モデル・外部資源の許可と対象を確認し、所有プロセス・領域だけを清掃する。 |

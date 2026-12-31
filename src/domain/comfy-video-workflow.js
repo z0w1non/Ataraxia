@@ -1,5 +1,6 @@
 import { validateMediaCheckpoint } from './media-checkpoint.js';
 import { videoLoras, applyVideoLoras } from './comfy-video-loras.js';
+import { validateWanA14BAssets } from './wan-a14b-assets.js';
 
 // LTX Video 0.9.8 の固定構造だけを生成する。
 export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefix, referenceName, endReferenceName, videoReferenceNames, guideStrength, loras } = {}) {
@@ -87,15 +88,18 @@ export function createComfyLtxWorkflow(request, { checkpoint, textEncoder, prefi
 
 export function validateLtxVideoRequest(request) {
   if (!request || typeof request !== 'object' || Array.isArray(request)
-      || Object.keys(request).some(key => !['modelId', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'image', 'endImage', 'continueVideo', 'transform', 'lipSync', 'originSession', 'loras'].includes(key))
-      || (request.modelId != null && request.modelId !== 'wan22-ti2v-5b')
-      || (request.modelId === 'wan22-ti2v-5b' && [request.endImage, request.transform, request.lipSync].some(value => value != null))
+      || Object.keys(request).some(key => !['modelId', 'prompt', 'negative', 'width', 'height', 'frames', 'steps', 'seed', 'cfg', 'image', 'endImage', 'continueVideo', 'transform', 'lipSync', 'originSession', 'loras', 'wanA14b'].includes(key))
+      || (request.modelId != null && !['wan22-ti2v-5b', 'wan22-a14b'].includes(request.modelId))
+      || (['wan22-ti2v-5b', 'wan22-a14b'].includes(request.modelId) && [request.endImage, request.transform, request.lipSync].some(value => value != null))
+      || (request.modelId === 'wan22-a14b' ? request.wanA14b == null || request.loras?.length || request.continueVideo != null
+        : request.wanA14b != null)
       || (request.image != null && request.continueVideo != null)
       || (request.transform != null && [request.image, request.endImage, request.continueVideo, request.lipSync].some(value => value != null))
       || (request.lipSync != null && [request.endImage, request.continueVideo].some(value => value != null))) {
     throw new TypeError('Invalid LTX video request.');
   }
   const loras = videoLoras(request);
+  const wanA14b = request.modelId === 'wan22-a14b' ? validateWanA14BAssets(request.wanA14b, request.steps) : null;
   createComfyLtxWorkflow({ ...request, loras: [] }, { checkpoint: 'a'.repeat(64) + '.safetensors',
     textEncoder: 'b'.repeat(64) + '.safetensors', prefix: 'ataraxia-12345678-1234-4234-8234-123456789abc' });
   let transform;
@@ -117,5 +121,5 @@ export function validateLtxVideoRequest(request) {
   }
   return { ...(request.modelId ? { modelId: request.modelId } : {}), prompt: request.prompt, negative: request.negative ?? '', width: request.width, height: request.height,
     frames: request.frames, steps: request.steps, seed: request.seed, cfg: request.cfg, ...(transform ? { transform } : {}),
-    ...(lipSync ? { lipSync } : {}), ...(loras.length ? { loras } : {}) };
+    ...(lipSync ? { lipSync } : {}), ...(loras.length ? { loras } : {}), ...(wanA14b ? { wanA14b } : {}) };
 }

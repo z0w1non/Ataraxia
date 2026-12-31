@@ -22,25 +22,8 @@ test('accepts shipped settings templates while rejecting semantically invalid re
   } }, config), false);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, integrations: { ...config.integrations, mcp_servers: [{}] } }, config), false);
   assert.equal(validateJsonRepairSettingsDocument('config', { ...config, koboldcpp: {
-    ...config.koboldcpp, server: { ...config.koboldcpp.server, port: 70000 },
+    ...config.koboldcpp, connection_profiles: config.koboldcpp.connection_profiles.map((profile, index) => index ? profile : { ...profile, port: 70000 }),
   } }, config, { validateParameters: validateModelRequestParameters }), false);
-});
-
-test('validates KoboldCpp endpoint, startup arguments, and numeric parameter invariants', async () => {
-  const settings = (await readTemplate('config.defaults.json')).koboldcpp;
-  const validateSettings = (candidate) => validateJsonRepairSettingsDocument('kobold_settings', candidate, settings,
-    { validateParameters: validateModelRequestParameters });
-  assert.equal(validateSettings(settings), true);
-  assert.equal(validateSettings({ ...settings, server: { ...settings.server, host: '0.0.0.0' } }), false);
-  assert.equal(validateSettings({ ...settings, startup_parameters: [{ name: 'HOST', value: '0.0.0.0' }] }), false);
-  for (const name of ['routermode', 'autoswapmode', 'rpcmode']) {
-    assert.equal(validateSettings({ ...settings, startup_parameters: [{ name, value: 'host' }] }), false);
-  }
-  assert.equal(validateSettings({ ...settings, server: { ...settings.server, port: 70000 } }), false);
-  assert.equal(validateSettings({ ...settings, startup_parameters: [{ name: 'bad flag', value: 1 }] }), false);
-  assert.equal(validateSettings({ ...settings, request_parameters: { ...settings.request_parameters, context_size: 0 } }), false);
-  assert.equal(validateSettings({ ...settings, request_parameters: { ...settings.request_parameters, temperature: 8 } }), false);
-  assert.equal(validateSettings({ ...settings, connection_profiles: [] }), false);
 });
 
 test('修復文書の設定候補は引数検証を共有する', async () => {

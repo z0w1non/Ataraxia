@@ -35,7 +35,7 @@ test('専用partitionは実ファイルシステムでリンクを作る6ケー�
   const matched = [
     'Node CLI runs a persisted Session through the shared Role, Workflow and Workspace Applications',
     'persists base and completed manifests with verified task, state, and workspace blob references',
-    'restores a legacy absolute Windows workspace path from a verified snapshot as a portable relative path',
+    'rejects a legacy absolute Windows workspace path in a verified snapshot without changing the task',
     'model inventory skips a real directory symlink or junction without traversing it',
     'copies snapshot blobs atomically with a byte ceiling and removes partial files on failure',
     'test user data cleanup rejects a real directory link without deleting its target',

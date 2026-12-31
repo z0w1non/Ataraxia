@@ -1,11 +1,36 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { open, mkdir, lstat, realpath, rename, unlink } from 'node:fs/promises';
+import { createReadStream, constants } from 'node:fs';
+import { open, mkdir, lstat, realpath, rename, unlink, copyFile, chmod } from 'node:fs/promises';
 import { arePathsEqualForPlatform, createNodePathAdapter } from './node-path-adapter.js';
 
 const releaseHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com']);
 const allowedAssets = new Set(['koboldcpp.exe', 'koboldcpp-nocuda.exe', 'koboldcpp-oldpc.exe',
   'koboldcpp-linux-x64', 'koboldcpp-linux-x64-nocuda', 'koboldcpp-linux-x64-oldpc', 'koboldcpp-mac-arm64']);
 const redirects = new Set([301, 302, 303, 307, 308]);
+
+export async function placeVerifiedKoboldCpp({ source, directory, asset, pathApi, signal }) {
+  if (!allowedAssets.has(asset.name) || !/^[a-f\d]{64}$/u.test(asset.sha256)) throw new Error('Invalid KoboldCpp asset.');
+  await ensureRealDirectory(directory, (a, b) => arePathsEqualForPlatform(a, b, process.platform), pathApi);
+  const target = pathApi.join(directory, asset.name);
+  try {
+    const existing = await lstat(target);
+    if (!existing.isFile() || existing.isSymbolicLink() || existing.nlink !== 1
+        || !arePathsEqualForPlatform(target, await realpath(target), process.platform)) throw new Error('Unsafe KoboldCpp executable.');
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const temporary = pathApi.join(directory, '.ataraxia-koboldcpp-' + randomUUID());
+  let created = false;
+  try {
+    signal?.throwIfAborted();
+    await copyFile(source, temporary, constants.COPYFILE_EXCL); created = true;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(temporary, { signal })) hash.update(chunk);
+    if (hash.digest('hex') !== asset.sha256) throw new Error('KoboldCpp copy failed verification.');
+    if (process.platform !== 'win32') await chmod(temporary, 0o755);
+    signal?.throwIfAborted();
+    await rename(temporary, target); created = false;
+    return asset.sha256;
+  } finally { if (created) await unlink(temporary); }
+}
 
 function trustedUrl(value, allowedHosts) {
   let url;

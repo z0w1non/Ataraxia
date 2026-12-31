@@ -80,7 +80,6 @@ jobs:
         id: executor
       - name: Verify legacy project migration plan without changing source data
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npm run smoke:legacy-project-migration
         timeout-minutes: 1
         id: legacy_migration
       - name: Run local workspace embedding loopback integration

@@ -87,7 +87,7 @@ test('画像画面は条件を明示して生成し、保存済み条件を再�
   assert.equal(e('preview').hidden, false);
   e('lora').value = 'sample-lora'; e('lora-strength').value = '0.7';
   await e('form').listeners.get('submit')({ preventDefault() {} });
-  assert.deepEqual(submitted.lora, { id: 'sample-lora', strength: 0.7 });
+  assert.deepEqual(submitted.loras, [{ id: 'sample-lora', strength: 0.7 }]);
   assert.equal(submitted.priority, 12);
   await e('queue').listeners.get('click')();
   assert.equal(submitted.priority, 12);

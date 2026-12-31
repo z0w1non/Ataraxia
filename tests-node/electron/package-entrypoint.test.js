@@ -117,11 +117,11 @@ test('ordinary Electron startup acquires the native lock before importing the GU
     '起動診断は単一起動lockの結果とパス状態を記録してください');
   assert.match(bootstrap, /resolveElectronConfigPath\(\{ argv: process\.argv, userDataRoot/u);
   assert.match(main, /fileSystem\.readJson\(applicationConfigPath\)/u);
-  assert.match(main, /migrateKoboldCppConfig.*defaults: modelConfigDefaults/u);
+  assert.doesNotMatch(main, /migrateKoboldCppConfig/u);
   assert.match(main, /writeJsonAtomically\(applicationConfigPath,/u);
   assert.doesNotMatch(main, /path\.join\(userDataRoot, 'config\.json'\)/u,
     '外部指定された設定pathの読込・保存をuserData既定pathへ戻さないでください');
-  assert.match(main, /resolveElectronConfiguredPath\(configurationRoot/u);
+  assert.match(main, /const configurationRoot = nodePaths.dirname\(applicationConfigPath\)/u);
 });
 
 test('packaged diagnostics command creates and reveals the ZIP without importing the main GUI', async () => {
@@ -174,6 +174,7 @@ test('packaged smoke bounds build and GUI waits and terminates timed-out process
   assert.match(runner, /terminateProcessTree\(child/u);
   assert.match(runner, /timeoutMs:\s*PACKAGING_TIMEOUT_MS/u);
   assert.match(runner, /timeoutMs:\s*PACKAGED_GUI_TIMEOUT_MS/u);
+  assert.match(runner, /PACKAGED_GUI_TIMEOUT_MS \* \(process\.env\.ATARAXIA_GUI_SANDBOX_GUEST === '1' \? 7 \/ 6 : 1\)/u);
   assert.match(runner, /entryPath === ownerMarkerPath/u);
   assert.match(runner, /await rm\(ownerMarkerPath\)/u);
   assert.match(runner, /timed out after/u);
